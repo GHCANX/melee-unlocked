@@ -45,6 +45,8 @@ void worker() {
       std::lock_guard<std::mutex> lock(g_mx);
       if (!view.empty() && view != g_view) { g_view = view; yg_panel::read_view(view, &g_model); g_dirty = true; }
       const int rooms = (int)g_model.rooms.size();
+      static int last_known = -1;
+      if ((int)g_model.known != last_known) { last_known = (int)g_model.known; host::log("yougame page (beta): the launcher's lobby is %s", g_model.known ? "live" : "not known yet"); }
       if (rooms != last_log) { host::log("yougame page (beta): the launcher's lobby: %d online, %zu friends, %d rooms", g_model.online, g_model.friends.size(), rooms); last_log = rooms; }
     }
     for (int i = 0; i < 30 && now_ms() - g_asked_ms.load() < 5000; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -274,12 +276,13 @@ bool join_typed_pending() { std::lock_guard<std::mutex> lock(g_mx); return !g_jo
 // ---- The mouse on the page (Beta, owner 12-04 "full mouse control"). Places are those of a 1440 x 1080 capture, where
 // the shim draws each picture (sourceport/game/shim/mu_yg_panel.inc yg_img), and inside the pictures yg_panel's own.
 namespace {
-enum HitKind { kHitNone, kHitTop, kHitListRow, kHitList, kHitFace, kHitCarLeft, kHitCarRight, kHitCarFront, kHitTabs, kHitRoom, kHitPanel, kHitJoin };
+enum HitKind { kHitNone, kHitParty, kHitTop, kHitListRow, kHitList, kHitFace, kHitCarLeft, kHitCarRight, kHitCarFront, kHitTabs, kHitRoom, kHitPanel, kHitJoin };
 struct Hit { HitKind kind = kHitNone; int index = -1; };
 constexpr float kPanelX = 965, kPanelY = 290, kPanelW = 360, kPanelH = 510;   // the shim's yg_img[0]
 constexpr float kPanelHOJ = 436;   // its height in the YouGame style
 constexpr float kTopX = 108, kTopY = 32, kTopW = 409, kTopH = 36.5f;         // yg_img[1]
 constexpr float kListX = 104, kListY = 234, kListW = 423, kListH = 463;      // yg_img[4]
+constexpr float kPartyX = 987, kPartyY = 26, kPartyW = 336, kPartyH = 50.6f;  // yg_img[2]
 
 Hit hit_at(const yg_panel::Model& m, bool panel_shown, bool top_shown, float cx, float cy) {
   Hit h;
@@ -292,6 +295,8 @@ Hit hit_at(const yg_panel::Model& m, bool panel_shown, bool top_shown, float cx,
     else h.kind = kHitList;
     return h;
   }
+  // the party chip (top right): its own click (owner 12-04: it fell through to the menu's row and opened a select)
+  if (cx >= kPartyX && cx < kPartyX + kPartyW && cy >= kPartyY && cy < kPartyY + kPartyH) { h.kind = kHitParty; return h; }
   const float top_y = m.layout == 1 ? 198.0f : kTopY;   // the shim's place for the line in the YouGame style
   if (top_shown && cx >= kTopX && cx < kTopX + kTopW && cy >= top_y && cy < top_y + kTopH) { h.kind = kHitTop; return h; }
   if (m.layout == 1) {   // OJ1F: 492 x 596 texels over 413 x 500 (mu_yg_panel.inc), its places 1.23 times the mockup's
@@ -372,6 +377,7 @@ MouseResult mouse(float cx, float cy, bool have, bool moved, int left, int right
     bool ok = false;
     switch (h.kind) {
       case kHitTop: { std::lock_guard<std::mutex> lock(g_mx); g_model.area = 4; } ok = players_open(); r.joined = 4; break;
+      case kHitParty: { std::lock_guard<std::mutex> lock(g_mx); g_model.area = 4; } ok = players_open(); r.joined = 4; break;   // invite: everyone online
       case kHitListRow: ok = join_player(); r.joined = 3; break;
       case kHitList: continue;
       case kHitFace: case kHitCarFront: ok = join_friend(); r.joined = 1; break;

@@ -216,8 +216,9 @@ void load_poses() {
 
 int hand_height() {
   std::lock_guard<std::mutex> lock(g_mx);
-  // about the character select hand's size on screen: a twelfth of the window's height, 40 to 128 pixels
-  return std::clamp(g_client_h / 12, 40, 128);
+  // the character select hand's size on screen (owner 12-04: the menus' pointer the same as the select's): measured on
+  // captures, about a seventh of the picture's height
+  return std::clamp(g_client_h / 7, 48, 220);
 }
 
 bool hand_image(int pose, int H, HandImage* out) {

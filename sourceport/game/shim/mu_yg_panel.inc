@@ -108,6 +108,9 @@ static void yg_draw(void* object)
 
 static void yg_hide(void)
 {
+    /* owner 12-04: back from a select the page came back empty: its pictures are fetched again when it shows */
+    yg_serial = 0; yg_car_serial = 0;
+    { int i; for (i = 0; i < YG_IMAGES; ++i) yg_img[i].ok = 0; }
     if (yg_text != NULL) HSD_SisLib_803A5CC4(yg_text);
     yg_text = NULL;
     if (yg_folded) { lobby_panel_unfold(); yg_folded = 0; }

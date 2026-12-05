@@ -3889,7 +3889,9 @@ bool restart_older(const std::string& mode, std::string* error) {
 std::string lobby_view_json() {
   if (!(g_launcher || g_match_bridge) || g_bridge_url.empty() || g_bridge_token.empty()) return {};
   try {
-    const json answer = bridge(json{{"type", "muLobbyView"}}, 4000);
+    // Straight to the launcher's bridge, as Connect (owner 12-04: the panel stayed "Connecting" when the launcher was
+    // connected through the YouGame app, whose channel does not know this request).
+    const json answer = bridge_http(json{{"type", "muLobbyView"}}, 4000);
     const json r = answer.is_object() && answer.count("result") ? answer["result"] : json();
     return r.is_object() ? r.dump() : std::string();
   } catch (const std::exception& e) {

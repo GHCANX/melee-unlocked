@@ -688,6 +688,8 @@ void beta_dms(HDC dc, const launcher::yglobby::Data& d, int W, int H) {
   if (!edit_used) g_pick_open = false;
   { static bool once = false;   // test runs only: MELEE_LAUNCHER_TEST_DM_PICK=1 shows the picker open for a capture
     if (!once && edit_used && std::getenv("MELEE_LAUNCHER_TEST") && std::getenv("MELEE_LAUNCHER_TEST_DM_PICK")) { once = true; g_pick_open = true; } }
+  { static bool typed = false;   // test runs only: MELEE_LAUNCHER_TEST_DM_TYPED=1 puts a line with emoji in the Message box
+    if (!typed && edit_used && g_dm_edit && std::getenv("MELEE_LAUNCHER_TEST") && std::getenv("MELEE_LAUNCHER_TEST_DM_TYPED")) { typed = true; SetWindowTextW(g_dm_edit, L"gg 😂🔥 :fox:"); } }
   picker_panel(dc);
 }
 

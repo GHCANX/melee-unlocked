@@ -1170,6 +1170,41 @@ void show() {
       if (m == WM_GETDLGCODE && lp && ((MSG*)lp)->message == WM_KEYDOWN && ((MSG*)lp)->wParam == VK_RETURN) return DLGC_WANTALLKEYS;
       if (m == WM_KEYDOWN && wp == VK_RETURN) { act(A_DM_SEND, 0); return 0; }   // Enter sends
       if (m == WM_CHAR && (wp == L'\r' || wp == L'\n')) return 0;
+      // Owner 12-04: emoji typed or picked showed in black and white (the box's GDI). Its text is drawn here with the
+      // chat's colour text (launcher_skin_beta.inl ctext); the box keeps the caret, the keys and the scrolling.
+      if (m == WM_ERASEBKGND) return 1;
+      auto draw_box = [e](HDC dc) {   // the box's text in colour, into dc (its painting and the hidden captures' print)
+        RECT rc{}; GetClientRect(e, &rc);
+        HDC mem = CreateCompatibleDC(dc); HBITMAP bm = CreateCompatibleBitmap(dc, std::max(1L, rc.right), std::max(1L, rc.bottom));
+        HGDIOBJ old = SelectObject(mem, bm);
+        HBRUSH bg = CreateSolidBrush(P.page); FillRect(mem, &rc, bg); DeleteObject(bg);
+        const int n = GetWindowTextLengthW(e);
+        std::wstring t(n, L'\0'); if (n > 0) GetWindowTextW(e, t.data(), n + 1);
+        if (t.empty()) {
+          if (GetFocus() != e) { HGDIOBJ f = SelectObject(mem, g_f13); SetBkMode(mem, TRANSPARENT); SetTextColor(mem, P.dim);
+            const std::wstring cue = L10(L"Message"); TextOutW(mem, 0, 0, cue.c_str(), (int)cue.size()); SelectObject(mem, f); }
+        } else {
+          const LRESULT at = SendMessageW(e, EM_POSFROMCHAR, 0, 0);   // the first character's place (left of 0 when scrolled)
+          const float x0 = at == -1 ? 0.0f : (float)(short)LOWORD(at);
+          TEXTMETRICW tm{}; HGDIOBJ f = SelectObject(mem, g_f13); GetTextMetricsW(mem, &tm); SelectObject(mem, f);
+          ctext::draw(mem, t, x0, -1.0f, (float)(tm.tmHeight - tm.tmInternalLeading), 100000.0f, P.text);
+        }
+        BitBlt(dc, 0, 0, rc.right, rc.bottom, mem, 0, 0, SRCCOPY);
+        SelectObject(mem, old); DeleteObject(bm); DeleteDC(mem);
+      };
+      if (m == WM_PRINT || m == WM_PRINTCLIENT) { draw_box((HDC)wp); return 0; }
+      if (m == WM_PAINT) {
+        PAINTSTRUCT ps; HDC dc = BeginPaint(e, &ps);
+        HideCaret(e); draw_box(dc); ShowCaret(e);
+        EndPaint(e, &ps);
+        return 0;
+      }
+      if (m == WM_CHAR || m == WM_KEYDOWN || m == WM_PASTE || m == WM_CUT || m == WM_UNDO || m == WM_SETTEXT ||
+          m == EM_REPLACESEL || m == WM_SETFOCUS || m == WM_KILLFOCUS || (m == WM_MOUSEMOVE && (wp & MK_LBUTTON))) {
+        const LRESULT r = DefSubclassProc(e, m, wp, lp);   // the box drew its own (black and white) text: over it at once
+        InvalidateRect(e, nullptr, FALSE); UpdateWindow(e);
+        return r;
+      }
       return DefSubclassProc(e, m, wp, lp);
     }, 2, 0);
   }
