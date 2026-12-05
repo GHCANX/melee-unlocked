@@ -468,8 +468,8 @@ void draw_laid(HDC dc, const Laid& l, float x0, float y0, float px, COLORREF c) 
 // icons under them (their :code:, drawn as icons in every chat, the game's included).
 const wchar_t* const kPickEmoji[] = {L"\U0001F602", L"\U0001F923", L"\U0001F62D", L"\U0001F605", L"\U0001F60E", L"\U0001F525",
                                      L"\U0001F44D", L"\U0001F44E", L"\U0001F44F", L"\U0001F64F", L"\U0001F480", L"\U0001F621",
-                                     L"\U0001F62E", L"\U0001F914", L"\U0001F60F", L"\U0001F972", L"❤️", L"\U0001F4AF",
-                                     L"\U0001F389", L"\U0001F440", L"\U0001FAE1", L"\U0001F91D", L"\U0001F624", L"\U0001F9C2"};
+                                     L"\U0001F62E", L"\U0001F914", L"\U0001F60F", L"\U0001F634", L"❤️", L"\U0001F4AF",
+                                     L"\U0001F389", L"\U0001F440", L"\U0001F633", L"\U0001F91D", L"\U0001F624", L"\U0001F9C2"};
 bool g_pick_open = false;
 double g_pick_x = 0, g_pick_y = 0;   // the button the panel opens over (mockup units)
 void picker_button(HDC dc, double x, double y) {
