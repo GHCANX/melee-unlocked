@@ -236,7 +236,8 @@ void press_effect(HDC dc) {
   if (!h) return;
   // Areas, not buttons (owner 12-04: the whole window flashed black and shook when a click closed the player menu):
   // the menu's click-anywhere, the chat windows and their headers never press down.
-  if (h->act == A_PMENU_CLOSE || h->act == A_PMENU_KEEP || h->act == A_DM_FOCUS || h->act == A_DM_DRAG || h->act == A_DM_PICK_KEEP) return;
+  if (h->act == A_PMENU_CLOSE || h->act == A_PMENU_KEEP || h->act == A_DM_FOCUS || h->act == A_DM_DRAG || h->act == A_DM_PICK_KEEP ||
+      h->act == A_PLAYER_MENU) return;   // a player's row (owner 12-04: its background flashed black) opens a menu, never presses
   const RECT r = h->r; const int w = r.right - r.left, ht = r.bottom - r.top;
   if (w <= 0 || ht <= 2 || (w > X(420) && ht > X(200))) return;
   const int s = std::max(0, (int)std::lround(2.0 * d * g_fit_dpi / 96));
