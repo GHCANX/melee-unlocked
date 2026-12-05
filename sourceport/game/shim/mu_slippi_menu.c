@@ -1823,6 +1823,7 @@ static struct {
     int menu_row;         /* 0 Message, 1 Promote, 2 Kick */
     u16 menu_held;        /* the buttons down when it opened or last read (a press is a new one) */
     int menu_stick;       /* the stick's last direction (-1 down, 1 up, 0 middle) */
+    u16 menu_eat;         /* the buttons that closed it, kept from the select until let go (no second press) */
     int cancel_held;      /* Doubles: B was down on the last pad read while the home searched */
     int cancel_mask;      /* Doubles: the B that cancelled the search is kept from the select until let go */
     GameRules rules;      /* the player's own rules, back when the lobby closes */
@@ -2033,6 +2034,10 @@ void mu_lobby_pads(PADStatus* status)
         if (lobby.cancel_mask) mine.button &= (u16) ~PAD_BUTTON_B;   /* the cancel's B, still down */
     }
     if (lobby.curtain) memset(&mine, 0, sizeof mine);   /* nothing to act on while it is hidden */
+    if (lobby.menu_eat) {   /* the A / B / X that closed the door menu never reaches the switch under the hand */
+        if (!(mine.button & lobby.menu_eat)) lobby.menu_eat = 0;
+        else mine.button &= (u16) ~lobby.menu_eat;
+    }
     if (lobby.menu_door) mu_lobby_menu_think(&mine);
     if (lobby.view_ok && mu_lobby_local_owned(&lobby.view)) status[1] = partner;
     {
@@ -2097,6 +2102,7 @@ static void mu_lobby_menu_think(PADStatus* mine)
             mu_lobby_menu_close();
         }
     }
+    if (!lobby.menu_door) lobby.menu_eat = (u16) (now & (PAD_BUTTON_A | PAD_BUTTON_B | PAD_BUTTON_X));
     memset(mine, 0, sizeof *mine);   /* the hand stays where it is */
 }
 
