@@ -2178,7 +2178,10 @@ void tick() {
         host::log("launcher Friends room: request expired while the game was busy");
       } else if (major == kOnlineMajor && g_lifecycle.phase() == Phase::Idle &&
                  ((slippi::online::session_mode() < 0 && !slippi::online::arena_match_status().active) ||
-                  slippi::online::friends_lobby_between_matches())) {
+                  slippi::online::friends_lobby_between_matches()) &&
+                 yougame::identity().ok) {
+        // Only when the room can then be opened (signed in to YouGame): a request that can't be carried out never
+        // takes the player off a select (Capri, 1.0.60: after Create room, every mode bounced back to the menu).
         // A Friends room's select holds its room's search: a typed code from it (or the launcher's Join) leaves
         // that room on the way to the next one, never during its match or its setup.
         host::log("launcher Friends room: leaving the idle online select before entering the room");
@@ -2226,8 +2229,15 @@ void tick() {
             else host::log("launcher Friends room: joining %s room (%d seats)", friends_action.room.c_str(), friends_action.seats);
             return;
           }
+        } else if (id.error == "Signing in to YouGame...") {
+          // The first answer is still on its way (a game the launcher just started): wait for it.
         } else {
-          host::log("launcher Friends room: waiting for YouGame identity (%s)",
+          // Not signed in to YouGame here: the room can't be made, so the request goes (it never holds the menus).
+          {
+            std::lock_guard<std::mutex> lock(g_launcher_friends_action_mutex);
+            if (g_launcher_friends_action.queued == friends_action.queued) g_launcher_friends_action = {};
+          }
+          host::log("launcher Friends room: dropped, YouGame identity unavailable (%s)",
                     id.error.empty() ? "not signed in" : id.error.c_str());
         }
       }
