@@ -573,6 +573,9 @@ static int ghost_pro(const Fighter* fp, const MuPcConfig* c)
     case Ft_Kind_Mars: return 1;    /* Zain */
     case Ft_Kind_Fox: return 3;     /* Cody Schwab */
     case Ft_Kind_Yoshi: return 4;   /* aMSa */
+    case Ft_Kind_Captain: return 5; /* Wizzrobe */
+    case Ft_Kind_Luigi: return 6;   /* RapMonster */
+    case Ft_Kind_Seak: return 7;    /* Jmook */
     default: break;
     }
     if (c->preset == MU_PC_PRESET_AI) return -1;
@@ -870,8 +873,8 @@ const char* mu_pro_tag_text(int slot)
     if (slot >= 0 && slot <= 3 && mu_player_badge(slot) == 1) return dev_room;
     if (mu_code_tag(slot) == 1) return code_tag_sjis[slot];
     /* Capitals, as Melee's own name tags are (name entry has no lower case). */
-    static const char* const names[] = {"MANG0", "ZAIN", "", "CODY", "AMSA"};
-    static char sjis[5][16];
+    static const char* const names[] = {"MANG0", "ZAIN", "", "CODY", "AMSA", "WIZZY", "RAPMN", "JMOOK"};
+    static char sjis[8][16];
     const MuPcConfig* c;
     HSD_GObj* g;
     int pro;
@@ -910,7 +913,7 @@ const char* mu_pro_tag_text(int slot)
     } else {
         return NULL;
     }
-    if (pro < 0 || pro > 4 || names[pro][0] == 0) return NULL;
+    if (pro < 0 || pro > 7 || names[pro][0] == 0) return NULL;
     if (sjis[pro][0] == 0) {
         /* Full-width Shift JIS, as name tags are stored: A-Z 8260.., a-z 8281.., 0-9 824F.. */
         const char* s = names[pro];

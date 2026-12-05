@@ -57,7 +57,7 @@ namespace {
 
 using json = nlohmann::json;
 bool has(const json& j, const char* key) { return j.is_object() && j.find(key) != j.end(); }
-constexpr unsigned kPros = 5;   // ghost_ai's order: mang0, zain, slot 2 (none), cody, amsa
+constexpr unsigned kPros = 8;   // ghost_ai's order: mang0, zain, slot 2 (none), cody, amsa, wizzrobe, rapmonster, jmook
 constexpr unsigned kSlots = 4;
 
 // ---- onnxruntime, loaded from beside the game only when a pro is played -------------------------
