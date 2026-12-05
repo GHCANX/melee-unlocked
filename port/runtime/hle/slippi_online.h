@@ -228,6 +228,7 @@ bool friends_lobby_door_menu(int* door, int* row, bool* host);
 // Under YouGame's launcher sign-in: a typed code, name or room code joins that person's Friends room (their own
 // room when they are in none). False when this is not that route (Slippi, or the YouGame app's own flow).
 bool join_friends_typed(const std::string& typed);
+bool static_yougame_friends();   // Static Recomp, YouGame launcher sign-in, no Slippi account: Direct is Friends
 void typed_join_tick();
 bool friends_lobby_between_matches();   // armed, on its select: no match running or being set up   // native_practice, every tick: two friends who typed each other's code meet
 struct FriendsRoomView {

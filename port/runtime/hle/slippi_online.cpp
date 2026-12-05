@@ -1459,7 +1459,8 @@ void start_find_match(const uint8_t* payload, const std::string& friend_room = {
     if (search.mode == Matchmaking::DIRECT) g_direct_codes->AddOrUpdateCode(shiftjis_to_utf8(sj));
     // Standalone YouGame Friends code entry joins one room. That room starts the match search when
     // its host starts play; running Direct matchmaking here as well races it and can strand the room.
-    if (search.mode == Matchmaking::DIRECT && yougame::session() && !yougame::friends_flow() && friend_room.empty())
+    if (search.mode == Matchmaking::DIRECT && (yougame::session() || static_yougame_friends()) && !yougame::friends_flow() &&
+        friend_room.empty())
       standalone_room_code = true;
     else if (search.mode == Matchmaking::TEAMS && friend_room.empty()) g_teams_codes->AddOrUpdateCode(shiftjis_to_utf8(sj));
   }
@@ -1534,6 +1535,10 @@ void start_find_match(const uint8_t* payload, const std::string& friend_room = {
     yougame::set_menu_service(1);
     host::log("yougame: unranked search had no pick; searching YouGame Unranked");
   }
+  // No row pick (the Static Recomp's Slippi menu): a YouGame search under the launcher starts its session, as a YouGame
+  // row does on the Source Port; without it the search stopped at "YouGame is not connected yet" (12-05).
+  if (yougame::menu_service() == 1 && !yougame::session() && yougame::launcher() && yougame::identity().ok)
+    yougame::set_launcher_session(true);
   // Queue the room action only after search validation and cleanup. A rejected attempt must not
   // open a room behind its error screen, and a prior search must not retain this attempt's socket.
   if (standalone_room_code && join_friends_typed(shiftjis_to_utf8(sj))) {
@@ -3570,9 +3575,16 @@ uint64_t typed_now() {
 std::string upper_code(std::string s) { for (char& c : s) c = (char)std::toupper((unsigned char)c); return s; }
 }  // namespace
 
+// The Static Recomp has no Friends lobby screen (that is the Source Port's game code). Signed in to YouGame through the
+// launcher with no Slippi account, its Direct row is YouGame Friends: the typed code joins that room here, and the
+// fighter locked in on Slippi's Direct select is this seat's pick (owner 12-05: Static plays YouGame Friends too).
+namespace { std::mutex g_static_friends_mutex; std::string g_static_friends_room; bool g_static_friends_picked = false; }
+bool static_yougame_friends() {
+  return g_local_build.static_engine && yougame::launcher() && g_user && !g_user->IsLoggedIn() && yougame::identity().ok;
+}
 bool join_friends_typed(const std::string& input) {
   const std::string typed = lobby_code::typed_text(input);
-  if (typed.empty() || !yougame::session() || yougame::friends_flow()) return false;
+  if (typed.empty() || !(yougame::session() || static_yougame_friends()) || yougame::friends_flow()) return false;
   const uint64_t attempt = ++g_typed_attempt;
   host::log("friends: looking up \"%s\" (one route: the Friends room)", typed.c_str());
   yougame::friends::events.notice("Looking for " + typed + "...", typed_now());
@@ -3613,7 +3625,16 @@ bool join_friends_typed(const std::string& input) {
               target.empty() ? "" : (target + ")").c_str());
     yougame::friends::events.notice(target.empty() ? std::string("Joining the room...") : "Joining " + target + "'s room...",
                                     typed_now());
-    slippi::native_practice::submit_launcher_friends_join(room, 6);
+    if (g_local_build.static_engine) {   // no native lobby screen: typed_join_tick joins on the game thread
+      // Two players typing each other's code meet in the higher code's home: that player holds it (and starts the
+      // match, typed_join_tick), the other joins. "!" marks this player's own home (arm_friends_lobby("")).
+      if (!target.empty() && !mine.empty() && mine > target) room = "!";
+      std::lock_guard<std::mutex> lk(g_static_friends_mutex);
+      g_static_friends_room = room;
+      g_static_friends_picked = false;
+    } else {
+      slippi::native_practice::submit_launcher_friends_join(room, 6);
+    }
   }).detach();
   return true;
 }
@@ -3623,6 +3644,53 @@ bool join_friends_typed(const std::string& input) {
 // the friend now is) for 12 s, then tries the friend's room again, until someone is with it (3 minutes at most).
 // A friend who was only away is met either way: their own room is where they arrive.
 void typed_join_tick() {
+  // The Static Recomp's Friends join (join_friends_typed): enter the room on the game thread, then send the fighter
+  // locked in on Slippi's Direct select as this seat's pick once the room has seated this player.
+  if (g_local_build.static_engine) {
+    std::string room;
+    bool picked;
+    { std::lock_guard<std::mutex> lk(g_static_friends_mutex); room = g_static_friends_room; picked = g_static_friends_picked; }
+    if (!room.empty()) {
+      auto& lobby = g_friends_lobby;
+      const bool own_home = room == "!";
+      if (!lobby.armed || lobby.room != (own_home ? std::string() : room)) {
+        yougame::set_menu_service(1);
+        yougame::set_launcher_session(true);
+        host::log(own_home ? "friends: the Static Recomp opens its own room for the friend (no lobby screen)"
+                           : "friends: the Static Recomp joins room %s (no lobby screen; its Direct pick plays)", room.c_str());
+        arm_friends_lobby(own_home ? std::string() : room);
+      } else if (!picked && lobby.control && !lobby.closed && lobby.control->view().my_seat >= 0) {
+        const auto& s = g_local_selections;
+        const yougame::lobby::Pick pick{s.character_id, s.character_color, s.team_id};
+        if (s.character_id > yougame::lobby::kCharMax) {
+          g_forced_error = "Added fighters play in Slippi Direct only. Pick a standard fighter.";
+          host::log("friends: Static pick %u is an added fighter; YouGame rooms carry 0-%d", s.character_id,
+                    yougame::lobby::kCharMax);
+        } else {
+          lobby.control->post([pick](yougame::lobby::Session& ss) { ss.pick(pick); });
+          host::log("friends: Static pick sent: fighter %u colour %u", s.character_id, s.character_color);
+        }
+        std::lock_guard<std::mutex> lk(g_static_friends_mutex);
+        g_static_friends_picked = true;
+      } else if (picked && lobby.control && !lobby.closed) {
+        // No lobby screen to press Start on: a Static host starts once every seated player has picked (Rooms says
+        // nothing blocks it), on a random legal stage. Two Static players (Terminal is Static-only) meet this way.
+        static int64_t started_rev = -1;
+        static int last_block = -2;
+        const auto v = lobby.control->view();
+        if (v.host && (int)v.start != last_block) {
+          last_block = (int)v.start;
+          host::log("friends: Static host, room rev %lld, start blocker %d", (long long)v.state.rev, last_block);
+        }
+        if (v.host && !v.started && v.start == yougame::lobby::StartBlock::None && started_rev != v.state.rev) {
+          started_rev = v.state.rev;
+          lobby.control->post([](yougame::lobby::Session& ss) { ss.start(0); });
+          host::log("friends: the Static host starts the room's match (everyone picked)");
+        }
+      }
+      return;   // the crossing below moves the Source Port's lobby screen; the Static meets in the higher code's home
+    }
+  }
   TypedJoin t;
   { std::lock_guard<std::mutex> lk(g_typed_mutex); t = g_typed; }
   if (t.target.empty()) return;

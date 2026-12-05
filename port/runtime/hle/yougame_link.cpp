@@ -2103,13 +2103,16 @@ std::string compatibility(int mode
 ) {
   const std::string v = room_version();
   const auto& build = slippi::online::local_build();
+  // Direct and Friends play across engines: a Source Port and a Static Recomp seat stay in step (hidden pair run
+  // 12-05, Slippi Direct, 0 of 2,800 checksums apart). Ranked and Unranked keep each engine's own pool.
+  const bool engine_key = build.static_engine && mode != 2;   // 2: Matchmaking::DIRECT (Friends searches in Direct)
 #if MU_SQUAD
-  return squad::compatibility(v, build.mod_view, build.fingerprint, build.static_engine,
+  return squad::compatibility(v, build.mod_view, build.fingerprint, engine_key,
       slippi::online::ranked_rules_digest(mode),
       compat_tag_with_test_timer(compat_tag, std::getenv("MELEE_ONLINE_TEST_TIMER")),
       mode, squad_row, squad_budget);
 #else
-  return compatibility_key(v, build.mod_view, build.fingerprint, build.static_engine,
+  return compatibility_key(v, build.mod_view, build.fingerprint, engine_key,
                            slippi::online::ranked_rules_digest(mode),
                            compat_tag_with_test_timer(compat_tag, std::getenv("MELEE_ONLINE_TEST_TIMER")));
 #endif
@@ -2121,7 +2124,8 @@ std::string lobby_room_key(lobby::Profile profile = lobby::Profile::FriendsV2) {
   const auto& build = slippi::online::local_build();
   const std::string tag = compat_tag_with_test_timer(compat_tag, std::getenv("MELEE_ONLINE_TEST_TIMER"));
   return lobby::compatibility(room_version(), [&](const std::string& version) {
-    return compatibility_key(version, build.mod_view, build.fingerprint, build.static_engine,
+    return compatibility_key(version, build.mod_view, build.fingerprint,
+                             build.static_engine && profile == lobby::Profile::Doubles,   // Friends: both engines
                              slippi::online::ranked_rules_digest(1), tag);
   }, profile);
 }
