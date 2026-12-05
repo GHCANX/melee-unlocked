@@ -108,18 +108,21 @@ std::string url_encode(const std::string& s) {
 bool offer(HWND owner, const std::string& dir, const std::string& engine) {
   if (!newer_than_launch(dir + "\\melee_port_crash.txt")) return false;
   {   // Windows' Smart App Control refused the Source Port's game library (error 4551; one laptop sent it four times on
-      // 12-04, nothing to report): the Static Recomp is one program with no library to refuse, so that is the engine now.
+      // 12-04, nothing to report). Owner 12-05: the player stays on the Source Port (the better engine) and is told how
+      // to let Windows run it; the launcher never moves anyone to the Static Recomp by itself.
     std::ifstream in(std::filesystem::u8path(dir + "\\melee_port_crash.txt"), std::ios::binary);
     std::string head(512, '\0');
     in.read(head.data(), (std::streamsize)head.size());
     head.resize((size_t)in.gcount());
-    if (head.find("error 4551") != std::string::npos && g_engine == ENGINE_SOURCE && recomp_available()) {
-      g_engine = ENGINE_LEGACY;
-      save_ini();
+    if (head.find("error 4551") != std::string::npos) {
       if (!g_launcher_test)
-        MessageBoxW(owner, L"Windows' Smart App Control stopped the Source Port from starting (it blocks programs that are not "
-                           L"signed yet).\n\nMelee Unlocked switched you to the Static Recomp engine, which is not blocked. Press Play "
-                           L"again.\n\nTo use the Source Port, turn Smart App Control off in Windows Security > App & browser control.",
+        MessageBoxW(owner, L"Windows blocked Melee Unlocked's game file (melee_game.dll), so the game could not start. Windows "
+                           L"does this to new programs that are not signed yet; the file is safe.\n\nTo let it run:\n"
+                           L"1. Windows Security > App & browser control > Smart App Control settings: turn it Off.\n"
+                           L"2. If your antivirus removed a file: Windows Security > Virus & threat protection > Protection "
+                           L"history, pick the Melee Unlocked item and choose Restore (or Allow), then add the Melee Unlocked "
+                           L"folder under Exclusions.\n3. If a file is still missing, extract the download again over this "
+                           L"folder.\n\nThen press Play again.",
                     L"Melee Unlocked", MB_OK | MB_ICONINFORMATION);
       return true;
     }
