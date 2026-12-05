@@ -687,7 +687,8 @@ void compute_pack_skin_verdicts(const std::unordered_map<std::string, int32_t>& 
     // Recoloured items, effects or menu pictures in any other archive (a pack's Peach and Sheik files,
     // its stage select): served online when only their textures changed.
     const bool textures = !costume && !stage && !music && skins::is_archive_file(file.path);
-    if (!costume && !stage && !music && !textures) continue;
+    const bool select = skins::is_select_screen_file(file.path);
+    if (!costume && !stage && !music && !textures && !select) continue;
     const auto now = g_paths.find(file.path);
     const auto base = base_paths.find(file.path);
     if (now == g_paths.end() || base == base_paths.end() || base_fst[base->second].dir) continue;
@@ -728,8 +729,9 @@ void compute_pack_skin_verdicts(const std::unordered_map<std::string, int32_t>& 
       verdict.served = costume ? host::cosmetics::costume_skeleton_matches(clean, pack, &detail)
                      : stage ? host::cosmetics::stage_safety::matches(clean, pack, &detail)
                      : textures ? host::cosmetics::file_textures_only(clean, pack, &detail)
+                     : select ? skins::select_screen_models_kept(clean, pack, &detail)
                              : skins::music_is_valid(pack, &detail);
-      verdict.reason = host::cosmetics::online_reason_short(detail);
+      verdict.reason = select ? detail : host::cosmetics::online_reason_short(detail);
       // A fighter's file whose changes include its move sounds (Bee 11-27: Falcon's knee with another hit
       // sound): online the disc's own file with only the pack's sounds taken (cosmetic_mods.h
       // fighter_sounds_merged). Sounds reach only the sound player, so the match plays the same for both
@@ -5826,7 +5828,11 @@ static bool replay_recording_abandoned() {
   HANDLE h = CreateFileW(path.wstring().c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
                          FILE_ATTRIBUTE_NORMAL, nullptr);
   if (h != INVALID_HANDLE_VALUE) { CloseHandle(h); return abandoned = true; }
-  if (GetLastError() == ERROR_SHARING_VIOLATION) return false;
+  // A handle that blocks writers is not always a writer: an antivirus scan, a cloud-sync folder, the
+  // Slippi Launcher's replay browser or this launcher's replay stats can hold the file the same way,
+  // and the viewer then froze on the last frame for good (reports 11-29..12-05). A file still being
+  // recorded grows every frame, so one that has not grown for 15 s has ended.
+  if (GetLastError() == ERROR_SHARING_VIOLATION) return abandoned = now - last_growth >= 15.0;
 #endif
   return abandoned = now - last_growth >= 30.0;   // no way to ask who writes it (read-only file, other systems)
 }
