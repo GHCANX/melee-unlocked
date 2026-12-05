@@ -27,17 +27,19 @@ static struct {
     float x, y, qw, qh;   /* where on a 1440 x 1080 capture (the picture 1314 wide from x 63), NF4 measured */
 } yg_img[YG_IMAGES] = {
     /* owner 12-04: "too big, overlaps the mode buttons": NF4's panel at 0.92, clear of the plates (Ranked's reaches x 885) */
-    /* owner 12-04 night: "move down and to the right, a little smaller": 0.87 of that, its top at Ranked's plate,
-     * its bottom at Squad Strike's, 80 clear of Ranked's lit plate */
-    { yg_buf_panel, sizeof yg_buf_panel, 0, 0, 0, 965.0f, 290.0f, 360.0f, 510.0f },
+    /* owner 12-05: "still too big, not centered and aligned with the other mode options": the Join box and the panel
+     * as one block 290 wide, inside the frame (centred between Ranked's plate end, x 925, and the frame's inner edge,
+     * x 1258), centred up and down on the mode buttons (Ranked's top 283 to Squad Strike's bottom 835) */
+    { yg_buf_panel, sizeof yg_buf_panel, 0, 0, 0, 946.0f, 373.0f, 290.0f, 510.0f * 290.0f / 360.0f },
     { yg_buf_top, sizeof yg_buf_top, 0, 0, 0, 108.0f, 32.0f, 409.0f, 36.5f },
     { yg_buf_party, sizeof yg_buf_party, 0, 0, 0, 987.0f, 26.0f, 336.0f, 50.6f },
     /* the carousel: the panel's texels 39..155 (of 700) across its whole width */
-    { yg_buf_car, sizeof yg_buf_car, 0, 0, 0, 965.0f, 290.0f + 39.0f * 510.0f / 700.0f, 360.0f, 116.0f * 510.0f / 700.0f },
+    { yg_buf_car, sizeof yg_buf_car, 0, 0, 0, 946.0f, 373.0f + 39.0f * (510.0f * 290.0f / 360.0f) / 700.0f, 290.0f,
+      116.0f * (510.0f * 290.0f / 360.0f) / 700.0f },
     /* NC3: every player online, over the menu's left side while open (its place in the owner's mockup) */
     { yg_buf_list, sizeof yg_buf_list, 0, 0, 0, 104.0f, 234.0f, 423.0f, 463.0f },
-    /* the Join box: the panel's width, directly over it (the panel starts at y 290) */
-    { yg_buf_join, sizeof yg_buf_join, 0, 0, 0, 965.0f, 244.0f, 360.0f, 360.0f * 60.0f / 492.0f },
+    /* the Join box: the panel's width, directly over it (the panel starts at y 373) */
+    { yg_buf_join, sizeof yg_buf_join, 0, 0, 0, 946.0f, 334.0f, 290.0f, 290.0f * 60.0f / 492.0f },
 };
 /* Capture pixels to the menu's units across: 38.1 a unit, measured on this page's own captures (the Lobbies page's
  * 39.7 drew the panel 4% wide); up and down mu_lobby_page.inc's r1_y is right. */
@@ -162,7 +164,7 @@ static void yg_beta_frame(MainMenuData* data, int idle)
             /* The YouGame style (owner's OJ1F, a 400 x 484 panel): the same place and width, 500 tall; its players
              * line under the page's tab, inside the frame (96, 176 of the mockup's 1280 x 960). */
             yg_layout = poll[22];
-            yg_img[0].qh = yg_layout ? 436.0f : 510.0f;
+            yg_img[0].qh = (yg_layout ? 436.0f : 510.0f) * 290.0f / 360.0f;
             yg_img[1].y = yg_layout ? 198.0f : 32.0f;
             if (poll[23] != 0) yg_typed_sound = poll[23];
         }

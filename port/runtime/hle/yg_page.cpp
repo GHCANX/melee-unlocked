@@ -304,12 +304,13 @@ bool join_typed_pending() { std::lock_guard<std::mutex> lock(g_mx); return !g_jo
 namespace {
 enum HitKind { kHitNone, kHitParty, kHitTop, kHitListRow, kHitList, kHitFace, kHitCarLeft, kHitCarRight, kHitCarFront, kHitTabs, kHitRoom, kHitPanel, kHitJoin };
 struct Hit { HitKind kind = kHitNone; int index = -1; };
-constexpr float kPanelX = 965, kPanelY = 290, kPanelW = 360, kPanelH = 510;   // the shim's yg_img[0]
-constexpr float kPanelHOJ = 436;   // its height in the YouGame style
+// the shim's yg_img[0] (owner 12-05: smaller, centred on the mode buttons, inside the frame)
+constexpr float kPanelX = 946, kPanelY = 373, kPanelW = 290, kPanelH = 510.0f * 290 / 360;
+constexpr float kPanelHOJ = 436.0f * 290 / 360;   // its height in the YouGame style
 constexpr float kTopX = 108, kTopY = 32, kTopW = 409, kTopH = 36.5f;         // yg_img[1]
 constexpr float kListX = 104, kListY = 234, kListW = 423, kListH = 463;      // yg_img[4]
 constexpr float kPartyX = 987, kPartyY = 26, kPartyW = 336, kPartyH = 50.6f;  // yg_img[2]
-constexpr float kJoinX = 965, kJoinY = 244, kJoinW = 360, kJoinH = 360.0f * 60 / 492;   // yg_img[5], over the panel
+constexpr float kJoinX = 946, kJoinY = 334, kJoinW = 290, kJoinH = 290.0f * 60 / 492;   // yg_img[5], over the panel
 
 Hit hit_at(const yg_panel::Model& m, bool panel_shown, bool top_shown, float cx, float cy) {
   Hit h;
