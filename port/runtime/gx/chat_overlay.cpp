@@ -10,6 +10,7 @@
 #include "user_texture.h"
 #include "../host/cosmetic_mods.h"
 #include "../host/host.h"
+#include "../host/lobby_beta.h"
 #include "../host/test_env.h"
 #include "../host/voice.h"
 #include "yougame_link.h"
@@ -386,6 +387,12 @@ void name_plate(float x0, float y0, float x1, float y1, float u) {
                                 IM_COL32(4, 3, 3, 224), IM_COL32(4, 3, 3, 224));
   dl()->AddRect(ImVec2(x0, y0), ImVec2(x1, y1), IM_COL32(200, 204, 214, 72), r, 0, std::max(1.0f, u));
 }
+// The beta's one chat plate (owner's picks N1 / NK4 / PB3): Melee's white-edged black plate.
+void melee_plate(float x0, float y0, float x1, float y1, float u, float a = 1.0f) {
+  const float r = 8 * u;
+  dl()->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y1), alpha(IM_COL32(6, 6, 10, 236), a), r);
+  dl()->AddRect(ImVec2(x0, y0), ImVec2(x1, y1), alpha(IM_COL32(236, 238, 244, 255), a), r, 0, 2.5f * u);
+}
 // The select's navy frame: a silver rim around a deep navy field.
 void navy_plate(float x0, float y0, float x1, float y1, float u, float a = 1.0f) {
   const float r = 6 * u;
@@ -398,8 +405,9 @@ void navy_plate(float x0, float y0, float x1, float y1, float u, float a = 1.0f)
 }
 
 // ---------------------------------------------------------------- the input line
+bool g_input_plain = false;   // the beta's one plate (N1) is round the input already: no plate of its own
 void input_line(float x0, float y0, float x1, float y1, float u, float px, const chat::Typer* t, double time, bool show_name) {
-  name_plate(x0, y0, x1, y1, u);
+  if (!g_input_plain) name_plate(x0, y0, x1, y1, u);
   const float pad = 16 * u, cy = (y0 + y1) * 0.5f, ty = cy - px * 0.5f;
   if (!t) {
     const char* idle = "Y: Chat    U: Team";
@@ -407,6 +415,16 @@ void input_line(float x0, float y0, float x1, float y1, float u, float px, const
     return;
   }
   float x = x0 + pad;
+  if (g_input_plain) {   // N1 / N2: "[All] name: text", the channel first, as the lines read
+    const char* tag = t->team ? "[Team]" : "[All]";
+    practice_menu::text(dl(), x, ty, px, t->team ? IM_COL32(90, 170, 255, 255) : IM_COL32(214, 218, 226, 255), tag, 0.0f, true);
+    x += practice_menu::text_width(px, tag) + px * 0.35f;
+    if (!t->name.empty()) {
+      const std::string n = t->name + ":";
+      practice_menu::text(dl(), x, ty, px, port_colour(t->colour), n.c_str(), 0.0f, true);
+      x += practice_menu::text_width(px, n.c_str()) + px * 0.35f;
+    }
+  } else {
   if (show_name && !t->name.empty()) {
     practice_menu::text(dl(), x, ty, px, port_colour(t->colour), t->name.c_str(), 0.0f, true);
     x += practice_menu::text_width(px, t->name.c_str()) + px * 0.45f;
@@ -414,6 +432,7 @@ void input_line(float x0, float y0, float x1, float y1, float u, float px, const
   const char* who = t->team ? "Team:" : "All:";
   practice_menu::text(dl(), x, ty, px, t->team ? kGold : IM_COL32(214, 218, 226, 255), who, 0.0f, true);
   x += practice_menu::text_width(px, who) + px * 0.45f;
+  }
   // The emoji button at the end (the picker opens on it).
   const float eb = px * 1.1f, ex = x1 - pad - eb;
   if (ImTextureData* e = emoji_texture("\xF0\x9F\x99\x82")) dl()->AddImage(e->GetTexRef(), ImVec2(ex, cy - eb * 0.5f), ImVec2(ex + eb, cy + eb * 0.5f),
@@ -443,9 +462,12 @@ std::vector<Shown> shown_lines(const chat::View& v, bool open, size_t most) {
   for (const auto& l : v.lines) {
     float a = 1.0f;
     if (!open) {
-      const float life = l.dm ? 30.0f : 10.0f;   // owner 12-04: a direct message stays 20 to 30 s
+      // owner 12-04: a direct message stays 20 to 30 s; the beta (N3): the others fainter, gone after 6 s
+      const bool beta = host::lobby_beta();
+      const float life = l.dm ? 30.0f : beta ? 6.0f : 10.0f;
       if (l.age >= life) continue;
       if (l.age > life - 2.0f) a = (life - l.age) / 2.0f;
+      if (beta && !l.dm) a *= 0.72f;
     }
     out.push_back({&l, a});
   }
@@ -551,6 +573,16 @@ float chips(const std::vector<std::string>& words, float x, float y, float x1, f
   for (size_t k = 0; k < words.size() && k < 4; ++k) {
     const float w = practice_menu::text_width(px, words[k].c_str()) + px * 1.6f;
     if (cx + w > x1) break;
+    if (host::lobby_beta()) {   // NK4: gold-edged chips, the first orange (its D-pad direction still picks it)
+      const bool first = k == 0;
+      dl()->AddRectFilled(ImVec2(cx, y), ImVec2(cx + w, y + px * 1.3f), first ? IM_COL32(255, 144, 0, 255) : IM_COL32(12, 12, 16, 255), 4 * u);
+      dl()->AddRect(ImVec2(cx, y), ImVec2(cx + w, y + px * 1.3f), IM_COL32(230, 180, 40, 255), 4 * u, 0, 1.5f * u);
+      const float tw = practice_menu::text_width(px, words[k].c_str());
+      practice_menu::text(dl(), cx + (w - tw) * 0.5f, y + px * 0.12f, px, first ? IM_COL32(24, 14, 4, 255) : IM_COL32(255, 214, 80, 255),
+                          words[k].c_str(), 0.0f, true);
+      cx += w + 6 * u;
+      continue;
+    }
     dl()->AddRectFilled(ImVec2(cx, y), ImVec2(cx + w, y + px * 1.3f), IM_COL32(255, 255, 255, 26), px * 0.65f);
     dl()->AddRect(ImVec2(cx, y), ImVec2(cx + w, y + px * 1.3f), IM_COL32(200, 206, 220, 110), px * 0.65f, 0, std::max(1.0f, u));
     practice_menu::text(dl(), cx + px * 0.35f, y + px * 0.15f, px * 0.8f, kGold, kDir[k], 0.0f, false);
@@ -568,6 +600,16 @@ void keys_grid(const chat::pad::Keyboard& k, float x0, float x1, float y, float 
     for (int c = 0; c < cols && row[c]; ++c) {
       const float cx = x0 + c * (cell + gap), cy = y + r * (cell + gap);
       const bool on = r == k.grid_row_at() && c == k.grid_col_at();
+      if (host::lobby_beta()) {   // NK4: dark keys with gold edges and gold letters; the key under the cursor orange
+        dl()->AddRectFilled(ImVec2(cx, cy), ImVec2(cx + cell, cy + cell), on ? IM_COL32(255, 144, 0, 255) : IM_COL32(12, 12, 16, 255), 4 * u);
+        dl()->AddRect(ImVec2(cx, cy), ImVec2(cx + cell, cy + cell), IM_COL32(230, 180, 40, 255), 4 * u, 0, 1.5f * u);
+        char s[2] = {row[c], 0};
+        if (k.caps() && s[0] >= 'a' && s[0] <= 'z') s[0] = (char)(s[0] - 'a' + 'A');
+        const float tw = practice_menu::text_width(cell * 0.6f, s);
+        practice_menu::text(dl(), cx + (cell - tw) * 0.5f, cy + cell * 0.18f, cell * 0.6f, on ? IM_COL32(24, 14, 4, 255) : IM_COL32(255, 214, 80, 255),
+                            s, 0.0f, true);
+        continue;
+      }
       if (on) {
         dl()->AddRectFilled(ImVec2(cx - 2 * u, cy - 2 * u), ImVec2(cx + cell + 2 * u, cy + cell + 2 * u), kWhite, 5 * u);
         dl()->AddRectFilledMultiColor(ImVec2(cx, cy), ImVec2(cx + cell, cy + cell), IM_COL32(255, 230, 74, 255), IM_COL32(255, 230, 74, 255),
@@ -630,7 +672,7 @@ float pad_keyboard(const chat::View& v, const chat::Typer& t, float x0, float x1
   const float legend_h = px * 1.25f, chips_h = cpx * 1.3f;
   const float h = pad * 2 + chips_h + 6 * u + body_h + 6 * u + legend_h;
   const float y0 = bottom - h;
-  navy_plate(x0, y0, x1, bottom, u, 0.97f);
+  if (host::lobby_beta()) melee_plate(x0, y0, x1, bottom, u, 0.97f); else navy_plate(x0, y0, x1, bottom, u, 0.97f);
   float y = chips(chat::pad::word_bar(t.text), x0 + pad, y0 + pad, x1 - pad, u, cpx) + 6 * u;
   if (grid) keys_grid(k, x0 + pad, x1 - pad, y, u, px);
   else {
@@ -668,9 +710,31 @@ void draw_block(const chat::View& v, const Block& b, float u, float px, double t
   const chat::Typer* t = v.typers.empty() ? nullptr : &v.typers.front();
   const bool open = t != nullptr;
   float bottom = b.bottom + (open || b.always_plate ? 0.0f : b.rest_drop);
+  // The beta (owner's pick N1): while typing, the lines and the input line share one white-edged plate, a rule
+  // between them; drawn under them (channel 0) once the lines' top is known.
+  const bool one_plate = open && host::lobby_beta() && !(t && (t->picker || t->mute_list));
+  if (one_plate) { dl()->ChannelsSplit(2); dl()->ChannelsSetCurrent(1); }
+  g_input_plain = one_plate;
   if (open || b.always_plate) {
     input_line(b.x0 + b.input_dx, b.bottom - b.plate_h, b.x1 + b.input_dx, b.bottom, u, px, t, time, t && t->pad);
     bottom = b.bottom - b.plate_h - 8 * u;
+  }
+  g_input_plain = false;
+  if (one_plate) {
+    // The lines sit in the plate over the input; a controller's keyboard (NK4) docks on the plate's top edge, so with
+    // it out the plate keeps three lines and the keyboard has the room above.
+    const auto lines = shown_lines(v, true, t->pad ? std::min<size_t>(b.most, 3) : b.most);
+    float lx0 = b.x1, lx1 = b.x0;
+    const float top = lines.empty() ? bottom : feed_up(lines, b.x0 + 10 * u, b.x1 - 10 * u, bottom, b.top, px, b.right, b.two_row, &lx0, &lx1);
+    const float plate_top = top - 8 * u;
+    dl()->ChannelsSetCurrent(0);
+    melee_plate(b.x0 + b.input_dx - 6 * u, plate_top, b.x1 + b.input_dx + 6 * u, b.bottom + 4 * u, u);
+    if (!lines.empty())
+      dl()->AddLine(ImVec2(b.x0 + 6 * u, b.bottom - b.plate_h - 4 * u), ImVec2(b.x1 - 6 * u, b.bottom - b.plate_h - 4 * u),
+                    IM_COL32(200, 204, 214, 150), 1.5f * u);
+    dl()->ChannelsMerge();
+    if (t->pad) pad_keyboard(v, *t, b.x0 + b.input_dx - 6 * u, b.x1 + b.input_dx + 6 * u, plate_top - 8 * u, u, px);
+    return;
   }
   // Other controllers typing at the same time: their own input lines above.
   for (size_t i = 1; i < v.typers.size(); ++i) {
@@ -765,7 +829,34 @@ void bubbles(const chat::View& v, const Frame& f, float u, float px) {
     pieces_of(l.text, kWhite, px, ps);
     bool icons_only = true;
     for (const auto& p : ps) if (p.kind != Kind::Emoji && p.kind != Kind::Icon && p.kind != Kind::Space) icons_only = false;
-    if (!icons_only && (v.settings.bubbles < 2 || wire::char_count(l.text) > 24)) continue;
+    const bool pb3 = host::lobby_beta();
+    if (!icons_only && (v.settings.bubbles < 2 || wire::char_count(l.text) > (pb3 ? 60 : 24))) continue;
+    if (pb3) {   // the owner's pick PB3: Melee's white-edged plate, a white point, up to two rows
+      done |= 1 << l.port;
+      const float bpx = icons_only ? px * 1.35f : px, a = l.age > 2.5f ? (3.0f - l.age) / 0.5f : 1.0f;
+      std::string one = l.text, two;
+      std::vector<Piece> p1, p2;
+      pieces_of(one, kWhite, bpx, p1);
+      const float most = 330 * u;
+      if (row_width(p1) > most) {   // split at the space nearest the middle
+        size_t cut = std::string::npos;
+        for (size_t i = 0; i < one.size(); ++i)
+          if (one[i] == ' ' && (cut == std::string::npos || (i > one.size() / 2 ? i - one.size() / 2 : one.size() / 2 - i) <
+                                (cut > one.size() / 2 ? cut - one.size() / 2 : one.size() / 2 - cut))) cut = i;
+        if (cut != std::string::npos) { two = one.substr(cut + 1); one = one.substr(0, cut); p1.clear(); pieces_of(one, kWhite, bpx, p1); pieces_of(two, kWhite, bpx, p2); }
+      }
+      const float w = std::max(row_width(p1), row_width(p2)), pad = 12 * u, row_h = bpx * 1.3f;
+      const float h = row_h * (p2.empty() ? 1 : 2) + 10 * u;
+      float cx = f.game_x0 + tag.x / 640.0f * gw, bottom = f.game_y0 + tag.y / 480.0f * gh - 26 * u;
+      cx = std::clamp(cx, f.game_x0 + w * 0.5f + pad + 8 * u, f.game_x1 - w * 0.5f - pad - 8 * u);
+      bottom = std::clamp(bottom, f.game_y0 + h + 12 * u, f.game_y0 + 760 * u);
+      const float x0 = cx - w * 0.5f - pad, x1 = cx + w * 0.5f + pad, y0 = bottom - h;
+      melee_plate(x0, y0, x1, bottom, u, a);
+      dl()->AddTriangleFilled(ImVec2(cx - 8 * u, bottom), ImVec2(cx + 8 * u, bottom), ImVec2(cx, bottom + 10 * u), alpha(IM_COL32(236, 238, 244, 255), a));
+      draw_row(p1, cx - row_width(p1) * 0.5f, y0 + 5 * u, bpx, a);
+      if (!p2.empty()) draw_row(p2, cx - row_width(p2) * 0.5f, y0 + 5 * u + row_h, bpx, a);
+      continue;
+    }
     done |= 1 << l.port;
     const float bpx = icons_only ? px * 1.35f : px;
     if (icons_only) { ps.clear(); pieces_of(l.text, kWhite, bpx, ps); }
@@ -878,33 +969,37 @@ void door_menu(const Frame& f) {
   const float k = gh / 960.0f;   // the mockup's pixels
   auto X = [&](float x) { return f.game_x0 + (x - 64.0f * 1280.0f / 1440.0f) * k; };   // its picture 1168 wide from x 56
   auto Y = [&](float y) { return f.game_y0 + y * k; };
-  const float left = f.six_doors ? 135.0f + 171.5f * door : 117.0f + 289.0f * door, w = f.six_doors ? 158.0f : 260.0f;
+  // Doors measured on the game's own captures: six from x 135, 158 wide, 171.5 apart; four from x 135, 240 wide, 257.5 apart.
+  const float left = f.six_doors ? 135.0f + 171.5f * door : 135.0f + 257.5f * door, w = f.six_doors ? 158.0f : 240.0f;
   if (f.menu_own) {   // PC1 / CM9v1: this player's own controller panel, inside the door above the name plate
-    // CM9v1 (1280 x 960 of the mockup): rows 40 tall, 50 apart from y 570 (inside the door under HMN, above the name
-    // plate at 785), a dot, the
-    // name on the left, the value in a chip on the right; the row the hand is on has an orange edge and chip.
+    // CM9v1, matched to the owner's mockup (its door zoomed): a dark backdrop across the door from under HMN to above
+    // the name plate; rounded purple-navy rows with a lighter edge, a small dot, the name in white on the left, the
+    // value in a lighter rounded chip on the right; the row the hand is on keeps its fill and gets an orange edge, dot
+    // and chip (dark letters). Three rows (Shield has no setting behind it yet).
     const char* const labels[3] = {"Tap jump", "Rumble", "Stick"};
     const char* const values[3] = {f.own_tap_off ? "Off" : "On", f.own_rumble ? "On" : "Off", f.own_tilt ? "Tilt" : "Smash"};
+    const ImU32 orange = IM_COL32(255, 140, 0, 255);
+    dl()->AddRectFilled(ImVec2(X(left + 3), Y(558)), ImVec2(X(left + w - 3), Y(778)), IM_COL32(18, 16, 30, 238), 3 * k);
     for (int r = 0; r < 3; ++r) {
-      const float x0 = X(left + 6), x1 = X(left + w - 6), y0 = Y(570 + r * 50), y1 = Y(570 + r * 50 + 40);
+      const float x0 = X(left + 8), x1 = X(left + w - 8), y0 = Y(570 + r * 68), y1 = Y(570 + r * 68 + 56);
       const bool on = r == row, dim = f.own_locked && r != 1;
-      const ImU32 orange = IM_COL32(255, 144, 0, 255);
-      dl()->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y1), IM_COL32(10, 10, 14, 235), 6 * k);
-      dl()->AddRect(ImVec2(x0, y0), ImVec2(x1, y1), on ? orange : IM_COL32(110, 110, 122, 255), 6 * k, 0, (on ? 2.5f : 1.5f) * k);
-      // As big as the door allows (CM9v1: bigger text, never overlapping): 17 px, smaller only when the name and its
+      const float rad = 12 * k;
+      dl()->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y1), IM_COL32(40, 36, 60, 255), rad);
+      dl()->AddRect(ImVec2(x0, y0), ImVec2(x1, y1), on ? orange : IM_COL32(84, 80, 110, 255), rad, 0, (on ? 2.5f : 1.5f) * k);
+      // As big as the door allows (CM9v1: bigger text, never overlapping): 18 px, smaller only when the name and its
       // chip would meet (six narrow doors).
-      float px = 17 * k;
+      float px = 18 * k;
       {
-        const float need = 14 * k + practice_menu::text_width(px, labels[r]) + 6 * k + practice_menu::text_width(px, values[r]) + 17 * k;
+        const float need = 16 * k + practice_menu::text_width(px, labels[r]) + 8 * k + practice_menu::text_width(px, values[r]) + 22 * k;
         if (need > x1 - x0) px *= (x1 - x0) / need;
       }
       const float cy = (y0 + y1) / 2;
-      dl()->AddCircleFilled(ImVec2(x0 + 8 * k, cy), 2.2f * k, on ? orange : IM_COL32(170, 170, 180, 255));
-      practice_menu::text(dl(), x0 + 14 * k, cy - px / 2, px, dim ? IM_COL32(140, 140, 150, 255) : IM_COL32(255, 255, 255, 255),
+      dl()->AddCircleFilled(ImVec2(x0 + 8 * k, cy), 2.6f * k, on ? orange : IM_COL32(150, 150, 168, 255));
+      practice_menu::text(dl(), x0 + 15 * k, cy - px / 2, px, dim ? IM_COL32(140, 140, 150, 255) : IM_COL32(255, 255, 255, 255),
                           labels[r], 0.0f, true);
-      const float vw = practice_menu::text_width(px, values[r]), cw = vw + 12 * k, cx1 = x1 - 5 * k, cx0 = cx1 - cw;
-      dl()->AddRectFilled(ImVec2(cx0, y0 + 5 * k), ImVec2(cx1, y1 - 5 * k), on ? orange : IM_COL32(48, 48, 58, 255), 5 * k);
-      practice_menu::text(dl(), cx0 + 6 * k, cy - px / 2, px, on ? IM_COL32(20, 12, 6, 255) : dim ? IM_COL32(140, 140, 150, 255)
+      const float vw = practice_menu::text_width(px, values[r]), cw = vw + 16 * k, cx1 = x1 - 6 * k, cx0 = cx1 - cw;
+      dl()->AddRectFilled(ImVec2(cx0, y0 + 7 * k), ImVec2(cx1, y1 - 7 * k), on ? orange : IM_COL32(62, 58, 86, 255), 9 * k);
+      practice_menu::text(dl(), cx0 + 8 * k, cy - px / 2, px, on ? IM_COL32(24, 14, 4, 255) : dim ? IM_COL32(140, 140, 150, 255)
                           : IM_COL32(255, 255, 255, 255), values[r], 0.0f, true);
     }
     return;

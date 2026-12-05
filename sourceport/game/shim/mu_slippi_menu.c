@@ -2208,11 +2208,16 @@ int mu_lobby_pads_extra(PADStatus* out)
     return 1;
 }
 
-/* The room seats six (Triples): the select is the six-door one. */
+/* The room seats six (Triples) and someone is in seat 5 or 6: the select is the six-door one. Owner 12-05: a room
+ * opens with four doors (not cramped); the fifth and sixth come only when people take them. */
+int mu_lobby_six_wanted(const MuLobbyView* v)
+{
+    return v->seat_count == MU_LOBBY_SEATS &&
+           (v->seats[4].kind != MU_LOBBY_KIND_OPEN || v->seats[5].kind != MU_LOBBY_KIND_OPEN);
+}
 int mu_lobby_six(void)
 {
-    return mu_lobby_css() && lobby.view_ok && !(lobby.view.mode & MU_LOBBY_M_DOUBLES) &&
-           lobby.view.seat_count == MU_LOBBY_SEATS;
+    return mu_lobby_css() && lobby.view_ok && !(lobby.view.mode & MU_LOBBY_M_DOUBLES) && mu_lobby_six_wanted(&lobby.view);
 }
 
 /* The physical controller that claimed door 2 stays fixed through this home's matches. */

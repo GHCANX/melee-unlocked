@@ -851,6 +851,16 @@ void test_tick() {
       if (!found) for (const auto& p : g_session.players)
         if (p.name == s.text) { set_mute(p.key.empty() ? "name:" + p.name : p.key, p.name, true); found = true; break; }
       if (!found) host::log("chat: test mute: nobody called %s", s.text.c_str());
+    } else if (s.what == "open") {
+      // The input line left open with this text typed (no Enter): the plate while typing, for captures.
+      g_mu.unlock();
+      key_down('Y', false, false, false, false);
+      char_in('y');
+      for (size_t i = 0; i < s.text.size();) {
+        const int32_t cp = wire::next_code_point(s.text, i);
+        if (cp > 0) char_in((uint32_t)cp);
+      }
+      g_mu.lock();
     } else if (s.what == "keys") {
       // The keyboard path itself: the opening key, each character, Enter.
       g_mu.unlock();

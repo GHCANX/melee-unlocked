@@ -3146,6 +3146,48 @@ void controls_pump() {
 // Chat (chat.h), every frame in any scene: the session it may talk to (who is in the match connection,
 // their names from this side's own connection, the teams), the lines that came in, and the ones to send.
 // A connection whose peers never said they take chat gives chat nobody to talk to.
+// The room's select before its first match: the session still belongs to the search thread (yougame_link hands it to
+// the room only at Start), so its chat and the party link reach it through the select's Control: lines go out as
+// posted intents, lines in are taken by one posted each frame, the seats come from its view.
+namespace select_room {
+std::mutex g_mx;
+struct In { int seat; std::string name; std::vector<uint8_t> bytes; };
+std::vector<In> g_in;
+bool seat(int* mine, std::string* name) {
+  const auto& lobby = g_friends_lobby;
+  if (!lobby.armed || lobby.closed || !lobby.control) return false;
+  const auto v = lobby.control->view();
+  if (v.my_seat < 0) return false;
+  if (mine) *mine = v.my_seat;
+  if (name) { name->clear(); for (const auto& st : v.state.seats) if (st.seat == v.my_seat) *name = st.name; }
+  return true;
+}
+bool seat_name(int seat, std::string* name) {
+  const auto& lobby = g_friends_lobby;
+  if (!lobby.armed || !lobby.control) return false;
+  for (const auto& st : lobby.control->view().state.seats) if (st.seat == seat && !st.name.empty()) { *name = st.name; return true; }
+  return false;
+}
+void send(const std::vector<uint8_t>& bytes) {
+  if (g_friends_lobby.control) g_friends_lobby.control->post([bytes](yougame::lobby::Session& ss) { ss.send_chat(bytes); });
+}
+void pump() {   // each frame while on it: what came, with the sender's seat
+  if (!g_friends_lobby.control) return;
+  g_friends_lobby.control->post([](yougame::lobby::Session& ss) {
+    auto lines = ss.take_chat_lines();
+    if (lines.empty()) return;
+    const auto& seats = ss.state().seats;
+    std::lock_guard<std::mutex> lk(g_mx);
+    for (auto& l : lines) {
+      int at = -1;
+      for (const auto& st : seats) if (st.id == l.id) { at = st.seat; break; }
+      if (g_in.size() < 64) g_in.push_back({at, std::move(l.name), std::move(l.bytes)});
+    }
+  });
+}
+std::vector<In> take() { std::lock_guard<std::mutex> lk(g_mx); std::vector<In> out; out.swap(g_in); return out; }
+}  // namespace select_room
+
 void chat_pump() {
   static const NetplayClient* seen = nullptr;
   static uint32_t serial = 0;
@@ -3227,7 +3269,29 @@ void chat_pump() {
   bool lobby_chat = false;
   {
     std::string my_name;
-    lobby_chat = !up && !slippi::arena::in_room() && yougame::lobby_chat_room(&my_name);
+    const bool arena_room = slippi::arena::in_room(), room_seat = yougame::lobby_chat_room(&my_name);
+    // Before the room's first match its session is the select's (select_room): the same chat, through it.
+    const bool on_select = !up && !arena_room && !room_seat && select_room::seat(nullptr, &my_name);
+    lobby_chat = !up && !arena_room && (room_seat || on_select);
+    if (on_select) {
+      select_room::pump();
+      for (const auto& l : select_room::take()) {
+        if (l.bytes.size() > 4 && l.bytes[0] == 'M' && l.bytes[1] == 'U' && l.bytes[2] == 'M' && l.bytes[3] == 1) {
+          if (l.seat >= 0 && l.bytes.size() <= 4 + 192 && mu_plugin::media_loaded())
+            mu_plugin::room_message(3, (uint8_t)l.seat, l.bytes.data() + 4, l.bytes.size() - 4);
+          continue;
+        }
+        chat::receive_room(l.name, "yg:seat" + std::to_string(l.seat), l.bytes.data(), l.bytes.size());
+      }
+    }
+    {   // why the room's chat is (not) on, once per change (tests read it)
+      static int said = -1;
+      const int now = (up ? 1 : 0) | (arena_room ? 2 : 0) | (room_seat ? 4 : 0);
+      if (now != said && g_friends_lobby.armed) {
+        said = now;
+        host::log("chat: room chat %s (link %d, arena room %d, room seat %d)", lobby_chat ? "on" : "off", up ? 1 : 0, arena_room ? 1 : 0, room_seat ? 1 : 0);
+      }
+    }
     chat::set_lobby_room(lobby_chat, my_name);
     for (const auto& l : yougame::lobby_chat_take()) {
       // SHFFL Together over the party (kind 3): 'M','U','M',1 then the plugin's bytes; never a chat line.
@@ -3241,7 +3305,11 @@ void chat_pump() {
   }
   chat::test_tick();
   for (auto& [via, bytes] : chat::take_outgoing()) {
-    if (via == chat::Via::Room) { if (lobby_chat) yougame::lobby_chat_send(bytes); else slippi::arena::send_chat(bytes); }
+    if (via == chat::Via::Room) {
+      if (lobby_chat && !yougame::lobby_chat_room(nullptr)) select_room::send(bytes);   // the select's session
+      else if (lobby_chat) yougame::lobby_chat_send(bytes);
+      else slippi::arena::send_chat(bytes);
+    }
     else if (up) g_netplay->SendChat(bytes);
   }
 }
@@ -4307,7 +4375,10 @@ static bool lobby_command(const uint8_t* p, uint32_t n, std::vector<uint8_t>& q)
     flags.note_seq = lobby.note_seq;
     MuLobbyView v = lb::screen_view(cv, flags);
     if (host::lobby_beta()) v.flags |= MU_LOBBY_F_BETA;   // the beta's room-screen pieces; off: 1.0.59's select
-    g_six_door_lobby.store(v.seat_count == MU_LOBBY_SEATS && !(v.mode & MU_LOBBY_M_DOUBLES), std::memory_order_relaxed);
+    // Six doors only once seat 5 or 6 is taken (owner 12-05: the room opens with four), as the select builds them.
+    g_six_door_lobby.store(v.seat_count == MU_LOBBY_SEATS && !(v.mode & MU_LOBBY_M_DOUBLES) &&
+                               (v.seats[4].kind != MU_LOBBY_KIND_OPEN || v.seats[5].kind != MU_LOBBY_KIND_OPEN),
+                           std::memory_order_relaxed);
     q.resize(MU_LOBBY_VIEW_SIZE);
     return mu_lobby_view_encode(&v, q.data(), q.size()) == MU_LOBBY_VIEW_SIZE;
   }
@@ -5416,7 +5487,9 @@ const bool g_media_link_registered = (mu_plugin::set_link(1, &media_link_up, &me
 // 12-04: the party stays in sync through disconnects and requeues). Rides the room's chat messages, tagged.
 int party_link_up(uint8_t* self) {
   int seat = -1;
-  if (arena::in_room() || !yougame::lobby_my_seat(&seat) || seat < 0) return 0;
+  if (arena::in_room()) return 0;
+  if ((!yougame::lobby_my_seat(&seat) || seat < 0) && !select_room::seat(&seat, nullptr)) return 0;
+  if (seat < 0) return 0;
   if (self) *self = (uint8_t)seat;
   return 1;
 }
@@ -5424,11 +5497,11 @@ void party_link_send(const uint8_t* data, size_t size) {
   if (!data || !size || size > 192) return;
   std::vector<uint8_t> m = {'M', 'U', 'M', 1};
   m.insert(m.end(), data, data + size);
-  yougame::lobby_chat_send(m);
+  if (yougame::lobby_chat_room(nullptr)) yougame::lobby_chat_send(m); else select_room::send(m);
 }
 int party_link_name(uint8_t seat, char* out, size_t cap) {
   std::string name;
-  if (!yougame::lobby_seat_name(seat, &name)) return 0;
+  if (!yougame::lobby_seat_name(seat, &name) && !select_room::seat_name(seat, &name)) return 0;
   std::snprintf(out, cap, "%s", name.c_str());
   return 1;
 }

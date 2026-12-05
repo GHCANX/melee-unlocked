@@ -2313,7 +2313,15 @@ static void mu_f4_texts(int mine)
          * 20 px letters. 1.0.59's line drew 31 px right of the middle, 8 px high and 1.29 times smaller (106.5 of these
          * units are 171.5 px there). Placed again whenever the beta or the door count changes. */
         static int placed = -1;
-        const int six = mu_f4_doors_built() == 6, want = six ? (v && (v->flags & MU_LOBBY_F_BETA) ? 2 : 1) : 0;
+        const int beta = v && (v->flags & MU_LOBBY_F_BETA);
+        const int six = mu_f4_doors_built() == 6, want = six ? (beta ? 2 : 1) : (beta ? 3 : 0);
+        if (mu_f4.text != NULL && want != placed && want == 3) {
+            /* The beta's four doors (owner 12-05: "Invite" sat right of the middle, about 10 px): each line on its
+             * door's middle (doors 257.5 px apart from x 135, 160 of these units), the same letters' offset taken off. */
+            for (i = 0; i < 4; ++i)
+                if (!mu_skin_pos_set[i]) HSD_SisLib_803A746C(mu_f4.text, mu_f4.line[2 + i], -246.0f + 160.0f * i, 196.0f);
+            placed = want;
+        }
         if (mu_f4.text != NULL && want != placed) {
             for (i = 0; six && i < 6; ++i) {
                 const float size = want == 2 ? 0.34f : 0.4f * 0.66f;
@@ -2616,9 +2624,13 @@ static int mu_f4_reshape(void)
     if (!mu_f4.view_ok || !(mu_f4.view.flags & MU_LOBBY_F_KNOWN) || mu_f4_doubles() || mu_f4.leaving ||
         (mu_f4.view.flags & MU_LOBBY_F_STARTED) || mu_friends_css_frames < 2)
         return 0;
-    if (mu_f4.view.seat_count == mu_f4_doors_built()) return 0;
-    OSReport("friends lobby: the room has %u seats: the select opens again with %u doors\n",
-             (unsigned) mu_f4.view.seat_count, (unsigned) mu_f4.view.seat_count);
+    {
+        extern int mu_lobby_six_wanted(const MuLobbyView* v);
+        const int wanted = mu_lobby_six_wanted(&mu_f4.view) ? 6 : 4;   /* owner 12-05: 5 and 6 only once taken */
+        if (wanted == mu_f4_doors_built()) return 0;
+        OSReport("friends lobby: the room has %u seats: the select opens again with %d doors\n",
+                 (unsigned) mu_f4.view.seat_count, wanted);
+    }
     mu_f4.leaving = 1;
     mu_lobby_css_exit(MU_LOBBY_EXIT_NONE);
     mnCharSel_804D6CF6 = 1;

@@ -836,11 +836,11 @@ class Session {
     const auto source = std::find_if(room_participants_.begin(), room_participants_.end(), [&](const RoomParticipant& p) {
       return p.connection == from && p.id == id->get_ref<const std::string&>();
     });
-    if (source == room_participants_.end()) return true;
+    if (source == room_participants_.end()) { bad_ = "chat line from no known participant"; return true; }
     const std::string& who = source->id;
     std::string name;
     for (const auto& s : state_.seats) if (s.kind == Kind::Human && s.id == who) { name = s.name; break; }
-    if (name.empty()) return true;   // only the room's own people
+    if (name.empty()) { bad_ = "chat line from nobody seated"; return true; }   // only the room's own people
     ChatLine line{who, name, {}};
     for (const auto& c : *b) { if (!integer(c, 0, 255)) return true; line.bytes.push_back((uint8_t)c.get<int64_t>()); }
     std::lock_guard<std::mutex> lk(chat_mutex_);
