@@ -2883,12 +2883,14 @@ void prepare_online_status(std::vector<uint8_t>& q) {
   q.push_back(app_state);
   // A YouGame copy shows the YouGame name, as the match does (local_name above): it showed the Slippi
   // account's name on the character select (player report, 0.9.992).
-  const std::string yg_name = yougame::session() && yougame::launcher() ? yougame::identity().name : std::string();
+  // No Slippi account, signed in to YouGame through the launcher: the select shows YouGame's name and code (it was blank).
+  const bool yg_shown = yougame::launcher() && (yougame::session() || !g_user->IsLoggedIn());
+  const std::string yg_name = yg_shown ? yougame::identity().name : std::string();
   std::string name = convert_string_for_game(yg_name.empty() ? me.display_name : yg_name, 15);
   q.insert(q.end(), name.begin(), name.end());
   // And the YouGame code under it: a YouGame Friends search finds people by that code, and the select showed the
   // Slippi account's code there, so players shared the wrong one (reports 11-29: "codes mismatched").
-  const auto yg = yougame::session() ? yougame::identity() : yougame::Identity{};
+  const auto yg = yougame::session() || yg_shown ? yougame::identity() : yougame::Identity{};
   const std::string shown = yg.ok && !yg.code.empty() ? yg.code : me.connect_code;
   std::string code = convert_connect_code_for_game(shown);
   q.insert(q.end(), code.begin(), code.end());
