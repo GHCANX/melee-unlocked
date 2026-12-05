@@ -383,7 +383,12 @@ void lobby_refuse_setup();
 // everyone in it; take the lines that came (the sender's name and room id from the room's seats).
 bool lobby_chat_room(std::string* my_name);
 void lobby_chat_send(const std::vector<uint8_t>& bytes);
-struct LobbyChatLine { std::string id, name; std::vector<uint8_t> bytes; };
+struct LobbyChatLine { std::string id, name; std::vector<uint8_t> bytes; int seat = -1; };   // seat: the sender's, from the room
+// The party (a Friends lobby or Doubles home): this player's seat in it, and the name on a seat. SHFFL Together's
+// party link (owner 12-04: in sync with the party the same way as over a match connection, through rematches and
+// requeues while the room holds).
+bool lobby_my_seat(int* seat);
+bool lobby_seat_name(int seat, std::string* name);
 std::vector<LobbyChatLine> lobby_chat_take();
 // The Friends lobby's key: friends-lobby-1 ahead of this build's own compatibility key (64 at most).
 std::string friends_lobby_compatibility();

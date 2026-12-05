@@ -7447,8 +7447,26 @@ std::vector<LobbyChatLine> lobby_chat_take() {
   std::lock_guard<std::mutex> lock(g_mutex);
   std::vector<LobbyChatLine> out;
   if (!g_room || !g_room->lobby_session) return out;
-  for (auto& l : g_room->lobby_session->take_chat_lines()) out.push_back({std::move(l.id), std::move(l.name), std::move(l.bytes)});
+  const auto& seats = g_room->lobby_session->state().seats;
+  for (auto& l : g_room->lobby_session->take_chat_lines()) {
+    int seat = -1;
+    for (const auto& s : seats) if (s.id == l.id) { seat = s.seat; break; }
+    out.push_back({std::move(l.id), std::move(l.name), std::move(l.bytes), seat});
+  }
   return out;
+}
+bool lobby_my_seat(int* seat) {
+  std::lock_guard<std::mutex> lock(g_mutex);
+  if (!g_room || !g_room->lobby_session || g_room->lobby_session->my_seat() < 0) return false;
+  if (seat) *seat = g_room->lobby_session->my_seat();
+  return true;
+}
+bool lobby_seat_name(int seat, std::string* name) {
+  std::lock_guard<std::mutex> lock(g_mutex);
+  if (!g_room || !g_room->lobby_session) return false;
+  for (const auto& s : g_room->lobby_session->state().seats)
+    if (s.seat == seat && !s.name.empty()) { if (name) *name = s.name; return true; }
+  return false;
 }
 
 void lobby_refuse_setup() {

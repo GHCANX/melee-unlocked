@@ -45,7 +45,8 @@ typedef struct MuPluginHost {
   int (*music_volume)(void);                               // Settings > Audio > Music (the jukebox), 0..100
   void (*set_music_volume)(int percent);
   void (*set_music_duck)(float gain);                      // the game's music is scaled by this (1 = as set)
-  // ---- the room (Together): kind 1 Direct / Friends, 2 an arena room ----
+  // ---- the room (Together): kind 1 Direct / Friends, 2 an arena room, 3 the party (Friends lobby / Doubles home;
+  // games from 1.0.61, older games answer 0 for it) ----
   int (*link_up)(int kind, uint8_t* self);                 // 1 while that connection carries plugin messages; self: my id there
   void (*link_send)(int kind, const uint8_t* data, size_t size);   // to everyone there (at most 190 bytes)
   int (*link_name)(int kind, uint8_t id, char* out, size_t cap);   // a peer's name, 0 when unknown

@@ -55,7 +55,7 @@ uint32_t pad_action(int action) { return action >= 0 && action < MU_PAD_ACTIONS 
 namespace {
 
 struct Link { LinkUp up = nullptr; LinkSend send = nullptr; LinkName name = nullptr; };
-Link g_links[3];
+Link g_links[4];   // 1 Direct / Friends, 2 an arena room, 3 the party (Friends lobby / Doubles home)
 Widgets g_widgets;
 MuPluginHost g_host{};
 MuPlugin g_plugin{};
@@ -101,18 +101,18 @@ void h_duck(float g) {
 #endif
 }
 int h_link_up(int kind, uint8_t* self) {
-  if (kind < 1 || kind > 2 || !g_links[kind].up) return 0;
+  if (kind < 1 || kind > 3 || !g_links[kind].up) return 0;
   uint8_t s = 0xFE;
   const int up = g_links[kind].up(&s);
   if (self) *self = s;
   return up;
 }
 void h_link_send(int kind, const uint8_t* data, size_t size) {
-  if (kind >= 1 && kind <= 2 && g_links[kind].send && data && size && size <= 190) g_links[kind].send(data, size);
+  if (kind >= 1 && kind <= 3 && g_links[kind].send && data && size && size <= 190) g_links[kind].send(data, size);
 }
 int h_link_name(int kind, uint8_t id, char* out, size_t cap) {
   if (out && cap) out[0] = 0;
-  if (kind < 1 || kind > 2 || !g_links[kind].name || !out || !cap) return 0;
+  if (kind < 1 || kind > 3 || !g_links[kind].name || !out || !cap) return 0;
   return g_links[kind].name(id, out, cap);
 }
 int h_button(const char* label) { return g_widgets.button ? g_widgets.button(label) : (int)ImGui::Button(label); }
@@ -197,7 +197,7 @@ const MuPlugin* media() {
 }
 
 void set_link(int kind, LinkUp up, LinkSend send, LinkName name) {
-  if (kind >= 1 && kind <= 2) g_links[kind] = Link{up, send, name};
+  if (kind >= 1 && kind <= 3) g_links[kind] = Link{up, send, name};
 }
 void set_widgets(const Widgets& w) { g_widgets = w; }
 

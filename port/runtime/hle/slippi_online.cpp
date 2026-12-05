@@ -3229,8 +3229,15 @@ void chat_pump() {
     std::string my_name;
     lobby_chat = !up && !slippi::arena::in_room() && yougame::lobby_chat_room(&my_name);
     chat::set_lobby_room(lobby_chat, my_name);
-    for (const auto& l : yougame::lobby_chat_take())
+    for (const auto& l : yougame::lobby_chat_take()) {
+      // SHFFL Together over the party (kind 3): 'M','U','M',1 then the plugin's bytes; never a chat line.
+      if (l.bytes.size() > 4 && l.bytes[0] == 'M' && l.bytes[1] == 'U' && l.bytes[2] == 'M' && l.bytes[3] == 1) {
+        if (l.seat >= 0 && l.bytes.size() <= 4 + 192 && mu_plugin::media_loaded())
+          mu_plugin::room_message(3, (uint8_t)l.seat, l.bytes.data() + 4, l.bytes.size() - 4);
+        continue;
+      }
       if (lobby_chat) chat::receive_room(l.name, "yg:" + l.id, l.bytes.data(), l.bytes.size());
+    }
   }
   chat::test_tick();
   for (auto& [via, bytes] : chat::take_outgoing()) {
@@ -5373,6 +5380,27 @@ int media_link_name(uint8_t port, char* out, size_t cap) {
   return 1;
 }
 const bool g_media_link_registered = (mu_plugin::set_link(1, &media_link_up, &media_link_send, &media_link_name), true);
+// Together over the party (kind 3): the Friends lobby or Doubles home room, which outlives each match in it (owner
+// 12-04: the party stays in sync through disconnects and requeues). Rides the room's chat messages, tagged.
+int party_link_up(uint8_t* self) {
+  int seat = -1;
+  if (arena::in_room() || !yougame::lobby_my_seat(&seat) || seat < 0) return 0;
+  if (self) *self = (uint8_t)seat;
+  return 1;
+}
+void party_link_send(const uint8_t* data, size_t size) {
+  if (!data || !size || size > 192) return;
+  std::vector<uint8_t> m = {'M', 'U', 'M', 1};
+  m.insert(m.end(), data, data + size);
+  yougame::lobby_chat_send(m);
+}
+int party_link_name(uint8_t seat, char* out, size_t cap) {
+  std::string name;
+  if (!yougame::lobby_seat_name(seat, &name)) return 0;
+  std::snprintf(out, cap, "%s", name.c_str());
+  return 1;
+}
+const bool g_party_link_registered = (mu_plugin::set_link(3, &party_link_up, &party_link_send, &party_link_name), true);
 }  // namespace
 
 }  // namespace slippi::online
