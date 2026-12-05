@@ -416,7 +416,8 @@ void mu_slippi_ingame_hud_init(void)
         t->pos_z = 0.0f;
         t->box_size_x = 150.0f;
         t->box_size_y = 150.0f;
-        HSD_SisLib_803A6B98(t, 0.0f, 0.0f, "%s", i < 4 ? ms->names[i] : "");
+        /* P5 and P6 (Triples, chiakii 12-04: "P5 and P6 names are not visible"): the room's seat names */
+        HSD_SisLib_803A6B98(t, 0.0f, 0.0f, "%s", i < 4 ? ms->names[i] : mu_lobby_seat_name(i));
         HSD_SisLib_803A7548(t, 0, 0.54f, 0.54f);
 
         if (tag_joint == NULL) {

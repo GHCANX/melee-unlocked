@@ -15,7 +15,7 @@ namespace host::mouse_menu {
 bool on();                                   // the Beta switch is on (MELEE_LOBBY_BETA=1)
 // The window's messages, client pixels. Window thread.
 void on_move(int x, int y);
-void on_button(int which);                   // 0 left (A), 1 right (B)
+void on_button(int which);                   // 0 left (A), 1 right (B), 2 the Back side button (B held 45 polls)
 void on_wheel(int notches);                  // + away from the player (Up)
 void on_client_size(int w, int h);
 // The game's picture inside the window (client pixels), from the overlay each frame; without it the picture is taken
@@ -28,9 +28,13 @@ bool pointer(float* cx, float* cy);
 bool moved();
 bool hand_shown();                           // the window shows the hand now (outside a match, after the mouse moved)
 // What the mouse did since the last take: the YouGame page's share while it shows.
-struct Events { int left = 0, right = 0, wheel = 0; };
+struct Events { int left = 0, right = 0, wheel = 0, back = 0; };
 Events take();
 void page_polled();                          // the YouGame page drew this frame: it takes the events itself
+// The character select asked where the pointer is this frame (owner 12-04: one hand, not two): the game's own hand
+// follows the mouse there, so the window hides its hand. The port the mouse's clicks press.
+void css_polled();
+int press_port();
 // Once a game poll, after the controllers were read: hides the hand on controller input, and presses what the mouse
 // asked on the first controller (outside a match and the YouGame page).
 void apply(PadState out[4]);

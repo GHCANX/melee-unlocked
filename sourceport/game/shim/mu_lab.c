@@ -945,6 +945,7 @@ int mu_test_css_char(int port)
  * first (MELEE_TEST_CSS_CHAR) when <after> leaves it the time. */
 int mu_test_css_hand(int port, float* x, float* y)
 {
+    if (mu_css_mouse(port, x, y)) return 1;   /* Beta: the mouse moves this player's own hand (one pointer, not two) */
     /* Up to 6 places, "x,y,after" each, separated by ';': each holds from its <after> on (the later wins). */
     static int parsed = 0, count = 0, visit = 0, frames = 0, hand_port = 0;
     static float hx[6], hy[6];

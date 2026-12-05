@@ -26,10 +26,12 @@ float g_rx0 = 0, g_ry0 = 0, g_rx1 = 0, g_ry1 = 0;   // the game's picture; 0 wid
 bool g_shown = false;                   // the hand: after the mouse moved, until a controller moves
 bool g_moved = false;
 uint32_t g_page_at = 0;                // the retrace the YouGame page last drew on
+uint32_t g_css_at = 0;                 // the retrace the character select last asked for the pointer
+int g_press_port = 0;                  // the controller port the clicks press (the first plugged one)
 bool g_match = false;                   // a match is on: no hand, no presses
 Events g_events;
 // The presses on the first controller: each held two polls, then two polls up, so the menus see every one.
-std::vector<uint16_t> g_queue;
+std::vector<uint32_t> g_queue;   // low 16 bits the buttons, high the polls to hold them (0: two)
 int g_hold = 0, g_gap = 0;
 uint16_t g_held = 0;
 // MELEE_TEST_MOUSE=<frame>:<x>,<y>[,L|R|U|D];... (hidden runs): the pointer at that place of a 1440 x 1080 capture
@@ -63,6 +65,7 @@ void load_test() {
 void queue_event(char act) {
   if (act == 'L') ++g_events.left;
   else if (act == 'R') ++g_events.right;
+  else if (act == 'K') ++g_events.back;   // the Back side button
   else if (act == 'U') ++g_events.wheel;
   else if (act == 'D') --g_events.wheel;
 }
@@ -87,7 +90,7 @@ void on_button(int which) {
   if (!on()) return;
   std::lock_guard<std::mutex> lock(g_mx);
   g_shown = true;
-  if (which == 0) ++g_events.left; else ++g_events.right;
+  if (which == 0) ++g_events.left; else if (which == 2) ++g_events.back; else ++g_events.right;
 }
 void on_wheel(int notches) {
   if (!on() || !notches) return;
@@ -115,7 +118,14 @@ bool pointer(float* cx, float* cy) {
 }
 
 bool moved() { std::lock_guard<std::mutex> lock(g_mx); const bool m = g_moved; g_moved = false; return m; }
-bool hand_shown() { if (!on()) return false; std::lock_guard<std::mutex> lock(g_mx); return g_shown && !g_match; }
+bool hand_shown() {
+  if (!on()) return false;
+  std::lock_guard<std::mutex> lock(g_mx);
+  const bool css = g_css_at != 0 && host::retrace_count() - g_css_at <= 4;   // the game's own hand is the pointer there
+  return g_shown && !g_match && !css;
+}
+void css_polled() { std::lock_guard<std::mutex> lock(g_mx); g_css_at = host::retrace_count(); }
+int press_port() { std::lock_guard<std::mutex> lock(g_mx); return g_press_port; }
 Events take() { std::lock_guard<std::mutex> lock(g_mx); const Events e = g_events; g_events = {}; return e; }
 void page_polled() { std::lock_guard<std::mutex> lock(g_mx); g_page_at = host::retrace_count(); }
 
@@ -147,14 +157,20 @@ void apply(PadState out[4]) {
   if (!page) {   // every other menu: the clicks and notches as a controller's presses
     for (; g_events.left > 0; --g_events.left) g_queue.push_back(0x0100);    // A
     for (; g_events.right > 0; --g_events.right) g_queue.push_back(0x0200);  // B
+    for (; g_events.back > 0; --g_events.back) g_queue.push_back(0x0200u | (45u << 16));   // Back: B held
     for (; g_events.wheel > 0; --g_events.wheel) g_queue.push_back(0x0008);  // D-pad Up
     for (; g_events.wheel < 0; ++g_events.wheel) g_queue.push_back(0x0004);  // D-pad Down
     if (g_queue.size() > 8) g_queue.erase(g_queue.begin(), g_queue.end() - 8);
   }
-  if (g_hold == 0 && g_gap == 0 && !g_queue.empty()) { g_held = g_queue.front(); g_queue.erase(g_queue.begin()); g_hold = 2; }
+  if (g_hold == 0 && g_gap == 0 && !g_queue.empty()) {
+    const uint32_t q = g_queue.front();
+    g_queue.erase(g_queue.begin());
+    g_held = (uint16_t)q; g_hold = (q >> 16) ? (int)(q >> 16) : 2;
+  }
   if (g_hold > 0) {
     int port = 0;
     for (int p = 0; p < 4; ++p) if (out[p].err == 0) { port = p; break; }
+    g_press_port = port;
     if (out[port].err != 0) { out[port] = PadState{}; out[port].err = 0; }
     out[port].button |= g_held;
     if (--g_hold == 0) g_gap = 2;

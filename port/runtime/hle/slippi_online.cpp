@@ -4849,6 +4849,18 @@ bool handle_command(uint8_t cmd, const uint8_t* payload, uint32_t payload_len, s
       // 0x71 which: image `which` (0 panel, 1 players online, 2 party chip): width, height (u16 each), then GX RGBA8.
       // 0x72 tab: 0 All, 1 Friends' rooms, 0xFF the other one. 0x73 op: the cursor in the rooms (0 back to the rows,
       // 1 up, 2 down, 3 into the list); reply the focus (s8). 0x74: A on the focused room (reply 1 joining). 0x75: closed.
+      // 0x76 (Beta, owner 12-04 "the mouse cursor and the in-game cursor need to be the same"): the character select's
+      // hand follows the mouse. Reply: 1 the pointer shows, the port its clicks press, x and y (s16, 1440 x 1080 capture).
+      if (payload_len >= 1 && payload[0] == 0x76) {
+        q.clear();
+        float mx = 0, my = 0;
+        if (!host::mouse_menu::on() || !host::mouse_menu::pointer(&mx, &my)) { q = {0}; return true; }
+        host::mouse_menu::css_polled();
+        const int x = (int)std::lround(mx), y = (int)std::lround(my);
+        q = {1, (uint8_t)host::mouse_menu::press_port(), (uint8_t)((x >> 8) & 0xFF), (uint8_t)(x & 0xFF),
+             (uint8_t)((y >> 8) & 0xFF), (uint8_t)(y & 0xFF)};
+        return true;
+      }
       if (payload_len >= 1 && payload[0] >= 0x70 && payload[0] <= 0x75) {
         q.clear();
         if (!yg_page::on()) return true;
@@ -4860,7 +4872,7 @@ bool handle_command(uint8_t cmd, const uint8_t* payload, uint32_t payload_len, s
             host::mouse_menu::page_polled();
             const host::mouse_menu::Events ev = host::mouse_menu::take();
             const bool moved = host::mouse_menu::moved();
-            const yg_page::MouseResult mr = yg_page::mouse(mx, my, have, moved, ev.left, ev.right, ev.wheel);
+            const yg_page::MouseResult mr = yg_page::mouse(mx, my, have, moved, ev.left, ev.right + ev.back, ev.wheel);
             const uint32_t s = yg_page::poll();
             const uint32_t cs = yg_page::carousel_serial();
             q = {1, (uint8_t)(s >> 24), (uint8_t)(s >> 16), (uint8_t)(s >> 8), (uint8_t)s, (uint8_t)(int8_t)yg_page::focus(),

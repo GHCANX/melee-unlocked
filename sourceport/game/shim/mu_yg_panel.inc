@@ -242,7 +242,7 @@ static u32 yg_mouse_buttons(void)
         yg_mouse_joined = -1;
     }
     if (yg_mouse_left > 0) { --yg_mouse_left; OSReport("online menu: YouGame page (beta): mouse A\n"); return MenuInput_Confirm; }
-    if (yg_mouse_right > 0) { --yg_mouse_right; return MenuInput_Back; }
+    if (yg_mouse_right > 0) { --yg_mouse_right; OSReport("online menu: YouGame page (beta): mouse B\n"); return MenuInput_Back; }
     if (yg_mouse_wheel != 0) {
         const u32 b = yg_mouse_wheel > 0 ? MenuInput_Up : MenuInput_Down;
         yg_mouse_wheel += yg_mouse_wheel > 0 ? -1 : 1;

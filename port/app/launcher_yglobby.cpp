@@ -1595,7 +1595,8 @@ void rooms_panel(HDC dc, const Data& d, RECT p) {
     // Your room in the game, on top (owner 12-01: the same lobby, the same info, in the launcher and the game), as a
     // room row in the list's own columns (owner 12-03: it looked "so much worse and not native like the public room").
     const GameLobby lobby = game_lobby();
-    const std::wstring own_code = lobby.active ? wide(lobby.code) : std::wstring();
+    // owner 12-04: "3 characters": the room's short code (lobby_code.h), which the Join box and the game take too
+    const std::wstring own_code = lobby.active ? wide(!lobby.short_code.empty() ? lobby.short_code : lobby_code::short_code(lobby.code)) : std::wstring();   // the same one Share copies
     if (lobby.active) {
       const int h = S(48), cy = y + h / 2;
       const int bx = x1 - S(60), sx = bx - S(8) - S(6) - S(66), mx = sx - S(8) - S(56), nx = x0 + S(56) + S(8);
@@ -1642,7 +1643,7 @@ void rooms_panel(HDC dc, const Data& d, RECT p) {
       const Room& r = d.rooms[i]; const int h = S(48);
       if (y + h > p.bottom - S(8)) break;
       ++sc.fit;
-      if (!own_code.empty() && r.code == own_code) continue;   // your room is the row above
+      if (!own_code.empty() && r.code == wide(lobby.code)) continue;   // your room is the row above
       if (i > sc.skip) fill(dc, rc(x0, y, x1 - x0, 1), C_SEP);
       const int cy = y + h / 2;
       // columns: characters 56 | name 1fr | mode 56 | status 66 | button 60
@@ -1651,8 +1652,9 @@ void rooms_panel(HDC dc, const Data& d, RECT p) {
       text(dc, r.name, RECT{nx, cy - S(17), mx - S(8), cy}, g_f.bold, C_TEXT);
       std::vector<Run> sub;
       if (!r.host.empty()) sub.push_back({r.host, g_f.sm, C_DIM});
-      {   // The full room code is needed by the native Friends join path.
-        std::string narrow; for (wchar_t w : r.code) narrow += w < 128 ? (char)w : '?';
+      {   // Shown as its 3-character short code (owner 12-04); joining still uses the full code underneath.
+        std::string full; for (wchar_t w : r.code) full += w < 128 ? (char)w : '?';
+        const std::string narrow = lobby_code::short_code(full);
         if (!narrow.empty()) { sub.push_back({r.host.empty() ? L"Code " : L" \u00B7 Code ", g_f.sm, C_DIM}); sub.push_back({std::wstring(narrow.begin(), narrow.end()), g_f.sm, C_TEXT}); }
       }
       if (r.build) { sub.push_back({L" \u00B7 ", g_f.sm, C_DIM}); sub.push_back({kBuildName[r.build], g_f.sm, kBuildColor[r.build]}); }

@@ -531,6 +531,8 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (m == WM_MOUSEMOVE) host::mouse_menu::on_move((int)(short)LOWORD(l), (int)(short)HIWORD(l));
     if ((m == WM_LBUTTONDOWN || m == WM_RBUTTONDOWN) && !in_app_button_area(h, (int)(short)LOWORD(l), (int)(short)HIWORD(l)))
       host::mouse_menu::on_button(m == WM_LBUTTONDOWN ? 0 : 1);
+    // the mouse's Back side button (owner 12-04): B held, so the select's hold-B-to-leave works too
+    if (m == WM_XBUTTONDOWN && GET_XBUTTON_WPARAM(w) == XBUTTON1) host::mouse_menu::on_button(2);
     if (m == WM_MOUSEWHEEL) {
       static int rest = 0;
       rest += GET_WHEEL_DELTA_WPARAM(w);

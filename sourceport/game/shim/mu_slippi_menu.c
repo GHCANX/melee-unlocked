@@ -1839,6 +1839,50 @@ static int lobby_view_op(unsigned char op, MuLobbyView* out)
 }
 static int lobby_read_into(MuLobbyView* out) { return lobby_view_op(MU_LOBBY_OP_READ, out); }
 
+/* Beta (owner 12-04): on the character select the mouse is the player's own hand. The host says where the pointer is
+ * (a 1440 x 1080 capture place) and which port its clicks press; online in a room that player's hand is their seat's.
+ * Measured on hidden captures: the hand's units are 18.9 capture pixels each, (0, 0) at (776, 652): the coin spot under the hand's P1, where Melee picks. */
+int mu_css_mouse(int port, float* x, float* y)
+{
+    static int cached_frame = -1, have, want;
+    static float hx, hy;
+    const int frame = (int) VIGetRetraceCount();
+    if (frame != cached_frame) {
+        static unsigned char r[4096];   /* the host's minimum response capacity */
+        unsigned char ask[1] = { 0x76 };
+        unsigned int got = 0;
+        cached_frame = frame;
+        have = 0;
+        if (mu_online_abi_command(CMD_YOUGAME_MENU, ask, 1, r, sizeof r, &got) == 0 && got >= 6 && r[0] == 1) {
+            const int cx = (short) ((r[2] << 8) | r[3]), cy = (short) ((r[4] << 8) | r[5]);
+            have = 1;
+            want = r[1];
+            if (mu_lobby_css() && lobby.view_ok && lobby.view.my_seat < lobby.view.seat_count) want = lobby.view.my_seat;
+            hx = ((float) cx - 776.0f) / 18.9f;
+            hy = (652.0f - (float) cy) / 18.9f;
+            if (hx < -35.0f) hx = -35.0f; if (hx > 35.0f) hx = 35.0f;
+            if (hy < -26.0f) hy = -26.0f; if (hy > 24.0f) hy = 24.0f;
+        }
+    }
+    {
+        static int logged_have = -1, logged_want = -1;
+        if (have != logged_have || want != logged_want) {
+            logged_have = have; logged_want = want;
+            OSReport("css mouse (beta): %s, port %d, hand %.1f,%.1f\n", have ? "on" : "off", want, hx, hy);
+        }
+    }
+    if (!have || port != want) return 0;
+    *x = hx; *y = hy;
+    return 1;
+}
+
+/* A Friends room seat's name (Triples' P5 and P6 tags under the percent: the match's own names hold four), "" when none. */
+const char* mu_lobby_seat_name(int seat)
+{
+    if (!lobby.view_ok || seat < 0 || seat >= lobby.view.seat_count || seat >= MU_LOBBY_SEATS) return "";
+    return lobby.view.seats[seat].name;
+}
+
 int mu_lobby_css(void)
 {
     return lobby.major && mu_slippi_menus_enabled() && mu_slippi_on_online_css();
