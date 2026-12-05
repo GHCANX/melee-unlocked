@@ -343,6 +343,178 @@ void beta_player_action(int id) {
   }
 }
 
+
+// ---------------------------------------------------------------- colour text (owner 12-04: emoji in every chat)
+// GDI draws emoji in black and white; DirectWrite through a Direct2D target bound to the page's DC draws them in
+// colour (the system's emoji font, as the game's chat does). Text runs and :fox: fighter codes are laid out here.
+namespace ctext {
+ID2D1Factory* g_d2d = nullptr;
+IDWriteFactory* g_dw = nullptr;
+ID2D1DCRenderTarget* g_rt = nullptr;
+bool ready() {
+  static bool tried = false;
+  if (tried) return g_rt != nullptr;
+  tried = true;
+  if (FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, &g_d2d))) return false;
+  if (FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), reinterpret_cast<IUnknown**>(&g_dw)))) return false;
+  const D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT,
+      D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE), 96.0f, 96.0f);
+  if (FAILED(g_d2d->CreateDCRenderTarget(&props, &g_rt))) g_rt = nullptr;
+  return g_rt != nullptr;
+}
+IDWriteTextLayout* layout(const std::wstring& s, float px, float maxw, bool bold) {
+  if (!ready()) return nullptr;
+  IDWriteTextFormat* fmt = nullptr;
+  if (FAILED(g_dw->CreateTextFormat(L"Segoe UI", nullptr, bold ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL,
+                                    DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, px, L"", &fmt))) return nullptr;
+  IDWriteTextLayout* l = nullptr;
+  g_dw->CreateTextLayout(s.c_str(), (UINT32)s.size(), fmt, maxw, 10000.0f, &l);
+  fmt->Release();
+  return l;
+}
+// Pixel size of s (px: the font's em in pixels), wrapped at maxw pixels.
+bool measure(const std::wstring& s, float px, float maxw, float* w, float* h) {
+  IDWriteTextLayout* l = layout(s, px, maxw, false);
+  if (!l) return false;
+  DWRITE_TEXT_METRICS m{};
+  l->GetMetrics(&m);
+  l->Release();
+  *w = m.widthIncludingTrailingWhitespace; *h = m.height;
+  return true;
+}
+// s at (x, y) pixels in c, emoji in their own colours.
+bool draw(HDC dc, const std::wstring& s, float x, float y, float px, float maxw, COLORREF c, bool bold = false) {
+  IDWriteTextLayout* l = layout(s, px, maxw, bold);
+  if (!l) return false;
+  RECT whole{0, 0, GetDeviceCaps(dc, HORZRES), GetDeviceCaps(dc, VERTRES)};
+  BITMAP bmp{};
+  if (HGDIOBJ cur = GetCurrentObject(dc, OBJ_BITMAP); cur && GetObject(cur, sizeof bmp, &bmp)) whole = RECT{0, 0, bmp.bmWidth, bmp.bmHeight};
+  bool ok = false;
+  if (SUCCEEDED(g_rt->BindDC(dc, &whole))) {
+    g_rt->BeginDraw();
+    ID2D1SolidColorBrush* b = nullptr;
+    g_rt->CreateSolidColorBrush(D2D1::ColorF(GetRValue(c) / 255.0f, GetGValue(c) / 255.0f, GetBValue(c) / 255.0f), &b);
+    if (b) { g_rt->DrawTextLayout(D2D1::Point2F(x, y), l, b, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT); b->Release(); }
+    ok = SUCCEEDED(g_rt->EndDraw());
+  }
+  l->Release();
+  return ok;
+}
+std::wstring wide8(const std::string& v) {
+  std::wstring out; const int n = MultiByteToWideChar(CP_UTF8, 0, v.data(), (int)v.size(), nullptr, 0);
+  if (n > 0) { out.resize(n); MultiByteToWideChar(CP_UTF8, 0, v.data(), (int)v.size(), out.data(), n); }
+  return out;
+}
+// A chat line in pieces: text (with emoji) and fighter icons (:fox:, the game's codes, chat_wire.h).
+struct Piece { std::wstring text; int fighter = -1; float w = 0, h = 0; };
+std::vector<Piece> pieces(const std::string& utf8) {
+  std::vector<Piece> out;
+  std::string run;
+  for (size_t i = 0; i < utf8.size();) {
+    size_t len = 0;
+    const int f = chat::wire::icon_at(utf8, i, &len);
+    if (f >= 0) {
+      if (!run.empty()) { Piece p; p.text = wide8(run); out.push_back(p); run.clear(); }
+      Piece p; p.fighter = f; out.push_back(p); i += len; continue;
+    }
+    run += utf8[i++];
+  }
+  if (!run.empty()) { Piece p; p.text = wide8(run); out.push_back(p); }
+  return out;
+}
+// Size of a line laid out at maxw (icons are 1.35 em squares inline; text wraps by words).
+struct Laid { float w = 0, h = 0; std::vector<std::pair<Piece, std::pair<float, float>>> at; };
+Laid lay(const std::string& utf8, float px, float maxw) {
+  Laid out;
+  const float icon = px * 1.35f, line_h = px * 1.45f;
+  float x = 0, y = 0, row_h = line_h;
+  auto place = [&](const Piece& p, float w, float h) {
+    if (x > 0 && x + w > maxw) { y += row_h; x = 0; row_h = line_h; }
+    out.at.push_back({p, {x, y}}); x += w; row_h = std::max(row_h, h); out.w = std::max(out.w, x);
+  };
+  for (const Piece& p : pieces(utf8)) {
+    if (p.fighter >= 0) { place(p, icon + 2, icon); continue; }
+    // words, so a long line wraps
+    size_t a = 0;
+    while (a < p.text.size()) {
+      size_t b = p.text.find(L' ', a);
+      b = b == std::wstring::npos ? p.text.size() : b + 1;
+      Piece w; w.text = p.text.substr(a, b - a);
+      float ww = 0, hh = 0;
+      if (!measure(w.text, px, 10000.0f, &ww, &hh)) { ww = px * 0.55f * (float)w.text.size(); hh = line_h; }
+      if (ww > maxw) {   // a very long word: its own wrapped block
+        float bw = 0, bh = 0; measure(w.text, px, maxw, &bw, &bh);
+        if (x > 0) { y += row_h; x = 0; row_h = line_h; }
+        w.w = maxw; out.at.push_back({w, {0, y}}); y += bh; out.w = std::max(out.w, bw); x = 0; row_h = line_h; a = b; continue;
+      }
+      place(w, ww, hh);
+      a = b;
+    }
+  }
+  out.h = y + row_h;
+  return out;
+}
+void draw_laid(HDC dc, const Laid& l, float x0, float y0, float px, COLORREF c) {
+  const float icon = px * 1.35f;
+  for (const auto& [p, xy] : l.at) {
+    if (p.fighter >= 0) launcher::yglobby::draw_stock(dc, p.fighter, (int)(x0 + xy.first), (int)(y0 + xy.second - px * 0.1f), (int)icon);
+    else draw(dc, p.text, x0 + xy.first, y0 + xy.second, px, p.w > 0 ? p.w : 10000.0f, c);
+  }
+}
+}  // namespace ctext
+
+// ---------------------------------------------------------------- the emoji and fighter picker
+// One round button at the right end of every Message box; a panel above it: emoji on top, the 26 fighters' stock
+// icons under them (their :code:, drawn as icons in every chat, the game's included).
+const wchar_t* const kPickEmoji[] = {L"\U0001F602", L"\U0001F923", L"\U0001F62D", L"\U0001F605", L"\U0001F60E", L"\U0001F525",
+                                     L"\U0001F44D", L"\U0001F44E", L"\U0001F44F", L"\U0001F64F", L"\U0001F480", L"\U0001F621",
+                                     L"\U0001F62E", L"\U0001F914", L"\U0001F60F", L"\U0001F972", L"❤️", L"\U0001F4AF",
+                                     L"\U0001F389", L"\U0001F440", L"\U0001FAE1", L"\U0001F91D", L"\U0001F624", L"\U0001F9C2"};
+bool g_pick_open = false;
+double g_pick_x = 0, g_pick_y = 0;   // the button the panel opens over (mockup units)
+void picker_button(HDC dc, double x, double y) {
+  const bool hot = is_hot(A_DM_PICK, 0) || g_pick_open;
+  if (hot) fill_box(dc, x, y, 24, 24, 12, P.raised);
+  ctext::draw(dc, L"\U0001F642", (float)X(x + 4), (float)X(y + 3), (float)X(15), 1000.0f, P.dim);
+  hit(R(x, y, 24, 24), A_DM_PICK, 0);
+  g_pick_x = x; g_pick_y = y;
+}
+void picker_panel(HDC dc) {
+  if (!g_pick_open) return;
+  const double cell = 30, pw = 8 * cell + 16, ph = 3 * cell + 4 * cell + 40;
+  const double x = std::max(8.0, g_pick_x + 24 - pw), y = g_pick_y - ph - 8;
+  box(dc, x + 2, y + 3, pw, ph, 10, &P.shell, nullptr);
+  box(dc, x, y, pw, ph, 10, &P.raised, &P.accent);
+  hit(R(x, y, pw, ph), A_DM_PICK_KEEP, 0);
+  tx(dc, L"Emoji", x + 10, y + 6, g_f11, P.dim);
+  for (int i = 0; i < 24; ++i) {
+    const double cx = x + 8 + (i % 8) * cell, cy = y + 22 + (i / 8) * cell;
+    if (is_hot(A_DM_PICK_ITEM, i)) fill_box(dc, cx, cy, cell - 2, cell - 2, 6, P.soft_page);
+    ctext::draw(dc, kPickEmoji[i], (float)X(cx + 5), (float)X(cy + 4), (float)X(17), 1000.0f, RGB(255, 255, 255));
+    hit(R(cx, cy, cell - 2, cell - 2), A_DM_PICK_ITEM, i);
+  }
+  const double fy = y + 22 + 3 * cell + 4;
+  tx(dc, L"Fighters", x + 10, fy - 2, g_f11, P.dim);
+  const auto& codes = chat::wire::icon_codes();
+  for (int i = 0; i < (int)codes.size(); ++i) {
+    const double cx = x + 8 + (i % 8) * cell, cy = fy + 14 + (i / 8) * cell;
+    if (is_hot(A_DM_PICK_ITEM, 100 + i)) fill_box(dc, cx, cy, cell - 2, cell - 2, 6, P.soft_page);
+    launcher::yglobby::draw_stock(dc, codes[i].character, X(cx + 3), X(cy + 3), X(22));
+    hit(R(cx, cy, cell - 2, cell - 2), A_DM_PICK_ITEM, 100 + i);
+  }
+}
+void picker_insert(int item) {
+  std::wstring add;
+  if (item >= 0 && item < 24) add = kPickEmoji[item];
+  else if (item >= 100 && item - 100 < (int)chat::wire::icon_codes().size()) {
+    const std::string code = std::string(":") + chat::wire::icon_codes()[item - 100].code + ":";
+    add = std::wstring(code.begin(), code.end());
+  }
+  if (add.empty() || !g_dm_edit) return;
+  SendMessageW(g_dm_edit, EM_REPLACESEL, TRUE, (LPARAM)add.c_str());
+  SetFocus(g_dm_edit);
+}
+
 // ---------------------------------------------------------------- Messages (owner 12-04, Brawl Online's chat windows)
 // Default: Facebook-style windows docked along the bottom of the page, one per chat, each above its tab (name, code,
 // unread count, X); grey bubbles for them on the left, purple ones for you on the right, a Message box at the bottom.
@@ -351,6 +523,8 @@ void beta_player_action(int id) {
 std::vector<std::string> g_dm_users;   // the tab index each click names, rebuilt every paint
 std::string g_dm_focus;                // the chat the Message box writes to
 std::vector<std::string> g_dm_join_codes;   // the party codes of the Join cards drawn, by button
+std::map<std::string, std::pair<double, double>> g_dm_off;   // a dragged window's offset from its place (mockup units)
+std::string g_dm_drag; POINT g_dm_drag_at{};                  // the window being dragged, the pointer when it started
 constexpr COLORREF kDmThem = RGB(0x3B, 0x38, 0x46), kDmMine = RGB(0x55, 0x40, 0x7E), kDmWin = RGB(0x1E, 0x1B, 0x2A);
 
 // The bubbles of one chat from the bottom up inside (x, top)..(x + w, bottom), in mockup units.
@@ -384,17 +558,15 @@ void dm_bubbles(HDC dc, const launcher::yglobby::DmChat& c, double x, double top
       }
       continue;
     }
-    RECT calc{0, 0, X(maxw - 18), 0};
-    DrawTextW(dc, t.c_str(), -1, &calc, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
-    const double tw = (calc.right - calc.left) * 96.0 / dpi(), th = (calc.bottom - calc.top) * 96.0 / dpi();
-    const double bw = tw + 18, bh = th + 12;
+    const float px = (float)X(13);
+    const ctext::Laid laid = ctext::lay(m.text, px, (float)X(maxw - 18));
+    const double tw = laid.w * 96.0 / dpi(), th = laid.h * 96.0 / dpi();
+    const double bw = tw + 18, bh = th + 10;
     y -= bh + 6;
     if (y < top) break;
     const double bx = m.mine ? x + w - 8 - bw : x + 8;
     fill_box(dc, bx, y, bw, bh, 9, m.mine ? kDmMine : kDmThem);
-    RECT r{X(bx + 9), X(y + 6), X(bx + 9) + (calc.right - calc.left), X(y + 6) + (calc.bottom - calc.top)};
-    SetTextColor(dc, RGB(255, 255, 255));
-    DrawTextW(dc, t.c_str(), -1, &r, DT_WORDBREAK | DT_NOPREFIX);
+    ctext::draw_laid(dc, laid, (float)X(bx + 9), (float)X(y + 5), px, RGB(255, 255, 255));
   }
   SelectObject(dc, old);
 }
@@ -402,8 +574,9 @@ void dm_bubbles(HDC dc, const launcher::yglobby::DmChat& c, double x, double top
 // The Message box of the focused chat (the one EDIT; Enter sends).
 void dm_input(HDC dc, double x, double y, double w, bool focus) {
   box(dc, x, y, w, 30, 7, &P.page, focus ? &P.accent : &P.line_strong);
+  if (focus) picker_button(dc, x + w - 27, y + 3);   // emoji and fighters (owner 12-04)
   if (focus && g_dm_edit) {
-    place_edit(g_dm_edit, RECT{X(x + 10), X(y + 7), X(x + w - 10), X(y + 7) + X(17)});
+    place_edit(g_dm_edit, RECT{X(x + 10), X(y + 7), X(x + w - 32), X(y + 7) + X(17)});
     SendMessageW(g_dm_edit, EM_SETCUEBANNER, TRUE, (LPARAM)L10(L"Message").c_str());
   } else tx(dc, L10(L"Message"), x + 10, y + 7, g_f13, P.dim);
 }
@@ -429,42 +602,55 @@ void beta_dms(HDC dc, const launcher::yglobby::Data& d, int W, int H) {
   if (g_dm_focus.empty() && launcher::yglobby::dm_style() == 1) g_dm_focus = chats.back().user;
   const double right = W * 96.0 / dpi(), bottom = H * 96.0 / dpi();
   if (launcher::yglobby::dm_style() == 0) {
-    // ---- Facebook style: tabs along the bottom of the page, each open window above its tab
-    const double tab_w = 236, tab_h = 30, win_w = 300, win_h = 340, gap = 10;
-    const double ty = bottom - (g_cb.status ? 42 : 10) - tab_h;
-    double x = 241;   // lined up with the Public rooms box, clear of the sidebar
-    for (size_t i = 0; i < chats.size(); ++i, x += std::max(tab_w, win_w) + gap) {
+    // ---- Facebook style (owner 12-04): each open chat a window whose bottom lines up with the Chat panel's, opening
+    // right next to it (to its left, the next ones further left); a folded chat is a tab on that same bottom line.
+    // A window's header drags it anywhere on the page (kept while the launcher runs).
+    const double win_w = 300, win_h = 340, tab_w = 220, tab_h = 30, gap = 10;
+    const double base = bottom - (g_cb.status ? 50 : 18);   // the Chat panel's bottom
+    double right_edge = kChatL - gap;
+    for (size_t i = 0; i < chats.size(); ++i) {
       const auto& c = chats[i];
-      if (x + tab_w > right - 280) break;   // never under the rail
+      const double w = c.expanded ? win_w : tab_w;
+      if (right_edge - w < 236) break;   // never under the sidebar
       g_dm_users.push_back(c.user);
       const int idx = (int)g_dm_users.size() - 1;
       const auto* pl = dm_player(d, c.user);
-      // the tab
-      box(dc, x, ty, tab_w, tab_h, 7, &kDmWin, &P.line_strong);
-      dot(dc, x + 12, ty + 15, 7, pl ? kOk : P.dim);
-      tx(dc, c.name, x + 22, ty + 7, g_f13b, RGB(255, 255, 255), 110);
-      if (!c.code.empty()) tx(dc, c.code, x + 22 + std::min(110.0, text_w(dc, g_f13b, c.name) * 96.0 / dpi()) + 6, ty + 8, g_f12, P.dim, 70);
-      if (c.unread > 0) { dot(dc, x + tab_w - 40, ty + 15, 17, RGB(0xE5, 0x3E, 0x3E)); tx(dc, std::to_wstring(std::min(c.unread, 9)), x + tab_w - 49, ty + 7, g_f12, RGB(255, 255, 255), 18, DT_CENTER); }
-      tx(dc, L"×", x + tab_w - 22, ty + 4, g_f15, P.dim);
-      hit(R(x + tab_w - 28, ty, 28, tab_h), A_DM_CLOSE, idx);
-      hit(R(x, ty, tab_w - 28, tab_h), A_DM_TAB, idx);
-      if (!c.expanded) continue;
-      // the window
-      const double wy = ty - 6 - win_h;
+      double x = right_edge - w;
+      right_edge = x - gap;
+      if (!c.expanded) {
+        const double ty = base - tab_h;
+        box(dc, x, ty, tab_w, tab_h, 7, &kDmWin, &P.line_strong);
+        dot(dc, x + 12, ty + 15, 7, pl ? kOk : P.dim);
+        tx(dc, c.name, x + 22, ty + 7, g_f13b, RGB(255, 255, 255), 100);
+        if (!c.code.empty()) tx(dc, c.code, x + 22 + std::min(100.0, text_w(dc, g_f13b, c.name) * 96.0 / dpi()) + 6, ty + 8, g_f12, P.dim, 60);
+        if (c.unread > 0) { dot(dc, x + tab_w - 40, ty + 15, 17, RGB(0xE5, 0x3E, 0x3E)); tx(dc, std::to_wstring(std::min(c.unread, 9)), x + tab_w - 49, ty + 7, g_f12, RGB(255, 255, 255), 18, DT_CENTER); }
+        tx(dc, L"×", x + tab_w - 22, ty + 4, g_f15, P.dim);
+        hit(R(x, ty, tab_w - 28, tab_h), A_DM_TAB, idx);
+        hit(R(x + tab_w - 28, ty, 28, tab_h), A_DM_CLOSE, idx);
+        continue;
+      }
+      double wy = base - win_h;
+      if (auto off = g_dm_off.find(c.user); off != g_dm_off.end()) {   // dragged
+        x = std::clamp(x + off->second.first, 236.0, right - 280 - win_w);
+        wy = std::clamp(wy + off->second.second, 0.0, bottom - win_h - 4);
+      }
       box(dc, x + 2, wy + 3, win_w, win_h, 10, &P.shell, nullptr);   // shadow
       box(dc, x, wy, win_w, win_h, 10, &kDmWin, &P.line_strong);
       hit(R(x, wy, win_w, win_h), A_DM_FOCUS, idx);
+      hit(R(x, wy, win_w, 40), A_DM_DRAG, idx);   // the header drags (its buttons, hit later, win)
       avatar(dc, pl ? pl->main : c.main, x + 10, wy + 8, 24, pl ? pl->avatar : c.avatar, c.name);
       tx(dc, c.name, x + 42, wy + 11, g_f13b, RGB(255, 255, 255), 120);
       if (!c.code.empty()) tx(dc, c.code, x + 42 + std::min(120.0, text_w(dc, g_f13b, c.name) * 96.0 / dpi()) + 6, wy + 12, g_f12, P.dim, 80);
       double hx = x + win_w - 30;
+      tx(dc, L"×", hx + 8, wy + 7, g_f15, P.dim); hit(R(hx, wy + 4, 26, 26), A_DM_CLOSE, idx);     // close
+      hx -= 26;
       tx(dc, L"−", hx + 8, wy + 8, g_f15, P.dim); hit(R(hx, wy + 4, 26, 26), A_DM_TAB, idx);       // fold
-      hx -= 28;
+      hx -= 26;
       tx(dc, L"⇥", hx + 6, wy + 9, g_f13, P.dim); hit(R(hx, wy + 4, 26, 26), A_DM_STYLE, 1);      // to the rail's tabs
       if (pl && pl->link == 0) {
-        hx -= 54;
-        fill_box(dc, hx, wy + 8, 50, 22, 11, P.raised); tx(dc, L"+ Add", hx + 8, wy + 11, g_f12, RGB(255, 255, 255));
-        hit(R(hx, wy + 8, 50, 22), A_DM_ADD, idx);
+        hx -= 56;
+        fill_box(dc, hx, wy + 8, 52, 22, 11, P.raised); tx(dc, L"+ Add", hx + 9, wy + 11, g_f12, RGB(255, 255, 255));
+        hit(R(hx, wy + 8, 52, 22), A_DM_ADD, idx);
       }
       hline(dc, x + 1, wy + 40, win_w - 2, P.line_strong);
       const bool focus = c.user == g_dm_focus;
@@ -499,11 +685,22 @@ void beta_dms(HDC dc, const launcher::yglobby::Data& d, int W, int H) {
     }
   }
   if (!edit_used && g_dm_edit && IsWindowVisible(g_dm_edit)) ShowWindow(g_dm_edit, SW_HIDE);
+  if (!edit_used) g_pick_open = false;
+  { static bool once = false;   // test runs only: MELEE_LAUNCHER_TEST_DM_PICK=1 shows the picker open for a capture
+    if (!once && edit_used && std::getenv("MELEE_LAUNCHER_TEST") && std::getenv("MELEE_LAUNCHER_TEST_DM_PICK")) { once = true; g_pick_open = true; } }
+  picker_panel(dc);
 }
 
 void beta_dm_action(int a, int arg) {
   const std::string user = arg >= 0 && arg < (int)g_dm_users.size() ? g_dm_users[arg] : std::string();
+  if (a != A_DM_PICK && a != A_DM_PICK_ITEM && a != A_DM_PICK_KEEP) g_pick_open = false;   // a click elsewhere closes it
   switch (a) {
+    case A_DM_PICK: g_pick_open = !g_pick_open; return;
+    case A_DM_PICK_KEEP: return;
+    case A_DM_PICK_ITEM: picker_insert(arg); return;
+    case A_DM_DRAG:
+      if (!user.empty()) { g_dm_drag = user; GetCursorPos(&g_dm_drag_at); g_dm_focus = user; SetCapture(g_window); }
+      return;
     case A_DM_JOIN:
       if (arg >= 0 && arg < (int)g_dm_join_codes.size()) { launcher::room::open(g_dm_join_codes[arg], 0, false); toast(L"Joining their party."); }
       return;
