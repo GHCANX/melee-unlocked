@@ -1768,7 +1768,7 @@ static void mu_f4_panel_make(void)
 }
 
 #ifndef MU_F4_TITLE_X
-#define MU_F4_TITLE_X 37.5f    /* the banner's middle in this text's units (0.1 world) */
+#define MU_F4_TITLE_X 40.0f    /* the banner's middle in this text's units (0.1 world); owner 12-04: 37.5 sat 4 px left (measured) */
 #define MU_F4_TITLE_Y -249.0f
 #endif
 static void mu_f4_text_make(void)

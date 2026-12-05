@@ -2740,7 +2740,26 @@ void worker() {
     ++since;
   }
 }
-void start() { bool no = false; if (g_started.compare_exchange_strong(no, true)) std::thread(worker).detach(); }
+void start() {
+  bool no = false;
+  if (!g_started.compare_exchange_strong(no, true)) return;
+  // Test runs only (MELEE_LAUNCHER_TEST_DM_PROBE=<user>): the chat calls' status codes and counts in the trace,
+  // never a message's text, and nothing sent.
+  if (const char* who = std::getenv("MELEE_LAUNCHER_TEST") ? std::getenv("MELEE_LAUNCHER_TEST_DM_PROBE") : nullptr; who && *who)
+    std::thread([user = std::string(who)] {
+      std::this_thread::sleep_for(std::chrono::seconds(3));
+      int st = 0; std::string body, why;
+      const bool ok = launcher::yougame::site_call("GET", "/api/chats/unread", "", &st, &body, &why);
+      const json u = json::parse(body, nullptr, false);
+      trace("dm probe: unread ok %d status %d total %d", ok, st, u.is_object() ? u.value("total", -1) : -2);
+      body.clear();
+      const bool ok2 = launcher::yougame::site_call("GET", path_of(user) + "?limit=5&peek=1", "", &st, &body, &why);
+      const json a = json::parse(body, nullptr, false);
+      trace("dm probe: messages ok %d status %d count %d", ok2, st, a.is_array() ? (int)a.size() : -1);
+      if (!ok || !ok2) trace("dm probe: signed out or no answer (%d)", (int)why.size());
+    }).detach();
+  std::thread(worker).detach();
+}
 }  // namespace dm
 
 std::vector<DmChat> dm_chats() {

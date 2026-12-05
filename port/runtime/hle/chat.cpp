@@ -5,6 +5,7 @@
 #include "chat_hidden_words.h"   // generated from chat_hidden_words.txt (port/CMakeLists.txt)
 #include "../host/host.h"
 #include "../host/test_env.h"
+#include "../host/lobby_beta.h"
 
 #include <algorithm>
 #include <chrono>
@@ -693,6 +694,17 @@ void filter_pads(PadView pads[4], unsigned keyboard_ports, uint32_t frame) {
     if (step) {
       Typer& t = g_pads[s];
       if (t.open && !can) { t.open = false; g_guard[s] = 1; }
+      // Beta (owner 12-04, "like Slippi's quick chat"): in a match, D-pad Left, Right and Down send a reaction that pops
+      // up over this player's fighter for everyone (the bubbles); Up stays Melee's taunt, Z + Down the chat fold.
+      if (!t.open && g_in_match && can && host::lobby_beta() && !(in.buttons & pad::kZ)) {
+        static uint32_t last[4] = {};
+        const uint16_t pressed = (uint16_t)(in.buttons & ~g_prev[s].buttons);
+        const char* react = (pressed & pad::kLeft) ? "\xF0\x9F\x98\x82"      /* laughing */
+                          : (pressed & pad::kRight) ? "\xF0\x9F\x91\x8D"   /* thumbs up */
+                          : (pressed & pad::kDown) ? "\xF0\x9F\x98\xAE"    /* wow */
+                          : nullptr;
+        if (react && frame - last[s] >= 120) { last[s] = frame; send_locked(react, false, s); }
+      }
       if (!t.open) {
         if ((in.buttons & pad::kZ) && (in.buttons & pad::kDown) && !(g_prev[s].buttons & pad::kDown) && can_fold_locked()) fold_locked();
         else if (can && (keyboard_ports & (1u << s)) == 0) {
