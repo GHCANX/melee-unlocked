@@ -6,6 +6,8 @@
 #pragma once
 
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace chat_overlay {
 
@@ -18,7 +20,11 @@ struct Frame {
   bool six_doors = false;
   int menu_door = -1, menu_row = 0; bool menu_host = false;   // KP2's door menu, while open
   unsigned char door_ready = 0;   // the beta: doors whose player locked a fighter in (bit per door): "Ready" on the card
-  bool menu_own = false;     // it is this player's own door: the controller panel (PC1 / CM9v1)
+  unsigned char open_doors = 0;   // IV2: drawn doors with nobody in them (bit per door)
+  int own_door = -1;          // this player's door on a room's select (PZ2's mark), -1 none
+  bool menu_own = false;
+  int menu_kind = 0;         // 0 KP2, 1 PC1, 2 IN1, 3 IN2
+  std::vector<std::pair<std::string, std::string>> invite_friends;   // IN2: name, status     // it is this player's own door: the controller panel (PC1 / CM9v1)
   bool own_tap_off = false, own_rumble = true, own_tilt = false, own_locked = false;   // its values; locked: vanilla
   // LS2: the Lobby settings panel while open (the select's bytes, chat_overlay.cpp), privacy and host from the room
   bool settings_open = false, settings_public = false, settings_host = false;
@@ -35,7 +41,9 @@ void frame(const Frame& f);
 // The Friends lobby's select: a voice icon on the door of each player with voice on (VM1 badge or VM2 mic chip).
 void door_voice_icons(const Frame& f);
 void door_menu(const Frame& f);
-void door_ready(const Frame& f);   // the beta: "Ready" across a locked-in player's card (owner 12-05)
+void door_ready(const Frame& f);
+void own_door_mark(const Frame& f);
+void open_door_bars(const Frame& f);   // IV2: Invite on the dark bar of each open door (beta)   // PZ2: the Z mark + Controls on this player's door (beta)   // the beta: "Ready" across a locked-in player's card (owner 12-05)
 void settings_panel(const Frame& f);   // LS2: the Lobby settings panel (R on the select)   // KP2: Message / Promote / Kick on another person's door
 
 }  // namespace chat_overlay

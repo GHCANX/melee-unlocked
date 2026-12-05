@@ -1478,6 +1478,7 @@ static void mu_f4_log_a(int mine)
 /* A on an open door's body opens YouGame's multi-invite picker for this room; seats fill as friends
  * accept. A coin in the hand doesn't stop it (nothing takes a coin down there); a level slider does (A
  * lets go of it). Not in Doubles: there the partner tab's Invite does it. */
+void mu_lobby_menu_open(int door, u16 held);
 static void mu_f4_invite(int mine)
 {
     struct CSSCursorData* hand = mnCharSel_804A0BC0[mine];
@@ -1492,6 +1493,11 @@ static void mu_f4_invite(int mine)
         unsigned char req = MU_LOBBY_OP_INVITE;
         if (i == mine || mu_f4.view.seats[i].kind != MU_LOBBY_KIND_OPEN || mu_f4_over_door(i, hand->xC, hand->x10) != 1)
             continue;
+        if (mu_f4.view.flags & MU_LOBBY_F_BETA) {   /* the owner's IN1: the invite choices inside the door */
+            mu_lobby_menu_open(i, (u16) HSD_PadCopyStatus[mine].button);
+            sfxForward();
+            return;
+        }
         if (mu_f4_send(&req, 1)) {
             mu_f4.invite_door = (unsigned char) (i + 1);
             OSReport("friends lobby: invite picker for door %d\n", i + 1);
@@ -1645,6 +1651,15 @@ static void mu_f4_door_menu(int mine)
     /* The owner's pick PZ2: Z opens this player's own controller panel from anywhere on the select. */
     if ((HSD_PadCopyStatus[mine].trigger & HSD_PAD_Z) && (mu_f4.view.flags & MU_LOBBY_F_BETA) &&
         !(mu_f4.view.flags & MU_LOBBY_F_STARTED) && mine < mu_f4_doors_open() && mu_f4.view.seats[mine].kind == MU_LOBBY_KIND_HUMAN) {
+        mu_lobby_menu_open(mine, (u16) HSD_PadCopyStatus[mine].button);
+        sfxForward();
+        return;
+    }
+    /* Owner 12-05: A (or a click) on your own door's bottom box, where PZ2's Z Controls mark is, opens the panel too
+     * (not while the hand holds a coin: then A places it) */
+    if ((HSD_PadCopyStatus[mine].trigger & HSD_PAD_A) && (mu_f4.view.flags & MU_LOBBY_F_BETA) && hand->x5 != 1 &&
+        !(mu_f4.view.flags & MU_LOBBY_F_STARTED) && mine < mu_f4_doors_open() && mu_f4.view.seats[mine].kind == MU_LOBBY_KIND_HUMAN &&
+        mu_f4_over_door(mine, hand->xC, hand->x10) == 1 && hand->x10 < -18.0f) {
         mu_lobby_menu_open(mine, (u16) HSD_PadCopyStatus[mine].button);
         sfxForward();
         return;
@@ -2429,7 +2444,7 @@ static void mu_f4_texts(int mine)
         }
         if (s && i != mine && (v->flags & MU_LOBBY_F_KNOWN) && !doubles) {
             if (s->kind == MU_LOBBY_KIND_OPEN)
-                sprintf(buf, "%s", i == mu_f4_inviting_door(v, mine) ? "Inviting..." : "Invite");
+                sprintf(buf, "%s", i == mu_f4_inviting_door(v, mine) ? "Inviting..." : (v->flags & MU_LOBBY_F_BETA) ? "" : "Invite");   /* the beta: IV2 drawn by the host */
             else if (s->kind == MU_LOBBY_KIND_CPU)
                 sprintf(buf, "CPU Lv %u", (unsigned) s->level);
             else if (s->kind == MU_LOBBY_KIND_HUMAN && (v->flags & MU_LOBBY_F_BETA))   /* the beta (KP2): Message, X opens its menu */
@@ -2439,7 +2454,7 @@ static void mu_f4_texts(int mine)
         }
         if (s && i == mine && (v->flags & MU_LOBBY_F_KNOWN) && (v->flags & MU_LOBBY_F_BETA) && !doubles &&
             s->kind == MU_LOBBY_KIND_HUMAN)
-            sprintf(buf, "%s", "Z Controls");   /* the owner's pick PZ2: gold, in your door's bottom box */
+            buf[0] = 0;   /* the owner's pick PZ2: the host draws the Z mark + Controls there (chat_overlay own_door_mark) */
         mu_f4_line(2 + i, buf);
         if (mu_f4.text != NULL) {
             static const GXColor pz_gold = { 0xF8, 0xD8, 0x1C, 0xFF }, pz_white = { 0xFF, 0xFF, 0xFF, 0xFF };

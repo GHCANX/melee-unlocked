@@ -86,14 +86,21 @@
 /* Friends: the door menu this player has open {op, door (MU_LOBBY_NONE: closed), row}, for the host to draw. Row bit 2
  * (MU_LOBBY_MENU_OWN): the door is this player's own and the menu is its controller panel (PC1 / CM9v1). */
 #define MU_LOBBY_OP_DOOR_MENU 24
-#define MU_LOBBY_MENU_OWN 4
+#define MU_LOBBY_MENU_OWN 8   /* unused since the kinds below (kept for older builds' tests) */
+/* The row byte: row (0-7) | kind << 4: 0 a person's door (KP2), 1 this player's own (PC1), 2 an open door's invite
+ * choices (IN1), 3 its YouGame friends (IN2). */
+#define MU_LOBBY_MENU_KIND_SHIFT 4
 /* The controller panel on this player's own door (owner's picks PC1 / CM9v1) {op, row}: flips 0 tap jump, 1 rumble,
- * 2 the C-stick (tilt or smash). This player's own settings, saved like Settings' (never part of the room). */
+ * 2 the C-stick (tilt or smash), as PC1's rows 0 profile, 1 tap jump, 2 C-stick, 3 shield, 4 rumble (0 and 3 show only). This player's own settings, saved like Settings' (never part of the room). */
 #define MU_LOBBY_OP_CONTROLS 25
 /* The Lobby settings panel (owner's pick LS2), for the host to draw {op, open, cell (0 privacy, 1 room limit, 2 mode,
  * 3 stocks or time, 4 items), teams, time, stocks, minutes, items (0xFF off, 0-4), seats, the view's mode bits}. */
 #define MU_LOBBY_OP_SETTINGS 26
-#define MU_LOBBY_OP_COUNT 27
+/* IN1's Invite link: the host copies what friends type in Join (this room's short code) and says so. {op} */
+#define MU_LOBBY_OP_INVITE_LINK 27
+/* IN2: invite the host's cached YouGame friend at that index to this room (a launcher notice + sound). {op, index} */
+#define MU_LOBBY_OP_INVITE_FRIEND 28
+#define MU_LOBBY_OP_COUNT 29
 #define MU_LOBBY_RULES_X_SIZE 11
 
 #define MU_LOBBY_SEATS 6            /* the most a Friends room seats (Triples); a v1 room has 4 */
@@ -294,6 +301,8 @@ static inline size_t mu_lobby_request_size(unsigned op)
     case MU_LOBBY_OP_LOCAL_SEAT: case MU_LOBBY_OP_START: case MU_LOBBY_OP_STAGE_SELECT: case MU_LOBBY_OP_KICK:
     case MU_LOBBY_OP_CONTROLS: return 2;
     case MU_LOBBY_OP_SETTINGS: return 10;
+    case MU_LOBBY_OP_INVITE_LINK: return 1;
+    case MU_LOBBY_OP_INVITE_FRIEND: return 2;
     case MU_LOBBY_OP_DOOR_MENU: return 3;
     case MU_LOBBY_OP_COSTUMES: return 1 + MU_LOBBY_CHARS;
     default: return 0;
@@ -361,8 +370,9 @@ static inline int mu_lobby_request_ok(const unsigned char* p, size_t n)
     case MU_LOBBY_OP_START: return mu_lobby_stage_ok(p[1]);
     case MU_LOBBY_OP_LOCAL_SEAT: case MU_LOBBY_OP_STAGE_SELECT: return p[1] <= 1;
     case MU_LOBBY_OP_KICK: return p[1] < MU_LOBBY_SEATS;
-    case MU_LOBBY_OP_DOOR_MENU: return (p[1] < MU_LOBBY_SEATS || p[1] == MU_LOBBY_NONE) && (p[2] & ~MU_LOBBY_MENU_OWN) <= 2;
-    case MU_LOBBY_OP_CONTROLS: return p[1] <= 2;
+    case MU_LOBBY_OP_DOOR_MENU: return (p[1] < MU_LOBBY_SEATS || p[1] == MU_LOBBY_NONE) && (p[2] & 15) <= 7 && (p[2] >> 4) <= 3;
+    case MU_LOBBY_OP_INVITE_FRIEND: return p[1] < 8;
+    case MU_LOBBY_OP_CONTROLS: return p[1] <= 4;
     case MU_LOBBY_OP_SETTINGS: return p[1] <= 1 && p[2] <= 4;
     case MU_LOBBY_OP_COSTUMES: return mu_lobby_costumes_ok(p + 1);
     default: return 1;

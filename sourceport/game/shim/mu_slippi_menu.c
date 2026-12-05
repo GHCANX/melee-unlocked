@@ -1824,6 +1824,8 @@ static struct {
     int menu_door;        /* KP2: the door whose menu is open, plus 1 (0: none) */
     int menu_row;         /* 0 Message, 1 Kick (another's door); 0 tap jump, 1 rumble, 2 C-stick (this player's own) */
     int menu_own;         /* the open menu is this player's own door's controller panel (PC1 / CM9v1) */
+    int menu_kind;        /* 0 a person's door (KP2), 1 own (PC1), 2 an open door's invite (IN1), 3 its friends (IN2) */
+    int menu_count;       /* IN2: the host's friends shown (asked when the page opens) */
     int ls_open, ls_cell, ls_change;   /* LS2: the Lobby settings panel, its cell, a change asked (-1, +1) */
     u16 ls_held;
     int ls_stick;
@@ -2139,7 +2141,7 @@ int mu_lobby_settings_take(void) { const int c = lobby.ls_change; lobby.ls_chang
 static void mu_lobby_menu_send(void)
 {
     unsigned char m[3] = { MU_LOBBY_OP_DOOR_MENU, lobby.menu_door ? (unsigned char) (lobby.menu_door - 1) : MU_LOBBY_NONE,
-                           (unsigned char) (lobby.menu_row | (lobby.menu_own ? MU_LOBBY_MENU_OWN : 0)) };
+                           (unsigned char) (lobby.menu_row | (lobby.menu_kind << MU_LOBBY_MENU_KIND_SHIFT)) };
     mu_lobby_send(m, sizeof m);
 }
 int mu_lobby_menu_door(void) { return lobby.menu_door - 1; }
@@ -2150,6 +2152,7 @@ void mu_lobby_menu_open(int door, u16 held)
     if (door < 0 || door >= MU_LOBBY_SEATS) return;
     lobby.menu_door = door + 1; lobby.menu_row = 0; lobby.menu_held = held; lobby.menu_stick = 0;
     lobby.menu_own = lobby.view_ok && door == lobby.view.my_seat;
+    lobby.menu_kind = lobby.menu_own ? 1 : lobby.view_ok && lobby.view.seats[door].kind == MU_LOBBY_KIND_OPEN ? 2 : 0;
     OSReport("friends lobby: door %d's %s\n", door + 1, lobby.menu_own ? "controller panel" : "menu");
     mu_lobby_menu_send();
 }
@@ -2165,12 +2168,14 @@ static void mu_lobby_menu_think(PADStatus* mine)
     const int door = lobby.menu_door - 1;
     const int host = lobby.view_ok && (lobby.view.flags & MU_LOBBY_F_HOST) != 0;
     /* owner 12-04 "disable what isn't working yet": no Promote until YouGame's rooms can give host */
-    const int rows = lobby.menu_own ? 3 : host ? 2 : 1;
+    /* PC1: profile, tap jump, C-stick, shield, rumble; IN1: YouGame friend, Invite link; IN2: the friends */
+    const int rows = lobby.menu_kind == 1 ? 5 : lobby.menu_kind == 2 ? 2 : lobby.menu_kind == 3 ? lobby.menu_count : host ? 2 : 1;
     const u16 now = mine->err == 0 ? mine->button : 0, press = (u16) (now & ~lobby.menu_held);
     const int stick = mine->stickY > 40 ? 1 : mine->stickY < -40 ? -1 : 0;
     int move = 0;
     lobby.menu_held = now;
-    if (!lobby.view_ok || door >= lobby.view.seat_count || lobby.view.seats[door].kind != MU_LOBBY_KIND_HUMAN ||
+    if (!lobby.view_ok || door >= lobby.view.seat_count ||
+        lobby.view.seats[door].kind != (lobby.menu_kind >= 2 ? MU_LOBBY_KIND_OPEN : MU_LOBBY_KIND_HUMAN) ||
         (lobby.view.flags & MU_LOBBY_F_STARTED)) { mu_lobby_menu_close(); return; }
     if ((press & PAD_BUTTON_UP) || (stick == 1 && lobby.menu_stick != 1)) move = -1;
     if ((press & PAD_BUTTON_DOWN) || (stick == -1 && lobby.menu_stick != -1)) move = 1;
@@ -2179,7 +2184,30 @@ static void mu_lobby_menu_think(PADStatus* mine)
         const int row = lobby.menu_row + move;
         if (row >= 0 && row < rows) { lobby.menu_row = row; sfxMove(); mu_lobby_menu_send(); }
     }
-    if (press & (PAD_BUTTON_B | PAD_BUTTON_X)) { sfxBack(); mu_lobby_menu_close(); }
+    if ((press & (PAD_BUTTON_B | PAD_BUTTON_X)) && lobby.menu_kind == 3) {   /* IN2: back to IN1 */
+        sfxBack(); lobby.menu_kind = 2; lobby.menu_row = 0; mu_lobby_menu_send();
+    }
+    else if (press & (PAD_BUTTON_B | PAD_BUTTON_X)) { sfxBack(); mu_lobby_menu_close(); }
+    else if (lobby.menu_kind == 2 && (press & PAD_BUTTON_A)) {   /* IN1 */
+        if (lobby.menu_row == 0) {   /* YouGame friend: the friends page */
+            unsigned char ask = 0x78, n = 0;
+            unsigned int got = 0;
+            static unsigned char reply[4096];
+            if (mu_online_abi_command(CMD_YOUGAME_MENU, &ask, 1, reply, sizeof reply, &got) == 0 && got >= 1) n = reply[0];
+            if (n == 0) { lbAudioAx_80024030(3); OSReport("friends lobby: no YouGame friends online to invite\n"); }
+            else { sfxForward(); lobby.menu_kind = 3; lobby.menu_row = 0; lobby.menu_count = n > 6 ? 6 : n; mu_lobby_menu_send(); }
+        } else {   /* Invite link: copied */
+            const unsigned char op = MU_LOBBY_OP_INVITE_LINK;
+            if (mu_lobby_send(&op, 1)) sfxForward(); else lbAudioAx_80024030(3);
+            mu_lobby_menu_close();
+        }
+    }
+    else if (lobby.menu_kind == 3 && (press & PAD_BUTTON_A)) {   /* IN2: invite this friend */
+        const unsigned char op[2] = { MU_LOBBY_OP_INVITE_FRIEND, (unsigned char) lobby.menu_row };
+        if (mu_lobby_send(op, sizeof op)) sfxForward(); else lbAudioAx_80024030(3);
+        mu_lobby_menu_close();
+    }
+    else if (lobby.menu_kind >= 2) { }
     else if (lobby.menu_own) {   /* the controller panel: A, Left or Right flips the row's setting */
         if (press & (PAD_BUTTON_A | PAD_BUTTON_LEFT | PAD_BUTTON_RIGHT)) {
             const unsigned char flip[2] = { MU_LOBBY_OP_CONTROLS, (unsigned char) lobby.menu_row };

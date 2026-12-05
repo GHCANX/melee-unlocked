@@ -225,6 +225,9 @@ bool friends_lobby_armed();
 bool friends_lobby_six();
 // The select's door menu (owner's pick KP2: Message, Promote, Kick on another person's door), while open.
 bool friends_lobby_door_menu(int* door, int* row, bool* host);
+int friends_lobby_my_seat();
+// IN2: the YouGame friends the room's invite page lists (name, status), cached.
+std::vector<std::pair<std::string, std::string>> room_invite_friends();   // this player's seat on the room's select, -1 none
 // The select's controller panel (PC1 / CM9v1) changed a setting since the last ask: save the settings file.
 bool take_lobby_controls_changed();
 // LS2: the Lobby settings panel while open {open, cell, teams, time, stocks, minutes, items, seats, mode bits}.

@@ -161,7 +161,19 @@ void apply(PadState out[4]) {
   }
   if (match) { g_events = {}; g_queue.clear(); g_hold = g_gap = 0; return; }   // the mouse never plays
   if (!page) {   // every other menu: the clicks and notches as a controller's presses
-    for (; g_events.left > 0; --g_events.left) g_queue.push_back(0x0100);    // A
+    {   // owner 12-05: a click on the select's BACK sign goes back even with a coin in hand (Melee takes A there as a
+        // drop): there it is B held. BACK sits top right of the 1440 x 1080 picture.
+      const bool css = g_css_at != 0 && now - g_css_at <= 4;
+      float px = 0, py = 0;
+      bool on_back = false;
+      if (css && g_shown) {
+        float x0 = g_rx0, y0 = g_ry0, x1 = g_rx1, y1 = g_ry1;
+        if (x1 - x0 < 16 || y1 - y0 < 16) { x0 = 0; x1 = (float)g_client_w; y0 = 0; y1 = (float)g_client_h; }
+        const float h = y1 - y0;
+        if (h >= 16) { px = 720.0f + (g_x - (x0 + x1) / 2) / h * 1080.0f; py = (g_y - y0) / h * 1080.0f; on_back = px > 1250 && py < 160; }
+      }
+      for (; g_events.left > 0; --g_events.left) g_queue.push_back(on_back ? (0x0200u | (45u << 16)) : 0x0100u);    // A (BACK: B held)
+    }
     for (; g_events.right > 0; --g_events.right) g_queue.push_back(0x0200);  // B
     for (; g_events.back > 0; --g_events.back) g_queue.push_back(0x0200u | (45u << 16));   // Back: B held
     for (; g_events.wheel > 0; --g_events.wheel) g_queue.push_back(0x0008);  // D-pad Up

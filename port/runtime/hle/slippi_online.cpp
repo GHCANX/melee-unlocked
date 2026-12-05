@@ -3211,6 +3211,41 @@ std::vector<In> take() { std::lock_guard<std::mutex> lk(g_mx); std::vector<In> o
 // Everyone's hand on a room's select (owner 12-05, the beta; never Ranked): this player's hand goes to the room about
 // five times a second while it moves (every 2 s while still), tagged 'M','U','H',1 beside chat; the others' are kept by
 // seat and handed to the select (CMD_YOUGAME_MENU 0x77), which moves their own Melee hands there.
+// IN1 / IN2: this player's YouGame friends online (the launcher's lobby view), fetched off the game thread every 5 s
+// while a beta room select shows; the select's IN2 page lists them and invites one.
+namespace invite_friends {
+struct Friend { std::string name, code, where; int main = -1; bool in_match = false; };
+std::mutex g_mx;
+std::vector<Friend> g_list;
+std::atomic<uint64_t> g_asked_at{0};
+std::atomic<bool> g_busy{false};
+void refresh() {
+  const uint64_t now = (uint64_t)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+  if (g_busy.load() || now - g_asked_at.load() < 5000) return;
+  g_asked_at = now; g_busy = true;
+  std::thread([] {
+    const std::string text = yougame::lobby_view_json();
+    std::vector<Friend> out;
+    const auto j = nlohmann::json::parse(text, nullptr, false);
+    if (j.is_object() && j.count("friends") && j["friends"].is_array())
+      for (const auto& f : j["friends"]) {
+        if (!f.is_object()) continue;
+        Friend x; x.name = f.value("name", std::string()); x.code = f.value("code", std::string());
+        x.where = f.value("where", std::string()); x.main = f.value("main", -1); x.in_match = f.value("in_match", false);
+        if (!x.name.empty() && out.size() < 6) out.push_back(std::move(x));
+      }
+    { std::lock_guard<std::mutex> lk(g_mx); if (!text.empty()) g_list = std::move(out); }
+    g_busy = false;
+  }).detach();
+}
+std::vector<Friend> list() { std::lock_guard<std::mutex> lk(g_mx); return g_list; }
+}  // namespace invite_friends
+std::vector<std::pair<std::string, std::string>> room_invite_friends() {
+  std::vector<std::pair<std::string, std::string>> out;
+  for (const auto& f : invite_friends::list()) out.push_back({f.name, f.in_match ? "In a match" : f.where.empty() ? "Online" : f.where});
+  return out;
+}
+
 namespace room_hands {
 std::mutex g_mx;
 struct Hand { int16_t x = 0, y = 0; uint64_t at = 0; };
@@ -3363,6 +3398,7 @@ void chat_pump() {
     }
   }
   chat::test_tick();
+  if (lobby_chat && host::lobby_beta()) invite_friends::refresh();   // IN2's friends, ready before the page opens
   if (lobby_chat && host::lobby_beta()) {   // this player's hand to the room (room_hands)
     std::lock_guard<std::mutex> lk(room_hands::g_mx);
     const uint64_t t = room_hands::now_ms();
@@ -3838,6 +3874,10 @@ static std::atomic<bool> g_lobby_controls_saved{false};   // the controller pane
 bool take_lobby_controls_changed() { return g_lobby_controls_saved.exchange(false, std::memory_order_relaxed); }
 bool friends_lobby_armed() { return g_friends_lobby.armed; }
 bool friends_lobby_six() { return g_six_door_lobby.load(std::memory_order_relaxed); }
+int friends_lobby_my_seat() {
+  if (!g_friends_lobby.armed || !g_friends_lobby.control) return -1;
+  return g_friends_lobby.control->view().my_seat;
+}
 bool friends_lobby_door_menu(int* door, int* row, bool* host) {
   const int v = g_door_menu.load(std::memory_order_relaxed);
   if (v < 0 || !g_friends_lobby.armed) return false;
@@ -4554,19 +4594,50 @@ static bool lobby_command(const uint8_t* p, uint32_t n, std::vector<uint8_t>& q)
         break;
       }
       case MU_LOBBY_OP_CONTROLS: {   // PC1 / CM9v1: this player's own controller panel (never the room's)
-        if (p[1] == 1) {
+        if (p[1] == 0 || p[1] == 3) { ok = true; break; }   // PC1's profile and shield rows only show
+        if (p[1] == 4) {
           host::g_rumble_enabled.store(!host::g_rumble_enabled.load(std::memory_order_relaxed), std::memory_order_relaxed);
         } else {
           if (!controls::engine_supported() || host::gameplay::vanilla_only()) break;
           controls::Settings c = controls::settings();
-          if (p[1] == 0) c.tapjump_off = !c.tapjump_off; else c.tilt_stick = !c.tilt_stick;
+          if (p[1] == 1) c.tapjump_off = !c.tapjump_off; else c.tilt_stick = !c.tilt_stick;
           controls::set_settings(c);
         }
-        host::log("friends lobby: controller panel: %s now %s", p[1] == 0 ? "tap jump" : p[1] == 1 ? "rumble" : "C-stick",
-                  p[1] == 0 ? (controls::settings().tapjump_off ? "off" : "on")
-                  : p[1] == 1 ? (host::g_rumble_enabled.load() ? "on" : "off") : (controls::settings().tilt_stick ? "tilt" : "smash"));
+        host::log("friends lobby: controller panel: %s now %s", p[1] == 1 ? "tap jump" : p[1] == 4 ? "rumble" : "C-stick",
+                  p[1] == 1 ? (controls::settings().tapjump_off ? "off" : "on")
+                  : p[1] == 4 ? (host::g_rumble_enabled.load() ? "on" : "off") : (controls::settings().tilt_stick ? "tilt" : "smash"));
         g_lobby_controls_saved.store(true, std::memory_order_relaxed);
         ok = true;
+        break;
+      }
+      case MU_LOBBY_OP_INVITE_LINK: {   // IN1: what friends type in Join, on the clipboard
+        const auto id = yougame::identity();
+        const auto room = friends_room_view();
+        const std::string text = room.hosting && id.ok && !id.code.empty() ? lobby_code::short_code(id.code) : room.host_name;
+        bool copied = false;
+#ifdef _WIN32
+        if (!text.empty() && OpenClipboard(nullptr)) {
+          EmptyClipboard();
+          if (HGLOBAL h = GlobalAlloc(GMEM_MOVEABLE, text.size() + 1)) {
+            std::memcpy(GlobalLock(h), text.c_str(), text.size() + 1); GlobalUnlock(h);
+            copied = SetClipboardData(CF_TEXT, h) != nullptr;
+          }
+          CloseClipboard();
+        }
+#endif
+        host::log("friends lobby: invite link %s (%s)", copied ? "copied" : "not copied", text.c_str());
+        if (copied) chat::system_note("Copied: " + text + "  (friends type it in Join)");
+        ok = copied;
+        break;
+      }
+      case MU_LOBBY_OP_INVITE_FRIEND: {   // IN2: one press invites (the launcher sends the notice and the sound)
+        const auto list = invite_friends::list();
+        if (p[1] >= list.size()) break;
+        const auto& f = list[p[1]];
+        const bool sent = yougame::party_invite(f.code, f.name);
+        host::log("friends lobby: invite %s to the room %s", f.name.c_str(), sent ? "sent" : "refused");
+        chat::system_note(sent ? "Invited " + f.name + "!" : "Couldn't invite " + f.name + " (no launcher)");
+        ok = sent;
         break;
       }
       case MU_LOBBY_OP_SETTINGS: {   // LS2: only for the overlay to draw
@@ -5040,6 +5111,12 @@ bool handle_command(uint8_t cmd, const uint8_t* payload, uint32_t payload_len, s
       // hand follows the mouse. Reply: 1 the pointer shows, the port its clicks press, x and y (s16, 1440 x 1080 capture).
       // 0x77 x y (s16 each, tenths of the select's units): this player's hand on a room's select (beta). Reply: six
       // seats of {1 known, x, y}; a seat whose hand was not heard in 30 s is 0.
+      // 0x78: IN2's friends (the cached list, refreshed now): reply [count].
+      if (payload_len == 1 && payload[0] == 0x78) {
+        invite_friends::refresh();
+        q.assign(1, (uint8_t)invite_friends::list().size());
+        return true;
+      }
       if (payload_len >= 5 && payload[0] == 0x77) {
         std::lock_guard<std::mutex> lk(room_hands::g_mx);
         room_hands::g_mine_x = (int16_t)((payload[1] << 8) | payload[2]);

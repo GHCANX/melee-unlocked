@@ -476,7 +476,9 @@ static void header_text(MuRankedWidgets* w, const MuRankedSetupModel* m, const M
         /* 14 px further in than Slippi's 75.5 (owner 12-01: the rank badge sat on the name's first letter) */
         /* owner 12-04: the name and its code as one pair centred in the bar, level with the timer (they sat low, the
          * code under the bar's edge): 21 px up from Slippi's 39, measured on his screenshots */
-        w->names[i]=text_create(w,widen_x(i ? 550.5f : 89.5f),18,.7f*5.f/6.f);
+        /* owner 12-05, measured on his 1.0.60 screenshot (3.85 px a unit): the bar runs y 26.5 to 57; the name's middle at 35.5
+         * (level with the timer) and the code 12 under it put the pair in the bar's middle, the code inside it */
+        w->names[i]=text_create(w,widen_x(i ? 550.5f : 89.5f),35.5f,.7f*5.f/6.f);
         if (w->names[i]) {
             unsigned player=i ? !m->local_player : m->local_player;
             char name[31], code[10];
@@ -487,7 +489,7 @@ static void header_text(MuRankedWidgets* w, const MuRankedSetupModel* m, const M
             {
                 const GXColor code_gray={128,128,128,255};
                 /* owner 12-04: the code hung under the bar, across its edge, bigger than Slippi's: right under the name, inside */
-                const int sub=HSD_SisLib_803A6B98(w->names[i],0,15.f/(.7f*5.f/6.f),"%s",code);
+                const int sub=HSD_SisLib_803A6B98(w->names[i],0,12.f/(.7f*5.f/6.f),"%s",code);
                 HSD_SisLib_803A7548(w->names[i],sub,.5f/mu_picture_widen(),.5f);
                 HSD_SisLib_803A74F0(w->names[i],sub,(GXColor*)&code_gray);
             }

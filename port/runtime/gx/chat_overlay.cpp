@@ -972,35 +972,62 @@ void door_menu(const Frame& f) {
   // Doors measured on the game's own captures: six from x 135, 158 wide, 171.5 apart; four from x 135, 240 wide, 257.5 apart.
   const float left = f.six_doors ? 135.0f + 171.5f * door : 135.0f + 257.5f * door, w = f.six_doors ? 158.0f : 240.0f;
   if (f.menu_own) {   // PC1 / CM9v1: this player's own controller panel, inside the door above the name plate
-    // CM9v1, matched to the owner's mockup (its door zoomed): a dark backdrop across the door from under HMN to above
-    // the name plate; rounded purple-navy rows with a lighter edge, a small dot, the name in white on the left, the
-    // value in a lighter rounded chip on the right; the row the hand is on keeps its fill and gets an orange edge, dot
-    // and chip (dark letters). Three rows (Shield has no setting behind it yet).
-    const char* const labels[3] = {"Tap jump", "Rumble", "Stick"};
-    const char* const values[3] = {f.own_tap_off ? "Off" : "On", f.own_rumble ? "On" : "Off", f.own_tilt ? "Tilt" : "Smash"};
-    const ImU32 orange = IM_COL32(255, 140, 0, 255);
-    dl()->AddRectFilled(ImVec2(X(left + 3), Y(558)), ImVec2(X(left + w - 3), Y(778)), IM_COL32(18, 16, 30, 238), 3 * k);
-    for (int r = 0; r < 3; ++r) {
-      const float x0 = X(left + 8), x1 = X(left + w - 8), y0 = Y(570 + r * 68), y1 = Y(570 + r * 68 + 56);
-      const bool on = r == row, dim = f.own_locked && r != 1;
-      const float rad = 12 * k;
-      dl()->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y1), IM_COL32(40, 36, 60, 255), rad);
-      dl()->AddRect(ImVec2(x0, y0), ImVec2(x1, y1), on ? orange : IM_COL32(84, 80, 110, 255), rad, 0, (on ? 2.5f : 1.5f) * k);
-      // As big as the door allows (CM9v1: bigger text, never overlapping): 18 px, smaller only when the name and its
-      // chip would meet (six narrow doors).
-      float px = 18 * k;
-      {
-        const float need = 16 * k + practice_menu::text_width(px, labels[r]) + 8 * k + practice_menu::text_width(px, values[r]) + 22 * k;
-        if (need > x1 - x0) px *= (x1 - x0) / need;
-      }
+    // The owner's finalized pick PC1, at the generator's own numbers (mu991/friends-mockups/more1204.py card(1) + rows(), a
+    // 1280 x 960 capture of six doors, 158 wide): the door darkened to 25% over x+6..x+152, y 556..780; five rows at x+10
+    // from y 566, 138 wide, 40 apart, 34 tall, radius 6, fill (26,22,34) with a 2 px (70,66,90) edge; the selected row
+    // (255,144,0) with a (165,108,25) edge and dark letters; the name size 14 at +14, the value in gold right at -14.
+    // Four doors (240 wide) take the same numbers scaled by the door's width.
+    const char* const labels[5] = {"Profile", "Tap jump", "C-stick", "Shield", "Rumble"};
+    const std::string name = f.user_name.empty() ? std::string("You") : f.user_name;
+    const char* const values[5] = {name.c_str(), f.own_tap_off ? "Off" : "On", f.own_tilt ? "Tilt" : "Smash", "R", f.own_rumble ? "On" : "Off"};
+    const float sx = w / 158.0f;   // the mockup's door is 158 wide
+    dl()->AddRectFilled(ImVec2(X(left + 6 * sx), Y(556)), ImVec2(X(left + 152 * sx), Y(780)), IM_COL32(0, 0, 0, 191));
+    for (int r = 0; r < 5; ++r) {
+      const float x0 = X(left + 10 * sx), x1 = X(left + (10 + 138) * sx);
+      const float y0 = Y(566 + r * 40), y1 = Y(566 + r * 40 + 34);
+      const bool on = r == row, dim = f.own_locked && (r == 1 || r == 2);
+      dl()->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y1), on ? IM_COL32(255, 144, 0, 255) : IM_COL32(26, 22, 34, 255), 6 * k);
+      dl()->AddRect(ImVec2(x0, y0), ImVec2(x1, y1), on ? IM_COL32(165, 108, 25, 255) : IM_COL32(70, 66, 90, 255), 6 * k, 0, 2 * k);
+      float px = 14 * k;
+      const float need = practice_menu::text_width(px, labels[r]) + practice_menu::text_width(px, values[r]) + 34 * k;
+      if (need > x1 - x0) px *= (x1 - x0) / need;
       const float cy = (y0 + y1) / 2;
-      dl()->AddCircleFilled(ImVec2(x0 + 8 * k, cy), 2.6f * k, on ? orange : IM_COL32(150, 150, 168, 255));
-      practice_menu::text(dl(), x0 + 15 * k, cy - px / 2, px, dim ? IM_COL32(140, 140, 150, 255) : IM_COL32(255, 255, 255, 255),
+      const ImU32 dark = IM_COL32(20, 12, 6, 255);
+      practice_menu::text(dl(), x0 + 14 * k, cy - px * 0.55f, px, on ? dark : dim ? IM_COL32(168, 175, 192, 255) : IM_COL32(255, 255, 255, 255),
                           labels[r], 0.0f, true);
-      const float vw = practice_menu::text_width(px, values[r]), cw = vw + 16 * k, cx1 = x1 - 6 * k, cx0 = cx1 - cw;
-      dl()->AddRectFilled(ImVec2(cx0, y0 + 7 * k), ImVec2(cx1, y1 - 7 * k), on ? orange : IM_COL32(62, 58, 86, 255), 9 * k);
-      practice_menu::text(dl(), cx0 + 8 * k, cy - px / 2, px, on ? IM_COL32(24, 14, 4, 255) : dim ? IM_COL32(140, 140, 150, 255)
-                          : IM_COL32(255, 255, 255, 255), values[r], 0.0f, true);
+      const float vw = practice_menu::text_width(px, values[r]);
+      practice_menu::text(dl(), x1 - 14 * k - vw, cy - px * 0.55f, px, on ? dark : IM_COL32(248, 216, 28, 255), values[r], 0.0f, true);
+    }
+    return;
+  }
+  if (f.menu_kind == 2 || f.menu_kind == 3) {
+    // The owner's IN1 / IN2 (more1204.py door_menu and IN2): the open door darkened to 25% (x+6..x+152, y 556..780); IN1 in
+    // PC1's rows (x+10, y 566, 138 wide, 40 apart, 34 tall, size 13); IN2 a friend a row (50 apart, 44 tall), the name size 14
+    // at +40 and the status size 11 under it (green online, orange in a match). Discord and Party wait for real backing.
+    const float sx = w / 158.0f;
+    dl()->AddRectFilled(ImVec2(X(left + 6 * sx), Y(556)), ImVec2(X(left + 152 * sx), Y(780)), IM_COL32(0, 0, 0, 191));
+    const ImU32 dark = IM_COL32(20, 12, 6, 255);
+    if (f.menu_kind == 2) {
+      const char* const names2[2] = {"YouGame friend", "Invite link"};
+      for (int r = 0; r < 2; ++r) {
+        const float x0 = X(left + 10 * sx), x1 = X(left + 148 * sx), y0 = Y(566 + r * 40), y1 = Y(566 + r * 40 + 34);
+        const bool on = r == row;
+        dl()->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y1), on ? IM_COL32(255, 144, 0, 255) : IM_COL32(26, 22, 34, 255), 6 * k);
+        dl()->AddRect(ImVec2(x0, y0), ImVec2(x1, y1), on ? IM_COL32(165, 108, 25, 255) : IM_COL32(70, 66, 90, 255), 6 * k, 0, 2 * k);
+        float px = 13 * k; const float need = practice_menu::text_width(px, names2[r]) + 28 * k; if (need > x1 - x0) px *= (x1 - x0) / need;
+        practice_menu::text(dl(), x0 + 14 * k, (y0 + y1) / 2 - px * 0.55f, px, on ? dark : IM_COL32(255, 255, 255, 255), names2[r], 0.0f, true);
+      }
+    } else {
+      for (int r = 0; r < (int)f.invite_friends.size() && r < 4; ++r) {
+        const float x0 = X(left + 10 * sx), x1 = X(left + 148 * sx), y0 = Y(566 + r * 50), y1 = Y(566 + r * 50 + 44);
+        const bool on = r == row;
+        dl()->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y1), on ? IM_COL32(255, 144, 0, 255) : IM_COL32(26, 22, 34, 255), 6 * k);
+        dl()->AddRect(ImVec2(x0, y0), ImVec2(x1, y1), on ? IM_COL32(165, 108, 25, 255) : IM_COL32(70, 66, 90, 255), 6 * k, 0, 2 * k);
+        const bool busy = f.invite_friends[r].second == "In a match";
+        practice_menu::text(dl(), x0 + 12 * k, y0 + 4 * k, 14 * k, on ? dark : IM_COL32(255, 255, 255, 255), f.invite_friends[r].first.c_str(), 0.0f, true);
+        practice_menu::text(dl(), x0 + 12 * k, y0 + 23 * k, 11 * k, on ? IM_COL32(60, 30, 0, 255) : busy ? IM_COL32(255, 190, 90, 255) : IM_COL32(150, 230, 150, 255),
+                            f.invite_friends[r].second.c_str(), 0.0f, true);
+      }
     }
     return;
   }
@@ -1024,6 +1051,49 @@ void door_menu(const Frame& f) {
 // right; the row the cursor is on orange with dark letters and arrows round its value. Only what the room really has.
 // "Ready" across a locked-in player's card (owner 12-05: "I like how Brawl Online shows Ready on the player card"): big
 // white letters with a dark outline on a soft dark band across the portrait's middle (1280 x 960: y 640 to 712).
+// The owner's pick PZ2 (lobby1203.py z_box(2)): on this player's own door's bottom box, a purple Z pill (96,84,236), 30 x 18,
+// radius 9, a white "Z" size 15, 8 px, then "Controls" size 18 in gold; the pair centred in the box (141,844)-(290,878) of
+// the six-door capture (door 0 at x 135, 158 wide; the box is the door's x+6..x+155). Four doors scale by width.
+void own_door_mark(const Frame& f) {
+  if (!f.css || !f.many_doors || f.own_door < 0) return;
+  const float gw = f.game_x1 - f.game_x0, gh = f.game_y1 - f.game_y0;
+  if (gw < 100 || gh < 100) return;
+  practice_menu::font_ensure();
+  const float k = gh / 960.0f;
+  auto X = [&](float x) { return f.game_x0 + (x - 64.0f * 1280.0f / 1440.0f) * k; };
+  auto Y = [&](float y) { return f.game_y0 + y * k; };
+  const int door = f.own_door;
+  const float left = f.six_doors ? 135.0f + 171.5f * door : 135.0f + 257.5f * door, w = f.six_doors ? 158.0f : 240.0f;
+  const float bx0 = X(left + 6 * w / 158.0f), bx1 = X(left + 155 * w / 158.0f), by0 = Y(844), by1 = Y(878);
+  const float px = 18 * k, zp = 15 * k, pw = 30 * k, ph = 18 * k, gap = 8 * k;
+  const float tw = practice_menu::text_width(px, "Controls");
+  const float total = pw + gap + tw, sx = (bx0 + bx1) / 2 - total / 2, cy = (by0 + by1) / 2;
+  dl()->AddRectFilled(ImVec2(sx, cy - ph / 2), ImVec2(sx + pw, cy + ph / 2), IM_COL32(96, 84, 236, 255), 9 * k);
+  const float zw = practice_menu::text_width(zp, "Z");
+  practice_menu::text(dl(), sx + pw / 2 - zw / 2, cy - zp * 0.55f, zp, IM_COL32(235, 235, 245, 255), "Z", 0.0f, false);
+  practice_menu::text(dl(), sx + pw + gap, cy - px * 0.55f, px, IM_COL32(248, 216, 28, 255), "Controls", 0.0f, true);
+}
+
+// The owner's pick IV2 (lobby1203.py iv2 + bar_box): every open door's bottom bar the same dark bar, "Invite" centred, size 20,
+// white; the bar is the door's x+6..x+W-6, y 845..876 of the 1280 x 960 capture.
+void open_door_bars(const Frame& f) {
+  if (!f.css || !f.many_doors || !f.open_doors) return;
+  const float gw = f.game_x1 - f.game_x0, gh = f.game_y1 - f.game_y0;
+  if (gw < 100 || gh < 100) return;
+  practice_menu::font_ensure();
+  const float k = gh / 960.0f;
+  auto X = [&](float x) { return f.game_x0 + (x - 64.0f * 1280.0f / 1440.0f) * k; };
+  auto Y = [&](float y) { return f.game_y0 + y * k; };
+  for (int door = 0; door < (f.six_doors ? 6 : 4); ++door) {
+    if (!(f.open_doors & (1u << door)) || (f.menu_door == door)) continue;
+    const float left = f.six_doors ? 135.0f + 171.5f * door : 135.0f + 257.5f * door, w = f.six_doors ? 158.0f : 240.0f;
+    const float x0 = X(left + 6), x1 = X(left + w - 6), y0 = Y(845), y1 = Y(876);
+    dl()->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y1), IM_COL32(16, 16, 22, 255), 3 * k);
+    const float px = 20 * k, tw = practice_menu::text_width(px, "Invite");
+    practice_menu::text(dl(), (x0 + x1) / 2 - tw / 2, (y0 + y1) / 2 - px * 0.55f, px, IM_COL32(255, 255, 255, 255), "Invite", 0.0f, true);
+  }
+}
+
 void door_ready(const Frame& f) {
   if (!f.css || !f.many_doors || !f.door_ready) return;
   const float gw = f.game_x1 - f.game_x0, gh = f.game_y1 - f.game_y0;

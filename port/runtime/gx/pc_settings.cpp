@@ -5251,7 +5251,9 @@ static void draw_arena_panel(RenderOptions& options, const host::PadState* pads,
   // the match's start and flickered on the loading screen (owner 11-27).
   const auto scene_now = slippi::native_practice::snapshot();
   const bool select_left = scene_now.scene_major == 0x08 && scene_now.scene_minor != 0;
-  f.on_online_menus = ((slippi::online::in_online_menus() || friends_lobby) && slippi::arena::css_hand(&hand_x, &hand_y) &&
+  // Owner 12-04 ("do away with the old arena card UI for YouGame, only show for Slippi"; 12-05 "it never should in YG
+  // Friends"): the ARENA card is Slippi's only: never on a YouGame select or the YouGame Friends room.
+  f.on_online_menus = (slippi::online::in_online_menus() && !friends_lobby && !yougame::session() && slippi::arena::css_hand(&hand_x, &hand_y) &&
                        !slippi::arena::css_ranked_or_unranked() && !select_left) ||
                       slippi::arena::test_fixture_active();
   {
@@ -5288,6 +5290,12 @@ static void draw_chat(RenderOptions& options) {
   f.many_doors = friends_lobby && !slippi::online::in_online_menus();
   f.six_doors = f.many_doors && slippi::online::friends_lobby_six();
   if (f.many_doors) slippi::online::friends_lobby_door_menu(&f.menu_door, &f.menu_row, &f.menu_host);
+  if (f.many_doors && host::lobby_beta()) {   // PZ2 and IV2
+    f.own_door = slippi::online::friends_lobby_my_seat();
+    unsigned taken = 0;
+    for (const auto& m : slippi::online::friends_room_view().members) if (m.seat >= 0 && m.seat < 6) taken |= 1u << m.seat;
+    f.open_doors = (unsigned char)(((f.six_doors ? 0x3Fu : 0x0Fu) & ~taken));
+  }
   if (f.many_doors && host::lobby_beta()) {   // "Ready" on the cards (owner 12-05, as Brawl Online shows it)
     for (const auto& m : slippi::online::friends_room_view().members)
       if (m.picked && m.seat >= 0 && m.seat < 6 && m.local_index == 0) f.door_ready |= (unsigned char)(1u << m.seat);
@@ -5302,13 +5310,15 @@ static void draw_chat(RenderOptions& options) {
       f.settings_host = room.hosting;
     }
   }
-  if (f.menu_door >= 0 && (f.menu_row & MU_LOBBY_MENU_OWN)) {   // PC1 / CM9v1: this player's own controller panel
+  if (f.menu_door >= 0) { f.menu_kind = f.menu_row >> MU_LOBBY_MENU_KIND_SHIFT; f.menu_row &= 15; }
+  if (f.menu_kind == 3) f.invite_friends = slippi::online::room_invite_friends();
+  if (f.menu_door >= 0 && f.menu_kind == 1) {   // PC1: this player's own controller panel
     f.menu_own = true;
-    f.menu_row &= ~MU_LOBBY_MENU_OWN;
     const controls::Settings c = controls::settings();
     f.own_tap_off = c.tapjump_off; f.own_tilt = c.tilt_stick;
     f.own_rumble = host::g_rumble_enabled.load(std::memory_order_relaxed);
     f.own_locked = !controls::engine_supported() || host::gameplay::vanilla_only();
+    { const yougame::Identity id = yougame::identity(); f.user_name = id.ok ? (id.name.empty() ? id.code : id.name) : std::string("You"); }
   }
   if (!f.css_user_block && !f.many_doors) {
     const yougame::Identity id = yougame::identity();
@@ -5327,6 +5337,8 @@ static void draw_chat(RenderOptions& options) {
   }
   chat_overlay::frame(f);
   chat_overlay::door_voice_icons(f);   // owner 12-04: VM1 (VM2 an option) on the Friends lobby's doors
+  chat_overlay::own_door_mark(f);     // owner's pick PZ2
+  chat_overlay::open_door_bars(f);    // owner's pick IV2
   chat_overlay::door_ready(f);         // owner 12-05: "Ready" on a locked-in player's card
   chat_overlay::door_menu(f);          // owner 12-04: KP2, the menu on another person's door
   chat_overlay::settings_panel(f);     // owner 12-04: LS2, the Lobby settings panel

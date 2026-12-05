@@ -659,7 +659,7 @@ Image players_list(const Model& m) {
   fill_box(c, 0, 0, 424, 464, 10, kTop, kBottom);
   line_box(c, 0, 0, 424, 464, 10, 2.5f, kEdge);
   const float L = 14, R = 410;
-  text(c, "Players online . " + std::to_string(m.online), L, 12, 22, kGold);
+  text(c, "Players online . " + std::to_string(m.players.size()), L, 12, 22, kGold);   // the list's own count (owner 12-05: said 5, showed 4: it counted you)
   const int rows = 7, n = (int)m.players.size();
   const float row_h = 52, top = 46;
   const int first = std::max(0, std::min(m.pick - rows / 2, n - rows));
