@@ -382,7 +382,9 @@ Image panel(const Model& m) {
   text(c, std::to_string(m.friends.size()) + " online", R, Y(17), 17, kGreen, 0, true);
   if (!m.known) text(c, "Connecting to YouGame...", L + 4, Y(62), 19, kDim);
   else if (m.friends.empty()) text(c, "No friends online right now.", L + 4, Y(62), 19, kDim);
-  const float cols[3] = {X(85), X(225), X(364)};
+  // owner 12-04: one or two friends sit in the middle, not on the left
+  const int shown_f = std::min<int>(3, (int)m.friends.size());
+  const float cols[3] = {shown_f == 1 ? X(225) : shown_f == 2 ? X(155) : X(85), shown_f == 2 ? X(295) : X(225), X(364)};
   for (int i = 0; i < (int)m.friends.size() && i < 3 && !carousel_on(m); ++i) {
     const Friend& f = m.friends[i];
     const bool menus = f.where == "Menus" || f.where.empty();
@@ -715,7 +717,12 @@ Image party_chip(const Model& m) {
   for (int i = 0; i < members && i < 4; ++i, x += step) {
     fill_box(c, x, 9, side, side, 4, rgb(0x241D40));
     stock(c, m.party[i].main, x + 2, 11, side - 4, m.party[i].name);
-    line_box(c, x, 9, side, side, 4, 1.5f, kSoft);
+    if (m.party[i].invited) {   // invited, not in yet: greyed, its seconds left at the bottom
+      fill_box(c, x, 9, side, side, 4, rgb(0x0E0B1C, 0.62f));
+      const std::string t = std::to_string(m.party[i].left / 60) + ":" + (m.party[i].left % 60 < 10 ? "0" : "") + std::to_string(m.party[i].left % 60);
+      text(c, t, x + (side - text_w(t, 15)) / 2, 30, 15, kGold);
+    }
+    line_box(c, x, 9, side, side, 4, 1.5f, m.party[i].invited ? kGold : kSoft);
   }
   for (int i = 0; i < std::max(open, 1); ++i, x += step) {   // the open places: "+", the menu's gold
     line_box(c, x, 9, side, side, 6, 2, kGold);
@@ -751,8 +758,8 @@ void read_view(const std::string& text_json, Model* m) {
   // A party member's main: from the friends the launcher lists (you and strangers show their letter).
   for (const auto& p : j.value("party", nlohmann::json::array())) {
     if (!p.is_object()) continue;
-    Member mem{p.value("name", std::string()), -1};
-    for (const auto& f : m->friends) if (f.name == mem.name) mem.main = f.main;
+    Member mem{p.value("name", std::string()), p.value("main", -1), p.value("invited", false), p.value("left", 0)};
+    if (mem.main < 0) for (const auto& f : m->friends) if (f.name == mem.name) mem.main = f.main;
     m->party.push_back(mem);
   }
   m->players.clear();

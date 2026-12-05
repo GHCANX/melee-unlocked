@@ -348,6 +348,30 @@ void beta_player_action(int id) {
 // GDI draws emoji in black and white; DirectWrite through a Direct2D target bound to the page's DC draws them in
 // colour (the system's emoji font, as the game's chat does). Text runs and :fox: fighter codes are laid out here.
 namespace ctext {
+// :walter: and :bailey: (launcher.rc 301, 302), decoded once by GDI+ and drawn with their transparency.
+Gdiplus::Bitmap* emote_bitmap(int which) {
+  static Gdiplus::Bitmap* cache[2] = {nullptr, nullptr};
+  static bool tried[2] = {false, false};
+  if (which < 0 || which > 1) return nullptr;
+  if (!tried[which]) {
+    tried[which] = true;
+    HRSRC r = FindResourceW(nullptr, MAKEINTRESOURCEW(301 + which), MAKEINTRESOURCEW(10));
+    HGLOBAL g = r ? LoadResource(nullptr, r) : nullptr;
+    const void* data = g ? LockResource(g) : nullptr;
+    if (data) if (IStream* st = SHCreateMemStream((const BYTE*)data, SizeofResource(nullptr, r))) {
+      cache[which] = Gdiplus::Bitmap::FromStream(st); st->Release();
+      if (cache[which] && cache[which]->GetLastStatus() != Gdiplus::Ok) { delete cache[which]; cache[which] = nullptr; }
+    }
+  }
+  return cache[which];
+}
+void draw_emote(HDC dc, int which, int x, int y, int px) {
+  Gdiplus::Bitmap* b = emote_bitmap(which);
+  if (!b) return;
+  Gdiplus::Graphics g(dc);
+  g.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
+  g.DrawImage(b, x, y, px, px);
+}
 ID2D1Factory* g_d2d = nullptr;
 IDWriteFactory* g_dw = nullptr;
 ID2D1DCRenderTarget* g_rt = nullptr;
@@ -406,11 +430,15 @@ std::wstring wide8(const std::string& v) {
   return out;
 }
 // A chat line in pieces: text (with emoji) and fighter icons (:fox:, the game's codes, chat_wire.h).
-struct Piece { std::wstring text; int fighter = -1; float w = 0, h = 0; };
+struct Piece { std::wstring text; int fighter = -1; int emote = -1; float w = 0, h = 0; };   // emote 0 Walter, 1 Bailey
 std::vector<Piece> pieces(const std::string& utf8) {
   std::vector<Piece> out;
   std::string run;
   for (size_t i = 0; i < utf8.size();) {
+    if (utf8.compare(i, 8, ":walter:") == 0 || utf8.compare(i, 8, ":bailey:") == 0) {
+      if (!run.empty()) { Piece p; p.text = wide8(run); out.push_back(p); run.clear(); }
+      Piece p; p.emote = utf8.compare(i, 8, ":walter:") == 0 ? 0 : 1; out.push_back(p); i += 8; continue;
+    }
     size_t len = 0;
     const int f = chat::wire::icon_at(utf8, i, &len);
     if (f >= 0) {
@@ -433,7 +461,7 @@ Laid lay(const std::string& utf8, float px, float maxw) {
     out.at.push_back({p, {x, y}}); x += w; row_h = std::max(row_h, h); out.w = std::max(out.w, x);
   };
   for (const Piece& p : pieces(utf8)) {
-    if (p.fighter >= 0) { place(p, icon + 2, icon); continue; }
+    if (p.fighter >= 0 || p.emote >= 0) { place(p, icon + 2, icon); continue; }
     // words, so a long line wraps
     size_t a = 0;
     while (a < p.text.size()) {
@@ -457,7 +485,8 @@ Laid lay(const std::string& utf8, float px, float maxw) {
 void draw_laid(HDC dc, const Laid& l, float x0, float y0, float px, COLORREF c) {
   const float icon = px * 1.35f;
   for (const auto& [p, xy] : l.at) {
-    if (p.fighter >= 0) launcher::yglobby::draw_stock(dc, p.fighter, (int)(x0 + xy.first), (int)(y0 + xy.second - px * 0.1f), (int)icon);
+    if (p.emote >= 0) draw_emote(dc, p.emote, (int)(x0 + xy.first), (int)(y0 + xy.second - px * 0.1f), (int)icon);
+    else if (p.fighter >= 0) launcher::yglobby::draw_stock(dc, p.fighter, (int)(x0 + xy.first), (int)(y0 + xy.second - px * 0.1f), (int)icon);
     else draw(dc, p.text, x0 + xy.first, y0 + xy.second, px, p.w > 0 ? p.w : 10000.0f, c);
   }
 }
@@ -481,11 +510,20 @@ void picker_button(HDC dc, double x, double y) {
 }
 void picker_panel(HDC dc) {
   if (!g_pick_open) return;
-  const double cell = 30, pw = 8 * cell + 16, ph = 3 * cell + 4 * cell + 40;
-  const double x = std::max(8.0, g_pick_x + 24 - pw), y = g_pick_y - ph - 8;
+  const double cell = 30, pw = 8 * cell + 16, ph = 3 * cell + 4 * cell + 40 + cell + 16;
+  const double x = std::max(8.0, g_pick_x + 24 - pw);
+  double y = g_pick_y - ph - 8;
   box(dc, x + 2, y + 3, pw, ph, 10, &P.shell, nullptr);
   box(dc, x, y, pw, ph, 10, &P.raised, &P.accent);
   hit(R(x, y, pw, ph), A_DM_PICK_KEEP, 0);
+  tx(dc, L"Melee Unlocked", x + 10, y + 6, g_f11, P.dim);   // Walter and Bailey (owner 12-04)
+  for (int i = 0; i < 2; ++i) {
+    const double cx = x + 8 + i * cell, cy = y + 22;
+    if (is_hot(A_DM_PICK_ITEM, 200 + i)) fill_box(dc, cx, cy, cell - 2, cell - 2, 6, P.soft_page);
+    ctext::draw_emote(dc, i, X(cx + 2), X(cy + 2), X(24));
+    hit(R(cx, cy, cell - 2, cell - 2), A_DM_PICK_ITEM, 200 + i);
+  }
+  y += cell + 16;
   tx(dc, L"Emoji", x + 10, y + 6, g_f11, P.dim);
   for (int i = 0; i < 24; ++i) {
     const double cx = x + 8 + (i % 8) * cell, cy = y + 22 + (i / 8) * cell;
@@ -505,7 +543,9 @@ void picker_panel(HDC dc) {
 }
 void picker_insert(int item) {
   std::wstring add;
-  if (item >= 0 && item < 24) add = kPickEmoji[item];
+  if (item == 200) add = L":walter:";
+  else if (item == 201) add = L":bailey:";
+  else if (item >= 0 && item < 24) add = kPickEmoji[item];
   else if (item >= 100 && item - 100 < (int)chat::wire::icon_codes().size()) {
     const std::string code = std::string(":") + chat::wire::icon_codes()[item - 100].code + ":";
     add = std::wstring(code.begin(), code.end());

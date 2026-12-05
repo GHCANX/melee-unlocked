@@ -151,6 +151,9 @@ bool open_launcher_connect();
 // The launcher's lobby (muLobbyView, the lobby beta's YouGame page): its JSON result, "" when there is no launcher
 // bridge or no answer. Blocking (up to 4 s): never on the game's thread.
 std::string lobby_view_json();
+// The lobby beta (owner 12-04): invite a player to this player's party through the launcher (its own room, a chat
+// message with a Join card). False when the launcher did not take it.
+bool party_invite(const std::string& user, const std::string& name);
 // --online-mode ranked|direct: the launcher started this game for that YouGame mode. 1 ranked,
 // 2 direct, 0 none; answered once.
 void set_online_mode_arg(int mode);

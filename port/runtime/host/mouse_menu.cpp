@@ -2,6 +2,7 @@
 #include "mouse_menu.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <mutex>
@@ -235,6 +236,22 @@ bool hand_image(int pose, int H, HandImage* out) {
     for (int x = 0; x < p0.w; ++x)
       if ((p0.px[(size_t)y * p0.w + x] >> 24) > 128) { out->hot_x = x * W / p0.w; out->hot_y = y * H / p0.h + 1; found = true; break; }
   out->argb.assign((size_t)W * H, 0);
+  if (H > im.h) {   // larger than the picture (owner 12-04: "way too pixelated"): smooth, as the select's own texture filter
+    const auto at = [&](int x, int y) { x = std::clamp(x, 0, im.w - 1); y = std::clamp(y, 0, im.h - 1); return im.px[(size_t)y * im.w + x]; };
+    for (int y = 0; y < H; ++y)
+      for (int x = 0; x < W; ++x) {
+        const float fx = (x + 0.5f) * im.w / W - 0.5f, fy = (y + 0.5f) * im.h / H - 0.5f;
+        const int x0 = (int)std::floor(fx), y0 = (int)std::floor(fy);
+        const float tx = fx - x0, ty = fy - y0;
+        float a = 0, va = 0;   // premultiplied, so the edge never darkens
+        const uint32_t q[4] = {at(x0, y0), at(x0 + 1, y0), at(x0, y0 + 1), at(x0 + 1, y0 + 1)};
+        const float wgt[4] = {(1 - tx) * (1 - ty), tx * (1 - ty), (1 - tx) * ty, tx * ty};
+        for (int k = 0; k < 4; ++k) { const float qa = (float)(q[k] >> 24), qv = (float)(q[k] & 255); a += qa * wgt[k]; va += qa * qv * wgt[k]; }
+        const uint32_t A = (uint32_t)std::lround(std::min(255.0f, a)), V = a > 0.5f ? (uint32_t)std::lround(std::min(255.0f, va / a)) : 0;
+        out->argb[(size_t)y * W + x] = A << 24 | V << 16 | V << 8 | V;
+      }
+    return true;
+  }
   for (int y = 0; y < H; ++y)
     for (int x = 0; x < W; ++x) {   // a box filter down from 72 x 96: the glove keeps its soft edge and shading
       uint32_t a = 0, v = 0, n = 0;

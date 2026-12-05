@@ -1947,6 +1947,11 @@ std::string lobby_view_json() {
     }
   const auto lobby = launcher::yglobby::game_lobby();
   if (lobby.active) for (const auto& m : lobby.members) party.push_back({{"name", m.name}, {"ready", m.ready}});
+  for (const auto& i : launcher::skin::invited_now()) {   // invited, not in yet: greyed in the game's party chip
+    int main = -1;
+    for (const auto& p : d.players) if (narrow(p.name) == i.name) main = p.main;
+    party.push_back({{"name", i.name}, {"main", main}, {"invited", true}, {"left", i.left}});
+  }
   return nlohmann::json{{"known", d.known}, {"online", d.online}, {"friends", friends}, {"rooms", rooms}, {"party", party}, {"players", players},
                         {"party_size", lobby.active ? lobby.capacity : 0}}.dump();
 }
@@ -2740,7 +2745,7 @@ void launch_game_now() {
     SetEnvironmentVariableW(L"MELEE_YOUGAME_MATCH_BRIDGE", nullptr);
   }
   if (error != ERROR_SUCCESS) {
-    launcher::lobby::game_running(false); launcher::pad::game_running(false);
+    launcher::lobby::game_running(false); launcher::pad::game_running(false); launcher::yglobby::set_game_running(false);
 #ifdef MELEE_NO_SLIPPI
     launcher::lobby::restart_after_match();   // no game took the lobby's port after all
 #endif
@@ -2752,7 +2757,7 @@ void launch_game_now() {
   crash_report::note_launch();
   g_playing = true;
   launcher::skin::repaint();
-  launcher::lobby::game_running(true); launcher::pad::game_running(true);
+  launcher::lobby::game_running(true); launcher::pad::game_running(true); launcher::yglobby::set_game_running(g_lobby_beta);
   launcher::melee_assets::set_disc(g_iso);
   EnableWindow(g_play_btn, FALSE);
   set_text(g_play_btn, "Running");
@@ -3180,6 +3185,11 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       launcher::yougame::set_open_connect([] { PostMessageW(g_main, WM_APP_YOUGAME_OPEN_CONNECT, 0, 0); });
       launcher::yougame::set_resolve([](const std::string& typed, bool* lobby) { return launcher::yglobby::resolve_online_name(typed, lobby); });
       launcher::yougame::set_lobby_view(lobby_view_json);   // the lobby beta's YouGame page in the game
+      launcher::yougame::set_party_invite([](const std::string& user, const std::string& name) {
+        if (!g_lobby_beta) return false;
+        launcher::skin::invite_from_game(user, name);
+        return true;
+      });
       if (!vanilla_active())
         std::thread([exe = source_exe_dir() + "\\melee_source.exe", dll = source_exe_dir() + "\\melee_game.dll",
                      version = g_active_version.empty() ? std::string(MELEE_PORT_VERSION) : g_active_version.substr(0, g_active_version.find('-'))] {
@@ -3691,7 +3701,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       // The game closed to play a Gecko code only the Static Recomp runs (host::request_engine_switch):
       // that engine is picked, as a click on its GAME BUILD segment would, and started now.
       if (take_engine_switch_request()) {
-        launcher::lobby::game_running(false); launcher::pad::game_running(false);
+        launcher::lobby::game_running(false); launcher::pad::game_running(false); launcher::yglobby::set_game_running(false);
         log_line("The game asked for the Static Recomp (a Gecko code only it runs); starting it.");
         select_build(1);
         start_game();
@@ -3700,7 +3710,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       // The game closed to restart in the release YouGame is on: start it now, straight into the
       // YouGame mode the player picked. Only this start; the active version stays as it was.
       if (std::string folder, mode; take_yougame_restart(folder, mode)) {
-        launcher::lobby::game_running(false); launcher::pad::game_running(false);
+        launcher::lobby::game_running(false); launcher::pad::game_running(false); launcher::yglobby::set_game_running(false);
         const std::string saved = g_active_version;
         g_active_version = folder;
         g_yougame_launch_args = " --online-mode " + mode;
@@ -3712,7 +3722,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       // A replay queue that went on to its next replay: that game is running now, so nothing below
       // applies yet and the launcher stays minimized.
       if(replay_game_done((DWORD)wp)) return 0;
-      launcher::lobby::game_running(false); launcher::pad::game_running(false);
+      launcher::lobby::game_running(false); launcher::pad::game_running(false); launcher::yglobby::set_game_running(false);
       set_text(g_play_btn, "PLAY");
 #ifdef MELEE_NO_SLIPPI
       launcher::lobby::restart_after_match();   // before any dialog: the lobby is back while it is read
@@ -3867,7 +3877,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
           launcher::lobby::stop_for_match(match);
           g_game_exe = game_exe(); launch_game_now();
         } else {
-          launcher::lobby::game_running(false); launcher::pad::game_running(false);
+          launcher::lobby::game_running(false); launcher::pad::game_running(false); launcher::yglobby::set_game_running(false);
           if (!g_launcher_test)
             MessageBoxW(hwnd, L"The match could not start. Select an installed current build and disc, then request another match.",
                         L"Lobby", MB_ICONWARNING);
@@ -3898,7 +3908,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
           launcher::lobby::stop_for_match(match);
           g_game_exe = game_exe(); launch_game_now();
         } else {
-          launcher::lobby::game_running(false); launcher::pad::game_running(false);
+          launcher::lobby::game_running(false); launcher::pad::game_running(false); launcher::yglobby::set_game_running(false);
           if (!g_launcher_test)
             MessageBoxW(hwnd, launcher::lang::trw(source_ready ? "lobby.p2p.setup_failed" : "lobby.p2p.error.launch_engine").c_str(),
                         L"Lobby", MB_ICONWARNING);
@@ -3925,7 +3935,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
           }
           g_game_exe = game_exe(); launch_game_now();
         } else {
-          launcher::lobby::game_running(false); launcher::pad::game_running(false);
+          launcher::lobby::game_running(false); launcher::pad::game_running(false); launcher::yglobby::set_game_running(false);
           MessageBoxW(hwnd, mod_match && !mod_ok
                                 ? L"The match could not start: the mod's disc is not where the Mods folder scan found it. Open the Mods page, then request another match."
                                 : L"The match could not start. Select an installed current build and disc, then request another match.",

@@ -23,6 +23,8 @@
 #include <map>
 #pragma comment(lib, "d2d1.lib")
 #pragma comment(lib, "dwrite.lib")
+#include <shlwapi.h>
+#pragma comment(lib, "shlwapi.lib")
 #include "launcher_lang.h"
 
 #include <algorithm>
@@ -901,6 +903,20 @@ void toast(const std::wstring& s) { g_toast = L10(s); g_toast_until = GetTickCou
 }  // namespace
 void set_play_listed(std::function<std::wstring(const std::string&)> handler) { g_play_listed = std::move(handler); }
 void toast_text(const std::wstring& s) { if (g_window) toast(s); }
+void invite_from_game(const std::string& user, const std::string& name) {
+  if (!g_window) return;
+  auto* job = new std::pair<std::string, std::wstring>(user, std::wstring(name.begin(), name.end()));
+  PostMessageW(g_window, WM_APP + 91, 0, (LPARAM)job);   // on the window's thread: the party and the toast are its own
+}
+std::vector<Invited> invited_now() {
+  std::vector<Invited> out;
+  const ULONGLONG now = GetTickCount64();
+  for (const auto& i : g_invites) {
+    if (now - i.at > 600000) continue;
+    Invited x; x.name.assign(i.name.begin(), i.name.end()); x.left = (int)((600000 - (now - i.at)) / 1000); out.push_back(x);
+  }
+  return out;
+}
 namespace {
 
 void act(int a, int arg) {
@@ -1061,6 +1077,8 @@ LRESULT CALLBACK proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
       if (wp == kTagTimer) { if (tag_should_move()) InvalidateRect(w, &g_tag_rect, FALSE); else KillTimer(w, wp); return 0; }
       KillTimer(w, wp); InvalidateRect(w, nullptr, FALSE); return 0;
     case WM_APP + 1: InvalidateRect(w, nullptr, FALSE); return 0;   // the lobby's worker learned something
+    case WM_APP + 91: { std::unique_ptr<std::pair<std::string, std::wstring>> job((std::pair<std::string, std::wstring>*)lp);
+      invite_to_party(job->first, job->second); InvalidateRect(w, nullptr, FALSE); return 0; }
     case WM_APP + 3: { std::unique_ptr<std::wstring> say((std::wstring*)lp); toast(*say); return 0; }   // a friend request's answer
     case WM_COMMAND: if ((HWND)lp == g_search && HIWORD(wp) == EN_CHANGE) { g_rail_scroll.skip = 0; InvalidateRect(w, nullptr, FALSE); } return 0;
     case WM_MOUSEWHEEL: {

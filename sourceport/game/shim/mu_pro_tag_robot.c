@@ -56,7 +56,7 @@ int mu_player_voice(int slot);                                /* shim/mu_entry.c
 #define ARROW_DY (-12.0f)        /* the tag's arrow's middle above the tag's point, 480 units */
 #define ROBOT_DY (-32.8f)        /* the robot's middle above the tag's point, 480 units: the letters' middle (measured) */
 #define ROBOT_HEIGHT 14.5f       /* at most the letters' height, 480 units (ten robot units) */
-#define DEV_DY (-55.0f)          /* above the player indicator's letters and backing, not on its plate */
+#define DEV_DY (-28.0f)          /* owner 12-04: in the P1 letters' place (they hide), over the arrow */
 
 static unsigned char robot_image[ROBOT_SIZE * ROBOT_SIZE * 4];   /* GX RGBA8: 4x4 tiles, AR then GB */
 static int robot_built;
@@ -330,7 +330,15 @@ void mu_pro_tag_robot_draw(void* object)
             /* The developer's DEV always shows (owner 11-30), with the icon's room or, without one, a tag's usual room. */
             const float room_dx = icon ? dx : 6.0f, room_w = icon ? width : 12.0f;
             const float tag_half = dev ? (2.0f * room_dx + room_w) * 0.5f : (icon ? dx + width : 24.0f);   /* "P2" is about 30 units wide with its shadow */
-            if (dev) { dev_tag_draw(text, x, y, room_dx, room_w); state_set = 0; }
+            if (dev) {   /* the P letters hide (the mesh's first part; the game never touches its flag), DEV in their place */
+                HSD_DObj* letters = tag_arrow_mesh(tag_model(slot));
+                if (letters != NULL && letters->next != NULL) {
+                    HSD_DObj* part;
+                    HSD_DObjSetFlags(letters, DOBJ_HIDDEN);                                       /* the P letters */
+                    for (part = letters->next->next; part != NULL; part = part->next) HSD_DObjSetFlags(part, DOBJ_HIDDEN);   /* their backing */
+                }
+                dev_tag_draw(text, x, y, room_dx, room_w); state_set = 0;
+            }
             if (mu_player_voice(slot)) { tag_arrow_show(slot, 0); speaker_draw(text, slot, x, y, tag_half); state_set = 0; }   /* talking */
             else if (hidden_arrow[slot] != NULL) tag_arrow_show(slot, 1);
             if (dev || !icon) continue;   /* the developer: DEV, no robot; no icon room: no robot */

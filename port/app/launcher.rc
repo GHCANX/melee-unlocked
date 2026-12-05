@@ -86,3 +86,7 @@ END
 305 ICON "emoji_1f3ae.ico"
 306 ICON "emoji_1f91d.ico"
 307 ICON "emoji_1f389.ico"
+
+// Melee Unlocked's own chat emotes (owner 12-04): :walter: and :bailey:, in every chat
+301 RCDATA "emotes/walter.png"
+302 RCDATA "emotes/bailey.png"

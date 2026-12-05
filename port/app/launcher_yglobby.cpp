@@ -997,6 +997,7 @@ void publish(const Snapshot& l) {
 // The game's YouGame page asked for the lobby (muLobbyView) lately: the worker keeps asking YouGame while the launcher
 // is minimized behind the game, as while one of its own lobby views is on screen.
 std::atomic<ULONGLONG> g_game_view_until{0};
+std::atomic<bool> g_game_running{false};   // owner 12-04: the game's page had its lobby only a minute after it opened
 void work(std::string version) {
   ULONGLONG next_round = 0, next_lobby = 0, next_friends = 0, next_app = 0, next_board = 0;
   std::map<std::string, std::string> board;   // the public rank board: username -> picture
@@ -1005,7 +1006,7 @@ void work(std::string version) {
     HWND w = g_window_for_worker.load(), v = g_view_for_worker.load();
     const bool page = w && IsWindowVisible(w), view = v && IsWindowVisible(v);
     maybe_visit_mains(launcher::yougame::env().id == "staging", version);
-    const bool game = GetTickCount64() < g_game_view_until.load();
+    const bool game = GetTickCount64() < g_game_view_until.load() || g_game_running.load();
     if (!game && ((!page && !view) || IsIconic(GetAncestor(page ? w : v, GA_ROOT)))) continue;   // only while a view of the lobby is in view
     const ULONGLONG now = GetTickCount64();
     if (g_reopened.exchange(false)) next_round = 0;   // the page was just opened: ask now
@@ -2330,6 +2331,7 @@ void draw_tag(HDC dc, RECT r, const NameTag& nt, HFONT f, COLORREF bgc) {
 int my_tier(const Data& d) { return my_tier_of(d); }
 void draw_tier_badge(HDC dc, int tier, int x, int y, int px) { g_exact_px = true; badge(dc, tier, x, y, px); g_exact_px = false; }
 int source_state() { return lobby_state(); }
+void set_game_running(bool on) { if (on && !g_game_running.load()) g_reopened.store(true); g_game_running.store(on); }
 void game_wants_view() {
   if (GetTickCount64() >= g_game_view_until.load()) g_reopened.store(true);   // first ask in a while: a round now
   g_game_view_until.store(GetTickCount64() + 15000);
@@ -2784,7 +2786,7 @@ std::vector<DmChat> dm_chats() {
       filled = true;
       DmChat a; a.user = "seimi"; a.name = L"Seimi"; a.code = L"SEIM#123"; a.main = 1;
       for (auto [t, mine] : std::initializer_list<std::pair<const char*, bool>>{{"you on?", false}, {"ya one sec, queueing doubles", true},
-                                                                               {"bet. luna's room has 2 spots", false}, {"omw", true}, {"lol 😂😂 :fox: was cracked", false}, {"🔥🔥", true}, {"Join my party in Melee Unlocked (party code mfseimi0001)", false}}) {
+                                                                               {"bet. luna's room has 2 spots", false}, {"omw", true}, {"lol 😂😂 :fox: was cracked", false}, {"🔥🔥", true}, {":walter: :bailey: lets go", false}, {"Join my party in Melee Unlocked (party code mfseimi0001)", false}}) {
         DmMessage m; m.text = t; m.mine = mine; a.messages.push_back(m);
       }
       DmChat b; b.user = "kirbo"; b.name = L"Kirbo"; b.code = L"KIRB#42"; b.expanded = false; b.unread = 2;

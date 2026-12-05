@@ -14,7 +14,7 @@ namespace yg_panel {
 struct Friend { std::string name, where, code, room; int main = -1; bool in_match = false; };   // code: their YouGame code; room: the room they are in
 struct Room { std::string name, code, host, line, card_line; int players = 0, size = 2; std::vector<int> members; bool by_friend = false, in_game = false; };
 struct ChatLine { std::string tag, name, text; int channel = 0; };   // channel: 0 All, 1 Team, 2 Party, 3 a name
-struct Member { std::string name; int main = -1; };
+struct Member { std::string name; int main = -1; bool invited = false; int left = 0; };   // invited: not in yet, left s
 struct Player { std::string name, where, rank, code, room; int main = -1; bool in_match = false, is_friend = false; };   // NC3's rows
 struct Model {
   bool known = false;

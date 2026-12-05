@@ -47,3 +47,7 @@ BEGIN
     VALUE "Translation", 0x409, 1200
   END
 END
+
+// Melee Unlocked's own chat emotes (owner 12-04): :walter: and :bailey:, in every chat
+301 RCDATA "emotes/walter.png"
+302 RCDATA "emotes/bailey.png"

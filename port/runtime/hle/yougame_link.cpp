@@ -3900,6 +3900,16 @@ std::string lobby_view_json() {
     return {};
   }
 }
+bool party_invite(const std::string& user, const std::string& name) {
+  if (!(g_launcher || g_match_bridge) || g_bridge_url.empty() || g_bridge_token.empty() || user.empty()) return false;
+  try {
+    const json answer = bridge_http(json{{"type", "muPartyInvite"}, {"user", user}, {"name", name}}, 5000);
+    return answer.is_object() && answer.value("ok", false);
+  } catch (const std::exception& e) {
+    host::log("yougame: party invite: no answer (%s)", channel::log_text(e.what()).c_str());
+    return false;
+  }
+}
 bool open_launcher_connect() {
   // Straight to the launcher's bridge (never the app's channel): Connect is the launcher's own sign-in. The bridge
   // answers it with only the launch token, signed in or not.

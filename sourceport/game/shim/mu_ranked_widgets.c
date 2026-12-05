@@ -474,7 +474,9 @@ static void header_text(MuRankedWidgets* w, const MuRankedSetupModel* m, const M
         /* Slippi GameSetup.c InitPlayerInfo: the name at scale 5 and the code 2 units under it at scale 3,
          * gray, both 3.55 units in from x 28 to leave room for the rank icon (10 px a unit here). */
         /* 14 px further in than Slippi's 75.5 (owner 12-01: the rank badge sat on the name's first letter) */
-        w->names[i]=text_create(w,widen_x(i ? 550.5f : 89.5f),39,.7f*5.f/6.f);
+        /* owner 12-04: the name and its code as one pair centred in the bar, level with the timer (they sat low, the
+         * code under the bar's edge): 21 px up from Slippi's 39, measured on his screenshots */
+        w->names[i]=text_create(w,widen_x(i ? 550.5f : 89.5f),18,.7f*5.f/6.f);
         if (w->names[i]) {
             unsigned player=i ? !m->local_player : m->local_player;
             char name[31], code[10];
@@ -484,8 +486,9 @@ static void header_text(MuRankedWidgets* w, const MuRankedSetupModel* m, const M
             text_set(w->names[i],0,name);
             {
                 const GXColor code_gray={128,128,128,255};
-                const int sub=HSD_SisLib_803A6B98(w->names[i],0,20.f/(.7f*5.f/6.f),"%s",code);
-                HSD_SisLib_803A7548(w->names[i],sub,.6f/mu_picture_widen(),.6f);
+                /* owner 12-04: the code hung under the bar, across its edge, bigger than Slippi's: right under the name, inside */
+                const int sub=HSD_SisLib_803A6B98(w->names[i],0,15.f/(.7f*5.f/6.f),"%s",code);
+                HSD_SisLib_803A7548(w->names[i],sub,.5f/mu_picture_widen(),.5f);
                 HSD_SisLib_803A74F0(w->names[i],sub,(GXColor*)&code_gray);
             }
         }
@@ -513,7 +516,7 @@ static void header_ranks(MuRankedWidgets* w, const MuRankedSetupModel* m)
         unsigned side=seat == m->local_player ? 0 : 1;
         /* Slippi's rank icon spot (x +-27.5, y 17.85 world: pixel 320 -+ 275, 54.5), art only as its icons. */
         if (!w->badges[seat]) {
-            w->badges[seat]=mu_rank_badge_create(NULL,widen_x(side ? 595.f : 45.f),54.5f,1.4f,r[seat]);
+            w->badges[seat]=mu_rank_badge_create(NULL,widen_x(side ? 595.f : 45.f),40.f,1.4f,r[seat]);   /* level with the name pair */
             mu_rank_badge_art_only(w->badges[seat]);
         } else mu_rank_badge_set(w->badges[seat],r[seat]);
     }

@@ -201,8 +201,13 @@ bool join_player() {
     target = !p.room.empty() ? p.room : !p.code.empty() ? p.code : p.name; name = p.name;
   }
   if (target.empty()) return false;
-  host::log("yougame page (beta): joining %s from the players online: %s", name.c_str(), target.c_str());
-  return slippi::online::join_friends_typed(target);
+  // owner 12-04: a name in the list invites them to your party ("Invited to party!"), never opens a game
+  std::string user;
+  { std::lock_guard<std::mutex> lock(g_mx); user = g_model.players[g_model.pick].code; }
+  if (user.empty()) user = name;
+  host::log("yougame page (beta): inviting %s to the party", name.c_str());
+  std::thread([user, name] { yougame::party_invite(user, name); }).detach();
+  return true;
 }
 bool join_friend() {
   std::string room, code, name, where;
@@ -319,7 +324,8 @@ Hit hit_at(const yg_panel::Model& m, bool panel_shown, bool top_shown, float cx,
   if (yg_panel::carousel_on(m)) {
     if (ty >= 39.0f && ty < 155.0f) h.kind = tx < 492.0f / 3 ? kHitCarLeft : tx >= 492.0f * 2 / 3 ? kHitCarRight : kHitCarFront;
   } else if (ty >= Y(40) && ty < Y(145)) {
-    const float cols[3] = {X(85), X(225), X(364)};
+    const int shown_f = std::min<int>(3, (int)m.friends.size());   // as yg_panel draws them (centred when fewer)
+    const float cols[3] = {shown_f == 1 ? X(225) : shown_f == 2 ? X(155) : X(85), shown_f == 2 ? X(295) : X(225), X(364)};
     for (int i = 0; i < (int)m.friends.size() && i < 3; ++i)
       if (std::fabs(tx - cols[i]) < X(68)) { h.kind = kHitFace; h.index = i; }
   }

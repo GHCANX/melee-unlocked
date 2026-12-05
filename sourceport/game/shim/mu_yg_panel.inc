@@ -127,6 +127,16 @@ static void yg_beta_frame(MainMenuData* data, int idle)
     int i, got;
     const int want = idle && !lobby_page && !slippi_submenu && split_layout() && mn_804A04F0.cur_menu == MENU_KIND_8 &&
                      data->state != MENU_STATE_EXIT_FROM && data->state != MENU_STATE_ENTER_FROM;
+    {   /* owner 12-04: back from a mode the page was empty. The menu's scene was torn down meanwhile (this ran no frame),
+         * taking the text this panel draws with; start over as on a first visit (never free what the scene freed). */
+        static u32 last_seen;
+        const u32 now = VIGetRetraceCount();
+        if (now - last_seen > 4u && (yg_active || yg_text != NULL)) {
+            yg_text = NULL; yg_active = 0; yg_serial = 0; yg_car_serial = 0; yg_folded = 0;
+            for (i = 0; i < YG_IMAGES; ++i) yg_img[i].ok = 0;
+        }
+        last_seen = now;
+    }
     if (!want) { if (yg_active || yg_text != NULL) yg_hide(); return; }
     got = yg_ask(0x70, -1, poll, sizeof poll);
     if (got < 12 || poll[0] != 1) { if (yg_active || yg_text != NULL) yg_hide(); return; }   /* the beta is off */
@@ -239,7 +249,7 @@ static u32 yg_mouse_buttons(void)
         else if (yg_mouse_sound == 2) {
             sfxForward();
             if (yg_mouse_joined == 1 || yg_mouse_joined == 2 || yg_mouse_joined == 3)
-                pages_notice_show(yg_mouse_joined == 1 ? "Joining your friend..." : yg_mouse_joined == 3 ? "Joining their game..." : "Joining the room...");
+                pages_notice_show(yg_mouse_joined == 1 ? "Joining your friend..." : yg_mouse_joined == 3 ? "Invited to your party!" : "Joining the room...");
         } else sfxBack();
         yg_mouse_sound = 0;
         yg_mouse_joined = -1;
@@ -284,7 +294,7 @@ static int yg_beta_think(u32 buttons)
             }
         } else if (buttons & (MenuInput_Confirm | MenuInput_AButton)) {
             const int was = yg_area;
-            if (yg_ask(0x74, -1, back, sizeof back) >= 1 && back[0] == 1) { sfxForward(); if (was != 4) pages_notice_show(was == 5 ? "Joining..." : was == 1 ? "Joining your friend..." : was == 3 ? "Joining their game..." : "Joining the room..."); }
+            if (yg_ask(0x74, -1, back, sizeof back) >= 1 && back[0] == 1) { sfxForward(); if (was != 4) pages_notice_show(was == 5 ? "Joining..." : was == 1 ? "Joining your friend..." : was == 3 ? "Invited to your party!" : "Joining the room..."); }
             else sfxBack();
             mn_804D6BC8.cooldown = 20;
         } else if (buttons & (MenuInput_Back | MenuInput_XButton)) {

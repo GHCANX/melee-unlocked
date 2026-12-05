@@ -119,8 +119,30 @@ struct EmojiPainter {
     host::log("chat: emoji drawn by the system's colour emoji font");
     return true;
   }
+  // :walter: and :bailey: (the game's own pictures, melee_unlocked.rc 301 and 302), 64 x 64 straight RGBA.
+  bool emote(int id, std::vector<uint8_t>* rgba) {
+    HRSRC r = FindResourceW(nullptr, MAKEINTRESOURCEW(id), MAKEINTRESOURCEW(10));
+    HGLOBAL g = r ? LoadResource(nullptr, r) : nullptr;
+    const void* data = g ? LockResource(g) : nullptr;
+    if (!data) return false;
+    IWICStream* st = nullptr; IWICBitmapDecoder* dec = nullptr; IWICBitmapFrameDecode* fr = nullptr;
+    IWICFormatConverter* cv = nullptr; IWICBitmapScaler* sc = nullptr;
+    bool done = false;
+    if (SUCCEEDED(wic->CreateStream(&st)) && SUCCEEDED(st->InitializeFromMemory((BYTE*)data, SizeofResource(nullptr, r))) &&
+        SUCCEEDED(wic->CreateDecoderFromStream(st, nullptr, WICDecodeMetadataCacheOnLoad, &dec)) &&
+        SUCCEEDED(dec->GetFrame(0, &fr)) && SUCCEEDED(wic->CreateBitmapScaler(&sc)) &&
+        SUCCEEDED(sc->Initialize(fr, 64, 64, WICBitmapInterpolationModeFant)) && SUCCEEDED(wic->CreateFormatConverter(&cv)) &&
+        SUCCEEDED(cv->Initialize(sc, GUID_WICPixelFormat32bppRGBA, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom))) {
+      rgba->resize(64 * 64 * 4);
+      done = SUCCEEDED(cv->CopyPixels(nullptr, 64 * 4, (UINT)rgba->size(), rgba->data()));
+    }
+    for (IUnknown* u : {(IUnknown*)cv, (IUnknown*)sc, (IUnknown*)fr, (IUnknown*)dec, (IUnknown*)st}) if (u) u->Release();
+    return done;
+  }
   bool paint(const std::string& utf8, std::vector<uint8_t>* rgba) {
     if (!start()) return false;
+    if (utf8 == ":walter:") return emote(301, rgba);
+    if (utf8 == ":bailey:") return emote(302, rgba);
     const int n = MultiByteToWideChar(CP_UTF8, 0, utf8.data(), (int)utf8.size(), nullptr, 0);
     if (n <= 0) return false;
     std::wstring w((size_t)n, L'\0');
@@ -201,6 +223,11 @@ void pieces_of(const std::string& text, ImU32 colour, float px, std::vector<Piec
     run.clear();
   };
   while (i < text.size()) {
+    for (const char* emote : {":walter:", ":bailey:"}) {   // Melee Unlocked's own emotes: pictures, as emoji
+      const size_t n = std::strlen(emote);
+      if (text.compare(i, n, emote) == 0) { flush(); out.push_back({Kind::Emoji, emote, colour, -1, px * 1.1f}); i += n; goto next_piece; }
+    }
+    {
     size_t len = 0;
     const int icon = wire::icon_at(text, i, &len);
     if (icon >= 0) {
@@ -246,6 +273,8 @@ void pieces_of(const std::string& text, ImU32 colour, float px, std::vector<Piec
     const std::string other = text.substr(i, end - i);
     out.push_back({Kind::Other, other, colour, -1, px_other_w(px, other)});
     i = end;
+    }
+  next_piece:;
   }
   flush();
 }

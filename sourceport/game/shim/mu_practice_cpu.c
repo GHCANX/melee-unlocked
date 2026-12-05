@@ -865,6 +865,8 @@ const char* mu_pro_tag_text(int slot)
     /* The developer's tag (owner 11-29): its room on the plate, which shim/mu_pro_tag_robot.c fills with a
      * rainbow DEV. Three full-width spaces, so the plate is as wide as three letters. */
     static const char dev_room[] = {(char) 0x81, (char) 0x40, (char) 0x81, (char) 0x40, (char) 0x81, (char) 0x40, 0};
+    /* owner 12-04: an invisible tag (three blank letters) keeps the tag's own drawing hook, which draws DEV; the hook
+     * hides the plate behind it (shim/mu_pro_tag_robot.c), so DEV alone stands in the tag's place */
     if (slot >= 0 && slot <= 3 && mu_player_badge(slot) == 1) return dev_room;
     if (mu_code_tag(slot) == 1) return code_tag_sjis[slot];
     /* Capitals, as Melee's own name tags are (name entry has no lower case). */
