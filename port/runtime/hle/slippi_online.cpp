@@ -2873,6 +2873,13 @@ void prepare_online_status(std::vector<uint8_t>& q) {
   UserInfo me = g_user->GetUserInfo();
   uint8_t app_state = 0;
   if (g_user->IsLoggedIn()) app_state = 1;   // version check: this port speaks SLIPPI_SEMVER; the server enforces the rest
+  // Signed in to YouGame through the launcher counts too: the Static Recomp's Online Play (Slippi's menu) showed only
+  // "Log-in" to a player with YouGame and no Slippi account, so its rows never appeared (player report 12-05, ACE).
+  // The launcher's sign-in comes a few seconds after start, after the menu first asks: wait for it here as the app's does.
+  else if (yougame::launcher() && yougame::wait_identity(4000).ok) {
+    app_state = 1;
+    host::log("yougame: Online Play opens for the YouGame sign-in (no Slippi account)");
+  }
   q.push_back(app_state);
   // A YouGame copy shows the YouGame name, as the match does (local_name above): it showed the Slippi
   // account's name on the character select (player report, 0.9.992).
