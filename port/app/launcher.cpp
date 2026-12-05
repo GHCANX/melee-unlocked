@@ -1706,6 +1706,13 @@ void show_look_menu() {
     AppendMenuW(m, MF_STRING | (ptr == 2 ? MF_GRAYED : (launcher::melee_look::pointer_left() ? MF_CHECKED : 0)), 8,
                 launcher::lang::txw(L"Hand points left").c_str());
   }
+  if (g_lobby_beta) {   // owner 12-05: the chats' two styles where the other looks are, not only on the windows' icons
+    const int dm = launcher::yglobby::dm_style();
+    AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(m, MF_STRING | MF_GRAYED, 0, launcher::lang::txw(L"Chats").c_str());
+    AppendMenuW(m, MF_STRING | (dm == 0 ? MF_CHECKED : 0), 9, launcher::lang::txw(L"Chat windows (Messenger)").c_str());
+    AppendMenuW(m, MF_STRING | (dm == 1 ? MF_CHECKED : 0), 10, launcher::lang::txw(L"Chat tabs in the rail").c_str());
+  }
   AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(m, MF_STRING, 4, launcher::lang::txw(L"Launcher color").c_str());
   // The languages (owner 11-30: in the Look menu, where the profile's globe was), each named in itself.
@@ -1723,6 +1730,13 @@ void show_look_menu() {
   if (pick == 4) { open_theme_picker(); return; }
   if (pick >= 5 && pick <= 7) { launcher::melee_look::set_pointer(pick - 5, launcher::melee_look::pointer_left()); save_ini(); return; }
   if (pick == 8) { launcher::melee_look::set_pointer(launcher::melee_look::pointer(), !launcher::melee_look::pointer_left()); save_ini(); return; }
+  if (pick == 9 || pick == 10) {
+    launcher::yglobby::set_dm_style(pick == 10 ? 1 : 0);
+    save_ini();
+    if (g_main) InvalidateRect(g_main, nullptr, FALSE);
+    if (launcher::skin::shown()) launcher::skin::show();
+    return;
+  }
   if (pick >= 1 && pick <= 3 && pick - 1 != now) apply_look(pick - 1);
 }
 #include "launcher_crash.inl"

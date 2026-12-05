@@ -57,6 +57,7 @@
 #include "controls.h"   // tap jump off and tilt stick: the exchange, the setup hash fold, the frozen word
 #include "controls_wire.h"   // version 1 keeps four ports; version 2 requires every six-seat peer
 #include "chat.h"       // chat: the session it talks to and its lines over the match connection
+#include "../gx/walter_egg.h"   // the select's easter egg, shared online (one per player)
 #include "controls_policy.h"
 #if MU_SQUAD
 // Based on Squad Strike by Chris (x9x9x9x9x9), https://github.com/x9x9x9x9x9/squad-strike v1.0.0, used with the author's permission (11-03-2026)
@@ -2036,6 +2037,25 @@ void controls_freeze(const yougame::lobby::Plan* plan) {
     }
   }
   controls::freeze(owner);
+  // A room's players are locked in before they connect, so its select can't ask (owner 12-05: the control options
+  // stay visible in YouGame Friends): the outcome goes to the chat as the match begins, once per match.
+  static const void* noted_for = nullptr;   // the match connection the lines were written for (frame 1 repeats)
+  if (plan && g_netplay.get() != noted_for) {
+    const controls::View v = controls::view();
+    if (!v.active) return;
+    noted_for = g_netplay.get();
+    for (const auto& p : v.peers) {
+      if (!p.bits) continue;
+      const bool yes = p.mine == controls::Answer::Yes || p.mine == controls::Answer::YesOwn;
+      chat::system_note((p.name.empty() ? std::string("A player") : p.name) + "'s " + controls::describe(p.bits) +
+                 (yes ? ": on this match" : ": default controls this match"));
+    }
+    if (v.mine) {
+      bool all = true;
+      for (const auto& p : v.peers) all = all && p.they_agree;
+      chat::system_note("Your " + controls::describe(v.mine) + (all ? ": on this match" : ": default controls this match (not agreed)"));
+    }
+  }
 }
 
 void prepare_online_match_state(std::vector<uint8_t>& q) {
@@ -3188,6 +3208,29 @@ void pump() {   // each frame while on it: what came, with the sender's seat
 std::vector<In> take() { std::lock_guard<std::mutex> lk(g_mx); std::vector<In> out; out.swap(g_in); return out; }
 }  // namespace select_room
 
+// Everyone's hand on a room's select (owner 12-05, the beta; never Ranked): this player's hand goes to the room about
+// five times a second while it moves (every 2 s while still), tagged 'M','U','H',1 beside chat; the others' are kept by
+// seat and handed to the select (CMD_YOUGAME_MENU 0x77), which moves their own Melee hands there.
+namespace room_hands {
+std::mutex g_mx;
+struct Hand { int16_t x = 0, y = 0; uint64_t at = 0; };
+Hand g_seat[6];
+int16_t g_mine_x = 0, g_mine_y = 0, g_sent_x = 0x7FFF, g_sent_y = 0x7FFF;
+uint64_t g_sent_at = 0;
+uint64_t now_ms() {
+  return (uint64_t)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+void heard(int seat, const std::vector<uint8_t>& b) {
+  if (seat < 0 || seat >= 6 || b.size() != 8) return;
+  std::lock_guard<std::mutex> lk(g_mx);
+  g_seat[seat].x = (int16_t)((b[4] << 8) | b[5]);
+  g_seat[seat].y = (int16_t)((b[6] << 8) | b[7]);
+  g_seat[seat].at = now_ms();
+  { static bool said[6]; if (!said[seat]) { said[seat] = true; host::log("room hands: seat %d's hand heard", seat); } }
+}
+bool is_hand(const std::vector<uint8_t>& b) { return b.size() == 8 && b[0] == 'M' && b[1] == 'U' && b[2] == 'H' && b[3] == 1; }
+}  // namespace room_hands
+
 void chat_pump() {
   static const NetplayClient* seen = nullptr;
   static uint32_t serial = 0;
@@ -3259,7 +3302,13 @@ void chat_pump() {
     }
     std::vector<uint8_t> message;
     int machine = -1;
-    for (int n = 0; n < 16 && g_netplay->PopChat(message, &machine); ++n) chat::receive_match(machine, message.data(), message.size());
+    for (int n = 0; n < 16 && g_netplay->PopChat(message, &machine); ++n) {
+      if (message.size() == 5 && message[0] == 'M' && message[1] == 'U' && message[2] == 'E' && message[3] == 1) {   // the egg
+        walter_egg::remote_code(message[4], ("m" + std::to_string(machine)).c_str());
+        continue;
+      }
+      chat::receive_match(machine, message.data(), message.size());
+    }
   }
   {
     const auto scene = native_practice::snapshot();
@@ -3276,6 +3325,11 @@ void chat_pump() {
     if (on_select) {
       select_room::pump();
       for (const auto& l : select_room::take()) {
+        if (room_hands::is_hand(l.bytes)) { room_hands::heard(l.seat, l.bytes); continue; }
+        if (l.bytes.size() == 5 && l.bytes[0] == 'M' && l.bytes[1] == 'U' && l.bytes[2] == 'E' && l.bytes[3] == 1) {
+          walter_egg::remote_code(l.bytes[4], ("s" + std::to_string(l.seat)).c_str());
+          continue;
+        }
         if (l.bytes.size() > 4 && l.bytes[0] == 'M' && l.bytes[1] == 'U' && l.bytes[2] == 'M' && l.bytes[3] == 1) {
           if (l.seat >= 0 && l.bytes.size() <= 4 + 192 && mu_plugin::media_loaded())
             mu_plugin::room_message(3, (uint8_t)l.seat, l.bytes.data() + 4, l.bytes.size() - 4);
@@ -3294,6 +3348,11 @@ void chat_pump() {
     }
     chat::set_lobby_room(lobby_chat, my_name);
     for (const auto& l : yougame::lobby_chat_take()) {
+      if (room_hands::is_hand(l.bytes)) { room_hands::heard(l.seat, l.bytes); continue; }
+      if (l.bytes.size() == 5 && l.bytes[0] == 'M' && l.bytes[1] == 'U' && l.bytes[2] == 'E' && l.bytes[3] == 1) {
+        walter_egg::remote_code(l.bytes[4], ("r" + l.id).c_str());
+        continue;
+      }
       // SHFFL Together over the party (kind 3): 'M','U','M',1 then the plugin's bytes; never a chat line.
       if (l.bytes.size() > 4 && l.bytes[0] == 'M' && l.bytes[1] == 'U' && l.bytes[2] == 'M' && l.bytes[3] == 1) {
         if (l.seat >= 0 && l.bytes.size() <= 4 + 192 && mu_plugin::media_loaded())
@@ -3304,6 +3363,24 @@ void chat_pump() {
     }
   }
   chat::test_tick();
+  if (lobby_chat && host::lobby_beta()) {   // this player's hand to the room (room_hands)
+    std::lock_guard<std::mutex> lk(room_hands::g_mx);
+    const uint64_t t = room_hands::now_ms();
+    const bool moved = room_hands::g_mine_x != room_hands::g_sent_x || room_hands::g_mine_y != room_hands::g_sent_y;
+    if ((moved && t - room_hands::g_sent_at >= 200) || t - room_hands::g_sent_at >= 2000) {
+      const int16_t x = room_hands::g_mine_x, y = room_hands::g_mine_y;
+      const std::vector<uint8_t> m = {'M', 'U', 'H', 1, (uint8_t)((x >> 8) & 0xFF), (uint8_t)(x & 0xFF),
+                                      (uint8_t)((y >> 8) & 0xFF), (uint8_t)(y & 0xFF)};
+      if (!yougame::lobby_chat_room(nullptr)) select_room::send(m); else yougame::lobby_chat_send(m);
+      room_hands::g_sent_x = x; room_hands::g_sent_y = y; room_hands::g_sent_at = t;
+    }
+  }
+  if (const int egg = walter_egg::take_announce()) {   // owner 12-05: everyone online sees it, once per player
+    const std::vector<uint8_t> m = {'M', 'U', 'E', 1, (uint8_t)egg};
+    if (up) g_netplay->SendChat(m);
+    else if (lobby_chat && !yougame::lobby_chat_room(nullptr)) select_room::send(m);
+    else if (lobby_chat) yougame::lobby_chat_send(m);
+  }
   for (auto& [via, bytes] : chat::take_outgoing()) {
     if (via == chat::Via::Room) {
       if (lobby_chat && !yougame::lobby_chat_room(nullptr)) select_room::send(bytes);   // the select's session
@@ -4961,6 +5038,23 @@ bool handle_command(uint8_t cmd, const uint8_t* payload, uint32_t payload_len, s
       // 1 up, 2 down, 3 into the list); reply the focus (s8). 0x74: A on the focused room (reply 1 joining). 0x75: closed.
       // 0x76 (Beta, owner 12-04 "the mouse cursor and the in-game cursor need to be the same"): the character select's
       // hand follows the mouse. Reply: 1 the pointer shows, the port its clicks press, x and y (s16, 1440 x 1080 capture).
+      // 0x77 x y (s16 each, tenths of the select's units): this player's hand on a room's select (beta). Reply: six
+      // seats of {1 known, x, y}; a seat whose hand was not heard in 30 s is 0.
+      if (payload_len >= 5 && payload[0] == 0x77) {
+        std::lock_guard<std::mutex> lk(room_hands::g_mx);
+        room_hands::g_mine_x = (int16_t)((payload[1] << 8) | payload[2]);
+        room_hands::g_mine_y = (int16_t)((payload[3] << 8) | payload[4]);
+        q.assign(30, 0);
+        const uint64_t t = room_hands::now_ms();
+        for (int s = 0; s < 6; ++s) {
+          const auto& h = room_hands::g_seat[s];
+          if (!h.at || t - h.at > 30000) continue;
+          q[s * 5] = 1;
+          q[s * 5 + 1] = (uint8_t)((h.x >> 8) & 0xFF); q[s * 5 + 2] = (uint8_t)(h.x & 0xFF);
+          q[s * 5 + 3] = (uint8_t)((h.y >> 8) & 0xFF); q[s * 5 + 4] = (uint8_t)(h.y & 0xFF);
+        }
+        return true;
+      }
       if (payload_len >= 1 && payload[0] == 0x76) {
         q.clear();
         float mx = 0, my = 0;

@@ -11161,6 +11161,34 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
 
 #ifndef MELEE_NO_SLIPPI
     settings_section("Online");
+    if (host::lobby_beta()) {
+      // Owner 12-05: every look of the lobby and its chat in one place, at the top (they were spread over the
+      // Online HUD group, the chat rows and the settings file).
+      { static int f = 0; const char* t = std::getenv("MELEE_SETTINGS_SCROLL_TO");   // screenshot tooling
+        if (f < 30 && t && std::strcmp(t, "lobby_look") == 0) { ImGui::SetScrollHereY(0.0f); ++f; } }
+      if (settings_widgets::CollapsingHeader("Lobby look##lobby_look", ImGuiTreeNodeFlags_DefaultOpen)) {
+        chat::Settings cs = chat::settings();
+        host::voice::Settings vs = host::voice::settings();
+        bool chat_changed = false, voice_changed = false;
+        static const char* const pages[] = {"Melee (friends, rooms, chat)", "Launcher colours (purple)", "YouGame (join bar, lobbies, chat)"};
+        static const char* const css_places[] = {"Under your name", "Side bar", "Bottom drawer"};
+        static const char* const bubble_kinds[] = {"Off", "Emoji only", "Short lines and emoji"};
+        static const char* const door_icons[] = {"Badge, top right (VM1)", "Mic chip, bottom (VM2)", "Off"};
+        ImGui::SetNextItemWidth(240.0f);
+        chat_changed |= settings_combo("Lobby page style", &cs.panel_skin, pages, 3);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("The panel beside the YouGame rows on the Online menu.");
+        ImGui::SetNextItemWidth(240.0f);
+        chat_changed |= settings_combo("Where chat sits on the select", &cs.css_place, css_places, 3);
+        ImGui::SetNextItemWidth(240.0f);
+        chat_changed |= settings_combo("Chat bubbles over fighters", &cs.bubbles, bubble_kinds, 3);
+        ImGui::SetNextItemWidth(240.0f);
+        voice_changed |= settings_combo("Voice icons on the doors", &vs.door_icons, door_icons, 3);
+        voice_changed |= settings_toggle("Voice icon over a talking fighter", &vs.talk_icons);
+        chat_changed |= settings_toggle("Friends' faces with name plates", &cs.face_plates);
+        if (chat_changed) { chat::set_settings(cs); changed = true; }
+        if (voice_changed) { host::voice::configure(vs); changed = true; }
+      }
+    }
     {
       // Early inputs (host/early_input.h): the other player's game learns of a press up to a frame
       // sooner, so it guesses right more often and rolls back less. Only between two Melee Unlocked

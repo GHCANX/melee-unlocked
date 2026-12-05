@@ -37,6 +37,11 @@ void set_hand(int port, int16_t x10, int16_t y10);
 void set_camera(const float* camera13);
 // He is out and a character select is on screen.
 bool active();
+// Online (owner 12-05: everyone sees it, one per player): this player's first code on this select visit, to send
+// to the others (1 Bailey, 2 Walter; 0 nothing), taken once. Game thread.
+int take_announce();
+// Another player's code (1 Bailey, 2 Walter): one face per sender per select visit, however often they send.
+void remote_code(int kind, const char* sender);
 struct Frame { float game_x0 = 0, game_y0 = 0, game_x1 = 0, game_y1 = 0; double time = 0; };
 // Drawing thread, inside ImGui: draws him over the game picture while active().
 void draw(const Frame& f);

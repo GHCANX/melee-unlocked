@@ -185,4 +185,6 @@ bool offered();                  // this game says it takes chat (MELEE_TEST_CHA
 
 // The lobby beta: a YouGame direct message to this player (through the launcher), shown with its sender and time.
 void receive_dm(const std::string& from, const std::string& text);
+// A game line in the chat (no sender), e.g. what a room match's control options came to.
+void system_note(const std::string& text);
 }  // namespace chat

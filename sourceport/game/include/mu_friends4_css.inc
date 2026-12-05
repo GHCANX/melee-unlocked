@@ -1084,8 +1084,12 @@ static void mu_f4_proai_lift(CSSData* css)
 }
 
 /* Another person's hand (cursor think): their door comes from the view and the hand stays parked. */
+/* Everyone's hand (owner 12-05, the beta): ports whose person's hand came from the room this visit; drawn and moved
+ * where it is rather than parked. Filled by mu_f4_hands. */
+static unsigned char mu_f4_live_hand[6];
 static int mu_friends4_view_hand(u8 port)
 {
+    if (port < 6 && mu_f4_live_hand[port]) return 0;   /* a live hand shows where it is */
     if (!mu_lobby_css() || !mu_f4.view_ok || !(mu_f4.view.flags & MU_LOBBY_F_KNOWN) || port >= mu_f4_doors_open())
         return 0;
     if (port == mu_f4_mine() || (port == 1 && mu_lobby_local_owned(&mu_f4.view))) return 0;
@@ -1503,6 +1507,89 @@ static void mu_f4_invite(int mine)
 /* The owner's pick KP2: X on another person's door opens its menu (shim/mu_slippi_menu.c mu_lobby_menu_think: Message,
  * and for the host Kick; the host draws it, gx/chat_overlay.cpp door_menu). X on this player's own door opens its
  * controller panel (PC1 / CM9v1: tap jump, rumble, C-stick). */
+/* Everyone's hand (the beta): this player's hand to the host each frame (CMD_YOUGAME_MENU 0x77), and the others'
+ * back: each glides toward where its person's hand is. */
+static void mu_f4_hands(int mine)
+{
+    unsigned char ask[5];
+    static unsigned char r[4096];   /* the host's minimum response capacity */
+    unsigned int got = 0;
+    struct CSSCursorData* hand = mine >= 0 && mine < 6 ? mnCharSel_804A0BC0[mine] : NULL;
+    int p;
+    if (!hand || !(mu_f4.view.flags & MU_LOBBY_F_BETA) || mu_f4_doubles()) { memset(mu_f4_live_hand, 0, sizeof mu_f4_live_hand); return; }
+    {
+        const int x = (int) (hand->xC * 10.0f), y = (int) (hand->x10 * 10.0f);
+        ask[0] = 0x77;
+        ask[1] = (unsigned char) ((x >> 8) & 0xFF); ask[2] = (unsigned char) (x & 0xFF);
+        ask[3] = (unsigned char) ((y >> 8) & 0xFF); ask[4] = (unsigned char) (y & 0xFF);
+    }
+    if (mu_slippi_cmd(0xEF, ask, sizeof ask, r, sizeof r, &got) != 0 || got < 30) return;
+    for (p = 0; p < mu_f4_doors_open() && p < 6; ++p) {
+        struct CSSCursorData* c = mnCharSel_804A0BC0[p];
+        if (p == mine || !c || !r[p * 5] || mu_f4.view.seats[p].kind != MU_LOBBY_KIND_HUMAN) { mu_f4_live_hand[p] = 0; continue; }
+        {
+            const float tx = (short) ((r[p * 5 + 1] << 8) | r[p * 5 + 2]) / 10.0f, ty = (short) ((r[p * 5 + 3] << 8) | r[p * 5 + 4]) / 10.0f;
+            if (!mu_f4_live_hand[p]) { c->xC = tx; c->x10 = ty; OSReport("friends lobby: door %d's hand is live\n", p + 1); }   /* first sight: there at once */
+            else { c->xC += (tx - c->xC) * 0.3f; c->x10 += (ty - c->x10) * 0.3f; }
+            mu_f4_live_hand[p] = 1;
+        }
+    }
+}
+
+/* Tap jump off, tilt stick, auto L-cancel and 20XX Melee 1.03 in a room (owner 12-05: the 1v1 select's question, kept
+ * visible in YouGame Friends). The host's controls exchange runs once the room's players connect for a match; while it
+ * asks this player, the grey strip says so and X / Y answer it (command 0xC9, as mu_slippi_css.c's checklist). */
+static unsigned char mu_f4_ctl[8];
+static void mu_f4_ctl_cmd(unsigned char action, unsigned char port)
+{
+    unsigned char q[2];
+    unsigned int got = 0;
+    q[0] = action; q[1] = port;
+    if (mu_slippi_cmd(0xC9, q, 2, mu_f4_ctl, sizeof mu_f4_ctl, &got) != 0 || got != sizeof mu_f4_ctl) memset(mu_f4_ctl, 0, sizeof mu_f4_ctl);
+}
+/* 1: the question (or the own-options notice) is up, and X / Y belong to it this frame. */
+static int mu_f4_controls(int mine)
+{
+    const u32 trigger = HSD_PadCopyStatus[mine].trigger;
+    mu_f4_ctl_cmd(0, 0);
+    if (mu_f4_ctl[0] == 1 && (trigger & (HSD_PAD_X | HSD_PAD_Y))) {
+        const int allow = (trigger & HSD_PAD_X) != 0;
+        mu_f4_ctl_cmd(allow ? 1 : 2, mu_f4_ctl[1]);
+        lbAudioAx_80024030(allow ? 1 : 0);
+        OSReport("friends lobby: control options %s\n", allow ? "allowed" : "declined");
+    } else if (mu_f4_ctl[0] == 2 && (trigger & HSD_PAD_Y)) {
+        mu_f4_ctl_cmd(3, mu_f4_ctl[1]);
+        lbAudioAx_80024030(0);
+    }
+    return mu_f4_ctl[0] == 1 || mu_f4_ctl[0] == 2;
+}
+/* The strip's line for it, or NULL when there is nothing to say. */
+static const char* mu_f4_controls_line(void)
+{
+    static char line[96];
+    char what[48];
+    const unsigned bits = mu_f4_ctl[3];
+    const char* who = mu_f4_ctl[1] < mu_f4_doors_open() && mu_f4.view.seats[mu_f4_ctl[1]].name[0]
+                          ? (const char*) mu_f4.view.seats[mu_f4_ctl[1]].name : "Their";
+    int k = 0;
+    what[0] = 0;
+    if (bits & MU_CONTROL_TAPJUMP_OFF) { strcat(what, "Tap jump off"); ++k; }
+    if (bits & MU_CONTROL_TILT_STICK) { strcat(what, k ? " and Tilt stick" : "Tilt stick"); ++k; }
+    if ((bits & MU_CONTROL_20XX103) && k < 2) { strcat(what, k ? " and 20XX 1\x81\x4403" : "20XX Melee 1\x81\x4403"); ++k; }
+    if ((bits & MU_CONTROL_AUTO_LCANCEL) && k < 2) { strcat(what, k ? " and Auto L-cancel" : "Auto L-cancel"); ++k; }
+    if (k == 0) strcat(what, "options");
+    if (mu_f4_ctl[0] == 1) {
+        if (mu_f4_ctl[2]) sprintf(line, "Allow %s%s %s\x81\x48   X allow   Y decline \x81\x69%d\x81\x6A", who, who[0] == 'T' && !strcmp(who, "Their") ? "" : "'s", what, mu_f4_ctl[2]);
+        else sprintf(line, "Allow %s%s %s\x81\x48   X allow   Y decline", who, who[0] == 'T' && !strcmp(who, "Their") ? "" : "'s", what);
+        return line;
+    }
+    if (mu_f4_ctl[0] == 2) { sprintf(line, "You use %s too   Y default controls", what); return line; }
+    if (mu_f4_ctl[0] == 4) { sprintf(line, "Options on   %s", what); return line; }
+    if (mu_f4_ctl[0] == 5) return "Default controls this match";   /* nobody else uses them, or they were declined */
+    if (mu_f4_ctl[0] == 3) return "Control options   waiting for an answer";
+    return NULL;
+}
+
 void mu_lobby_menu_open(int door, u16 held);
 int mu_lobby_menu_door(void);
 int mu_lobby_settings_open(int* cell);
@@ -1563,8 +1650,6 @@ static void mu_f4_door_menu(int mine)
         return;
     }
     if (!(HSD_PadCopyStatus[mine].trigger & HSD_PAD_X)) return;
-    OSReport("friends lobby: X at %.1f,%.1f, beta %d, started %d, door 1 %d (%.1f..%.1f)\n", hand->xC, hand->x10,
-             (mu_f4.view.flags & MU_LOBBY_F_BETA) != 0, (mu_f4.view.flags & MU_LOBBY_F_STARTED) != 0, mu_f4_over_door(0, hand->xC, hand->x10), mu_f4.toggle[0][0], mu_f4.toggle[0][1]);
     if (!(mu_f4.view.flags & MU_LOBBY_F_BETA)) return;   /* the beta's (KP2) */
     if (mu_f4.view.flags & MU_LOBBY_F_STARTED) return;
     for (i = 0; i < mu_f4_doors_open(); ++i) {
@@ -2256,6 +2341,8 @@ static void mu_f4_texts(int mine)
     if (mu_f4.note_text_frames > 0) {
         if (!mu_lobby_curtain()) --mu_f4.note_text_frames;
         mu_f4_line(0, mu_f4.note_text);
+    } else if (!doubles && mu_f4_controls_line() != NULL) {
+        mu_f4_line(0, mu_f4_controls_line());   /* the control options question (owner 12-05) */
     } else {
         /* The host knows START goes on; the line only says what is in the way. */
         if (v && (v->mode & MU_LOBBY_M_SQUAD) && hint == MU_LOBBY_HINT_PICK) {
@@ -2721,7 +2808,8 @@ static void mu_friends4_css_frame(void)
         squad_lobby_heading();
 #endif
         mu_f4_invite(mine);
-        mu_f4_door_menu(mine);
+        mu_f4_hands(mine);
+        if (!mu_f4_controls(mine)) mu_f4_door_menu(mine);   /* the question's X / Y never open a door's menu */
         mu_f4_settings(css);
         mu_f4_lock_in(mine);
         mu_f4_art_frame(mine);

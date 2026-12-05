@@ -6769,6 +6769,18 @@ bool d3d12_usable() {
   return false;
 }
 
+bool intel_integrated_first() {
+  ComPtr<IDXGIFactory4> factory;
+  if (FAILED(create_factory(false, factory.GetAddressOf())) || !factory) return false;
+  ComPtr<IDXGIAdapter1> adapter;
+  for (UINT i = 0; enum_adapter_fastest_first(factory.Get(), i, adapter.ReleaseAndGetAddressOf()) != DXGI_ERROR_NOT_FOUND; ++i) {
+    DXGI_ADAPTER_DESC1 desc;
+    if (FAILED(adapter->GetDesc1(&desc)) || (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)) continue;
+    return desc.VendorId == 0x8086 && desc.DedicatedVideoMemory < (SIZE_T)1024 * 1024 * 1024;
+  }
+  return false;
+}
+
 Backend* create_d3d12_backend(void* hwnd, int w, int h, const D3D12Options& options) {
   return new D3D12Backend((HWND)hwnd, w, h, options);
 }

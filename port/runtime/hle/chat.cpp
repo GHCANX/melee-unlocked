@@ -676,6 +676,10 @@ void neutralize_pads(PadView pads[4], unsigned keyboard_ports) {
     if (g_pads[s].open || g_guard[s] || (g_kb.open && (keyboard_ports & (1u << s)))) neutral(pads[s]);
 }
 
+void system_note(const std::string& text) {
+  std::lock_guard<std::mutex> lk(g_mu);
+  note(text);
+}
 void receive_dm(const std::string& from, const std::string& text) {
   std::lock_guard<std::mutex> lk(g_mu);
   Entry e;
