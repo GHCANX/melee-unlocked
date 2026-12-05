@@ -44,6 +44,7 @@ std::vector<int> tab_rooms(const Model& model);
 // Empty images when the disc has no font.
 Image panel(const Model& model);       // NF's panel: 492 x 700; with layout 1 OJ1F's, 492 x 596 (400 x 484 in the mockup)
 Image top_line(const Model& model);    // "128 playing . 3 friends online": 448 x 40 at (49, 30)
+Image join_strip(const Model& model);  // owner 12-04: the Melee style's Join box over the panel, 492 x 60
 Image party_chip(const Model& model);  // "Party" with the members and the open places: 372 x 56 at (1012, 26)
 // The friends carousel (owner's pick C2, the Ring, endless): with more than three friends the panel's friends row is
 // this picture, 492 x 116 over the panel's texels 39..155, made again each frame while it turns. Empty with three or fewer.

@@ -13,12 +13,13 @@
  * L and R switch All | Friends' rooms in the panel and on every row but Unranked (its L and R move its YouGame | Both |
  * Slippi slider). Y opens the chat as everywhere. */
 
-enum { YG_IMAGES = 5 };
+enum { YG_IMAGES = 6 };
 static unsigned char yg_buf_panel[492 * 700 * 4] __attribute__((aligned(32)));
 static unsigned char yg_buf_top[448 * 40 * 4] __attribute__((aligned(32)));
 static unsigned char yg_buf_party[372 * 56 * 4] __attribute__((aligned(32)));
 static unsigned char yg_buf_car[492 * 116 * 4] __attribute__((aligned(32)));
 static unsigned char yg_buf_list[424 * 464 * 4] __attribute__((aligned(32)));
+static unsigned char yg_buf_join[492 * 60 * 4] __attribute__((aligned(32)));   /* the Melee style's Join box (owner 12-04) */
 static unsigned char yg_reply[4 + 492 * 700 * 4] __attribute__((aligned(32)));
 static struct {
     unsigned char* buf; unsigned int cap;
@@ -35,6 +36,8 @@ static struct {
     { yg_buf_car, sizeof yg_buf_car, 0, 0, 0, 965.0f, 290.0f + 39.0f * 510.0f / 700.0f, 360.0f, 116.0f * 510.0f / 700.0f },
     /* NC3: every player online, over the menu's left side while open (its place in the owner's mockup) */
     { yg_buf_list, sizeof yg_buf_list, 0, 0, 0, 104.0f, 234.0f, 423.0f, 463.0f },
+    /* the Join box: the panel's width, directly over it (the panel starts at y 290) */
+    { yg_buf_join, sizeof yg_buf_join, 0, 0, 0, 965.0f, 244.0f, 360.0f, 360.0f * 60.0f / 492.0f },
 };
 /* Capture pixels to the menu's units across: 38.1 a unit, measured on this page's own captures (the Lobbies page's
  * 39.7 drew the panel 4% wide); up and down mu_lobby_page.inc's r1_y is right. */
@@ -164,6 +167,7 @@ static void yg_beta_frame(MainMenuData* data, int idle)
         }
         if (serial != 0 && serial != yg_serial) {
             for (i = 0; i < 3; ++i) yg_fetch(i);
+            if (!yg_layout) yg_fetch(5); else yg_img[5].ok = 0;   /* the Join box (the Melee style) */
             if (yg_area == 3) yg_fetch(4); else yg_img[4].ok = 0;   /* the players list, while open */
             yg_serial = serial;
             OSReport("online menu: YouGame page (beta): pictures %u (panel %d, players line %d, party %d)\n",
@@ -209,9 +213,10 @@ static const char* yg_beta_line(int row)
         if (yg_area == 4) return "A: everyone online, B: back";
         return "X: lobbies and Join, Y: chat";
     }
-    if (yg_area == 3) return "Up " YG_SL " Down: players, A: join, B: close";
-    if (yg_area == 4) return "A: everyone online, Down: friends, B: back";
-    if (yg_area == 1) return yg_img[3].ok ? "Left " YG_SL " Right: friends, Up: everyone online, A: join" : "Up: everyone online, A: join, B: back";
+    if (yg_area == 5) return "Type a name or code, A: join, Down: friends";   /* the Join box (owner 12-04) */
+    if (yg_area == 3) return "Up " YG_SL " Down: players, A: invite, B: close";
+    if (yg_area == 4) return "A: everyone online, Down: Join, B: back";
+    if (yg_area == 1) return yg_img[3].ok ? "Left " YG_SL " Right: friends, Up: Join, A: join" : "Up: Join, A: join, B: back";
     if (mu_slippi_menu_option(row) == MU_SLP_MODE_UNRANKED && yg_area == 0) return "X: friends and rooms, Y: chat";
     return "L " YG_SL " R: All " YG_BAR " Friends rooms, A: join, Y: chat";
 }

@@ -19,6 +19,7 @@ namespace {
 std::mutex g_mx;
 yg_panel::Model g_model;
 yg_panel::Image g_img[3];
+yg_panel::Image g_join;   // the Melee style's Join box over the panel (picture 5)
 uint32_t g_serial = 0;
 std::string g_view;                 // the last muLobbyView answer
 std::string g_chat_key;             // what the chat lines were when the images were made
@@ -103,7 +104,6 @@ uint32_t poll() {
         g_dirty = true;
       }
     } else if (chat::capture_active()) chat::capture_close();
-    if (g_model.layout != 1 && g_model.area == 5) { g_model.area = 0; g_dirty = true; }
   }
   if (g_dirty) {
     g_dirty = false;
@@ -116,6 +116,7 @@ uint32_t poll() {
     g_img[0] = chat::hud_shows(chat::kHudPanel) ? yg_panel::panel(g_model) : yg_panel::Image{};
     g_img[1] = chat::hud_shows(chat::kHudPlayers) ? yg_panel::top_line(g_model) : yg_panel::Image{};
     g_img[2] = !chat::hud_shows(chat::kHudParty) || g_model.layout == 1 ? yg_panel::Image{} : yg_panel::party_chip(g_model);   // OJ1F has no party chip
+    g_join = chat::hud_shows(chat::kHudPanel) && g_model.layout == 0 ? yg_panel::join_strip(g_model) : yg_panel::Image{};
     g_car = chat::hud_shows(chat::kHudPanel) ? yg_panel::carousel(g_model) : yg_panel::Image{};
     if (++g_car_serial == 0) g_car_serial = 1;
     g_list = yg_panel::players_list(g_model);   // NC3, while open
@@ -157,7 +158,11 @@ int panel_up() {
     return g_model.area;
   }
   if (g_model.area == 3) { if (g_model.pick > 0) --g_model.pick; g_dirty = true; return g_model.area; }
-  if (g_model.area == 1) { g_model.area = 4; g_dirty = true; return g_model.area; }   // the players-online line
+  // the Melee style: over the friends is the Join box (owner 12-04), over it the players-online line
+  if (g_model.area == 5) { chat::capture_close(); g_model.area = 4; g_dirty = true; return g_model.area; }
+  if (g_model.area == 1 || (g_model.area == 2 && g_model.focus <= 0 && g_model.friends.empty())) {
+    g_model.area = 5; g_model.focus = -1; chat::capture_open(g_model.join_text); g_dirty = true; return g_model.area;
+  }
   if (g_model.area == 2 && g_model.focus > 0) --g_model.focus;
   else if (g_model.area == 2 && !g_model.friends.empty()) { g_model.area = 1; g_model.focus = -1; }
   g_dirty = true;
@@ -173,7 +178,13 @@ int panel_down() {
     return g_model.area;
   }
   if (g_model.area == 3) { if (g_model.pick + 1 < (int)g_model.players.size()) ++g_model.pick; g_dirty = true; return g_model.area; }
-  if (g_model.area == 4) { g_model.area = g_model.friends.empty() ? (rooms > 0 ? 2 : 4) : 1; if (g_model.area == 2) g_model.focus = 0; g_dirty = true; return g_model.area; }
+  if (g_model.area == 4) { g_model.area = 5; g_model.focus = -1; chat::capture_open(g_model.join_text); g_dirty = true; return g_model.area; }
+  if (g_model.area == 5) {
+    chat::capture_close();
+    g_model.area = g_model.friends.empty() ? (rooms > 0 ? 2 : 5) : 1; if (g_model.area == 2) g_model.focus = 0;
+    if (g_model.area == 5) chat::capture_open(g_model.join_text);
+    g_dirty = true; return g_model.area;
+  }
   if (g_model.area == 1 && rooms > 0) { g_model.area = 2; g_model.focus = 0; }
   else if (g_model.area == 2 && g_model.focus + 1 < rooms) ++g_model.focus;
   g_dirty = true;
@@ -227,7 +238,7 @@ bool join_friend() {
   host::log("yougame page (beta): joining %s (%s): %s", name.c_str(), where.c_str(), target.c_str());
   return slippi::online::join_friends_typed(target);
 }
-const yg_panel::Image& image(int which) { static const yg_panel::Image none; return which == 4 ? g_list : which == 3 ? g_car : which >= 0 && which < 3 ? g_img[which] : none; }
+const yg_panel::Image& image(int which) { static const yg_panel::Image none; return which == 5 ? g_join : which == 4 ? g_list : which == 3 ? g_car : which >= 0 && which < 3 ? g_img[which] : none; }
 void tab(int to) {
   std::lock_guard<std::mutex> lock(g_mx);
   const int t = to < 0 ? 1 - g_model.tab : (to ? 1 : 0);
@@ -288,6 +299,7 @@ constexpr float kPanelHOJ = 436;   // its height in the YouGame style
 constexpr float kTopX = 108, kTopY = 32, kTopW = 409, kTopH = 36.5f;         // yg_img[1]
 constexpr float kListX = 104, kListY = 234, kListW = 423, kListH = 463;      // yg_img[4]
 constexpr float kPartyX = 987, kPartyY = 26, kPartyW = 336, kPartyH = 50.6f;  // yg_img[2]
+constexpr float kJoinX = 965, kJoinY = 244, kJoinW = 360, kJoinH = 360.0f * 60 / 492;   // yg_img[5], over the panel
 
 Hit hit_at(const yg_panel::Model& m, bool panel_shown, bool top_shown, float cx, float cy) {
   Hit h;
@@ -302,6 +314,7 @@ Hit hit_at(const yg_panel::Model& m, bool panel_shown, bool top_shown, float cx,
   }
   // the party chip (top right): its own click (owner 12-04: it fell through to the menu's row and opened a select)
   if (cx >= kPartyX && cx < kPartyX + kPartyW && cy >= kPartyY && cy < kPartyY + kPartyH) { h.kind = kHitParty; return h; }
+  if (m.layout == 0 && cx >= kJoinX && cx < kJoinX + kJoinW && cy >= kJoinY && cy < kJoinY + kJoinH) { h.kind = kHitJoin; return h; }
   const float top_y = m.layout == 1 ? 198.0f : kTopY;   // the shim's place for the line in the YouGame style
   if (top_shown && cx >= kTopX && cx < kTopX + kTopW && cy >= top_y && cy < top_y + kTopH) { h.kind = kHitTop; return h; }
   if (m.layout == 1) {   // OJ1F: 492 x 596 texels over 413 x 500 (mu_yg_panel.inc), its places 1.23 times the mockup's
