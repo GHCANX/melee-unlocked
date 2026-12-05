@@ -3821,8 +3821,14 @@ void retrace() {
       note_recent_work(g_last_sim_work_ms);
       g_sim_ms_window += g_last_sim_ms;
       if (g_last_sim_ms > g_sim_ms_worst) g_sim_ms_worst = g_last_sim_ms;
-      if (g_last_sim_ms > 20.0) {
-        g_slow_sim_frames.push_back(completed_frame);
+      // A PC whose every frame is slow wrote 17 lines a frame here, on the thread short of time (a
+      // 12-05 report: 7,860 lines in one log). The first 30 in full, then one a second.
+      static double slow_logged_at = 0.0;
+      static unsigned slow_logged = 0;
+      const bool slow_log = g_last_sim_ms > 20.0 && (slow_logged < 30 || now - slow_logged_at >= 1.0);
+      if (g_last_sim_ms > 20.0) g_slow_sim_frames.push_back(completed_frame);
+      if (slow_log) {
+        ++slow_logged; slow_logged_at = now;
         char detail[256] = ""; size_t n = 0;
         for (int i = 0; i < SIM_COST_COUNT; ++i) if (g_sim_costs[i] * 1000.0 >= 0.5) n += (size_t)std::snprintf(detail + n, sizeof detail - n, " %s %.1f", g_sim_cost_names[i], g_sim_costs[i] * 1000.0);
         // How long this thread actually ran during the frame: far below the frame's length means it

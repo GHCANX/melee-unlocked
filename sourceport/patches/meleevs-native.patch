@@ -492,8 +492,8 @@ index 72953a928..2f2fa85bc 100644
      int valid_count = 0;
      PAD_STACK(0x8);
  
-+#if MU_MELEEVS  /* MeleeVS */
-+    if (TagAssist_IsTagBattleOn()) {
++#if MU_MELEEVS  /* MeleeVS; Tag Battle is 2v2: a six-door select (triples) ran past sPointLabel[4] (a 1.0.60 Linux crash) */
++    if (TagAssist_IsTagBattleOn() && mnCharSel_804D6CF5 <= 4) {
 +        static const GXColor red_team = { 220, 0, 0, 255 };
 +        static const GXColor blue_team = { 20, 80, 160, 255 };
 +        for (i = 0; i < (s32) mnCharSel_804D6CF5; i++) {

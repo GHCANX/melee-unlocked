@@ -429,6 +429,40 @@ class ThreadedBackend final : public Backend {
       renderer->set_display_refresh(last_refresh, vrr == 1 || scanline_active);
       authored = live_options.subframe == SubFrameMode::Authored || live_options.subframe == SubFrameMode::AuthoredInterpolate;
       interpolate = live_options.subframe == SubFrameMode::Interpolate || live_options.subframe == SubFrameMode::AuthoredInterpolate;
+      // A CPU that cannot step the game at 60 Hz (report 12-05: 180-260 fps drawn, the game at 53 Hz,
+      // 18 ms of game work a frame) loses 2-4 ms of every game frame to the authored pose capture.
+      // Then the in-between frames interpolate instead, which needs no capture. The drawn frame rate
+      // is untouched (the game never lowers it on its own). After 3 s of missed 60 Hz frames it
+      // switches; back to authored when the game would fit with the capture again, with 1.5 ms to spare.
+      // MELEE_SIM_RELIEF=0 keeps authored always; =1 (tests) switches as soon as it is checked.
+      {
+        static const int relief_env = [] { const char* v = std::getenv("MELEE_SIM_RELIEF"); return v && *v == '0' ? 0 : v && *v == '1' ? 2 : 1; }();
+        static bool relief = false;
+        static double relief_check = 0.0, relief_since = 0.0, relief_work_at = 0.0, relief_saved = -1.0;
+        const double now_s = host::now_seconds();
+        if (relief_env && subframes && authored && now_s >= relief_check) {
+          relief_check = now_s + 0.5;
+          const double work = host::recent_sim_frame_work_ms();
+          const bool steady = host::recent_sim_frames_steady();
+          if (!relief) {
+            const bool missing = relief_env == 2 || (!steady && work > 15.5);
+            if (!missing) relief_since = 0.0;
+            else if (relief_since <= 0.0) relief_since = now_s;
+            if (missing && (relief_env == 2 || now_s - relief_since >= 3.0)) {
+              relief = true; relief_since = now_s; relief_work_at = work; relief_saved = -1.0;
+              host::log("pacing: the game is missing 60 Hz (%.1f ms of work a frame): in-between frames interpolate instead of the authored poses, frame rate unchanged", work);
+            }
+          } else {
+            // The capture's own cost, measured once 4 s after switching (the 120-frame window has turned over).
+            if (relief_saved < 0.0 && now_s - relief_since >= 4.0) relief_saved = std::max(0.0, relief_work_at - work);
+            if (relief_env == 1 && relief_saved >= 0.0 && steady && work + relief_saved < 15.0 && now_s - relief_since >= 20.0) {
+              relief = false; relief_since = 0.0;
+              host::log("pacing: the game has room for the authored poses again (%.1f + %.1f ms), back to authored in-between frames", work, relief_saved);
+            }
+          }
+        }
+        if (relief && subframes && authored) { authored = false; interpolate = true; }
+      }
       set_authored_capture_wanted(subframes && authored);
       set_predict_owners(subframes && authored && !interpolate);   // the glide moves each fighter as one piece
       // The menus, the character select and the stage select are moved by game code that stops
