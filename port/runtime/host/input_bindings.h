@@ -78,7 +78,9 @@ inline bool apply_stick_actions(uint32_t actions, int8_t& stick_x, int8_t& stick
   int push = 127;
   if (actions & (1u << (int)BindAction::StickMod)) {
     const int pct = modifier_percent < 0 ? 0 : modifier_percent > 100 ? 100 : modifier_percent;
-    push = (127 * pct + 50) / 100;
+    // Of the game's full push (80: Melee reads 80 units as all the way), not of the raw 127, so the slider
+    // means what it says (Weatherman 12-05: above about 63% the old scale was already a full push).
+    push = (80 * pct + 50) / 100;
   }
   if (up != down) stick_y = (int8_t)(up ? push : -push);
   if (left != right) stick_x = (int8_t)(right ? push : -push);
