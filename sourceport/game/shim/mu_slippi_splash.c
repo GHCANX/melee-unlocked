@@ -84,13 +84,13 @@ static const GXColor splash_colors[5] = {
     { 0xFF, 0xFF, 0xFF, 0xFF }, /* white */
 };
 static const char* const team_labels[3] = { "RT", "BT", "GT" };
-static const char* const port_labels[4] = { "P1", "P2", "P3", "P4" };
 
 static void splash_player(HSD_Text* t, const MuMatchState* ms, int p, float x, float y)
 {
     const float size = 0.5f;
     if (gi_u8(ms, GI_IS_TEAMS) == 0) {
-        create_subtext(t, &splash_colors[p & 3], size, x, y, "%s", port_labels[p & 3]);
+        char port_label[3] = { 'P', (char) ('1' + p), 0 };   /* P1-P6 */
+        create_subtext(t, &splash_colors[p & 3], size, x, y, "%s", port_label);
     } else {
         int team = gi_u8(ms, GI_PLAYER(p) + GP_TEAM);
         int col = team >= 2 ? team + 1 : team; /* team 2 is green: skip yellow */
@@ -100,7 +100,7 @@ static void splash_player(HSD_Text* t, const MuMatchState* ms, int p, float x, f
         create_subtext(t, &splash_colors[col], size, x, y, "%s",
                        team < 3 ? team_labels[team] : "");
     }
-    create_subtext(t, &splash_colors[4], size, x + 36.0f, y, "%s", ms->names[p]);
+    create_subtext(t, &splash_colors[4], size, x + 36.0f, y, "%s", p < 4 ? ms->names[p] : mu_lobby_seat_name(p));
 }
 
 /* InitVsSplash: gm_Scene_IntroEasy_OnEnter, right after fn_80186634. */
@@ -124,30 +124,37 @@ void mu_slippi_splash_text(void)
     t->font_size.x = 1.0f;
     t->font_size.y = 1.0f;
 
-    local = ms->local_index & 3;
+    /* Six seats in a Friends room (Triples, chiakii 12-05: P5 and P6 had no names here): the same three a side
+     * as the fighters (mu_slippi_menu.c splash_prep), drawn highest port first as before. */
+    local = ms->local_index % 6;
     local_team = gi_u8(ms, GI_PLAYER(local) + GP_TEAM);
-    for (p = 3; p >= 0; p--) {
-        int go_left, count;
-        float base, fc;
-        if (gi_u8(ms, GI_PLAYER(p) + GP_SLOT_TYPE) >= 3) {
-            continue;
+    {
+        int shown[6], side[6], n = 0, k;
+        for (p = 0; p < 6; p++) {
+            int go_left;
+            if (gi_u8(ms, GI_PLAYER(p) + GP_SLOT_TYPE) >= 3) {
+                continue;
+            }
+            if (p == local) {
+                go_left = 1;
+            } else if (gi_u8(ms, GI_IS_TEAMS) == 0) {
+                go_left = 0;
+            } else {
+                go_left = gi_u8(ms, GI_PLAYER(p) + GP_TEAM) == local_team;
+            }
+            if ((go_left && left >= 3) || (!go_left && right >= 3)) {
+                continue;
+            }
+            if (go_left) left++; else right++;
+            shown[n] = p;
+            side[n++] = go_left;
         }
-        if (p == local) {
-            go_left = 1;
-        } else if (gi_u8(ms, GI_IS_TEAMS) == 0) {
-            go_left = 0;
-        } else {
-            go_left = gi_u8(ms, GI_PLAYER(p) + GP_TEAM) == local_team;
+        left = right = 0;
+        for (k = n - 1; k >= 0; k--) {
+            const int count = side[k] ? left++ : right++;
+            const float base = side[k] ? 60.0f : 420.0f, fc = (float) count;
+            splash_player(t, ms, shown[k], base + fc * -22.0f, 80.0f + fc * -22.0f);
         }
-        if (go_left) {
-            count = left++;
-            base = 60.0f;
-        } else {
-            count = right++;
-            base = 420.0f;
-        }
-        fc = (float) count;
-        splash_player(t, ms, p, base + fc * -22.0f, 80.0f + fc * -22.0f);
     }
 
     if (mu_slippi_state()->mode == MU_SLP_MODE_RANKED) {

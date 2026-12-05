@@ -2818,8 +2818,13 @@ static void splash_prep(GameModeState* state)
     mu_slippi_load_match_state(NULL);
     gi = last_match.game_info;
 
-    if (slp.mode == MU_SLP_MODE_TEAMS) {
-        for (i = 0; i < 4; i++) {
+    /* Any team match, the six-seat Friends rooms (Triples) too (chiakii 12-05: all six wore the colours they
+     * picked on the splash, their team colours in the match): the costume follows the team, as in the match. */
+    if (slp.mode == MU_SLP_MODE_TEAMS || gi[8]) {
+        for (i = 0; i < 6; i++) {
+            if (i >= 4 && start->players[i].slot_type >= 3) {
+                continue;
+            }
             start->players[i].color =
                 mu_slippi_team_costume(start->players[i].team + 1, start->players[i].ckind);
         }
