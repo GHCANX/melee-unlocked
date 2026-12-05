@@ -3678,6 +3678,17 @@ void typed_join_tick() {
         static int64_t started_rev = -1;
         static int last_block = -2;
         const auto v = lobby.control->view();
+        // The host's items and damage (MU_LOBBY_OP_RULES_X) come from the Source Port's lobby screen; a Static host
+        // sends the standard ones once (items off, damage 1.0), or the room waits on RulesSync for good.
+        static int64_t rules_x_room = -1;
+        if (v.host && rules_x_room != (int64_t)g_lobby_arm) {
+          rules_x_room = (int64_t)g_lobby_arm;
+          yougame::lobby::Session::RulesX x{};
+          x[0] = 0xFF;   // item frequency: off
+          x[9] = 10;     // damage ratio 1.0 (tenths)
+          lobby.control->post([x](yougame::lobby::Session& ss) { ss.set_rules_x(x); });
+          host::log("friends: the Static host sends the room's items off, damage 1.0");
+        }
         if (v.host && (int)v.start != last_block) {
           last_block = (int)v.start;
           host::log("friends: Static host, room rev %lld, start blocker %d", (long long)v.state.rev, last_block);
