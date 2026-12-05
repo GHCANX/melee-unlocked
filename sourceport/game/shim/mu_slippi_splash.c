@@ -100,7 +100,24 @@ static void splash_player(HSD_Text* t, const MuMatchState* ms, int p, float x, f
         create_subtext(t, &splash_colors[col], size, x, y, "%s",
                        team < 3 ? team_labels[team] : "");
     }
-    create_subtext(t, &splash_colors[4], size, x + 36.0f, y, "%s", p < 4 ? ms->names[p] : mu_lobby_seat_name(p));
+    {   /* The name fits the screen: about 10.5 units a letter at this size, ".." where it is cut (a long name in the
+         * right column ran past the edge). */
+        const char* name = p < 4 ? ms->names[p] : mu_lobby_seat_name(p);
+        char fit[32];
+        int room = (int) ((632.0f - (x + 36.0f)) / 10.5f), n = 0;
+        if (room < 4) room = 4;
+        if (room > 31) room = 31;
+        while (name[n] != 0 && n < 31) n++;
+        if (n > room) {
+            int k;
+            for (k = 0; k < room - 2; k++) fit[k] = name[k];
+            fit[k++] = '.';
+            fit[k++] = '.';
+            fit[k] = 0;
+            name = fit;
+        }
+        create_subtext(t, &splash_colors[4], size, x + 36.0f, y, "%s", name);
+    }
 }
 
 /* InitVsSplash: gm_Scene_IntroEasy_OnEnter, right after fn_80186634. */
