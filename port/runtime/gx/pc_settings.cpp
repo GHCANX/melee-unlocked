@@ -2357,6 +2357,7 @@ void load_pc_settings(RenderOptions& options, int& volume) {
   options.offline_delay = false;
   options.offline_delay_frames = 2;
   bool offline_delay_frames_seen = false;
+  int saved_practice_dpad = -1;   // -1: never saved, so the UnclePunch / 20XX D-pad save states start on
   // The Lossless adapter lag test arms one launch only ("lagtestnext", cleared by that launch:
   // consume_lag_test_launch). 0.9.47 to 0.9.62 kept it on ("losslesslagtest") until it was switched
   // off, so every later launch booted to an FFA character select that rumbled and turned the picture
@@ -2526,9 +2527,10 @@ void load_pc_settings(RenderOptions& options, int& volume) {
           list[(size_t)n - 1] = value.substr(0, 16);
         }
       }
-      else if (key == "practicecpu") {
+      else if (key == "practicecpu" || key == "practicedpad") {   // one branch: the chain is at MSVC's nesting limit
         MuPcConfig pc;
-        if (practice_cpu::from_text(value, pc)) {
+        if (key == "practicedpad") saved_practice_dpad = std::atoi(value.c_str()) ? 1 : 0;
+        else if (practice_cpu::from_text(value, pc)) {
           // A Fight a pro pick lasts for its session (grizzly 11-24: Training started with a pro playing by
           // itself). The next launch starts Training with its usual CPU; the rest of the setup is kept.
           if (pc.preset & 0x80u) { pc.preset = 0; pc.enabled = 0; }
@@ -3028,6 +3030,12 @@ void load_pc_settings(RenderOptions& options, int& volume) {
   if (saved_lcancel_success >= 0)
     options.te_options2 = mu_lcancel_with_success_color(options.te_options2, saved_lcancel_success);
   if (RenderOptions::kModFeaturesAvailable) RenderOptions::live_te_options() = options.te_options;
+  {
+    // Training's D-pad save states match UnclePunch / 20XX (Right save, Left load) and start on (owner 12-05).
+    MuPcConfig pc = practice_cpu::config();
+    if (saved_practice_dpad != 0) pc.tools |= MU_PC_TOOL_DPAD; else pc.tools &= ~MU_PC_TOOL_DPAD;
+    practice_cpu::set_config(pc);
+  }
   apply_practice_tools(options);   // the Practice page's Training tools (lab bits) on top
   RenderOptions::live_mods_in_direct() = options.mods_in_direct;
   RenderOptions::live_te_options2() = options.te_options2;
@@ -5460,7 +5468,8 @@ static bool write_settings_file_impl(const SettingsState& state, const RenderOpt
        << "\ndirectpause " << (slippi::online::config().direct_pause ? 1 : 0)
        << "\nportcolour1 " << slippi::online::config().port_colour[0]
        << "\nportcolour2 " << slippi::online::config().port_colour[1]
-       << "\npracticecpu " << practice_cpu::to_text(practice_cpu::config());
+       << "\npracticecpu " << practice_cpu::to_text(practice_cpu::config())
+       << "\npracticedpad " << ((practice_cpu::config().tools & MU_PC_TOOL_DPAD) ? 1 : 0);
   {
     // The Blocklist: every code (no limit). Cleared boxes are dropped here; the first three are always written so a
     // cleared code of an older settings file (blockcode1..3) stays cleared.
@@ -11036,7 +11045,15 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
         if (settings_combo(label, &at, labels.data(), (int)labels.size())) {
           options.vs_pro[port] = choices[at].pro;
           practice_cpu::set_vs_pro(port, options.vs_pro[port]);
+          if (choices[at].pro >= 0) phillip_ai::start_pro_download((unsigned)choices[at].pro);   // a newer pro: his download starts
           changed = true;
+        }
+        if (options.vs_pro[port] >= 0 &&
+            options.vs_pro[port] < (int)(sizeof practice_ghosts::kGhosts / sizeof practice_ghosts::kGhosts[0])) {
+          const phillip_ai::ProDownload dl = phillip_ai::pro_download((unsigned)options.vs_pro[port]);
+          const char* name = practice_ghosts::kGhosts[options.vs_pro[port]].name;
+          if (dl.downloading) ImGui::TextDisabled("Downloading %s...", name);
+          else if (dl.offered) ImGui::TextDisabled("%s is not downloaded yet: pick him again to download (about %.0f MB)", name, dl.mb);
         }
         if (ImGui::IsItemHovered())
           ImGui::SetTooltip("When this port is a CPU in VS Mode, the pro plays it instead of the game's CPU.\n"

@@ -295,7 +295,8 @@ bool neural_ghosts() {
 }
 bool ghost_offered(int i, bool neural) {
   if (i < 0 || i >= kGhostCount || !practice_ghosts::kReleased[i]) return false;
-  return neural ? ghost_ai::specialist_available((unsigned)i) : practice_ghosts::kGhosts[i].games > 0;
+  return neural ? ghost_ai::specialist_available((unsigned)i) || phillip_ai::pro_download((unsigned)i).offered
+                : practice_ghosts::kGhosts[i].games > 0;
 }
 // The pro the CPU plays as now, or "".
 // "Stronger Pro AI": the setting as a menu byte, and the pro the question is about.
@@ -803,6 +804,20 @@ std::vector<Row> rows_for(Page p) {
           rows.push_back(action_row(gh.name, kActGhost + i, "Locked", about, false));
           continue;
         }
+        // A newer pro the zip does not carry (owner 12-05: the zip stays its size): picked, he downloads.
+        const phillip_ai::ProDownload dl = neural && !ghost_ai::specialist_available((unsigned)i)
+                                               ? phillip_ai::pro_download((unsigned)i) : phillip_ai::ProDownload{};
+        if (dl.offered) {
+          char value[48], label[64];
+          if (dl.downloading) std::snprintf(label, sizeof label, "Downloading %s", gh.name);
+          else std::snprintf(label, sizeof label, "%s", gh.name);
+          std::snprintf(value, sizeof value, dl.downloading ? "..." : dl.failed ? "Try again" : "Download, about %.0f MB", dl.mb);
+          std::snprintf(about, sizeof about, "Phillip's AI playing %s as %s. Pick him to download him (about %.0f MB, checked); "
+                        "he is ready to pick when the download ends.%s", gh.character, gh.name, dl.mb,
+                        dl.failed ? " The last try did not finish." : "");
+          rows.push_back(action_row(label, kActGhost + i, value, about, !dl.downloading));
+          continue;
+        }
         if (neural && phillip_ai::available((unsigned)i))
           std::snprintf(about, sizeof about, "Phillip's AI playing %s as %s, from %s's games and self-play. "
                         "Training starts again with the CPU as %s.", gh.character, gh.name, gh.name, gh.character);
@@ -1054,6 +1069,8 @@ void press(Page p, Row& r, Result& out) {
   }
   if (r.action >= kActGhost && r.action < kActGhost + 100) {
     const int pro = r.action - kActGhost;
+    if (neural_ghosts() && !ghost_ai::specialist_available((unsigned)pro) && phillip_ai::start_pro_download((unsigned)pro))
+      return;   // downloading: the row says so, and he is picked from it once he is here
     // Keep Training unchanged until the player answers the download question. Restarting here
     // closes the Practice menu, so the question would disappear before it could be answered.
     if (neural_ghosts() && phillip_ai::stronger_choice() == phillip_ai::kStrongerAsk && stronger_offered(pro)) {

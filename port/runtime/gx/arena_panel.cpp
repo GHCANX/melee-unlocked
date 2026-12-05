@@ -7,6 +7,7 @@
 // line height in ems, because ImGui sizes a font by that height and CSS by the em.
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "arena_panel.h"
+#include "phillip_ai.h"
 #include "arena_hand.h"
 #include "cosmetic_mods.h"
 #include "host.h"
@@ -1290,6 +1291,8 @@ void handle_input(const Frame& f, const View& v) {
             host::log("arena panel: bot %s", kBotChoices[next].name);
             const int level = my_bot_level(v);
             send_act(Act::AddBot, kBotChoices[next].character, bot_text(next, level ? level : ar::kBotLevelMax));
+            // A newer pro the zip does not carry: his policy downloads now and plays once it is here.
+            if (kBotChoices[next].pro >= 0 && kBotChoices[next].pro != ar::kPro20xx) phillip_ai::start_pro_download((unsigned)kBotChoices[next].pro);
           }
         }
       }
