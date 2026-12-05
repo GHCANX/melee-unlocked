@@ -10,7 +10,7 @@
 namespace launcher::beta {
 // Owner 12-04 night: the lobby beta waits for the next patch. 1.0.60 ships without it: no menu item, the saved line
 // kept but unused, and the game never sees MELEE_LOBBY_BETA. Set true to offer it again.
-constexpr bool kShips = false;
+constexpr bool kShips = true;
 constexpr const char* kIniLine = "lobbybeta=1";              // launcher.ini; no line = off
 constexpr const char* kGameEnv = "MELEE_LOBBY_BETA";         // host/lobby_beta.h reads it in the game
 constexpr const char* kLabel = "Beta: new lobby system (restarts the launcher)";

@@ -164,11 +164,9 @@ void beta_chat(HDC dc, const launcher::yglobby::Data& d, double rt, double rb) {
     place_edit(g_code, RECT{X(kChatL + 21), X(jy + 8), X(jx - 4), X(jy + 8) + X(17)});
     SendMessageW(g_code, EM_SETCUEBANNER, TRUE, (LPARAM)L10(L"Name, code or invite link").c_str());
   }
-  const double iy = rb - 42;
-  box(dc, kChatL + 11, iy, kChatW - 22, 32, 7, &P.page, &P.line_strong);
-  const double tagw = text_w(dc, g_f13b, L"[All]") * 96.0 / dpi();
-  tx(dc, L"[All]", kChatL + 21, iy + 7.5, g_f13b, RGB(255, 255, 255));
-  tx(dc, L10(L"Chat opens when YouGame turns it on"), kChatL + 27 + tagw, iy + 8, g_f12, P.dim);
+  // No public typing line until YouGame has public chat (owner 12-04: disable what isn't working yet); join cards
+  // use the whole column.
+  const double iy = rb - 8;
   // Join cards, newest at the bottom, as many as fit above the typing line.
   note_rooms(d);
   const double top = jy + 40, room = iy - 8 - top;
@@ -294,7 +292,7 @@ std::vector<PItem> pmenu_items(const launcher::yglobby::Player& pl) {
   v.push_back({PMI_INVITE, L"Invite to party", true, false});
   v.push_back({PMI_MESSAGE, L"Message", !pl.code.empty(), false});
   v.push_back({PMI_JOIN, pl.party.empty() ? L"Join their party (not in one)" : L"Join their party", !pl.party.empty(), false});
-  v.push_back({PMI_WATCH, pl.in_match ? L"Watch" : L"Watch (not in a match)", pl.in_match, false});
+  // Watch stays out until YouGame has match watching (owner 12-04: disable what isn't working yet).
   v.push_back({PMI_PROFILE, L"View profile", !pl.code.empty(), false});
   if (pl.link == 1) v.push_back({PMI_REMOVE, L"Remove friend", !pl.code.empty(), true});
   else if (pl.link == 3) v.push_back({PMI_ACCEPT, L"Accept friend request", true, false});
