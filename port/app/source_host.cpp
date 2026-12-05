@@ -151,6 +151,7 @@
 #include "cosmetic_mods.h"
 #include "stage_dat_safety.h"
 #include "pack_audio_safety.h"
+#include "fighter_graft.h"
 #include "texture_pack.h"
 #include "window.h"
 #include "console_input.h"
@@ -757,6 +758,28 @@ void compute_pack_skin_verdicts(const std::unordered_map<std::string, int32_t>& 
             verdict.served = true;
             verdict.reason = sounds;
           }
+        }
+      }
+      // A fighter's data file a look pack repacked (Animelee, Seimy report 1500): online the original file with only the
+      // pack's article models in (blaster, turnips, Link's sword), each one only when its joints keep the original's
+      // places; every gameplay byte stays the original's (fighter_graft.h). Served from memory like a stage look.
+      if (textures && !verdict.served && skins::is_fighter_data_file(file.path)) {
+        std::vector<uint8_t> grafted_file;
+        std::string graft_note;
+        if (host::cosmetics::fighter_graft::article_models_online(clean, pack, &grafted_file, &graft_note) &&
+            !grafted_file.empty() && grafted_file.size() < 64u * 1024 * 1024) {
+          const uint32_t span = ((uint32_t)grafted_file.size() + 0xFFFFu) & ~0xFFFFu;
+          if ((uint64_t)g_pack_online_next + span <= 0x70000000ull) {
+            const int32_t grafted = (int32_t)g_fst.size();
+            g_fst.push_back({g_pack_online_next, (uint32_t)grafted_file.size(), false});
+            g_pack_online_files.push_back({g_pack_online_next, std::move(grafted_file)});
+            g_pack_online_next += span;
+            g_pack_online_entry[verdict.entry] = grafted;
+            verdict.served = true;
+            verdict.reason = graft_note;
+          }
+        } else {
+          host::log("mods: %s article models stay standard online (%s)", verdict.path.c_str(), graft_note.c_str());
         }
       }
       // A stage that is not the same file may still be the same stage: the pack's look drawn over
