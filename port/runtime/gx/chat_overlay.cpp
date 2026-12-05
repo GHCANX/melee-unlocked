@@ -923,6 +923,69 @@ void door_menu(const Frame& f) {
   }
 }
 
+// The owner's pick LS2 (1280 x 960 of its mockup): a black panel with a white rounded edge over the select (x 215-1065,
+// y 199-764), "Lobby settings" in gold, two columns Room (x 246-630) and Match (x 651-1036) under grey headers, rows
+// 32 tall and 42 apart from y 316: a dark plate with a grey edge, the name in white on the left, the value in gold on the
+// right; the row the cursor is on orange with dark letters and arrows round its value. Only what the room really has.
+void settings_panel(const Frame& f) {
+  if (!f.css || !f.many_doors || !f.settings_open) return;
+  const float gw = f.game_x1 - f.game_x0, gh = f.game_y1 - f.game_y0;
+  if (gw < 100 || gh < 100) return;
+  practice_menu::font_ensure();
+  const float k = gh / 960.0f;
+  auto X = [&](float x) { return f.game_x0 + (x - 64.0f * 1280.0f / 1440.0f) * k; };
+  auto Y = [&](float y) { return f.game_y0 + y * k; };
+  const unsigned char* s = f.settings;   // cell, teams, time, stocks, minutes, items, seats, mode bits
+  const int cell = s[1];
+  const bool teams = s[2] != 0, time = s[3] != 0;
+  const unsigned mode = s[8];
+  static const char* const freq[5] = {"Very low", "Low", "Medium", "High", "Very high"};
+  char limit[8], count[16];
+  std::snprintf(limit, sizeof limit, "%u", (unsigned)s[7]);
+  if (time) std::snprintf(count, sizeof count, "%u min", (unsigned)s[5]); else std::snprintf(count, sizeof count, "%u", (unsigned)s[4]);
+  const char* mode_text = (mode & 0x10) ? "Squad Strike" : (mode & 0x80) ? "MeleeVS" : teams ? "Teams" : "Free-for-all";
+  const char* items = s[6] == 0xFE ? "Host's" : s[6] == 0xFF ? "Off" : s[6] <= 4 ? freq[s[6]] : "Off";
+  struct Row { const char* name; const char* value; bool edit; };
+  const Row rows[5] = {{"Privacy", f.settings_public ? "Public" : "Friends", false},
+                       {"Room limit", limit, false},
+                       {"Mode", mode_text, f.settings_host && !(mode & 0x90)},
+                       {time ? "Time" : "Stocks", count, f.settings_host && !(mode & 0x90)},
+                       {"Items", items, f.settings_host && !(mode & 0x90)}};
+  // the panel
+  dl()->AddRectFilled(ImVec2(X(215), Y(199)), ImVec2(X(1065), Y(764)), IM_COL32(0, 0, 0, 240), 14 * k);
+  dl()->AddRect(ImVec2(X(215), Y(199)), ImVec2(X(1065), Y(764)), IM_COL32(255, 255, 255, 255), 14 * k, 0, 4 * k);
+  {
+    const float px = 32 * k, tw = practice_menu::text_width(px, "Lobby settings");
+    practice_menu::text(dl(), (X(215) + X(1065)) / 2 - tw / 2, Y(212), px, IM_COL32(255, 210, 60, 255), "Lobby settings", 0.0f, true);
+  }
+  const float hx[2] = {438, 843};
+  const char* const heads[2] = {"Room", "Match"};
+  for (int c = 0; c < 2; ++c) {
+    const float px = 22 * k, tw = practice_menu::text_width(px, heads[c]);
+    practice_menu::text(dl(), X(hx[c]) - tw / 2, Y(262), px, IM_COL32(200, 200, 205, 255), heads[c], 0.0f, true);
+  }
+  for (int r = 0; r < 5; ++r) {
+    const int col = r < 3 ? 0 : 1, line = r < 3 ? r : r - 3;
+    const float x0 = X(col ? 651 : 246), x1 = X(col ? 1036 : 630), y0 = Y(316 + line * 42), y1 = Y(316 + line * 42 + 32);
+    const bool on = r == cell;
+    const ImU32 orange = IM_COL32(255, 144, 0, 255);
+    dl()->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y1), on ? orange : IM_COL32(10, 10, 14, 255), 3 * k);
+    dl()->AddRect(ImVec2(x0, y0), ImVec2(x1, y1), on ? IM_COL32(255, 190, 90, 255) : IM_COL32(120, 120, 128, 255), 3 * k, 0, 1.5f * k);
+    const float px = 20 * k, cy = (y0 + y1) / 2;
+    practice_menu::text(dl(), x0 + 12 * k, cy - px / 2, px, on ? IM_COL32(24, 14, 4, 255) : IM_COL32(255, 255, 255, 255), rows[r].name, 0.0f, true);
+    char v[40];
+    if (on && rows[r].edit) std::snprintf(v, sizeof v, "<  %s  >", rows[r].value); else std::snprintf(v, sizeof v, "%s", rows[r].value);
+    const float vw = practice_menu::text_width(px, v);
+    const ImU32 vc = on ? IM_COL32(24, 14, 4, 255) : rows[r].edit || !f.settings_host ? IM_COL32(255, 210, 60, 255) : IM_COL32(200, 170, 80, 255);
+    practice_menu::text(dl(), x1 - 12 * k - vw, cy - px / 2, px, vc, v, 0.0f, true);
+  }
+  {
+    const char* foot = f.settings_host ? "Left  Right  change        B  close" : "The host sets these        B  close";
+    const float px = 18 * k, tw = practice_menu::text_width(px, foot);
+    practice_menu::text(dl(), (X(215) + X(1065)) / 2 - tw / 2, Y(718), px, IM_COL32(170, 170, 178, 255), foot, 0.0f, true);
+  }
+}
+
 void frame(const Frame& f) {
   const chat::View v = chat::view();
   const float gw = f.game_x1 - f.game_x0, gh = f.game_y1 - f.game_y0;

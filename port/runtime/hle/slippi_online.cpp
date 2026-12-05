@@ -3681,6 +3681,14 @@ void typed_join_tick() {
 
 static std::atomic<bool> g_six_door_lobby{false};
 static std::atomic<int> g_door_menu{-1};   // the select's open door menu: door | row << 8, -1 none
+static std::mutex g_settings_panel_mutex;
+static std::vector<uint8_t> g_settings_panel;   // LS2: the select's last word on the Lobby settings panel
+bool lobby_settings_panel(std::vector<uint8_t>* out) {
+  std::lock_guard<std::mutex> lk(g_settings_panel_mutex);
+  if (g_settings_panel.size() != 9 || !g_settings_panel[0] || !g_friends_lobby.armed) return false;
+  *out = g_settings_panel;
+  return true;
+}
 static std::atomic<bool> g_lobby_controls_saved{false};   // the controller panel changed a setting: Settings saves it
 bool take_lobby_controls_changed() { return g_lobby_controls_saved.exchange(false, std::memory_order_relaxed); }
 bool friends_lobby_armed() { return g_friends_lobby.armed; }
@@ -4410,6 +4418,12 @@ static bool lobby_command(const uint8_t* p, uint32_t n, std::vector<uint8_t>& q)
                   p[1] == 0 ? (controls::settings().tapjump_off ? "off" : "on")
                   : p[1] == 1 ? (host::g_rumble_enabled.load() ? "on" : "off") : (controls::settings().tilt_stick ? "tilt" : "smash"));
         g_lobby_controls_saved.store(true, std::memory_order_relaxed);
+        ok = true;
+        break;
+      }
+      case MU_LOBBY_OP_SETTINGS: {   // LS2: only for the overlay to draw
+        std::lock_guard<std::mutex> lk(g_settings_panel_mutex);
+        g_settings_panel.assign(p + 1, p + 10);
         ok = true;
         break;
       }

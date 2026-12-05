@@ -5287,6 +5287,16 @@ static void draw_chat(RenderOptions& options) {
   f.many_doors = friends_lobby && !slippi::online::in_online_menus();
   f.six_doors = f.many_doors && slippi::online::friends_lobby_six();
   if (f.many_doors) slippi::online::friends_lobby_door_menu(&f.menu_door, &f.menu_row, &f.menu_host);
+  if (f.many_doors) {   // LS2
+    std::vector<uint8_t> panel;
+    if (slippi::online::lobby_settings_panel(&panel)) {
+      f.settings_open = true;
+      std::copy(panel.begin(), panel.end(), f.settings);
+      const auto room = slippi::online::friends_room_view();
+      f.settings_public = room.public_room;
+      f.settings_host = room.hosting;
+    }
+  }
   if (f.menu_door >= 0 && (f.menu_row & MU_LOBBY_MENU_OWN)) {   // PC1 / CM9v1: this player's own controller panel
     f.menu_own = true;
     f.menu_row &= ~MU_LOBBY_MENU_OWN;
@@ -5313,6 +5323,7 @@ static void draw_chat(RenderOptions& options) {
   chat_overlay::frame(f);
   chat_overlay::door_voice_icons(f);   // owner 12-04: VM1 (VM2 an option) on the Friends lobby's doors
   chat_overlay::door_menu(f);          // owner 12-04: KP2, the menu on another person's door
+  chat_overlay::settings_panel(f);     // owner 12-04: LS2, the Lobby settings panel
 }
 #endif
 

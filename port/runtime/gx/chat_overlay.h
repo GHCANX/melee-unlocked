@@ -18,7 +18,10 @@ struct Frame {
   bool six_doors = false;
   int menu_door = -1, menu_row = 0; bool menu_host = false;   // KP2's door menu, while open
   bool menu_own = false;     // it is this player's own door: the controller panel (PC1 / CM9v1)
-  bool own_tap_off = false, own_rumble = true, own_tilt = false, own_locked = false;   // its values; locked: vanilla    // that select has six doors (a six-seat room): the doors' overlays place by six
+  bool own_tap_off = false, own_rumble = true, own_tilt = false, own_locked = false;   // its values; locked: vanilla
+  // LS2: the Lobby settings panel while open (the select's bytes, chat_overlay.cpp), privacy and host from the room
+  bool settings_open = false, settings_public = false, settings_host = false;
+  unsigned char settings[9] = {};    // that select has six doors (a six-seat room): the doors' overlays place by six
   bool many_doors = false;   // Melee's 4-door select (the Friends lobby): no place under a name
   std::string user_name;     // a YouGame select: the signed-in name, drawn as Slippi's "User" block
   bool in_match = false;     // a match is on screen
@@ -30,6 +33,7 @@ struct Frame {
 void frame(const Frame& f);
 // The Friends lobby's select: a voice icon on the door of each player with voice on (VM1 badge or VM2 mic chip).
 void door_voice_icons(const Frame& f);
-void door_menu(const Frame& f);   // KP2: Message / Promote / Kick on another person's door
+void door_menu(const Frame& f);
+void settings_panel(const Frame& f);   // LS2: the Lobby settings panel (R on the select)   // KP2: Message / Promote / Kick on another person's door
 
 }  // namespace chat_overlay

@@ -1505,6 +1505,51 @@ static void mu_f4_invite(int mine)
  * controller panel (PC1 / CM9v1: tap jump, rumble, C-stick). */
 void mu_lobby_menu_open(int door, u16 held);
 int mu_lobby_menu_door(void);
+int mu_lobby_settings_open(int* cell);
+int mu_lobby_settings_take(void);
+/* LS2: the host's change to the mode, stocks (or time) or items, as its own Rules screens would make it (mu_f4_rules and
+ * mu_f4_rules_x send it on), and what the panel shows, to the host to draw. */
+static void mu_f4_settings(CSSData* css)
+{
+    static int was_open = 0, was_cell = -1;
+    static unsigned char last[10];
+    int cell = 0, i;
+    const int open = mu_lobby_settings_open(&cell), change = mu_lobby_settings_take();
+    GameRules* g = gmMainLib_GetGameRules();
+    struct GamePrefs* prefs = gmMainLib_GetGamePrefs();
+    const int host = mu_f4_host() && !(mu_f4.view.mode & (MU_LOBBY_M_SQUAD | MU_LOBBY_M_MELEEVS));
+    if (open && change && host) {
+        if (cell == 2) {
+            css->vs.start.rules.is_teams = !css->vs.start.rules.is_teams;
+            mnCharSel_8025EE8C(css->match_type);
+            for (i = 0; i < mu_f4_doors_built(); ++i) mnCharSel_8025DB34((u8) i);
+        } else if (cell == 3) {
+            if (g->mode == 0) { int m = (int) g->time_limit + change; g->time_limit = (u8) (m < 1 ? 1 : m > 99 ? 99 : m); }
+            else { int n = (int) g->stock_count + change; g->stock_count = (u8) (n < 1 ? 1 : n > 99 ? 99 : n); }
+        } else if (cell == 4) {   /* Off, Very low .. Very high */
+            int f = prefs->item_freq == 0xFF || prefs->item_freq > 4 ? -1 : (int) prefs->item_freq;
+            f += change;
+            if (f < -1) f = 4; else if (f > 4) f = -1;
+            prefs->item_freq = f < 0 ? 0xFF : (u8) f;
+        }
+        OSReport("friends lobby: settings: %s changed\n", cell == 2 ? "mode" : cell == 3 ? "stocks" : "items");
+    }
+    {
+        const MuLobbyRules* r = &mu_f4.view.rules;
+        unsigned char m[10];
+        m[0] = MU_LOBBY_OP_SETTINGS; m[1] = (unsigned char) (open != 0); m[2] = (unsigned char) cell;
+        m[3] = host ? (unsigned char) css->vs.start.rules.is_teams : r->teams;
+        m[4] = host ? (unsigned char) (g->mode == 0) : r->time;
+        m[5] = host ? (unsigned char) g->stock_count : r->stocks;
+        m[6] = host ? (unsigned char) g->time_limit : r->minutes;
+        m[7] = host ? (prefs->item_freq <= 4 ? prefs->item_freq : 0xFF) : 0xFE;   /* guests: the room's (the host knows) */
+        m[8] = (unsigned char) mu_f4_doors_open();
+        m[9] = mu_f4.view.mode;
+        if ((open || was_open) && (open != was_open || cell != was_cell || memcmp(m, last, sizeof m))) {
+            if (mu_f4_send(m, sizeof m)) { memcpy(last, m, sizeof m); was_open = open; was_cell = cell; }
+        }
+    }
+}
 static void mu_f4_door_menu(int mine)
 {
     struct CSSCursorData* hand = mnCharSel_804A0BC0[mine];
@@ -2221,7 +2266,7 @@ static void mu_f4_texts(int mine)
             mu_f4_line(0, buf);
         } else if (v && (v->flags & MU_LOBBY_F_BETA) && hint == MU_LOBBY_HINT_PRESS_START) {
             /* The owner's picks R3-E3 / HL1: the buttons on the grey strip, centred (Sit out waits for YouGame). */
-            mu_f4_line(0, "Z  Controls     X  Player menu     Y  Chat");
+            mu_f4_line(0, "Z  Controls     R  Room     X  Player menu     Y  Chat");
         } else mu_f4_line(0, hint == MU_LOBBY_HINT_PRESS_START ? "" : mu_lobby_hint_text(hint));
     }
     if (!doubles) mu_f4_panel(v, 0, hint, noted, "", mine);
@@ -2665,6 +2710,7 @@ static void mu_friends4_css_frame(void)
 #endif
         mu_f4_invite(mine);
         mu_f4_door_menu(mine);
+        mu_f4_settings(css);
         mu_f4_lock_in(mine);
         mu_f4_art_frame(mine);
     } else {

@@ -1822,6 +1822,9 @@ static struct {
     int menu_door;        /* KP2: the door whose menu is open, plus 1 (0: none) */
     int menu_row;         /* 0 Message, 1 Kick (another's door); 0 tap jump, 1 rumble, 2 C-stick (this player's own) */
     int menu_own;         /* the open menu is this player's own door's controller panel (PC1 / CM9v1) */
+    int ls_open, ls_cell, ls_change;   /* LS2: the Lobby settings panel, its cell, a change asked (-1, +1) */
+    u16 ls_held;
+    int ls_stick;
     u16 menu_held;        /* the buttons down when it opened or last read (a press is a new one) */
     int menu_stick;       /* the stick's last direction (-1 down, 1 up, 0 middle) */
     u16 menu_eat;         /* the buttons that closed it, kept from the select until let go (no second press) */
@@ -1976,6 +1979,7 @@ int mu_lobby_watch_pads(PADStatus* status)
  * match_active once the match is placed; the hint says so). That B stays off the select until it is let go,
  * so the press that cancelled the search never also takes back this player's pick. */
 static void mu_lobby_menu_think(PADStatus* mine);   /* below: the door menu (KP2) */
+static void mu_lobby_settings_think(PADStatus* mine);   /* below: the Lobby settings panel (LS2) */
 void mu_lobby_pads(PADStatus* status)
 {
     PADStatus mine, partner;
@@ -2084,6 +2088,7 @@ void mu_lobby_pads(PADStatus* status)
         else mine.button &= (u16) ~lobby.menu_eat;
     }
     if (lobby.menu_door) mu_lobby_menu_think(&mine);
+    else mu_lobby_settings_think(&mine);
     if (lobby.view_ok && mu_lobby_local_owned(&lobby.view)) status[1] = partner;
     {
         PADStatus* pad = seat < 4 ? &status[seat] : &lobby.extra[seat - 4];   /* a six-seat room's door 5 or 6 */
@@ -2091,6 +2096,42 @@ void mu_lobby_pads(PADStatus* status)
         pad->err = 0;
     }
 }
+
+/* The owner's pick LS2: the Lobby settings panel, R on the select (everyone sees the room's; the host changes the
+ * mode, stocks and items, which go to the room as the Rules screen's do). Drawn by the host (chat_overlay.cpp). */
+static void mu_lobby_settings_think(PADStatus* mine)
+{
+    const u16 now = mine->err == 0 ? mine->button : 0, press = (u16) (now & ~lobby.ls_held);
+    const int stick_y = mine->stickY > 40 ? 1 : mine->stickY < -40 ? -1 : 0;
+    const int stick_x = mine->stickX > 40 ? 1 : mine->stickX < -40 ? -1 : 0;
+    const int stick = stick_y * 2 + stick_x;
+    lobby.ls_held = now;
+    if (!lobby.view_ok || !(lobby.view.flags & MU_LOBBY_F_BETA) || (lobby.view.flags & MU_LOBBY_F_STARTED) ||
+        (lobby.view.mode & MU_LOBBY_M_DOUBLES)) { lobby.ls_open = 0; return; }
+    if (!lobby.ls_open) {
+        if (press & PAD_TRIGGER_R) { lobby.ls_open = 1; lobby.ls_cell = 0; lobby.ls_stick = stick; sfxForward(); }
+        if (!lobby.ls_open) return;
+        memset(mine, 0, sizeof *mine);
+        return;
+    }
+    if (press & (PAD_BUTTON_B | PAD_TRIGGER_R)) { lobby.ls_open = 0; sfxBack(); lobby.menu_eat = (u16) (now & (PAD_BUTTON_A | PAD_BUTTON_B)); memset(mine, 0, sizeof *mine); return; }
+    {
+        int move = 0, change = 0;
+        if ((press & PAD_BUTTON_UP) || (stick_y == 1 && lobby.ls_stick / 2 != 1)) move = -1;
+        if ((press & PAD_BUTTON_DOWN) || (stick_y == -1 && lobby.ls_stick / 2 != -1)) move = 1;
+        if ((press & PAD_BUTTON_LEFT) || (stick_x == -1 && stick_y == 0 && lobby.ls_stick != -1)) change = -1;
+        if ((press & (PAD_BUTTON_RIGHT | PAD_BUTTON_A)) || (stick_x == 1 && stick_y == 0 && lobby.ls_stick != 1)) change = 1;
+        lobby.ls_stick = stick;
+        if (move && lobby.ls_cell + move >= 0 && lobby.ls_cell + move <= 4) { lobby.ls_cell += move; sfxMove(); }
+        if (change) {
+            if ((lobby.view.flags & MU_LOBBY_F_HOST) && lobby.ls_cell >= 2) { lobby.ls_change = change; sfxMove(); }
+            else lbAudioAx_80024030(3);   /* privacy and the room limit are the room's own; guests see the host's */
+        }
+    }
+    memset(mine, 0, sizeof *mine);   /* the hand stays where it is */
+}
+int mu_lobby_settings_open(int* cell) { if (cell) *cell = lobby.ls_cell; return lobby.ls_open; }
+int mu_lobby_settings_take(void) { const int c = lobby.ls_change; lobby.ls_change = 0; return c; }
 
 /* The owner's pick KP2: a menu on another person's door (X on it): Message, and for the host Promote and Kick. */
 static void mu_lobby_menu_send(void)

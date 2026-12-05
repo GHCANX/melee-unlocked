@@ -227,6 +227,8 @@ bool friends_lobby_six();
 bool friends_lobby_door_menu(int* door, int* row, bool* host);
 // The select's controller panel (PC1 / CM9v1) changed a setting since the last ask: save the settings file.
 bool take_lobby_controls_changed();
+// LS2: the Lobby settings panel while open {open, cell, teams, time, stocks, minutes, items, seats, mode bits}.
+bool lobby_settings_panel(std::vector<uint8_t>* out);
 // Under YouGame's launcher sign-in: a typed code, name or room code joins that person's Friends room (their own
 // room when they are in none). False when this is not that route (Slippi, or the YouGame app's own flow).
 bool join_friends_typed(const std::string& typed);
