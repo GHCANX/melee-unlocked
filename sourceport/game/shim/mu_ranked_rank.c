@@ -250,7 +250,7 @@ static void refresh(void)
     }
     set_icon(slippi_rank(&ranks.self));
     set_text(slippi_rank(&ranks.self), (float) ranks.self.rating / 10.f, ranks.self.matches,
-             fetching && !ranks.self.known);
+             !ranks.self.known);
 }
 
 void mu_ranked_rank_enter(void)
@@ -294,8 +294,9 @@ void mu_ranked_rank_enter(void)
     GObj_InitUserData(owner, 4, free_panel, NULL);
     line(RANK_LABEL, "Rank", &gray);
     set_text(rank, 0, 0, 1);
-    if (mu_ranked_set()->cur_game > 1 || mu_ranked_set()->score[0] || mu_ranked_set()->score[1])
-        mu_slippi_cmd(0xE4, NULL, 0, NULL, 0, NULL);
+    /* Owner 12-05 ("says pending 5 sets when I'm already ranked"): ask for this player's rank on every visit, not only
+     * mid-set; until it comes the panel says ???? rather than an empty record's PENDING. */
+    mu_slippi_cmd(0xE4, NULL, 0, NULL, 0, NULL);
     refresh();
 }
 

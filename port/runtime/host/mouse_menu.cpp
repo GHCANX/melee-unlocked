@@ -125,6 +125,11 @@ bool hand_shown() {
   const bool css = g_css_at != 0 && host::retrace_count() - g_css_at <= 4;   // the game's own hand is the pointer there
   return g_shown && !g_match && !css;
 }
+bool css_hand() {   // the character select's own hand is the pointer now (owner 12-05: never a second one)
+  if (!on()) return false;
+  std::lock_guard<std::mutex> lock(g_mx);
+  return g_css_at != 0 && host::retrace_count() - g_css_at <= 4 && !g_match;
+}
 void css_polled() { std::lock_guard<std::mutex> lock(g_mx); g_css_at = host::retrace_count(); }
 int press_port() { std::lock_guard<std::mutex> lock(g_mx); return g_press_port; }
 Events take() { std::lock_guard<std::mutex> lock(g_mx); const Events e = g_events; g_events = {}; return e; }

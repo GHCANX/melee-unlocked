@@ -613,6 +613,9 @@ void dm_bubbles(HDC dc, const launcher::yglobby::DmChat& c, double x, double top
 void dm_input(HDC dc, double x, double y, double w, bool focus) {
   box(dc, x, y, w, 30, 7, &P.page, focus ? &P.accent : &P.line_strong);
   if (focus) picker_button(dc, x + w - 27, y + 3);   // emoji and fighters (owner 12-04)
+  // owner 12-05: the box froze on screen while its window was dragged: the Windows box hides during a drag (the
+  // drawn placeholder shows) and comes back, repainted, where the window lands.
+  if (focus && g_dm_edit && !g_dm_drag.empty()) { if (IsWindowVisible(g_dm_edit)) ShowWindow(g_dm_edit, SW_HIDE); tx(dc, L10(L"Message"), x + 10, y + 7, g_f13, P.dim); return; }
   if (focus && g_dm_edit) {
     place_edit(g_dm_edit, RECT{X(x + 10), X(y + 7), X(x + w - 32), X(y + 7) + X(17)});
     SendMessageW(g_dm_edit, EM_SETCUEBANNER, TRUE, (LPARAM)L10(L"Message").c_str());
@@ -656,7 +659,7 @@ void beta_dms(HDC dc, const launcher::yglobby::Data& d, int W, int H) {
       double x = right_edge - w;
       right_edge = x - gap;
       if (!c.expanded) {
-        const double ty = base - tab_h;
+        const double ty = bottom - tab_h;   // owner 12-05: folded chats dock on the launcher's bottom edge (Messenger)
         box(dc, x, ty, tab_w, tab_h, 7, &kDmWin, &P.line_strong);
         dot(dc, x + 12, ty + 15, 7, pl ? kOk : P.dim);
         tx(dc, c.name, x + 22, ty + 7, g_f13b, RGB(255, 255, 255), 100);

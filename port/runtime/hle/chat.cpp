@@ -282,6 +282,7 @@ void open_pad(int s, const pad::In& in) {
   t.socket = s;
   t.keys = pad::Keyboard(g_settings.pad_layout == 1 ? pad::Layout::Grid : pad::Layout::Wheel);
   t.keys.begin(in);
+  t.keys.set_nk4(host::lobby_beta());
   uint8_t port = 0xFF;
   sender_of(s, &port, &t.name);
   t.colour = port_colour(port);

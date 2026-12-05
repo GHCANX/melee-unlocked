@@ -685,7 +685,7 @@ float pad_keyboard(const chat::View& v, const chat::Typer& t, float x0, float x1
     practice_menu::legend(dl(), lx, y + body_h * 0.75f, u * 0.75f, "Z:123|D:Emoji", 1.0f, true);
   }
   y += body_h + 6 * u;
-  practice_menu::legend(dl(), x0 + pad, y + legend_h * 0.5f, u * 0.7f, grid ? "R:Space|L:Del|Z:123|S:Send|Y:Wheel|D:Emoji" : "R:Space|L:Del|S:Send|D:Team", 1.0f, true);
+  practice_menu::legend(dl(), x0 + pad, y + legend_h * 0.5f, u * 0.7f, grid ? (k.nk4() ? "A:Type|X:Delete|Y:Space|S:Send|Z:123|D:Emoji" : "R:Space|L:Del|Z:123|S:Send|Y:Wheel|D:Emoji") : "R:Space|L:Del|S:Send|D:Team", 1.0f, true);
   return y0;
 }
 

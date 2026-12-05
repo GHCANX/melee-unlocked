@@ -153,7 +153,8 @@ int panel_enter() {
     g_dirty = true;
     return g_model.area;
   }
-  g_model.area = !g_model.friends.empty() ? 1 : rooms > 0 ? 2 : 4;   // nothing else: the players-online line
+  // owner 12-05: Right lands in the panel: friends, else rooms, else its Join box (never the players-online line)
+  g_model.area = !g_model.friends.empty() ? 1 : rooms > 0 ? 2 : 5;
   g_model.focus = g_model.area == 2 ? 0 : -1;
   g_dirty = true;
   return g_model.area;

@@ -260,7 +260,7 @@ static u32 yg_mouse_buttons(void)
         if (yg_mouse_sound == 1) sfxMove();
         else if (yg_mouse_sound == 2) {
             sfxForward();
-            if (yg_mouse_joined == 1 || yg_mouse_joined == 2 || yg_mouse_joined == 3)
+            if ((yg_mouse_joined == 1 || yg_mouse_joined == 2 || yg_mouse_joined == 3) && pages_notice == NULL)   /* one notice a press */
                 pages_notice_show(yg_mouse_joined == 1 ? "Joining your friend..." : yg_mouse_joined == 3 ? "Invited to your party!" : "Joining the room...");
         } else sfxBack();
         yg_mouse_sound = 0;
@@ -286,6 +286,9 @@ static u32 yg_mouse_buttons(void)
 static int yg_beta_think(u32 buttons)
 {
     unsigned char back[2];
+    /* owner 12-05: a controller's move wins over the mouse: the hand's pending walk to its row stops (it pulled the
+     * selection back to the row under the pointer) */
+    if (buttons & (MenuInput_Up | MenuInput_Down)) yg_mouse_hover = 0;
     if (!yg_active || !yg_img[0].ok) return 0;
     if (yg_typed_sound != 0) {   /* Enter on the Join bar */
         if (yg_typed_sound == 1) { sfxForward(); pages_notice_show("Joining..."); } else sfxBack();
@@ -306,7 +309,7 @@ static int yg_beta_think(u32 buttons)
             }
         } else if (buttons & (MenuInput_Confirm | MenuInput_AButton)) {
             const int was = yg_area;
-            if (yg_ask(0x74, -1, back, sizeof back) >= 1 && back[0] == 1) { sfxForward(); if (was != 4) pages_notice_show(was == 5 ? "Joining..." : was == 1 ? "Joining your friend..." : was == 3 ? "Invited to your party!" : "Joining the room..."); }
+            if (yg_ask(0x74, -1, back, sizeof back) >= 1 && back[0] == 1) { sfxForward(); yg_mouse_sound = 0; yg_mouse_joined = -1; if (was != 4) pages_notice_show(was == 5 ? "Joining..." : was == 1 ? "Joining your friend..." : was == 3 ? "Invited to your party!" : "Joining the room..."); }
             else sfxBack();
             mn_804D6BC8.cooldown = 20;
         } else if (buttons & (MenuInput_Back | MenuInput_XButton)) {
@@ -322,13 +325,13 @@ static int yg_beta_think(u32 buttons)
     /* owner 12-04: Right (stick or D-pad) walks from the rows into the panel, as X does; Ranked's and Unranked's rows
      * keep Left / Right for their sliders (X still opens the panel there) */
     if ((buttons & MenuInput_XButton) ||
-        ((buttons & MenuInput_Right) && mn_804A04F0.hovered_selection != pages_ranked_row() &&
-         mu_slippi_menu_option(mn_804A04F0.hovered_selection) != MU_SLP_MODE_UNRANKED)) {
+        (buttons & MenuInput_Right)) {   /* owner 12-05: from every row (the sliders keep L / R) */
         if (yg_ask(0x73, 3, back, sizeof back) >= 2) { yg_focus = (signed char) back[0]; yg_area = back[1]; }
-        if (yg_area != 0) sfxForward(); else sfxBack();
+        if (yg_area != 0) sfxMove(); else sfxBack();   /* a move, not a pick (owner 12-05) */
         return 1;
     }
-    if ((buttons & (MenuInput_LTrigger | MenuInput_RTrigger)) && mu_slippi_menu_option(mn_804A04F0.hovered_selection) != MU_SLP_MODE_UNRANKED) {
+    if ((buttons & (MenuInput_LTrigger | MenuInput_RTrigger)) && mu_slippi_menu_option(mn_804A04F0.hovered_selection) != MU_SLP_MODE_UNRANKED &&
+        mn_804A04F0.hovered_selection != pages_ranked_row()) {
         yg_ask(0x72, 0xFF, NULL, 0);
         sfxMove();
         return 1;

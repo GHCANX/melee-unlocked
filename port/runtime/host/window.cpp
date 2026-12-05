@@ -540,6 +540,7 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
       rest -= notches * WHEEL_DELTA;
       host::mouse_menu::on_wheel(notches);
     }
+    if (m == WM_SETCURSOR && LOWORD(l) == HTCLIENT && window_focused(h) && host::mouse_menu::css_hand()) { SetCursor(nullptr); return TRUE; }
     if (m == WM_SETCURSOR && LOWORD(l) == HTCLIENT && window_focused(h) && host::mouse_menu::hand_shown()) {
       if (HCURSOR hand = (HCURSOR)host::mouse_menu::cursor((GetKeyState(VK_LBUTTON) & 0x8000) ? 1 : 0)) { SetCursor(hand); return TRUE; }
     }

@@ -234,6 +234,7 @@ static void pages_notice_show(const char* text);
 static void pages_log_rows(void);
 static void pages_frame(HSD_GObj* menu, int canvas, int idle);
 static int unranked_val = -1;      /* Unranked's slider: 0 YouGame, 1 Both, 2 Slippi; -1 the page's own */
+static int yg_active;   /* mu_yg_panel.inc: the lobby beta's panel shows (stick / D-pad Right goes into it) */
 static int doubles_ranked;         /* Ranked's slider: 0 Ranked (singles, each session's start), 1 Ranked Doubles */
 static void pages_doubles_step(int dir);
 static int pages_ranked_row(void);
@@ -1430,14 +1431,15 @@ void mu_slippi_online_menu_think(HSD_GObj* gp)
         }
         /* D-pad or stick left / right (the menu's own merged input), or L / R (owner 11-18): Unranked's slider. */
         if (mu_slippi_menu_option(mn_804A04F0.hovered_selection) == MU_SLP_MODE_UNRANKED && !agent_copy) {
-            const int left = (buttons & MenuInput_Left) || (pressed & 0x0040);     /* mapped GameCube L */
-            const int right = (buttons & MenuInput_Right) || (pressed & 0x0020);   /* mapped GameCube R */
+            /* owner 12-05: with the beta's panel up, stick / D-pad Right goes into it; the slider keeps L / R */
+            const int left = ((buttons & MenuInput_Left) && !yg_active) || (pressed & 0x0040);     /* mapped GameCube L */
+            const int right = ((buttons & MenuInput_Right) && !yg_active) || (pressed & 0x0020);   /* mapped GameCube R */
             if (left != right) pages_unranked_step(right ? 1 : -1);
         }
         /* The same on Ranked: Ranked | Ranked Doubles (owner 11-23: "put it under Ranked"). Z stays the page turn. */
         if (mn_804A04F0.hovered_selection == pages_ranked_row() && !agent_copy) {
-            const int left = (buttons & MenuInput_Left) || (pressed & 0x0040);
-            const int right = (buttons & MenuInput_Right) || (pressed & 0x0020);
+            const int left = ((buttons & MenuInput_Left) && !yg_active) || (pressed & 0x0040);
+            const int right = ((buttons & MenuInput_Right) && !yg_active) || (pressed & 0x0020);
             if (left != right) pages_doubles_step(right ? 1 : -1);
         }
     }
@@ -1864,8 +1866,8 @@ int mu_css_mouse(int port, float* x, float* y)
             if (mu_lobby_css() && lobby.view_ok && lobby.view.my_seat < lobby.view.seat_count) want = lobby.view.my_seat;
             hx = ((float) cx - 776.0f) / 18.9f;
             hy = (652.0f - (float) cy) / 18.9f;
-            if (hx < -35.0f) hx = -35.0f; if (hx > 35.0f) hx = 35.0f;
-            if (hy < -26.0f) hy = -26.0f; if (hy > 24.0f) hy = 24.0f;
+            if (hx < -37.0f) hx = -37.0f; if (hx > 37.0f) hx = 37.0f;
+            if (hy < -26.0f) hy = -26.0f; if (hy > 31.0f) hy = 31.0f;   /* owner 12-05: up to BACK (y 28) */
         }
     }
     {

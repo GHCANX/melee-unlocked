@@ -175,8 +175,13 @@ class Keyboard {
       move_cursor_x(now);
       if (pressed & kA) type(text, grid_row(symbols_, row_)[col_]);
       if (pressed & kB) { if (text.empty()) r.close = true; else wire::pop_char(text); }
-      if (pressed & kX) caps_ = !caps_;
-      if (pressed & kY) { layout_ = Layout::Wheel; r.layout_changed = true; }
+      if (nk4_) {   // the lobby beta (owner's pick NK4): X deletes, Y a space
+        if (pressed & kX) wire::pop_char(text);
+        if (pressed & kY) type(text, ' ');
+      } else {
+        if (pressed & kX) caps_ = !caps_;
+        if (pressed & kY) { layout_ = Layout::Wheel; r.layout_changed = true; }
+      }
     }
     prev_ = now;
     return r;
@@ -192,6 +197,8 @@ class Keyboard {
   bool caps() const { return caps_; }
   int petal() const { return petal_; }
   int grid_row_at() const { return row_; }
+  void set_nk4(bool on) { nk4_ = on; }   // the lobby beta's buttons on the grid (NK4)
+  bool nk4() const { return nk4_; }
   int grid_col_at() const { return col_; }
   int picker_index() const { return pick_; }
   bool picker_fighters() const { return fighters_; }
@@ -250,7 +257,7 @@ class Keyboard {
   Layout layout_;
   Page page_ = Page::Keys;
   In prev_;
-  bool symbols_ = false, caps_ = false, fighters_ = false;
+  bool symbols_ = false, caps_ = false, fighters_ = false, nk4_ = false;
   int petal_ = -1, row_ = 0, col_ = 0, pick_ = 0, mute_row_ = 0;
   int hold_x_ = 0, hold_y_ = 0;
 };

@@ -368,7 +368,7 @@ void sidebar(HDC dc, const launcher::yglobby::Data& d, int H, double sw = 216) {
 void place_edit(HWND e, RECT r) {
   if (!e) return;
   RECT cur{}; GetWindowRect(e, &cur); MapWindowPoints(nullptr, g_window, (POINT*)&cur, 2);
-  if (!EqualRect(&cur, &r)) MoveWindow(e, r.left, r.top, r.right - r.left, r.bottom - r.top, FALSE);
+  if (!EqualRect(&cur, &r)) { MoveWindow(e, r.left, r.top, r.right - r.left, r.bottom - r.top, TRUE); InvalidateRect(e, nullptr, TRUE); }
   if (!IsWindowVisible(e)) ShowWindow(e, SW_SHOWNA);
 }
 std::wstring status_line(const wchar_t* what) {
@@ -1088,7 +1088,7 @@ LRESULT CALLBACK proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
     }
     case WM_MOUSEMOVE: {
       if (!g_dm_drag.empty()) {   // a chat window follows the pointer while its header is held
-        if (!(GetAsyncKeyState(VK_LBUTTON) & 0x8000)) { g_dm_drag.clear(); if (GetCapture() == w) ReleaseCapture(); }
+        if (!(GetAsyncKeyState(VK_LBUTTON) & 0x8000)) { g_dm_drag.clear(); if (GetCapture() == w) ReleaseCapture(); InvalidateRect(w, nullptr, FALSE); }
         else {
           POINT now{}; GetCursorPos(&now);
           auto& off = g_dm_off[g_dm_drag];
