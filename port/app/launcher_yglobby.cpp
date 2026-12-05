@@ -2681,6 +2681,9 @@ bool me_pending() { return !g_preview && !data().me_known && launcher::yougame::
 namespace dm {
 std::mutex g_mx;
 std::vector<DmChat> g_chats;
+std::vector<std::pair<std::string, std::string>> g_inbox;   // for the game (muDmInbox): new messages while it runs
+std::set<std::string> g_forwarded;                          // message ids already given to the game
+std::string g_since;                                        // only messages newer than this (ISO time) go to the game
 std::atomic<int> g_style{0};
 std::atomic<bool> g_started{false};
 // a repaint only (notify() also makes the lobby ask YouGame again)
@@ -2726,7 +2729,8 @@ void worker() {
   while (!g_worker_quit.load()) {
     std::vector<std::pair<std::string, bool>> open;
     { std::lock_guard<std::mutex> lock(g_mx); for (const auto& c : g_chats) open.push_back({c.user, c.expanded}); }
-    const int every = open.empty() ? 60 : 20;   // sdk.md: 15 to 30 s while a chat is open, about a minute otherwise
+    const int every = open.empty() && !g_game_running.load() ? 60 : open.empty() ? 15 : 20;   // sdk.md: 15 to 30 s while a chat is open
+    if (!g_game_running.load()) g_since.clear();
     if (since >= every) {
       since = 0;
       int status = 0; std::string body, why;
@@ -2740,6 +2744,19 @@ void worker() {
             const int n = e.value("unread", 0);
             bool known = false;
             for (auto& c : g_chats) if (_stricmp(c.user.c_str(), from.c_str()) == 0) { known = true; if (!c.expanded) c.unread = n; }
+            if (g_game_running.load() && !from.empty() && n > 0) {   // the game shows it in its chat (owner 12-04)
+              int st2 = 0; std::string b2, w2;
+              if (launcher::yougame::site_call("GET", path_of(from) + "?limit=5&peek=1", "", &st2, &b2, &w2) && st2 == 200) {
+                const json a = json::parse(b2, nullptr, false);
+                if (a.is_array()) for (const auto& m : a) {
+                  if (!m.is_object()) continue;
+                  const std::string id = m.value("id", std::string()), who = m.value("from", std::string()), at = m.value("at", std::string());
+                  if (id.empty() || _stricmp(who.c_str(), from.c_str()) != 0 || g_forwarded.count(id)) continue;
+                  g_forwarded.insert(id);
+                  if (g_since.empty() || at >= g_since) g_inbox.push_back({who, m.value("text", std::string())});
+                }
+              }
+            }
             if (!known && !from.empty() && n > 0) {   // someone wrote: their tab appears at the bottom, folded, with the count
               DmChat c; c.user = from; c.name = wide(from); c.expanded = false; c.unread = n; g_chats.push_back(std::move(c));
               if (g_chats.size() > 4) g_chats.erase(g_chats.begin());
@@ -2849,6 +2866,16 @@ void dm_send(const std::string& user, const std::wstring& text) {
     else { std::lock_guard<std::mutex> lock(dm::g_mx); for (auto& c : dm::g_chats) if (c.user == user) c.note = dm::refusal(ok ? status : 0, body, why); }
     dm::paint();
   }).detach();
+}
+std::vector<std::pair<std::string, std::string>> dm_take_inbox() {
+  dm::start();
+  std::lock_guard<std::mutex> lock(dm::g_mx);
+  if (dm::g_since.empty()) {   // the game's first ask: only what comes from now on
+    SYSTEMTIME t; GetSystemTime(&t); char b[32];
+    std::snprintf(b, sizeof b, "%04d-%02d-%02dT%02d:%02d:%02d", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+    dm::g_since = b;
+  }
+  return std::exchange(dm::g_inbox, {});
 }
 int dm_style() { return dm::g_style.load(); }
 void set_dm_style(int style) { dm::g_style.store(style == 1 ? 1 : 0); }

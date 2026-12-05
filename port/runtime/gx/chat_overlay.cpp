@@ -443,8 +443,9 @@ std::vector<Shown> shown_lines(const chat::View& v, bool open, size_t most) {
   for (const auto& l : v.lines) {
     float a = 1.0f;
     if (!open) {
-      if (l.age >= 10.0f) continue;
-      if (l.age > 8.0f) a = (10.0f - l.age) / 2.0f;
+      const float life = l.dm ? 30.0f : 10.0f;   // owner 12-04: a direct message stays 20 to 30 s
+      if (l.age >= life) continue;
+      if (l.age > life - 2.0f) a = (life - l.age) / 2.0f;
     }
     out.push_back({&l, a});
   }

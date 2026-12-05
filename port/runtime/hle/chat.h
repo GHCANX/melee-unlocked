@@ -143,6 +143,7 @@ struct Line {
   bool self = false;
   int port = -1;             // the sender's port in the match (-1: the room, a note)
   float age = 0;             // seconds since it arrived
+  bool dm = false;           // a YouGame direct message to this player (the beta): 30 s on screen, always its time
 };
 struct Typer {
   bool open = false;
@@ -182,4 +183,6 @@ View view();
 void test_tick();
 bool offered();                  // this game says it takes chat (MELEE_TEST_CHAT_OFF clears it)
 
+// The lobby beta: a YouGame direct message to this player (through the launcher), shown with its sender and time.
+void receive_dm(const std::string& from, const std::string& text);
 }  // namespace chat

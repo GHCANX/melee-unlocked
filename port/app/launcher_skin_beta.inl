@@ -293,7 +293,7 @@ std::vector<PItem> pmenu_items(const launcher::yglobby::Player& pl) {
   std::vector<PItem> v;
   v.push_back({PMI_INVITE, L"Invite to party", true, false});
   v.push_back({PMI_MESSAGE, L"Message", !pl.code.empty(), false});
-  v.push_back({PMI_JOIN, pl.party.empty() ? L"Join their room (not in one)" : L"Join their room", !pl.party.empty(), false});
+  v.push_back({PMI_JOIN, pl.party.empty() ? L"Join their party (not in one)" : L"Join their party", !pl.party.empty(), false});
   v.push_back({PMI_WATCH, pl.in_match ? L"Watch" : L"Watch (not in a match)", pl.in_match, false});
   v.push_back({PMI_PROFILE, L"View profile", !pl.code.empty(), false});
   if (pl.link == 1) v.push_back({PMI_REMOVE, L"Remove friend", !pl.code.empty(), true});

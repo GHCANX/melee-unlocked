@@ -6,6 +6,8 @@
 #include "../host/host.h"
 #include "../host/test_env.h"
 #include "../host/lobby_beta.h"
+#include "yougame_link.h"
+#include <thread>
 
 #include <algorithm>
 #include <chrono>
@@ -37,7 +39,7 @@ struct Entry {
   std::time_t wall = 0;
   std::string name, key, text;
   int colour = -1, team_colour = -1, port = -1, fighter = -1;
-  bool team = false, system = false, self = false, blocked = false;
+  bool team = false, system = false, self = false, blocked = false, dm = false;
   uint32_t id = 0;            // for a translation that comes back later
   std::string original;       // the sender's own words, once translated
 };
@@ -674,7 +676,32 @@ void neutralize_pads(PadView pads[4], unsigned keyboard_ports) {
     if (g_pads[s].open || g_guard[s] || (g_kb.open && (keyboard_ports & (1u << s)))) neutral(pads[s]);
 }
 
+void receive_dm(const std::string& from, const std::string& text) {
+  std::lock_guard<std::mutex> lk(g_mu);
+  Entry e;
+  e.name = clean_name(from);
+  e.text = wire::sanitize(text, 200);
+  e.dm = true;
+  if (e.text.empty()) return;
+  add_line(std::move(e), "dm");
+}
+
 void filter_pads(PadView pads[4], unsigned keyboard_ports, uint32_t frame) {
+  {   // the lobby beta: the launcher's new direct messages for this player, asked every 5 s (owner 12-04)
+    static bool started = false;
+    if (!started && host::lobby_beta()) {
+      started = true;
+      std::thread([] {
+        // tests only: MELEE_TEST_DM=<text> arrives once from "Grizzly" after 3 s (hidden captures, no launcher)
+        if (const char* t = host::test_env::getenv("MELEE_TEST_DM"); t && *t) { std::this_thread::sleep_for(std::chrono::seconds(3)); receive_dm("Grizzly", t); }
+        for (;;) {
+          std::this_thread::sleep_for(std::chrono::seconds(5));
+          std::vector<std::pair<std::string, std::string>> got;
+          if (yougame::dm_inbox(&got)) for (const auto& [from, text] : got) receive_dm(from, text);
+        }
+      }).detach();
+    }
+  }
   std::lock_guard<std::mutex> lk(g_mu);
   const bool step = frame != g_last_frame;
   g_last_frame = frame;
@@ -762,8 +789,9 @@ View view() {
     const Entry& e = g_lines[i];
     if (!e.self && !e.system && !e.key.empty() && muted(e.key)) continue;   // a mute hides their lines at once, old ones too
     Line l;
-    l.time = time_text(e.wall, g_settings.timestamps);
-    l.name = e.name;
+    l.time = time_text(e.wall, e.dm && !g_settings.timestamps ? 1 : g_settings.timestamps);   // a DM always says when
+    l.name = e.dm ? "[DM] " + e.name : e.name;
+    l.dm = e.dm;
     l.colour = e.colour;
     l.text = g_settings.hide_words && !e.system ? wire::mask_words(e.text, words()) : e.text;
     l.fighter = e.fighter;

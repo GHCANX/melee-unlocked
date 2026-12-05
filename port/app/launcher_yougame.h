@@ -173,7 +173,8 @@ void set_resolve(std::function<std::string(const std::string&, bool*)> handler);
 // muLobbyView (the lobby beta, owner 12-04): what the launcher's own lobby shows (players online, friends, rooms, your
 // party) as one JSON object, so the game's YouGame page shows the same (one source: the launcher asks YouGame).
 void set_lobby_view(std::function<std::string()> handler);
-void set_party_invite(std::function<bool(const std::string&, const std::string&)> handler);   // muPartyInvite (user, name)
+void set_party_invite(std::function<bool(const std::string&, const std::string&)> handler);
+void set_dm_inbox(std::function<std::string()> handler);   // muDmInbox: {"messages": [{from, text}]}   // muPartyInvite (user, name)
 // What this player's game searches now, from its tickets ("Ranked", "Unranked", "Doubles", "Ranked Doubles"), "" when
 // not searching: no ticket for 90 s, or its match opened (owner 12-01: the player list says "Searching Ranked").
 std::string searching_now();

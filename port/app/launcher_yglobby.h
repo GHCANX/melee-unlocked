@@ -160,5 +160,7 @@ void dm_toggle(const std::string& user);              // the tab: open or fold i
 void dm_send(const std::string& user, const std::wstring& text);
 int dm_style();                                       // 0 Facebook-style windows at the bottom (default), 1 tabs in the rail
 void set_dm_style(int style);
+// New messages to this player while a game this launcher started runs (from, text), taken by the game (muDmInbox).
+std::vector<std::pair<std::string, std::string>> dm_take_inbox();
 
 }  // namespace launcher::yglobby

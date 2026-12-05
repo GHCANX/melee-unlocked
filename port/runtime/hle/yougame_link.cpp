@@ -3900,6 +3900,16 @@ std::string lobby_view_json() {
     return {};
   }
 }
+bool dm_inbox(std::vector<std::pair<std::string, std::string>>* out) {
+  if (!(g_launcher || g_match_bridge) || g_bridge_url.empty() || g_bridge_token.empty()) return false;
+  try {
+    const json answer = bridge_http(json{{"type", "muDmInbox"}}, 4000);
+    const json r = answer.is_object() && answer.count("result") ? answer["result"] : json();
+    if (r.is_object() && r.count("messages") && r["messages"].is_array())
+      for (const auto& m : r["messages"]) if (m.is_object()) out->push_back({m.value("from", std::string()), m.value("text", std::string())});
+    return true;
+  } catch (const std::exception&) { return false; }
+}
 bool party_invite(const std::string& user, const std::string& name) {
   if (!(g_launcher || g_match_bridge) || g_bridge_url.empty() || g_bridge_token.empty() || user.empty()) return false;
   try {
