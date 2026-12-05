@@ -107,6 +107,23 @@ std::string url_encode(const std::string& s) {
 // was handled (offered or sent).
 bool offer(HWND owner, const std::string& dir, const std::string& engine) {
   if (!newer_than_launch(dir + "\\melee_port_crash.txt")) return false;
+  {   // Windows' Smart App Control refused the Source Port's game library (error 4551; one laptop sent it four times on
+      // 12-04, nothing to report): the Static Recomp is one program with no library to refuse, so that is the engine now.
+    std::ifstream in(std::filesystem::u8path(dir + "\\melee_port_crash.txt"), std::ios::binary);
+    std::string head(512, '\0');
+    in.read(head.data(), (std::streamsize)head.size());
+    head.resize((size_t)in.gcount());
+    if (head.find("error 4551") != std::string::npos && g_engine == ENGINE_SOURCE && recomp_available()) {
+      g_engine = ENGINE_LEGACY;
+      save_ini();
+      if (!g_launcher_test)
+        MessageBoxW(owner, L"Windows' Smart App Control stopped the Source Port from starting (it blocks programs that are not "
+                           L"signed yet).\n\nMelee Unlocked switched you to the Static Recomp engine, which is not blocked. Press Play "
+                           L"again.\n\nTo use the Source Port, turn Smart App Control off in Windows Security > App & browser control.",
+                    L"Melee Unlocked", MB_OK | MB_ICONINFORMATION);
+      return true;
+    }
+  }
   // Built before asking, so the list the player reads is exactly what the zip holds.
   auto files = launcher::crash::collect(dir, g_dir);
   const auto zip = launcher::crash::capped_zip(files);

@@ -103,7 +103,7 @@ void load_ini() {
     if (line.rfind("iso=", 0) == 0) g_iso = line.substr(4);
     else if (line == "savereplays=0") g_save_replays = false;
     else if (line == "ygextension=0") g_yg_extension = false;
-    else if (line == launcher::beta::kIniLine) g_lobby_beta = true;
+    else if (line == launcher::beta::kIniLine) g_lobby_beta = launcher::beta::kShips;   // a build without the beta keeps it off
     else if (line == "compressreplays=1") g_compress_replays = true;
     else if (line.rfind("replaydir=", 0) == 0) g_replay_folder = line.substr(10);
     else if (line == "replayasplayed=1") g_replay_as_played = true;
@@ -954,7 +954,7 @@ void yougame_line() {
   // As the Windows launcher's box (TheeOP 11-30: "please allow linux players to turn it off").
   if (ImGui::Checkbox("Launch with YouGame extension", &g_yg_extension)) g_yg_save.store(true);
   // As the Windows launcher's version menu: saved, then the launcher starts again in that mode.
-  if (ImGui::Checkbox(launcher::beta::kLabel, &g_lobby_beta)) {
+  if (launcher::beta::kShips && ImGui::Checkbox(launcher::beta::kLabel, &g_lobby_beta)) {   // as Windows: only a build that offers it
     save_ini();
     host::log("beta: new lobby system %s; the launcher starts again", g_lobby_beta ? "on" : "off");
     g_restart_self = true;
