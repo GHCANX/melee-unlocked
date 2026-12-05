@@ -1509,7 +1509,15 @@ static void mu_f4_door_menu(int mine)
 {
     struct CSSCursorData* hand = mnCharSel_804A0BC0[mine];
     int i;
-    if (mu_f4_doubles() || !hand || mu_lobby_menu_door() >= 0 || !(HSD_PadCopyStatus[mine].trigger & HSD_PAD_X)) return;
+    if (mu_f4_doubles() || !hand || mu_lobby_menu_door() >= 0) return;
+    /* The owner's pick PZ2: Z opens this player's own controller panel from anywhere on the select. */
+    if ((HSD_PadCopyStatus[mine].trigger & HSD_PAD_Z) && (mu_f4.view.flags & MU_LOBBY_F_BETA) &&
+        !(mu_f4.view.flags & MU_LOBBY_F_STARTED) && mine < mu_f4_doors_open() && mu_f4.view.seats[mine].kind == MU_LOBBY_KIND_HUMAN) {
+        mu_lobby_menu_open(mine, (u16) HSD_PadCopyStatus[mine].button);
+        sfxForward();
+        return;
+    }
+    if (!(HSD_PadCopyStatus[mine].trigger & HSD_PAD_X)) return;
     OSReport("friends lobby: X at %.1f,%.1f, beta %d, started %d, door 1 %d (%.1f..%.1f)\n", hand->xC, hand->x10,
              (mu_f4.view.flags & MU_LOBBY_F_BETA) != 0, (mu_f4.view.flags & MU_LOBBY_F_STARTED) != 0, mu_f4_over_door(0, hand->xC, hand->x10), mu_f4.toggle[0][0], mu_f4.toggle[0][1]);
     if (!(mu_f4.view.flags & MU_LOBBY_F_BETA)) return;   /* the beta's (KP2) */
@@ -2211,6 +2219,9 @@ static void mu_f4_texts(int mine)
                 if (v->seats[i].kind == MU_LOBBY_KIND_HUMAN && v->seats[i].lineup_count < n) n = v->seats[i].lineup_count;
             sprintf(buf, "Pick 4 fighters first (%u/4).", n);
             mu_f4_line(0, buf);
+        } else if (v && (v->flags & MU_LOBBY_F_BETA) && hint == MU_LOBBY_HINT_PRESS_START) {
+            /* The owner's picks R3-E3 / HL1: the buttons on the grey strip, centred (Sit out waits for YouGame). */
+            mu_f4_line(0, "Z  Controls     X  Player menu     Y  Chat");
         } else mu_f4_line(0, hint == MU_LOBBY_HINT_PRESS_START ? "" : mu_lobby_hint_text(hint));
     }
     if (!doubles) mu_f4_panel(v, 0, hint, noted, "", mine);
@@ -2286,7 +2297,14 @@ static void mu_f4_texts(int mine)
             else if (s->route != MU_LOBBY_ROUTE_NONE)   /* a person's link, only once it is up */
                 sprintf(buf, "%s %ums", mu_lobby_route_text(s->route), (unsigned) s->rtt_ms);
         }
+        if (s && i == mine && (v->flags & MU_LOBBY_F_KNOWN) && (v->flags & MU_LOBBY_F_BETA) && !doubles &&
+            s->kind == MU_LOBBY_KIND_HUMAN)
+            sprintf(buf, "%s", "Z Controls");   /* the owner's pick PZ2: gold, in your door's bottom box */
         mu_f4_line(2 + i, buf);
+        if (mu_f4.text != NULL) {
+            static const GXColor pz_gold = { 0xF8, 0xD8, 0x1C, 0xFF }, pz_white = { 0xFF, 0xFF, 0xFF, 0xFF };
+            HSD_SisLib_803A74F0(mu_f4.text, mu_f4.line[2 + i], i == mine && buf[0] == 'Z' ? &pz_gold : &pz_white);
+        }
     }
 }
 
