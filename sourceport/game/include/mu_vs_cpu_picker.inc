@@ -1,4 +1,5 @@
 /* Native VS CPU selector, included after the CSS helpers and private door types. */
+const char* mu_test_getenv(const char* name);   /* mu_test_env.h */
 int mu_online_abi_command(unsigned int, const unsigned char*, unsigned int,
                           unsigned char*, unsigned int, unsigned int*);
 static struct {
@@ -141,6 +142,15 @@ static void mu_vs_cpu_choose(void)
         mnCharSel_803F0DFC.doors[port].costume = 0;
         mnCharSel_8025FDEC((u8) port);
         mnCharSel_803F0DFC.doors[port].selected_since_load = 1;
+    } else if (mnCharSel_803F0DFC.doors[port].p_kind == 1) {
+        /* GH-147: a plain CPU got no coin (only the pros, who come with their fighter, had one). As Melee's own door
+         * switch: no name tag, and its coin, which the select places, unless this door already picked a fighter. */
+        if (!mu_general_codes()) {   /* General Codes, "Closing CSS Door Preserves Nametag" */
+            mnCharSel_804D6CB0->vs.start.players[port].nametag = 0x78;
+            mnCharSel_803F0E8C[port].data->use_tag = 0;
+        }
+        if (mnCharSel_803F0DFC.doors[port].selected_since_load == 0 && mu_vs_cpu.owner != port)
+            mnCharSel_8025FB50((u8) port, 1);
     }
     mnCharSel_8025DB34((u8) port);
     OSReport("vs cpu: P%d selected %s\n", port + 1, mu_vs_cpu_names[choice]);
@@ -157,6 +167,17 @@ static int mu_vs_cpu_hand(struct CSSCursorData* cursor)
     if (mnCharSel_804D6CB0->match_type != VS_MELEE || mnCharSel_804D6CF5 != 4 ||
         mu_lobby_css() || mu_slippi_css_online()) return 0;
     if (cursor->x4 == 0) mu_vs_cpu_labels();
+    if (cursor->x4 == 0 && mu_vs_cpu.door < 0) {   /* MELEE_TEST_VS_CPU_PICK=<door>,<row> (tests only): once, 30 frames in */
+        static int test_frames;
+        const char* v = mu_test_getenv("MELEE_TEST_VS_CPU_PICK");
+        if (v && v[0] >= '0' && v[0] <= '3' && v[1] == ',' && ++test_frames == 30) {
+            mu_vs_cpu.door = v[0] - '0';
+            mu_vs_cpu.owner = 0;
+            mu_vs_cpu.choice = v[2] - '0';
+            mu_vs_cpu_menu();
+            mu_vs_cpu_choose();
+        }
+    }
     if (mu_vs_cpu.door < 0) {
         trigger = HSD_PadCopyStatus[cursor->x4].trigger;
         if (!(trigger & HSD_PAD_A) || cursor->x5 == 1 ||
