@@ -879,8 +879,39 @@ void door_menu(const Frame& f) {
   auto X = [&](float x) { return f.game_x0 + (x - 64.0f * 1280.0f / 1440.0f) * k; };   // its picture 1168 wide from x 56
   auto Y = [&](float y) { return f.game_y0 + y * k; };
   const float left = f.six_doors ? 135.0f + 171.5f * door : 117.0f + 289.0f * door, w = f.six_doors ? 158.0f : 260.0f;
-  const char* const names[3] = {"Message", "Promote", "Kick"};
-  const int rows = host ? 3 : 1;
+  if (f.menu_own) {   // PC1 / CM9v1: this player's own controller panel, inside the door above the name plate
+    // CM9v1 (1280 x 960 of the mockup): rows 40 tall, 50 apart from y 570 (inside the door under HMN, above the name
+    // plate at 785), a dot, the
+    // name on the left, the value in a chip on the right; the row the hand is on has an orange edge and chip.
+    const char* const labels[3] = {"Tap jump", "Rumble", "Stick"};
+    const char* const values[3] = {f.own_tap_off ? "Off" : "On", f.own_rumble ? "On" : "Off", f.own_tilt ? "Tilt" : "Smash"};
+    for (int r = 0; r < 3; ++r) {
+      const float x0 = X(left + 6), x1 = X(left + w - 6), y0 = Y(570 + r * 50), y1 = Y(570 + r * 50 + 40);
+      const bool on = r == row, dim = f.own_locked && r != 1;
+      const ImU32 orange = IM_COL32(255, 144, 0, 255);
+      dl()->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y1), IM_COL32(10, 10, 14, 235), 6 * k);
+      dl()->AddRect(ImVec2(x0, y0), ImVec2(x1, y1), on ? orange : IM_COL32(110, 110, 122, 255), 6 * k, 0, (on ? 2.5f : 1.5f) * k);
+      // As big as the door allows (CM9v1: bigger text, never overlapping): 17 px, smaller only when the name and its
+      // chip would meet (six narrow doors).
+      float px = 17 * k;
+      {
+        const float need = 14 * k + practice_menu::text_width(px, labels[r]) + 6 * k + practice_menu::text_width(px, values[r]) + 17 * k;
+        if (need > x1 - x0) px *= (x1 - x0) / need;
+      }
+      const float cy = (y0 + y1) / 2;
+      dl()->AddCircleFilled(ImVec2(x0 + 8 * k, cy), 2.2f * k, on ? orange : IM_COL32(170, 170, 180, 255));
+      practice_menu::text(dl(), x0 + 14 * k, cy - px / 2, px, dim ? IM_COL32(140, 140, 150, 255) : IM_COL32(255, 255, 255, 255),
+                          labels[r], 0.0f, true);
+      const float vw = practice_menu::text_width(px, values[r]), cw = vw + 12 * k, cx1 = x1 - 5 * k, cx0 = cx1 - cw;
+      dl()->AddRectFilled(ImVec2(cx0, y0 + 5 * k), ImVec2(cx1, y1 - 5 * k), on ? orange : IM_COL32(48, 48, 58, 255), 5 * k);
+      practice_menu::text(dl(), cx0 + 6 * k, cy - px / 2, px, on ? IM_COL32(20, 12, 6, 255) : dim ? IM_COL32(140, 140, 150, 255)
+                          : IM_COL32(255, 255, 255, 255), values[r], 0.0f, true);
+    }
+    return;
+  }
+  // owner 12-04 "disable what isn't working yet": no Promote until YouGame's rooms can give host
+  const char* const names[2] = {"Message", "Kick"};
+  const int rows = host ? 2 : 1;
   for (int r = 0; r < rows; ++r) {
     const float x0 = X(left + 6), x1 = X(left + w - 6), y0 = Y(548 + r * 44), y1 = Y(548 + r * 44 + 38);
     const bool on = r == row;

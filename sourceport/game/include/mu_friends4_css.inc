@@ -1501,7 +1501,8 @@ static void mu_f4_invite(int mine)
 }
 
 /* The owner's pick KP2: X on another person's door opens its menu (shim/mu_slippi_menu.c mu_lobby_menu_think: Message,
- * and for the host Promote and Kick; the host draws it, gx/chat_overlay.cpp door_menu). */
+ * and for the host Kick; the host draws it, gx/chat_overlay.cpp door_menu). X on this player's own door opens its
+ * controller panel (PC1 / CM9v1: tap jump, rumble, C-stick). */
 void mu_lobby_menu_open(int door, u16 held);
 int mu_lobby_menu_door(void);
 static void mu_f4_door_menu(int mine)
@@ -1509,10 +1510,12 @@ static void mu_f4_door_menu(int mine)
     struct CSSCursorData* hand = mnCharSel_804A0BC0[mine];
     int i;
     if (mu_f4_doubles() || !hand || mu_lobby_menu_door() >= 0 || !(HSD_PadCopyStatus[mine].trigger & HSD_PAD_X)) return;
+    OSReport("friends lobby: X at %.1f,%.1f, beta %d, started %d, door 1 %d (%.1f..%.1f)\n", hand->xC, hand->x10,
+             (mu_f4.view.flags & MU_LOBBY_F_BETA) != 0, (mu_f4.view.flags & MU_LOBBY_F_STARTED) != 0, mu_f4_over_door(0, hand->xC, hand->x10), mu_f4.toggle[0][0], mu_f4.toggle[0][1]);
     if (!(mu_f4.view.flags & MU_LOBBY_F_BETA)) return;   /* the beta's (KP2) */
     if (mu_f4.view.flags & MU_LOBBY_F_STARTED) return;
     for (i = 0; i < mu_f4_doors_open(); ++i) {
-        if (i == mine || mu_f4.view.seats[i].kind != MU_LOBBY_KIND_HUMAN || mu_f4_over_door(i, hand->xC, hand->x10) != 1) continue;
+        if (mu_f4.view.seats[i].kind != MU_LOBBY_KIND_HUMAN || mu_f4_over_door(i, hand->xC, hand->x10) != 1) continue;
         mu_lobby_menu_open(i, (u16) HSD_PadCopyStatus[mine].button);
         sfxForward();
         return;

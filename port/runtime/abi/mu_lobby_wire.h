@@ -83,9 +83,14 @@
 #define MU_LOBBY_OP_RULES_X 22
 /* Friends (owner's pick KP2): the host removes the person in a seat {op, seat} (YouGame's room kick). */
 #define MU_LOBBY_OP_KICK 23
-/* Friends: the door menu this player has open {op, door (MU_LOBBY_NONE: closed), row}, for the host to draw. */
+/* Friends: the door menu this player has open {op, door (MU_LOBBY_NONE: closed), row}, for the host to draw. Row bit 2
+ * (MU_LOBBY_MENU_OWN): the door is this player's own and the menu is its controller panel (PC1 / CM9v1). */
 #define MU_LOBBY_OP_DOOR_MENU 24
-#define MU_LOBBY_OP_COUNT 25
+#define MU_LOBBY_MENU_OWN 4
+/* The controller panel on this player's own door (owner's picks PC1 / CM9v1) {op, row}: flips 0 tap jump, 1 rumble,
+ * 2 the C-stick (tilt or smash). This player's own settings, saved like Settings' (never part of the room). */
+#define MU_LOBBY_OP_CONTROLS 25
+#define MU_LOBBY_OP_COUNT 26
 #define MU_LOBBY_RULES_X_SIZE 11
 
 #define MU_LOBBY_SEATS 6            /* the most a Friends room seats (Triples); a v1 room has 4 */
@@ -283,7 +288,8 @@ static inline size_t mu_lobby_request_size(unsigned op)
     case MU_LOBBY_OP_RULES_X: return 1 + MU_LOBBY_RULES_X_SIZE;
     case MU_LOBBY_OP_SEAT: return 3;
     case MU_LOBBY_OP_CPU_PICK: return 5;
-    case MU_LOBBY_OP_LOCAL_SEAT: case MU_LOBBY_OP_START: case MU_LOBBY_OP_STAGE_SELECT: case MU_LOBBY_OP_KICK: return 2;
+    case MU_LOBBY_OP_LOCAL_SEAT: case MU_LOBBY_OP_START: case MU_LOBBY_OP_STAGE_SELECT: case MU_LOBBY_OP_KICK:
+    case MU_LOBBY_OP_CONTROLS: return 2;
     case MU_LOBBY_OP_DOOR_MENU: return 3;
     case MU_LOBBY_OP_COSTUMES: return 1 + MU_LOBBY_CHARS;
     default: return 0;
@@ -351,7 +357,8 @@ static inline int mu_lobby_request_ok(const unsigned char* p, size_t n)
     case MU_LOBBY_OP_START: return mu_lobby_stage_ok(p[1]);
     case MU_LOBBY_OP_LOCAL_SEAT: case MU_LOBBY_OP_STAGE_SELECT: return p[1] <= 1;
     case MU_LOBBY_OP_KICK: return p[1] < MU_LOBBY_SEATS;
-    case MU_LOBBY_OP_DOOR_MENU: return (p[1] < MU_LOBBY_SEATS || p[1] == MU_LOBBY_NONE) && p[2] <= 2;
+    case MU_LOBBY_OP_DOOR_MENU: return (p[1] < MU_LOBBY_SEATS || p[1] == MU_LOBBY_NONE) && (p[2] & ~MU_LOBBY_MENU_OWN) <= 2;
+    case MU_LOBBY_OP_CONTROLS: return p[1] <= 2;
     case MU_LOBBY_OP_COSTUMES: return mu_lobby_costumes_ok(p + 1);
     default: return 1;
     }

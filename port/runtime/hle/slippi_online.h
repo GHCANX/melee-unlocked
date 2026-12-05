@@ -225,6 +225,8 @@ bool friends_lobby_armed();
 bool friends_lobby_six();
 // The select's door menu (owner's pick KP2: Message, Promote, Kick on another person's door), while open.
 bool friends_lobby_door_menu(int* door, int* row, bool* host);
+// The select's controller panel (PC1 / CM9v1) changed a setting since the last ask: save the settings file.
+bool take_lobby_controls_changed();
 // Under YouGame's launcher sign-in: a typed code, name or room code joins that person's Friends room (their own
 // room when they are in none). False when this is not that route (Slippi, or the YouGame app's own flow).
 bool join_friends_typed(const std::string& typed);

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "controls.h"   // tap jump off and tilt stick: settings, the online agreement
+#include "../abi/mu_lobby_wire.h"   // MU_LOBBY_MENU_OWN: the select's controller panel (PC1 / CM9v1)
 #include "controls_policy.h"   // which options need an answer (main_bits)
 #include "walter_egg.h"
 #include "settings_search.h"
@@ -5286,6 +5287,14 @@ static void draw_chat(RenderOptions& options) {
   f.many_doors = friends_lobby && !slippi::online::in_online_menus();
   f.six_doors = f.many_doors && slippi::online::friends_lobby_six();
   if (f.many_doors) slippi::online::friends_lobby_door_menu(&f.menu_door, &f.menu_row, &f.menu_host);
+  if (f.menu_door >= 0 && (f.menu_row & MU_LOBBY_MENU_OWN)) {   // PC1 / CM9v1: this player's own controller panel
+    f.menu_own = true;
+    f.menu_row &= ~MU_LOBBY_MENU_OWN;
+    const controls::Settings c = controls::settings();
+    f.own_tap_off = c.tapjump_off; f.own_tilt = c.tilt_stick;
+    f.own_rumble = host::g_rumble_enabled.load(std::memory_order_relaxed);
+    f.own_locked = !controls::engine_supported() || host::gameplay::vanilla_only();
+  }
   if (!f.css_user_block && !f.many_doors) {
     const yougame::Identity id = yougame::identity();
     if (id.ok) f.user_name = id.name.empty() ? id.code : id.name;
@@ -13224,6 +13233,7 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
   }
 #ifndef MELEE_NO_SLIPPI
   if (!state.fill_window && !state.open && !state.menu_open && !replay_control::active()) draw_arena_panel(options, pads, pad, have_pad);
+  if (slippi::online::take_lobby_controls_changed()) state.saved = write_settings_file(state, options);   // PC1 / CM9v1
   if (!state.fill_window && !state.open && !state.menu_open && !replay_control::active()) draw_chat(options);
   if (chat::take_settings_changed()) state.dirty = true;   // a mute, the remembered controller keyboard
   if (!state.fill_window && !state.open && !state.menu_open && !replay_control::active()) draw_gecko_offer_panel();

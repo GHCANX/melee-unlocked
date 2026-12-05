@@ -1820,7 +1820,8 @@ static struct {
     int partner_pro;      /* Doubles, the tab on Pro AI: which pro (mu_lobby_pros) */
     u16 join_held[4];     /* Doubles: each other controller's A/START last read, for the first press that joins */
     int menu_door;        /* KP2: the door whose menu is open, plus 1 (0: none) */
-    int menu_row;         /* 0 Message, 1 Promote, 2 Kick */
+    int menu_row;         /* 0 Message, 1 Kick (another's door); 0 tap jump, 1 rumble, 2 C-stick (this player's own) */
+    int menu_own;         /* the open menu is this player's own door's controller panel (PC1 / CM9v1) */
     u16 menu_held;        /* the buttons down when it opened or last read (a press is a new one) */
     int menu_stick;       /* the stick's last direction (-1 down, 1 up, 0 middle) */
     u16 menu_eat;         /* the buttons that closed it, kept from the select until let go (no second press) */
@@ -2095,7 +2096,7 @@ void mu_lobby_pads(PADStatus* status)
 static void mu_lobby_menu_send(void)
 {
     unsigned char m[3] = { MU_LOBBY_OP_DOOR_MENU, lobby.menu_door ? (unsigned char) (lobby.menu_door - 1) : MU_LOBBY_NONE,
-                           (unsigned char) lobby.menu_row };
+                           (unsigned char) (lobby.menu_row | (lobby.menu_own ? MU_LOBBY_MENU_OWN : 0)) };
     mu_lobby_send(m, sizeof m);
 }
 int mu_lobby_menu_door(void) { return lobby.menu_door - 1; }
@@ -2105,7 +2106,8 @@ void mu_lobby_menu_open(int door, u16 held)
 {
     if (door < 0 || door >= MU_LOBBY_SEATS) return;
     lobby.menu_door = door + 1; lobby.menu_row = 0; lobby.menu_held = held; lobby.menu_stick = 0;
-    OSReport("friends lobby: door %d's menu\n", door + 1);
+    lobby.menu_own = lobby.view_ok && door == lobby.view.my_seat;
+    OSReport("friends lobby: door %d's %s\n", door + 1, lobby.menu_own ? "controller panel" : "menu");
     mu_lobby_menu_send();
 }
 static void mu_lobby_menu_close(void)
@@ -2119,7 +2121,8 @@ static void mu_lobby_menu_think(PADStatus* mine)
 {
     const int door = lobby.menu_door - 1;
     const int host = lobby.view_ok && (lobby.view.flags & MU_LOBBY_F_HOST) != 0;
-    const int rows = host ? 3 : 1;
+    /* owner 12-04 "disable what isn't working yet": no Promote until YouGame's rooms can give host */
+    const int rows = lobby.menu_own ? 3 : host ? 2 : 1;
     const u16 now = mine->err == 0 ? mine->button : 0, press = (u16) (now & ~lobby.menu_held);
     const int stick = mine->stickY > 40 ? 1 : mine->stickY < -40 ? -1 : 0;
     int move = 0;
@@ -2134,13 +2137,17 @@ static void mu_lobby_menu_think(PADStatus* mine)
         if (row >= 0 && row < rows) { lobby.menu_row = row; sfxMove(); mu_lobby_menu_send(); }
     }
     if (press & (PAD_BUTTON_B | PAD_BUTTON_X)) { sfxBack(); mu_lobby_menu_close(); }
+    else if (lobby.menu_own) {   /* the controller panel: A, Left or Right flips the row's setting */
+        if (press & (PAD_BUTTON_A | PAD_BUTTON_LEFT | PAD_BUTTON_RIGHT)) {
+            const unsigned char flip[2] = { MU_LOBBY_OP_CONTROLS, (unsigned char) lobby.menu_row };
+            if (mu_lobby_send(flip, sizeof flip)) sfxForward(); else lbAudioAx_80024030(3);
+        }
+    }
     else if (press & PAD_BUTTON_A) {
-        if (lobby.menu_row == 2) {
+        if (lobby.menu_row == 1) {
             const unsigned char kick[2] = { MU_LOBBY_OP_KICK, (unsigned char) door };
             if (mu_lobby_send(kick, sizeof kick)) sfxForward(); else lbAudioAx_80024030(3);
             mu_lobby_menu_close();
-        } else if (lobby.menu_row == 1) {
-            lbAudioAx_80024030(3);   /* giving host needs YouGame's room to support it (asked) */
         } else {
             sfxForward();   /* Message: the chat opens on Y or Enter, its line goes to the room */
             mu_lobby_menu_close();

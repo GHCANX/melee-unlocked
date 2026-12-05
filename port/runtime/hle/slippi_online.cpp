@@ -3681,6 +3681,8 @@ void typed_join_tick() {
 
 static std::atomic<bool> g_six_door_lobby{false};
 static std::atomic<int> g_door_menu{-1};   // the select's open door menu: door | row << 8, -1 none
+static std::atomic<bool> g_lobby_controls_saved{false};   // the controller panel changed a setting: Settings saves it
+bool take_lobby_controls_changed() { return g_lobby_controls_saved.exchange(false, std::memory_order_relaxed); }
 bool friends_lobby_armed() { return g_friends_lobby.armed; }
 bool friends_lobby_six() { return g_six_door_lobby.load(std::memory_order_relaxed); }
 bool friends_lobby_door_menu(int* door, int* row, bool* host) {
@@ -4393,6 +4395,22 @@ static bool lobby_command(const uint8_t* p, uint32_t n, std::vector<uint8_t>& q)
         const int seat = p[1];
         host::log("friends lobby: the host removes seat %d", seat);
         post([seat](lb::Session& s) { if (!s.kick(seat)) host::log("friends lobby: kick refused here (not the host, a match on, or no such person)"); });
+        break;
+      }
+      case MU_LOBBY_OP_CONTROLS: {   // PC1 / CM9v1: this player's own controller panel (never the room's)
+        if (p[1] == 1) {
+          host::g_rumble_enabled.store(!host::g_rumble_enabled.load(std::memory_order_relaxed), std::memory_order_relaxed);
+        } else {
+          if (!controls::engine_supported() || host::gameplay::vanilla_only()) break;
+          controls::Settings c = controls::settings();
+          if (p[1] == 0) c.tapjump_off = !c.tapjump_off; else c.tilt_stick = !c.tilt_stick;
+          controls::set_settings(c);
+        }
+        host::log("friends lobby: controller panel: %s now %s", p[1] == 0 ? "tap jump" : p[1] == 1 ? "rumble" : "C-stick",
+                  p[1] == 0 ? (controls::settings().tapjump_off ? "off" : "on")
+                  : p[1] == 1 ? (host::g_rumble_enabled.load() ? "on" : "off") : (controls::settings().tilt_stick ? "tilt" : "smash"));
+        g_lobby_controls_saved.store(true, std::memory_order_relaxed);
+        ok = true;
         break;
       }
       case MU_LOBBY_OP_DOOR_MENU:   // only for the overlay to draw
