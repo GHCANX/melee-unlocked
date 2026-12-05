@@ -4896,7 +4896,7 @@ bool handle_command(uint8_t cmd, const uint8_t* payload, uint32_t payload_len, s
             else if (op == 1) yg_page::panel_up();
             else if (op == 2) yg_page::panel_down();
             else if (op == 3) yg_page::panel_enter();
-            else if (op == 4 || op == 5) yg_page::panel_turn(op == 4 ? -1 : 1);
+            else if (op == 4 || op == 5) { if (!yg_page::panel_turn(op == 4 ? -1 : 1) && op == 4) yg_page::focus_set(-1); }
             q = {(uint8_t)(int8_t)yg_page::focus(), (uint8_t)yg_page::area()};
             break;
           }

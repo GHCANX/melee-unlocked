@@ -271,8 +271,10 @@ static int yg_beta_think(u32 buttons)
             if (yg_ask(0x73, (buttons & MenuInput_Up) ? 1 : 2, back, sizeof back) >= 2) { yg_focus = (signed char) back[0]; yg_area = back[1]; }
             sfxMove();
         } else if (buttons & (MenuInput_Left | MenuInput_Right)) {
-            if (yg_area == 1) { yg_ask(0x73, (buttons & MenuInput_Left) ? 4 : 5, back, sizeof back); sfxMove(); }
-            else if ((buttons & MenuInput_Left) && yg_area != 3) {
+            if (yg_area == 1) {   /* the faces turn; Left past the first goes back to the rows (the host says which) */
+                if (yg_ask(0x73, (buttons & MenuInput_Left) ? 4 : 5, back, sizeof back) >= 2) { yg_focus = (signed char) back[0]; yg_area = back[1]; }
+                if (yg_area == 0) sfxBack(); else sfxMove();
+            } else if ((buttons & MenuInput_Left) && yg_area != 3) {
                 /* owner 12-04: every part reachable with a GameCube controller: Left goes back to the menu's rows */
                 if (yg_ask(0x73, 0, back, sizeof back) >= 2) { yg_focus = (signed char) back[0]; yg_area = back[1]; } else { yg_focus = -1; yg_area = 0; }
                 sfxBack();

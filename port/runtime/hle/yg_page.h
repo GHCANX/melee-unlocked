@@ -23,7 +23,7 @@ int area();
 int panel_enter();
 int panel_up();
 int panel_down();
-void panel_turn(int step);
+bool panel_turn(int step);   // false: nothing to turn that way (Left past the first face)
 uint32_t carousel_serial();         // changes whenever the carousel picture does (each frame while it turns)
 // A on the friend in front: their game first (joining the room they are in, whose host puts you in at the next match;
 // a match in progress is watched once YouGame lets rooms be watched), else their own room by their code.

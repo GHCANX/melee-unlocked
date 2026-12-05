@@ -177,12 +177,15 @@ int panel_down() {
   g_dirty = true;
   return g_model.area;
 }
-void panel_turn(int step) {
+bool panel_turn(int step) {
   std::lock_guard<std::mutex> lock(g_mx);
-  if (g_model.area != 1 || g_model.friends.empty()) return;
+  if (g_model.area != 1 || g_model.friends.empty()) return false;
+  // the three faces: Left past the first goes back to the menu's rows (owner 12-04, the GameCube controller)
+  if (!yg_panel::carousel_on(g_model) && step < 0 && (int)std::lround(g_model.spin) <= 0) return false;
   if (yg_panel::carousel_on(g_model)) g_spin_target += (float)step;   // endless: the spin wraps, never stops at an end
   else g_model.spin = g_spin_target = (float)std::max(0, std::min((int)g_model.friends.size() - 1, (int)std::lround(g_model.spin) + step));   // the faces: one of three
   g_dirty = true;
+  return true;
 }
 // A on the players-online line opens the list; A in the list joins that player's game (their room, else theirs by code).
 bool players_open() { std::lock_guard<std::mutex> lock(g_mx); if (g_model.area != 4) return false; g_model.area = 3; g_model.pick = 0; g_dirty = true; return true; }
@@ -231,7 +234,7 @@ void tab(int to) {
 }
 int focus_set(int f) {
   std::lock_guard<std::mutex> lock(g_mx);
-  if (f < 0) { if (g_model.area == 5) chat::capture_close(); g_model.area = 0; }
+  if (f < 0) { if (g_model.area == 5) chat::capture_close(); if (g_model.area != 0) g_dirty = true; g_model.area = 0; }
   const int n = (int)yg_panel::tab_rooms(g_model).size();
   const int v = n == 0 ? -1 : std::max(-1, std::min(f, n - 1));
   if (v != g_model.focus) { g_model.focus = v; g_dirty = true; }

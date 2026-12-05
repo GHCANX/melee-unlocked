@@ -391,9 +391,11 @@ Image panel(const Model& m) {
     fill_box(c, x - 2, y - 2, w + 4, h + 4, 5, rgb(0x1A1433));
     friend_face(c, f.main, x, y, w, h, f.name, m.plates);
     const bool picked = m.area == 1 && i == carousel_front(m);   // the cursor on this face: the menu's gold
-    line_box(c, x - 3, y - 3, w + 6, h + 6, 6, picked ? 3.5f : 2.5f, picked ? kGold : where_col);
+    // the cursor: a white inner edge inside a thick gold frame and a gold name, so it never reads as "In a match" (amber)
+    if (picked) { line_box(c, x - 6, y - 6, w + 12, h + 12, 8, 4.5f, kGold); line_box(c, x - 2, y - 2, w + 4, h + 4, 5, 1.5f, kWhite); }
+    else line_box(c, x - 3, y - 3, w + 6, h + 6, 6, 2.5f, where_col);
     const std::string n = fit(f.name, 17.5f, X(130)), wh = fit(f.where.empty() ? std::string("Menus") : f.where, 14.5f, X(135));
-    text(c, n, cols[i] - text_w(n, 17.5f) / 2, Y(99), 17.5f, kWhite);
+    text(c, n, cols[i] - text_w(n, 17.5f) / 2, Y(99), 17.5f, picked ? kGold : kWhite);
     text(c, wh, cols[i] - text_w(wh, 14.5f) / 2, Y(119), 14.5f, where_col);
   }
   hline(c, L, Y(141), R - L, kDivider);
