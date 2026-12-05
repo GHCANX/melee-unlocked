@@ -1034,7 +1034,10 @@ void xf_load(uint32_t address, uint32_t count, const uint8_t* data) {
 void xf_indexed_load(uint32_t op, uint32_t value) {
   uint32_t index = value >> 16, address = value & 0xFFF, size = ((value >> 12) & 0xF) + 1;
   uint32_t array = 12 + (op - 0x20) / 8;
-  const uint8_t* src = array_ptr(array, index);
+  // The whole span is checked, not only its first byte: up to 64 bytes are read.
+  const uint32_t base = g_cp.array_base(array), stride = g_cp.array_stride(array);
+  const uint8_t* src = host::try_ptr(0x80000000u | ((base + stride * index) & 0x3FFFFFFFu), size * 4);
+  if (!src) return;
   xf_load(address, size, src);
 }
 
@@ -1042,6 +1045,10 @@ void xf_indexed_load(uint32_t op, uint32_t value) {
 size_t parse_command(const uint8_t* d, size_t len);
 
 void run_display_list(uint32_t addr, uint32_t size) {
+  // A list that calls itself (or a long chain of calls) would recurse until the stack runs out.
+  static thread_local int dl_depth = 0;
+  if (dl_depth >= 16) { static bool said = false; if (!said) { said = true; host::log("gx: display list calls nested past 16 deep; ignored"); } return; }
+  struct DlDepth { DlDepth() { ++dl_depth; } ~DlDepth() { --dl_depth; } } dl_depth_guard;
   const uint8_t* p = host::try_ptr(addr, size);
   if (!p) { host::log("gx: display list outside RAM %08X+%X (parent %08X, vcd %08X/%08X)", addr, size, g_dl_addr, g_cp.reg[0x50], g_cp.reg[0x60]); return; }
   uint32_t saved_addr = g_dl_addr, saved_draw = g_dl_draw_ordinal, saved_call = g_dl_call_ordinal;

@@ -1243,7 +1243,7 @@ void NetplayClient::OnData(Packet& packet, ENetPeer* peer) {
         if (!remote_build_[0].arena) break;
       }
       const size_t head = 6;   // the id, the four bytes above and the channel flag
-      if (packet.size() <= head) break;
+      if (packet.size() <= head || packet.size() > 64 * 1024) break;
       std::lock_guard<std::mutex> lk(arena_mutex_);
       if (arena_inbox_.size() >= 60000) { host::log("slippi: arena inbox full, message dropped"); break; }
       arena_inbox_.emplace_back(packet.data() + head, packet.data() + packet.size());
