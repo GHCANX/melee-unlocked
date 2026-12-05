@@ -17,6 +17,7 @@ struct Frame {
   bool ranked = false;       // Ranked's select (its rank block sits under the name)
   bool six_doors = false;
   int menu_door = -1, menu_row = 0; bool menu_host = false;   // KP2's door menu, while open
+  unsigned char door_ready = 0;   // the beta: doors whose player locked a fighter in (bit per door): "Ready" on the card
   bool menu_own = false;     // it is this player's own door: the controller panel (PC1 / CM9v1)
   bool own_tap_off = false, own_rumble = true, own_tilt = false, own_locked = false;   // its values; locked: vanilla
   // LS2: the Lobby settings panel while open (the select's bytes, chat_overlay.cpp), privacy and host from the room
@@ -34,6 +35,7 @@ void frame(const Frame& f);
 // The Friends lobby's select: a voice icon on the door of each player with voice on (VM1 badge or VM2 mic chip).
 void door_voice_icons(const Frame& f);
 void door_menu(const Frame& f);
+void door_ready(const Frame& f);   // the beta: "Ready" across a locked-in player's card (owner 12-05)
 void settings_panel(const Frame& f);   // LS2: the Lobby settings panel (R on the select)   // KP2: Message / Promote / Kick on another person's door
 
 }  // namespace chat_overlay

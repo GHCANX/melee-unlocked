@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "controls.h"   // tap jump off and tilt stick: settings, the online agreement
 #include "../abi/mu_lobby_wire.h"   // MU_LOBBY_MENU_OWN: the select's controller panel (PC1 / CM9v1)
+#include "../host/lobby_beta.h"   // the beta (Ready on the cards)
 #include "controls_policy.h"   // which options need an answer (main_bits)
 #include "walter_egg.h"
 #include "settings_search.h"
@@ -5287,6 +5288,10 @@ static void draw_chat(RenderOptions& options) {
   f.many_doors = friends_lobby && !slippi::online::in_online_menus();
   f.six_doors = f.many_doors && slippi::online::friends_lobby_six();
   if (f.many_doors) slippi::online::friends_lobby_door_menu(&f.menu_door, &f.menu_row, &f.menu_host);
+  if (f.many_doors && host::lobby_beta()) {   // "Ready" on the cards (owner 12-05, as Brawl Online shows it)
+    for (const auto& m : slippi::online::friends_room_view().members)
+      if (m.picked && m.seat >= 0 && m.seat < 6 && m.local_index == 0) f.door_ready |= (unsigned char)(1u << m.seat);
+  }
   if (f.many_doors) {   // LS2
     std::vector<uint8_t> panel;
     if (slippi::online::lobby_settings_panel(&panel)) {
@@ -5322,6 +5327,7 @@ static void draw_chat(RenderOptions& options) {
   }
   chat_overlay::frame(f);
   chat_overlay::door_voice_icons(f);   // owner 12-04: VM1 (VM2 an option) on the Friends lobby's doors
+  chat_overlay::door_ready(f);         // owner 12-05: "Ready" on a locked-in player's card
   chat_overlay::door_menu(f);          // owner 12-04: KP2, the menu on another person's door
   chat_overlay::settings_panel(f);     // owner 12-04: LS2, the Lobby settings panel
 }
