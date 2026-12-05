@@ -81,7 +81,7 @@ int main(int argc, char** argv) {
 #ifndef MELEE_NO_SLIPPI
   check(play_engine(any_code,"source")=="recomp"&&play_engine(any_code,"recomp")=="recomp","an unknown code mod disc (SD Remix) plays on the Static Recomp even with the Source Port picked");
   Installed ace=found[0]; ace.kind="mex"; ace.name="ACE"; ace.id="ace"; ace.status="supported";   // needs_engine "either"
-  check(play_engine(ace,"source")=="recomp","ACE plays on the Static Recomp, where its select pages work");
+  check(play_engine(ace,"source")=="source"&&play_engine(ace,"recomp")=="recomp","ACE follows the player's pick (Source Port: YouGame rows and its fighters in Direct)");
   Installed other=found[0]; other.kind="mex"; other.name="Akaneia 1.0.1"; other.status="supported";
   check(play_engine(other,"source")=="source","another m-ex disc still follows the player's pick");
 #endif

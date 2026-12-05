@@ -896,6 +896,23 @@ static void mu_f4_local(CSSData* css, int mine)
     if (mu_f4_searching()) return;   /* Doubles: locked while Rooms searches */
     req[0] = MU_F4_IDLE;
     req[1] = req[2] = req[3] = 0;
+    /* A mod's added fighter (ACE, Akaneia, Terminal): YouGame's rooms carry kinds 0-25 only (Rooms refuses the frame),
+     * so the pick never reached the room and the lobby waited on "Everyone needs to pick" (player report 12-05). */
+    {
+        static int told_kind = -1;
+        if (coin->x5 == 0 && (unsigned) p->ckind > MU_LOBBY_CHAR_MAX && door->sel_icon < CSS_NONE &&
+            icons[door->sel_icon].char_kind == p->ckind) {
+            if (told_kind != p->ckind) {
+                told_kind = p->ckind;
+                strncpy(mu_f4.note_text, "Added fighters play in Slippi Direct only.",
+                        sizeof mu_f4.note_text - 1);
+                mu_f4.note_text[sizeof mu_f4.note_text - 1] = 0;
+                mu_f4.note_text_frames = 300;
+                OSReport("friends lobby: added fighter %d picked; YouGame rooms carry 0-%d only\n", (int) p->ckind,
+                         MU_LOBBY_CHAR_MAX);
+            }
+        } else told_kind = -1;
+    }
     if (coin->x5 == 0 && (unsigned) p->ckind <= MU_LOBBY_CHAR_MAX) {
         req[0] = MU_LOBBY_OP_PICK;
         req[1] = (unsigned char) p->ckind;

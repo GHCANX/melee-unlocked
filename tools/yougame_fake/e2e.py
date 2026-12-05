@@ -62,11 +62,25 @@ def main():
         time.sleep(0.05)
     site = f'http://127.0.0.1:{portfile.read_text()}'
     version = (ROOT / 'VERSION').read_text().strip()
-    exe, dll = REL / 'melee_source.exe', REL / 'melee_game.dll'
+    # YG_E2E_EXE: another game exe in REL (melee_port.exe: the Static Recomp); YG_E2E_EXTRA: more game arguments (a mod disc).
+    exe, dll = REL / os.environ.get('YG_E2E_EXE', 'melee_source.exe'), REL / 'melee_game.dll'
     bridges, games, results = [], [], {'site': site}
     try:
         lines = []
-        for i, email in enumerate(('alice@example.test', 'bob@example.test')[:1 if a.older else 2]):
+        # YG_E2E_FAKE_BRIDGE=1: fake_bridge.py stands in for the launcher's bridge (the test program has only --serve-web).
+        if os.environ.get('YG_E2E_FAKE_BRIDGE') == '1':
+            fb = subprocess.Popen([sys.executable, '-I', str(ROOT / 'tools/yougame_fake/fake_bridge.py'), '--site', site,
+                                   '--players', '1' if a.older else '2'],
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, creationflags=no_window)
+            bridges.append(fb)
+            while len(lines) < (1 if a.older else 2):
+                line = fb.stdout.readline().split()
+                if not line:
+                    sys.exit('fake bridge ended')
+                if line[0] == 'BRIDGE':
+                    results[f'bridge{len(lines)}'] = {'url': line[1], 'name': line[3], 'code': line[4]}
+                    lines.append(line)
+        for i, email in enumerate(('alice@example.test', 'bob@example.test')[:0 if lines else 1 if a.older else 2]):
             b = subprocess.Popen([str(REL / 'port_launcher_yougame_test.exe'), '--serve', site, email, 'pw', version, str(exe), str(dll)],
                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, creationflags=no_window)
             line = b.stdout.readline().split()
@@ -94,7 +108,7 @@ def main():
                    '--script', str((ROOT / a.script).resolve()), '--sys-dir', str(ROOT / 'port' / 'slippi_sys'),
                    '--user-dir', str(d / 'user'), '--card-dir', str(d / 'cards'), '--settings-path', str(settings),
                    '--load-settings', '--log-file', str(d / 'port.log'), '--replay-dir', str(d), '--time-base', '1',
-                   '--allow-matchmaking']
+                   '--allow-matchmaking'] + [x for x in os.environ.get('YG_E2E_EXTRA', '').split('|') if x]
             if a.capture:
                 (d / 'shots').mkdir(exist_ok=True)
                 cmd += ['--window', '1440x1080', '--capture', str(d / 'shots' / 'f.ppm'), '--capture-every', str(a.capture)]
