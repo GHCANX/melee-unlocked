@@ -126,7 +126,8 @@ static void yg_hide(void)
 /* Every frame of the online menu's drawing (mu_online_pages.inc): shown on YouGame's page only, while idle. */
 static void yg_beta_frame(MainMenuData* data, int idle)
 {
-    unsigned char poll[24];
+    unsigned char poll[25];
+    static unsigned char list_serial;
     int i, got;
     const int want = idle && !lobby_page && !slippi_submenu && split_layout() && mn_804A04F0.cur_menu == MENU_KIND_8 &&
                      data->state != MENU_STATE_EXIT_FROM && data->state != MENU_STATE_ENTER_FROM;
@@ -164,6 +165,10 @@ static void yg_beta_frame(MainMenuData* data, int idle)
             yg_img[0].qh = yg_layout ? 436.0f : 510.0f;
             yg_img[1].y = yg_layout ? 198.0f : 32.0f;
             if (poll[23] != 0) yg_typed_sound = poll[23];
+        }
+        if (got >= 25 && poll[24] != list_serial) {   /* only the players list changed: it alone comes again */
+            list_serial = poll[24];
+            if (yg_area == 3 && serial == yg_serial) yg_fetch(4);
         }
         if (serial != 0 && serial != yg_serial) {
             for (i = 0; i < 3; ++i) yg_fetch(i);

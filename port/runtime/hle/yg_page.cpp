@@ -24,6 +24,8 @@ uint32_t g_serial = 0;
 std::string g_view;                 // the last muLobbyView answer
 std::string g_chat_key;             // what the chat lines were when the images were made
 bool g_dirty = true;
+bool g_list_dirty = false;          // only the players list changed (its cursor): only it is drawn again
+uint32_t g_list_serial = 1;
 std::atomic<bool> g_worker{false};
 float g_spin_v = 0;                 // the carousel's speed (the spring)
 float g_spin_target = 0;
@@ -105,8 +107,15 @@ uint32_t poll() {
       }
     } else if (chat::capture_active()) chat::capture_close();
   }
+  if (g_list_dirty && !g_dirty) {
+    g_list_dirty = false;
+    g_list = yg_panel::players_list(g_model);
+    if (++g_list_serial == 0) g_list_serial = 1;
+  }
   if (g_dirty) {
     g_dirty = false;
+    g_list_dirty = false;
+    if (++g_list_serial == 0) g_list_serial = 1;
     // Settings > Online > Online HUD: a hidden piece is no picture (the page then shows as without the beta)
     g_model.show_cards = chat::hud_shows(chat::kHudCards);
     g_model.show_chat = chat::hud_shows(chat::kHudChat);
@@ -157,7 +166,7 @@ int panel_up() {
     g_dirty = true;
     return g_model.area;
   }
-  if (g_model.area == 3) { if (g_model.pick > 0) --g_model.pick; g_dirty = true; return g_model.area; }
+  if (g_model.area == 3) { if (g_model.pick > 0) --g_model.pick; g_list_dirty = true; return g_model.area; }
   // the Melee style: over the friends is the Join box (owner 12-04), over it the players-online line
   if (g_model.area == 5) { chat::capture_close(); g_model.area = 4; g_dirty = true; return g_model.area; }
   if (g_model.area == 1 || (g_model.area == 2 && g_model.focus <= 0 && g_model.friends.empty())) {
@@ -177,7 +186,7 @@ int panel_down() {
     g_dirty = true;
     return g_model.area;
   }
-  if (g_model.area == 3) { if (g_model.pick + 1 < (int)g_model.players.size()) ++g_model.pick; g_dirty = true; return g_model.area; }
+  if (g_model.area == 3) { if (g_model.pick + 1 < (int)g_model.players.size()) ++g_model.pick; g_list_dirty = true; return g_model.area; }
   if (g_model.area == 4) { g_model.area = 5; g_model.focus = -1; chat::capture_open(g_model.join_text); g_dirty = true; return g_model.area; }
   if (g_model.area == 5) {
     chat::capture_close();
@@ -275,6 +284,7 @@ bool join_focus() {
   return slippi::online::join_friends_typed(code);
 }
 void closed() { g_asked_ms = 0; chat::capture_close(); std::lock_guard<std::mutex> lock(g_mx); g_model.focus = -1; if (g_model.area == 5) g_model.area = 0; g_dirty = true; }
+uint8_t list_serial() { std::lock_guard<std::mutex> lock(g_mx); return (uint8_t)g_list_serial; }
 int layout() { std::lock_guard<std::mutex> lock(g_mx); return g_model.layout; }
 // A on the Join bar (a controller), or Enter on it: the typed name, code or link, by the typed-code route.
 bool join_typed() {
@@ -376,7 +386,9 @@ MouseResult mouse(float cx, float cy, bool have, bool moved, int left, int right
         case kHitNone: if (g_model.area != 0 && g_model.area != 3) { g_model.area = 0; g_model.focus = -1; } break;
         default: break;
       }
-      if (g_model.area != area_was || g_model.focus != focus_was || g_model.pick != pick_was) { g_dirty = true; r.sound = 1; }
+      // owner 12-04 (the list was laggy): a move inside the players list draws the list again, nothing else
+      if (g_model.area != area_was || g_model.focus != focus_was) { g_dirty = true; r.sound = 1; }
+      else if (g_model.pick != pick_was) { g_list_dirty = true; r.sound = 1; }
     }
   }
   // the wheel: the carousel turns, the rooms and the players list scroll; elsewhere the menu's Up / Down

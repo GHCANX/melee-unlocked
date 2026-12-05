@@ -4889,7 +4889,7 @@ bool handle_command(uint8_t cmd, const uint8_t* payload, uint32_t payload_len, s
             {
               uint8_t joined = 0;
               if (yg_page::join_typed_pending()) joined = yg_page::join_typed() ? 1 : 2;
-              q.insert(q.end(), {(uint8_t)yg_page::layout(), joined});
+              q.insert(q.end(), {(uint8_t)yg_page::layout(), joined, yg_page::list_serial()});   // 24: the list's own serial
             }
             break;
           }

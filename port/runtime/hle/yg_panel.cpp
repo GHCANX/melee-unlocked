@@ -682,7 +682,7 @@ Image players_list(const Model& m) {
     fill_box(c, 416, top, 3, 7 * row_h, 1.5f, rgb(0x2A2150));
     fill_box(c, 416, ty, 3, h, 1.5f, kPill);
   }
-  text(c, "A: join their game.   B: close", L, 438, 14.5f, kSoft);
+  text(c, "A: invite to your party.   B: close", L, 438, 14.5f, kSoft);
   return to_gx(c);
 }
 
