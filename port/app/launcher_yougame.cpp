@@ -1734,4 +1734,20 @@ std::string sdk_request(const std::string& request_json, const std::string& vers
   return response.value("result", json::object()).dump();
 }
 
+// The site, for other parts of the launcher (launcher_yougame.h).
+bool site_call(const std::string& method, const std::string& path, const std::string& body, int* status, std::string* out,
+               std::string* why) {
+  try {
+    const Reply r = site(method, path, body);
+    if (status) *status = r.status;
+    if (out) *out = r.body;
+    return true;
+  } catch (const std::exception& e) {
+    std::string w = e.what();
+    const size_t bar = w.find('|');
+    if (why) *why = bar == std::string::npos ? w : w.substr(bar + 1);
+    return false;
+  }
+}
+
 }  // namespace launcher::yougame

@@ -16,6 +16,7 @@
 #include "launcher_yougame.h"
 #include <shellapi.h>
 #include "launcher_room.h"
+#include "../runtime/hle/lobby_code.h"
 #include "launcher_lang.h"
 
 #include <algorithm>
@@ -33,7 +34,7 @@ namespace launcher::skin {
 namespace {
 #include "launcher_skin_icons.inc"
 
-HWND g_main = nullptr, g_window = nullptr, g_code = nullptr, g_search = nullptr;
+HWND g_main = nullptr, g_window = nullptr, g_code = nullptr, g_search = nullptr, g_dm_edit = nullptr;   // g_dm_edit: the beta's Message box
 std::vector<HWND> g_hidden;   // the Classic controls the skin hid, shown again when it goes
 Callbacks g_cb;
 std::vector<std::wstring> g_party_codes;   // this paint's "Ask to join" buttons: each one's party (host code)
@@ -56,7 +57,8 @@ std::wstring g_toast; ULONGLONG g_toast_until = 0;
 ULONG_PTR g_gdiplus = 0;
 
 enum Act { A_BUILD_MENU, A_PLAYER_MENU, A_ADD_TYPED, A_SIGN_IN, A_STATUS, A_RAIL_ART, A_WATCH_PLAYER, A_NAV, A_PLAY_OFFLINE, A_QUEUE, A_JOIN_CODE, A_CREATE, A_ROOM, A_WATCH, A_RAIL_TAB, A_ELO, A_TOOL, A_ME, A_MY_MAIN, A_LEAVE_ROOM, A_PLAY_LISTED, A_JOIN_PARTY, A_COPY_ROOM,
-           A_CHAT_TIMES, A_PMENU_CLOSE, A_PMENU_KEEP, A_PMENU_ITEM };   // the last four: the lobby beta (launcher_skin_beta.inl)
+           A_CHAT_TIMES, A_PMENU_CLOSE, A_PMENU_KEEP, A_PMENU_ITEM,
+           A_DM_TAB, A_DM_FOCUS, A_DM_CLOSE, A_DM_STYLE, A_DM_ADD, A_DM_SEND, A_DM_JOIN };   // the last four: the lobby beta (launcher_skin_beta.inl)
 // The lobby beta (set_beta, launcher_beta.h): the RS7 Play page and the PF2 rail. Off: this look exactly as before.
 bool g_beta = false;
 bool g_chat_times = true;                              // the beta chat's Times switch
@@ -114,7 +116,7 @@ void fonts() {
   g_font_dpi = dpi();
   g_f13 = font(13, FW_NORMAL); g_f12 = font(12, FW_NORMAL); g_f13b = font(13, FW_SEMIBOLD); g_f15 = font(15, FW_NORMAL);
   g_f30 = font(30, FW_NORMAL); g_f11 = font(11.5, FW_NORMAL); g_f11b = font(11, FW_SEMIBOLD);
-  for (HWND e : {g_code, g_search}) if (e) SendMessageW(e, WM_SETFONT, (WPARAM)g_f13, FALSE);   // never a deleted font
+  for (HWND e : {g_code, g_search, g_dm_edit}) if (e) SendMessageW(e, WM_SETFONT, (WPARAM)g_f13, FALSE);   // never a deleted font
 }
 Gdiplus::Color gc(COLORREF c, int a = 255) { return Gdiplus::Color((BYTE)a, GetRValue(c), GetGValue(c), GetBValue(c)); }
 void round_path(Gdiplus::GraphicsPath& p, double x, double y, double w, double h, double r) {
@@ -873,6 +875,7 @@ void paint(HDC target) {
   if (g_page == 0) play_page(dc, d, bottom); else spectate_page(dc, d, bottom);
   status_line_bar(dc, bottom);
   rail(dc, d, W, H);
+  if (g_beta) beta_dms(dc, d, W, H);          // the chat windows (owner 12-04), over the page, under the menu
   if (g_beta) beta_player_menu(dc, d, W, H);   // over everything, under the toast
   if (!g_toast.empty() && GetTickCount64() < g_toast_until) {
     const double tw = text_w(dc, g_f13, g_toast) * 96.0 / dpi() + 28, tl = 216 + (W * 96.0 / dpi() - 488 - tw) / 2, tt = bottom - (g_cb.status ? 92 : 60);   // above the status line
@@ -959,6 +962,8 @@ void act(int a, int arg) {
     case A_PMENU_CLOSE: g_pmenu = -1; break;
     case A_PMENU_KEEP: return;
     case A_PMENU_ITEM: beta_player_action(arg); break;
+    case A_DM_TAB: case A_DM_FOCUS: case A_DM_CLOSE: case A_DM_STYLE: case A_DM_ADD: case A_DM_SEND: case A_DM_JOIN:
+      beta_dm_action(a, arg); InvalidateRect(g_window, nullptr, FALSE); return;
     case A_PLAYER_MENU: if (g_beta && arg >= 0 && arg < (int)d.players.size()) {   // PF2: the drawn menu at the pointer
         const POINT p = g_click;
         g_pmenu = arg; g_pmenu_x = p.x * 96.0 / dpi() - 190; g_pmenu_y = p.y * 96.0 / dpi() - 8;
@@ -1027,7 +1032,7 @@ LRESULT CALLBACK proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
     case WM_ERASEBKGND: return 1;
     case WM_PAINT: { PAINTSTRUCT ps; HDC dc = BeginPaint(w, &ps); paint(dc); EndPaint(w, &ps); return 0; }
     case WM_PRINT: case WM_PRINTCLIENT: paint((HDC)wp);
-      for (HWND e : {g_code, g_search}) if (m == WM_PRINT && e && IsWindowVisible(e)) {
+      for (HWND e : {g_code, g_search, g_dm_edit}) if (m == WM_PRINT && e && IsWindowVisible(e)) {
         RECT r{}; GetWindowRect(e, &r); MapWindowPoints(nullptr, w, (POINT*)&r, 2); const int s = SaveDC((HDC)wp);
         POINT o{}; GetViewportOrgEx((HDC)wp, &o); SetViewportOrgEx((HDC)wp, o.x + r.left, o.y + r.top, nullptr);
         SendMessageW(e, WM_PRINT, wp, PRF_CLIENT | PRF_ERASEBKGND); RestoreDC((HDC)wp, s); }
@@ -1128,7 +1133,7 @@ void show() {
     fonts();
     g_code = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | ES_AUTOHSCROLL, 0, 0, 10, 10, g_window, nullptr, GetModuleHandleW(nullptr), nullptr);
     g_search = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | ES_AUTOHSCROLL, 0, 0, 10, 10, g_window, nullptr, GetModuleHandleW(nullptr), nullptr);
-    for (HWND e : {g_code, g_search}) SendMessageW(e, WM_SETFONT, (WPARAM)g_f13, FALSE);
+    for (HWND e : {g_code, g_search, g_dm_edit}) SendMessageW(e, WM_SETFONT, (WPARAM)g_f13, FALSE);
     SendMessageW(g_code, EM_SETCUEBANNER, TRUE, (LPARAM)L10(L"Code or name").c_str()); SendMessageW(g_code, EM_LIMITTEXT, 16, 0);
     SetWindowSubclass(g_code, [](HWND e, UINT m, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR) -> LRESULT {
       // the launcher's dialog loop keeps Enter for itself unless the box asks for it
@@ -1138,6 +1143,14 @@ void show() {
       return DefSubclassProc(e, m, wp, lp);
     }, 1, 0);
     SendMessageW(g_search, EM_SETCUEBANNER, TRUE, (LPARAM)L10(L"Search players").c_str()); SendMessageW(g_search, EM_LIMITTEXT, 30, 0);
+    g_dm_edit = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | ES_AUTOHSCROLL, 0, 0, 10, 10, g_window, nullptr, GetModuleHandleW(nullptr), nullptr);
+    SendMessageW(g_dm_edit, WM_SETFONT, (WPARAM)g_f13, FALSE); SendMessageW(g_dm_edit, EM_LIMITTEXT, 2000, 0);
+    SetWindowSubclass(g_dm_edit, [](HWND e, UINT m, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR) -> LRESULT {
+      if (m == WM_GETDLGCODE && lp && ((MSG*)lp)->message == WM_KEYDOWN && ((MSG*)lp)->wParam == VK_RETURN) return DLGC_WANTALLKEYS;
+      if (m == WM_KEYDOWN && wp == VK_RETURN) { act(A_DM_SEND, 0); return 0; }   // Enter sends
+      if (m == WM_CHAR && (wp == L'\r' || wp == L'\n')) return 0;
+      return DefSubclassProc(e, m, wp, lp);
+    }, 2, 0);
   }
   // Nothing of the Classic look may draw over the skin: its controls go hidden, and any shown again later is
   // clipped under it (the skin stays on top of its siblings).
@@ -1201,7 +1214,7 @@ void compact(int nav) {
   // The launcher's own rail controls go back (under this sidebar); the page's own are the launcher's to show.
   for (HWND c : g_hidden) if (IsWindow(c)) { RECT r{}; GetWindowRect(c, &r); MapWindowPoints(nullptr, g_main, (POINT*)&r, 2); if (r.left < rail) ShowWindow(c, SW_SHOWNA); }
   g_hidden.clear();
-  for (HWND e : {g_code, g_search}) if (e) ShowWindow(e, SW_HIDE);
+  for (HWND e : {g_code, g_search, g_dm_edit}) if (e) ShowWindow(e, SW_HIDE);
   g_compact = true; g_compact_nav = nav;
   RECT client{}; GetClientRect(g_main, &client);
   SetWindowPos(g_window, HWND_TOP, 0, 0, rail, client.bottom, SWP_NOACTIVATE | SWP_SHOWWINDOW); InvalidateRect(g_window, nullptr, FALSE);

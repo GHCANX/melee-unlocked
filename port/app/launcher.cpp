@@ -459,6 +459,7 @@ void load_ini() {
       else if (line.rfind("lobbyopen=", 0) == 0) g_lobby_prefs.open_to = line.substr(10);
       else if (line == "lobbypreview=1") launcher::yglobby::set_preview(true);
       else if (line == "lobbyelo=1") launcher::yglobby::set_elo(true);
+      else if (line == "dmstyle=1") launcher::yglobby::set_dm_style(1);   // the chats as tabs in the rail (default: windows)
       else if (line.rfind("look=", 0) == 0) launcher::melee_look::set_look(std::atoi(line.c_str() + 5));
       else if (line.rfind("pointer=", 0) == 0) launcher::melee_look::set_pointer(std::atoi(line.c_str() + 8), launcher::melee_look::pointer_left());
       else if (line == "pointer_left=1") launcher::melee_look::set_pointer(launcher::melee_look::pointer(), true);
@@ -514,6 +515,7 @@ void save_ini() {
     if (g_replay_hide_short) f << "replayhideshort=1\n";
     if (launcher::yglobby::preview()) f << "lobbypreview=1\n";
     if (launcher::yglobby::elo()) f << "lobbyelo=1\n";
+    if (launcher::yglobby::dm_style() == 1) f << "dmstyle=1\n";
     f << "look=" << (g_look_saved >= 0 ? g_look_saved : launcher::melee_look::look()) << "\n";
     f << "pointer=" << launcher::melee_look::pointer() << "\n";
     if (launcher::melee_look::pointer_left()) f << "pointer_left=1\n";

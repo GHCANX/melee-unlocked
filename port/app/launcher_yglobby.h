@@ -138,4 +138,26 @@ double tag_lead(const NameTag& tag, double h);   // extra width before the word 
 bool tag_animating();
 bool tag_beside_badge();   // the tag beside the rank badge (row centre) instead of after the name
 
+// ---- Direct messages (owner 12-04: Brawl Online's Facebook-style chat windows). YouGame's own chats with a player
+// (sdk.md "Direct messages": GET/POST /api/chats/<username>/messages, GET /api/chats/unread), through this launcher's
+// sign-in. Messages stay in memory only: never logged, never saved, never sent anywhere else.
+struct DmMessage { std::string from, text, at; bool mine = false; };
+struct DmChat {
+  std::string user;            // YouGame username (the chat's address)
+  std::wstring name, code;     // shown in the header
+  int main = -1; std::string avatar;
+  std::vector<DmMessage> messages;
+  bool expanded = true;        // the window is open (else only its tab at the bottom)
+  int unread = 0;
+  std::wstring note;           // YouGame's refusal or the sign-in line, shown in the window
+  bool loading = false;
+};
+std::vector<DmChat> dm_chats();                       // the open chats, oldest first
+void dm_open(const std::string& user, const std::wstring& name, const std::wstring& code, int main, const std::string& avatar);
+void dm_close(const std::string& user);
+void dm_toggle(const std::string& user);              // the tab: open or fold its window
+void dm_send(const std::string& user, const std::wstring& text);
+int dm_style();                                       // 0 Facebook-style windows at the bottom (default), 1 tabs in the rail
+void set_dm_style(int style);
+
 }  // namespace launcher::yglobby

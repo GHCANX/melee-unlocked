@@ -2663,4 +2663,161 @@ void sign_out_code() {
 }
 bool me_pending() { return !g_preview && !data().me_known && launcher::yougame::app::running(launcher::yougame::staging_env()); }
 
+// ---- Direct messages
+namespace dm {
+std::mutex g_mx;
+std::vector<DmChat> g_chats;
+std::atomic<int> g_style{0};
+std::atomic<bool> g_started{false};
+// a repaint only (notify() also makes the lobby ask YouGame again)
+void paint() { if (HWND v = g_view_for_worker.load()) PostMessageW(v, WM_APP + 1, 0, 0); if (HWND w = g_window_for_worker.load()) PostMessageW(w, WM_APP + 1, 0, 0); }
+std::string path_of(const std::string& user) {
+  std::string out;
+  for (unsigned char c : user) {
+    if (std::isalnum(c) || c == '-' || c == '_' || c == '.') out += (char)c;
+    else { char b[4]; std::snprintf(b, sizeof b, "%%%02X", c); out += b; }
+  }
+  return "/api/chats/" + out + "/messages";
+}
+std::wstring refusal(int status, const std::string& body, const std::string& why) {
+  if (status == 0) return wide(why.empty() ? std::string("Sign in to YouGame in the launcher to send messages.") : why);
+  const json j = json::parse(body, nullptr, false);
+  const std::string err = j.is_object() ? j.value("error", std::string()) : std::string();
+  if (!err.empty()) return wide(err);
+  if (status == 403) return L"YouGame lets you message friends and people you shared a room with today.";
+  if (status == 429) return L"Too many messages for now. Try again in a bit.";
+  return L"YouGame didn't take that. Try again.";
+}
+void load(const std::string& user, bool mark_read) {
+  int status = 0; std::string body, why;
+  const bool ok = launcher::yougame::site_call("GET", path_of(user) + "?limit=50" + (mark_read ? "" : "&peek=1"), "", &status, &body, &why);
+  std::vector<DmMessage> got;
+  const json a = ok && status == 200 ? json::parse(body, nullptr, false) : json();
+  if (a.is_array())
+    for (const auto& m : a) {
+      if (!m.is_object()) continue;
+      DmMessage x; x.from = m.value("from", std::string()); x.text = m.value("text", std::string()); x.at = m.value("at", std::string());
+      x.mine = _stricmp(x.from.c_str(), user.c_str()) != 0;
+      got.push_back(std::move(x));
+    }
+  std::lock_guard<std::mutex> lock(g_mx);
+  for (auto& c : g_chats) if (c.user == user) {
+    c.loading = false;
+    if (a.is_array()) { c.messages = got; c.note.clear(); if (mark_read) c.unread = 0; }
+    else c.note = refusal(ok ? status : 0, body, why);
+  }
+}
+void worker() {
+  int since = 1000;
+  while (!g_worker_quit.load()) {
+    std::vector<std::pair<std::string, bool>> open;
+    { std::lock_guard<std::mutex> lock(g_mx); for (const auto& c : g_chats) open.push_back({c.user, c.expanded}); }
+    const int every = open.empty() ? 60 : 20;   // sdk.md: 15 to 30 s while a chat is open, about a minute otherwise
+    if (since >= every) {
+      since = 0;
+      int status = 0; std::string body, why;
+      if (launcher::yougame::site_call("GET", "/api/chats/unread", "", &status, &body, &why) && status == 200) {
+        const json u = json::parse(body, nullptr, false);
+        if (u.is_object() && u.count("chats") && u["chats"].is_array()) {
+          std::lock_guard<std::mutex> lock(g_mx);
+          for (const auto& e : u["chats"]) {
+            if (!e.is_object()) continue;
+            const std::string from = e.value("from", std::string());
+            const int n = e.value("unread", 0);
+            bool known = false;
+            for (auto& c : g_chats) if (_stricmp(c.user.c_str(), from.c_str()) == 0) { known = true; if (!c.expanded) c.unread = n; }
+            if (!known && !from.empty() && n > 0) {   // someone wrote: their tab appears at the bottom, folded, with the count
+              DmChat c; c.user = from; c.name = wide(from); c.expanded = false; c.unread = n; g_chats.push_back(std::move(c));
+              if (g_chats.size() > 4) g_chats.erase(g_chats.begin());
+            }
+          }
+        }
+      }
+      for (const auto& [user, expanded] : open) if (expanded) load(user, true);   // the open windows read (and mark read)
+      dm::paint();
+    }
+    std::this_thread::sleep_for(std::chrono::seconds(1));
+    ++since;
+  }
+}
+void start() { bool no = false; if (g_started.compare_exchange_strong(no, true)) std::thread(worker).detach(); }
+}  // namespace dm
+
+std::vector<DmChat> dm_chats() {
+  // Test runs only (MELEE_LAUNCHER_TEST_DM=1): two sample chats for the hidden layout captures; no YouGame calls.
+  static const bool test = std::getenv("MELEE_LAUNCHER_TEST") && std::getenv("MELEE_LAUNCHER_TEST_DM");
+  if (test) {
+    static bool filled = false;
+    std::lock_guard<std::mutex> lock(dm::g_mx);
+    if (!filled) {
+      filled = true;
+      DmChat a; a.user = "seimi"; a.name = L"Seimi"; a.code = L"SEIM#123"; a.main = 1;
+      for (auto [t, mine] : std::initializer_list<std::pair<const char*, bool>>{{"you on?", false}, {"ya one sec, queueing doubles", true},
+                                                                               {"bet. luna's room has 2 spots", false}, {"omw", true}, {"Join my party in Melee Unlocked (party code mfseimi0001)", false}}) {
+        DmMessage m; m.text = t; m.mine = mine; a.messages.push_back(m);
+      }
+      DmChat b; b.user = "kirbo"; b.name = L"Kirbo"; b.code = L"KIRB#42"; b.expanded = false; b.unread = 2;
+      dm::g_chats = {a, b};
+      if (const char* st = std::getenv("MELEE_LAUNCHER_TEST_DM"); st && st[0] == '2') dm::g_style.store(1);
+    }
+    return dm::g_chats;
+  }
+  dm::start(); std::lock_guard<std::mutex> lock(dm::g_mx); return dm::g_chats;
+}
+void dm_open(const std::string& user, const std::wstring& name, const std::wstring& code, int main, const std::string& avatar) {
+  if (user.empty()) return;
+  dm::start();
+  {
+    std::lock_guard<std::mutex> lock(dm::g_mx);
+    bool found = false;
+    for (auto& c : dm::g_chats) if (_stricmp(c.user.c_str(), user.c_str()) == 0) {
+      found = true; c.expanded = true; c.unread = 0; c.loading = true;
+      if (!name.empty()) c.name = name;
+      if (!code.empty()) c.code = code;
+      if (main >= 0) c.main = main;
+      if (!avatar.empty()) c.avatar = avatar;
+    }
+    if (!found) {
+      DmChat c; c.user = user; c.name = name.empty() ? wide(user) : name; c.code = code; c.main = main; c.avatar = avatar; c.loading = true;
+      dm::g_chats.push_back(std::move(c));
+      if (dm::g_chats.size() > 4) dm::g_chats.erase(dm::g_chats.begin());   // four chats at most along the bottom
+    }
+  }
+  std::thread([user] { dm::load(user, true); dm::paint(); }).detach();
+}
+void dm_close(const std::string& user) {
+  std::lock_guard<std::mutex> lock(dm::g_mx);
+  dm::g_chats.erase(std::remove_if(dm::g_chats.begin(), dm::g_chats.end(), [&](const DmChat& c) { return c.user == user; }), dm::g_chats.end());
+}
+void dm_toggle(const std::string& user) {
+  bool now_open = false;
+  {
+    std::lock_guard<std::mutex> lock(dm::g_mx);
+    for (auto& c : dm::g_chats) if (c.user == user) { c.expanded = !c.expanded; now_open = c.expanded; if (now_open) { c.unread = 0; c.loading = true; } }
+  }
+  if (now_open) std::thread([user] { dm::load(user, true); dm::paint(); }).detach();
+}
+void dm_send(const std::string& user, const std::wstring& text) {
+  std::string utf8;
+  {
+    const int n = WideCharToMultiByte(CP_UTF8, 0, text.c_str(), (int)text.size(), nullptr, 0, nullptr, nullptr);
+    if (n > 0) { utf8.resize(n); WideCharToMultiByte(CP_UTF8, 0, text.c_str(), (int)text.size(), utf8.data(), n, nullptr, nullptr); }
+  }
+  if (utf8.empty() || utf8.size() > 2000) return;
+  {   // shown at once; YouGame's answer replaces the list
+    std::lock_guard<std::mutex> lock(dm::g_mx);
+    for (auto& c : dm::g_chats) if (c.user == user) { DmMessage m; m.text = utf8; m.mine = true; c.messages.push_back(m); }
+  }
+  dm::paint();
+  std::thread([user, utf8] {
+    int status = 0; std::string body, why;
+    const bool ok = launcher::yougame::site_call("POST", dm::path_of(user), json{{"text", utf8}}.dump(), &status, &body, &why);
+    if (ok && status >= 200 && status < 300) dm::load(user, true);
+    else { std::lock_guard<std::mutex> lock(dm::g_mx); for (auto& c : dm::g_chats) if (c.user == user) c.note = dm::refusal(ok ? status : 0, body, why); }
+    dm::paint();
+  }).detach();
+}
+int dm_style() { return dm::g_style.load(); }
+void set_dm_style(int style) { dm::g_style.store(style == 1 ? 1 : 0); }
+
 }  // namespace launcher::yglobby

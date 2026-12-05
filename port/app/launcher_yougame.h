@@ -110,6 +110,10 @@ void set_on_session_change(std::function<void()> callback);
 
 // The Melee Unlocked page on the YouGame site (Open YouGame).
 std::string game_page();
+// One request to the YouGame site with this launcher's sign-in (the browser view's session or the code sign-in),
+// off the window thread. False when signed out or YouGame did not answer (*why says so); else *status and *body.
+bool site_call(const std::string& method, const std::string& path, const std::string& body, int* status, std::string* out,
+               std::string* why);
 // The rooms this build searches on YouGame: the base version of the build YouGame lists while it is older
 // than 0.9.990, "" for the shared key. Cached, refreshed in the background.
 std::string pool_now();

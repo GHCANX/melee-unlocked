@@ -191,10 +191,55 @@ void beta_play_page(HDC dc, const launcher::yglobby::Data& d, double bottom) {
   beta_chat(dc, d, rt, rb);
 }
 
+// ---------------------------------------------------------------- the party (owner 12-04: Invite never opens the game)
+// The party is the game's room while the game holds one, else the launcher's own YouGame room (launcher_room.cpp),
+// which the launcher opens with no game running. Invites wait in Your party as "Invited" until that player is in.
+struct PendingInvite { std::wstring name; std::string user; ULONGLONG at = 0; };
+std::vector<PendingInvite> g_invites;
+launcher::yglobby::GameLobby party_lobby() {
+  launcher::yglobby::GameLobby lobby = launcher::yglobby::game_lobby();
+  if (lobby.active) return lobby;
+  const auto room = launcher::room::current();
+  if (room.code.empty()) return lobby;
+  lobby.active = true; lobby.capacity = 6; lobby.code = room.code; lobby.short_code = lobby_code::short_code(room.code);
+  for (const auto& [id, m] : room.members) {
+    launcher::yglobby::GameLobbyMember x; x.name = m.name; x.ready = m.ready; lobby.members.push_back(x);
+    if (id == room.host) lobby.host = m.name;
+  }
+  if (lobby.members.empty()) {   // just opened: you, until YouGame's room answers
+    launcher::yglobby::GameLobbyMember me; me.name = launcher::yougame::account().name; lobby.members.push_back(me); lobby.host = me.name;
+  }
+  return lobby;
+}
+// The chat line that carries a party invite; a chat window shows it as a Join card.
+std::wstring invite_text(const std::string& code) {
+  return L"Join my party in Melee Unlocked (party code " + std::wstring(code.begin(), code.end()) + L")";
+}
+std::string invite_code_in(const std::string& text) {
+  const std::string key = "(party code ";
+  const size_t at = text.find(key);
+  if (at == std::string::npos) return {};
+  const size_t end = text.find(')', at + key.size());
+  if (end == std::string::npos) return {};
+  const std::string code = text.substr(at + key.size(), end - at - key.size());
+  return launcher::room::valid_code(code) ? code : std::string();
+}
+void invite_to_party(const std::string& user, const std::wstring& name) {
+  if (user.empty()) return;
+  std::string code = launcher::yglobby::game_lobby().active ? launcher::yglobby::game_lobby().code : launcher::room::current().code;
+  if (code.empty()) { launcher::room::open(std::string(), 0, false); code = launcher::room::current().code; }   // no game
+  if (code.empty()) { toast(L"Couldn't open your party. Sign in to YouGame and try again."); return; }
+  bool listed = false;
+  for (auto& i : g_invites) if (i.user == user) { i.at = GetTickCount64(); listed = true; }
+  if (!listed) g_invites.push_back({name, user, GetTickCount64()});
+  launcher::yglobby::dm_send(user, invite_text(code));   // they get it in their chat, with a Join button
+  toast(fill(L"Invited {}: they get a Join button in their messages.", name));
+}
+
 // ---------------------------------------------------------------- PF2: your party on top of the rail
 // The party is your room in the game until YouGame's parties are live: the same members the room shows.
 double beta_party(HDC dc, const launcher::yglobby::Data& d, double x0, double y) {
-  const auto lobby = launcher::yglobby::game_lobby();
+  const auto lobby = party_lobby();
   if (!lobby.active) return y;
   auto w = [](const std::string& v) { std::wstring out; const int n = MultiByteToWideChar(CP_UTF8, 0, v.data(), (int)v.size(), nullptr, 0);
     if (n > 0) { out.resize(n); MultiByteToWideChar(CP_UTF8, 0, v.data(), (int)v.size(), out.data(), n); } return out; };
@@ -221,6 +266,18 @@ double beta_party(HDC dc, const launcher::yglobby::Data& d, double x0, double y)
     tx(dc, leader ? L"Leader" : lobby.in_match ? L"In a match" : m.ready ? L"Ready" : L"Waiting", mx, my + 52, g_f11, leader || m.ready ? kOk : kAmber, 56, DT_CENTER);
     mx += 60; ++shown;
   }
+  // Invited and not in yet (ten minutes at most): a dim slot each, "Invited" under the name
+  g_invites.erase(std::remove_if(g_invites.begin(), g_invites.end(), [&](const PendingInvite& i) {
+    if (GetTickCount64() - i.at > 600000) return true;
+    for (const auto& m : lobby.members) if (_wcsicmp(w(m.name).c_str(), i.name.c_str()) == 0) return true;
+    return false; }), g_invites.end());
+  for (const auto& inv : g_invites) {
+    if (shown == 3) break;
+    open_seat(dc, mx + 12, my, 32); tx(dc, inv.name.substr(0, 1), mx + 12, my + 7, g_f13b, P.dim, 32, DT_CENTER);
+    tx(dc, inv.name, mx, my + 36, g_f12, P.dim, 56, DT_CENTER);
+    tx(dc, L"Invited", mx, my + 52, g_f11, kAmber, 56, DT_CENTER);
+    mx += 60; ++shown;
+  }
   if (shown < 4 && (int)lobby.members.size() < cap) {   // Invite: your room's code to paste to a friend (the game's invite opens there)
     open_seat(dc, mx + 12, my, 32); tx(dc, L"+", mx + 12, my + 6, g_f15, P.accent, 32, DT_CENTER);
     tx(dc, L"Invite", mx, my + 36, g_f12, P.accent, 56, DT_CENTER);
@@ -236,8 +293,8 @@ std::vector<PItem> pmenu_items(const launcher::yglobby::Player& pl) {
   std::vector<PItem> v;
   v.push_back({PMI_INVITE, L"Invite to party", true, false});
   v.push_back({PMI_MESSAGE, L"Message", !pl.code.empty(), false});
-  v.push_back({PMI_JOIN, L"Join their room", !pl.party.empty(), false});
-  v.push_back({PMI_WATCH, L"Watch", pl.in_match, false});
+  v.push_back({PMI_JOIN, pl.party.empty() ? L"Join their room (not in one)" : L"Join their room", !pl.party.empty(), false});
+  v.push_back({PMI_WATCH, pl.in_match ? L"Watch" : L"Watch (not in a match)", pl.in_match, false});
   v.push_back({PMI_PROFILE, L"View profile", !pl.code.empty(), false});
   if (pl.link == 1) v.push_back({PMI_REMOVE, L"Remove friend", !pl.code.empty(), true});
   else if (pl.link == 3) v.push_back({PMI_ACCEPT, L"Accept friend request", true, false});
@@ -274,8 +331,8 @@ void beta_player_action(int id) {
   const std::string user(pl.code.begin(), pl.code.end());
   const std::wstring page = L"https://yougame.co/u/" + std::wstring(user.begin(), user.end());
   switch (id) {
-    case PMI_INVITE: { if (launcher::yglobby::repeat_press()) return; std::wstring say; launcher::yglobby::challenge(user, &say); toast(say); return; }
-    case PMI_MESSAGE: ShellExecuteW(nullptr, L"open", page.c_str(), nullptr, nullptr, SW_SHOWNORMAL); toast(fill(L"Opening {}'s YouGame page: press Message there.", pl.name)); return;
+    case PMI_INVITE: invite_to_party(user, pl.name); InvalidateRect(g_window, nullptr, FALSE); return;   // owner 12-04: never opens the game
+    case PMI_MESSAGE: launcher::yglobby::dm_open(user, pl.name, pl.code, pl.main, pl.avatar); InvalidateRect(g_window, nullptr, FALSE); return;   // owner 12-04: a chat window, YouGame's messages
     case PMI_PROFILE: ShellExecuteW(nullptr, L"open", page.c_str(), nullptr, nullptr, SW_SHOWNORMAL); return;
     case PMI_REMOVE: ShellExecuteW(nullptr, L"open", page.c_str(), nullptr, nullptr, SW_SHOWNORMAL); toast(fill(L"Remove {} on their YouGame page.", pl.name)); return;
     case PMI_JOIN: if (!pl.party.empty() && !launcher::yglobby::repeat_press()) { launcher::yglobby::join(pl.party); toast(L"Starting the game: you go into their room."); } return;
@@ -283,5 +340,191 @@ void beta_player_action(int id) {
     case PMI_ADD: case PMI_ACCEPT:
       launcher::yglobby::friend_action(user, id == PMI_ACCEPT, [](const std::wstring& say) { if (g_window) PostMessageW(g_window, WM_APP + 3, 0, (LPARAM)new std::wstring(say)); });
       return;
+  }
+}
+
+// ---------------------------------------------------------------- Messages (owner 12-04, Brawl Online's chat windows)
+// Default: Facebook-style windows docked along the bottom of the page, one per chat, each above its tab (name, code,
+// unread count, X); grey bubbles for them on the left, purple ones for you on the right, a Message box at the bottom.
+// Option (owner: "the small window bottom right"): the same chats as tabs in a panel at the bottom of the rail (PF13).
+// YouGame's own direct messages (launcher_yglobby dm_*); nothing is kept on disk.
+std::vector<std::string> g_dm_users;   // the tab index each click names, rebuilt every paint
+std::string g_dm_focus;                // the chat the Message box writes to
+std::vector<std::string> g_dm_join_codes;   // the party codes of the Join cards drawn, by button
+constexpr COLORREF kDmThem = RGB(0x3B, 0x38, 0x46), kDmMine = RGB(0x55, 0x40, 0x7E), kDmWin = RGB(0x1E, 0x1B, 0x2A);
+
+// The bubbles of one chat from the bottom up inside (x, top)..(x + w, bottom), in mockup units.
+void dm_bubbles(HDC dc, const launcher::yglobby::DmChat& c, double x, double top, double w, double bottom) {
+  HGDIOBJ old = SelectObject(dc, g_f13);
+  SetBkMode(dc, TRANSPARENT);
+  double y = bottom;
+  const double maxw = w * 0.74;
+  if (!c.note.empty() || c.messages.empty()) {
+    RECT r = R(x + 10, top + 14, w - 20, 80);
+    SetTextColor(dc, P.dim);
+    const std::wstring s = !c.note.empty() ? c.note : c.loading ? L10(L"Loading messages...") : fill(L"Say hi to {}.", c.name);
+    DrawTextW(dc, s.c_str(), -1, &r, DT_CENTER | DT_WORDBREAK | DT_NOPREFIX);
+    if (!c.note.empty() && c.messages.empty()) { SelectObject(dc, old); return; }
+  }
+  for (size_t k = c.messages.size(); k-- > 0;) {
+    const auto& m = c.messages[k];
+    std::wstring t;
+    { const int n = MultiByteToWideChar(CP_UTF8, 0, m.text.data(), (int)m.text.size(), nullptr, 0);
+      if (n > 0) { t.resize(n); MultiByteToWideChar(CP_UTF8, 0, m.text.data(), (int)m.text.size(), t.data(), n); } }
+    if (const std::string code = invite_code_in(m.text); !code.empty()) {   // a party invite: a card with Join
+      const double ch = 58, cw = w - 16;
+      y -= ch + 6;
+      if (y < top) break;
+      box(dc, x + 8, y, cw, ch, 9, &P.raised, &P.accent);
+      tx(dc, m.mine ? L10(L"You invited them to your party") : fill(L"{} invited you to their party", c.name), x + 18, y + 8, g_f13b, RGB(255, 255, 255), cw - 20);
+      tx(dc, L10(L"Melee Unlocked") + L" \u00B7 " + std::wstring(1, L'#') + std::wstring(lobby_code::short_code(code).begin(), lobby_code::short_code(code).end()), x + 18, y + 30, g_f12, P.dim, cw - 100);
+      if (!m.mine) {
+        g_dm_join_codes.push_back(code);
+        outline_button(dc, x + 8 + cw - 76, y + 26, 64, 24, L"Join", true, false, A_DM_JOIN, (int)g_dm_join_codes.size() - 1);
+      }
+      continue;
+    }
+    RECT calc{0, 0, X(maxw - 18), 0};
+    DrawTextW(dc, t.c_str(), -1, &calc, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
+    const double tw = (calc.right - calc.left) * 96.0 / dpi(), th = (calc.bottom - calc.top) * 96.0 / dpi();
+    const double bw = tw + 18, bh = th + 12;
+    y -= bh + 6;
+    if (y < top) break;
+    const double bx = m.mine ? x + w - 8 - bw : x + 8;
+    fill_box(dc, bx, y, bw, bh, 9, m.mine ? kDmMine : kDmThem);
+    RECT r{X(bx + 9), X(y + 6), X(bx + 9) + (calc.right - calc.left), X(y + 6) + (calc.bottom - calc.top)};
+    SetTextColor(dc, RGB(255, 255, 255));
+    DrawTextW(dc, t.c_str(), -1, &r, DT_WORDBREAK | DT_NOPREFIX);
+  }
+  SelectObject(dc, old);
+}
+
+// The Message box of the focused chat (the one EDIT; Enter sends).
+void dm_input(HDC dc, double x, double y, double w, bool focus) {
+  box(dc, x, y, w, 30, 7, &P.page, focus ? &P.accent : &P.line_strong);
+  if (focus && g_dm_edit) {
+    place_edit(g_dm_edit, RECT{X(x + 10), X(y + 7), X(x + w - 10), X(y + 7) + X(17)});
+    SendMessageW(g_dm_edit, EM_SETCUEBANNER, TRUE, (LPARAM)L10(L"Message").c_str());
+  } else tx(dc, L10(L"Message"), x + 10, y + 7, g_f13, P.dim);
+}
+
+const launcher::yglobby::Player* dm_player(const launcher::yglobby::Data& d, const std::string& user) {
+  for (const auto& p : d.players) {
+    std::string u; for (wchar_t ch : p.code) u += ch < 128 ? (char)ch : '?';
+    if (_stricmp(u.c_str(), user.c_str()) == 0) return &p;
+  }
+  return nullptr;
+}
+
+void beta_dms(HDC dc, const launcher::yglobby::Data& d, int W, int H) {
+  const auto chats = launcher::yglobby::dm_chats();
+  g_dm_users.clear();
+  g_dm_join_codes.clear();
+  bool edit_used = false;
+  if (chats.empty()) { if (g_dm_edit && IsWindowVisible(g_dm_edit)) ShowWindow(g_dm_edit, SW_HIDE); return; }
+  // The focused chat: the one asked for, else the newest open one.
+  bool focus_ok = false;
+  for (const auto& c : chats) if (c.user == g_dm_focus && (c.expanded || launcher::yglobby::dm_style() == 1)) focus_ok = true;
+  if (!focus_ok) { g_dm_focus.clear(); for (const auto& c : chats) if (c.expanded) g_dm_focus = c.user; }
+  if (g_dm_focus.empty() && launcher::yglobby::dm_style() == 1) g_dm_focus = chats.back().user;
+  const double right = W * 96.0 / dpi(), bottom = H * 96.0 / dpi();
+  if (launcher::yglobby::dm_style() == 0) {
+    // ---- Facebook style: tabs along the bottom of the page, each open window above its tab
+    const double tab_w = 236, tab_h = 30, win_w = 300, win_h = 340, gap = 10;
+    const double ty = bottom - (g_cb.status ? 42 : 10) - tab_h;
+    double x = 241;   // lined up with the Public rooms box, clear of the sidebar
+    for (size_t i = 0; i < chats.size(); ++i, x += std::max(tab_w, win_w) + gap) {
+      const auto& c = chats[i];
+      if (x + tab_w > right - 280) break;   // never under the rail
+      g_dm_users.push_back(c.user);
+      const int idx = (int)g_dm_users.size() - 1;
+      const auto* pl = dm_player(d, c.user);
+      // the tab
+      box(dc, x, ty, tab_w, tab_h, 7, &kDmWin, &P.line_strong);
+      dot(dc, x + 12, ty + 15, 7, pl ? kOk : P.dim);
+      tx(dc, c.name, x + 22, ty + 7, g_f13b, RGB(255, 255, 255), 110);
+      if (!c.code.empty()) tx(dc, c.code, x + 22 + std::min(110.0, text_w(dc, g_f13b, c.name) * 96.0 / dpi()) + 6, ty + 8, g_f12, P.dim, 70);
+      if (c.unread > 0) { dot(dc, x + tab_w - 40, ty + 15, 17, RGB(0xE5, 0x3E, 0x3E)); tx(dc, std::to_wstring(std::min(c.unread, 9)), x + tab_w - 49, ty + 7, g_f12, RGB(255, 255, 255), 18, DT_CENTER); }
+      tx(dc, L"×", x + tab_w - 22, ty + 4, g_f15, P.dim);
+      hit(R(x + tab_w - 28, ty, 28, tab_h), A_DM_CLOSE, idx);
+      hit(R(x, ty, tab_w - 28, tab_h), A_DM_TAB, idx);
+      if (!c.expanded) continue;
+      // the window
+      const double wy = ty - 6 - win_h;
+      box(dc, x + 2, wy + 3, win_w, win_h, 10, &P.shell, nullptr);   // shadow
+      box(dc, x, wy, win_w, win_h, 10, &kDmWin, &P.line_strong);
+      hit(R(x, wy, win_w, win_h), A_DM_FOCUS, idx);
+      avatar(dc, pl ? pl->main : c.main, x + 10, wy + 8, 24, pl ? pl->avatar : c.avatar, c.name);
+      tx(dc, c.name, x + 42, wy + 11, g_f13b, RGB(255, 255, 255), 120);
+      if (!c.code.empty()) tx(dc, c.code, x + 42 + std::min(120.0, text_w(dc, g_f13b, c.name) * 96.0 / dpi()) + 6, wy + 12, g_f12, P.dim, 80);
+      double hx = x + win_w - 30;
+      tx(dc, L"−", hx + 8, wy + 8, g_f15, P.dim); hit(R(hx, wy + 4, 26, 26), A_DM_TAB, idx);       // fold
+      hx -= 28;
+      tx(dc, L"⇥", hx + 6, wy + 9, g_f13, P.dim); hit(R(hx, wy + 4, 26, 26), A_DM_STYLE, 1);      // to the rail's tabs
+      if (pl && pl->link == 0) {
+        hx -= 54;
+        fill_box(dc, hx, wy + 8, 50, 22, 11, P.raised); tx(dc, L"+ Add", hx + 8, wy + 11, g_f12, RGB(255, 255, 255));
+        hit(R(hx, wy + 8, 50, 22), A_DM_ADD, idx);
+      }
+      hline(dc, x + 1, wy + 40, win_w - 2, P.line_strong);
+      const bool focus = c.user == g_dm_focus;
+      dm_bubbles(dc, c, x, wy + 44, win_w, wy + win_h - 46);
+      dm_input(dc, x + 8, wy + win_h - 40, win_w - 16, focus);
+      if (focus) edit_used = true;
+    }
+  } else {
+    // ---- the rail's panel (PF13): Party-less tabs of the chats, the focused one's messages and its Message box
+    const double L0 = right - 272, px = L0 + 13, pw = 247, ph = 232, py = bottom - ph - 10;
+    box(dc, px, py, pw, ph, 9, &kDmWin, &P.accent);
+    double tx0 = px + 10;
+    for (size_t i = 0; i < chats.size(); ++i) {
+      const auto& c = chats[i];
+      g_dm_users.push_back(c.user);
+      const int idx = (int)g_dm_users.size() - 1;
+      const double w = std::min(c.unread > 0 ? 104.0 : 84.0, text_w(dc, g_f13, c.name) * 96.0 / dpi() + (c.unread > 0 ? 30 : 16));
+      if (tx0 + w > px + pw - 30) break;
+      const bool on = c.user == g_dm_focus;
+      if (on) fill_box(dc, tx0, py + 7, w, 24, 12, P.accent);
+      tx(dc, c.name, tx0 + 8, py + 10, g_f13, on ? RGB(255, 255, 255) : P.dim, w - (c.unread > 0 ? 24 : 12));
+      if (c.unread > 0) { dot(dc, tx0 + w - 11, py + 19, 15, RGB(0xE5, 0x3E, 0x3E)); tx(dc, std::to_wstring(std::min(c.unread, 9)), tx0 + w - 19, py + 12, g_f11, RGB(255, 255, 255), 16, DT_CENTER); }
+      hit(R(tx0, py + 5, w, 28), A_DM_FOCUS, idx);
+      tx0 += w + 4;
+    }
+    tx(dc, L"⇱", px + pw - 24, py + 10, g_f13, P.dim); hit(R(px + pw - 30, py + 4, 28, 28), A_DM_STYLE, 0);   // back to windows
+    hline(dc, px + 1, py + 37, pw - 2, P.line_strong);
+    for (const auto& c : chats) if (c.user == g_dm_focus) {
+      dm_bubbles(dc, c, px, py + 40, pw, py + ph - 44);
+      dm_input(dc, px + 8, py + ph - 38, pw - 16, true);
+      edit_used = true;
+    }
+  }
+  if (!edit_used && g_dm_edit && IsWindowVisible(g_dm_edit)) ShowWindow(g_dm_edit, SW_HIDE);
+}
+
+void beta_dm_action(int a, int arg) {
+  const std::string user = arg >= 0 && arg < (int)g_dm_users.size() ? g_dm_users[arg] : std::string();
+  switch (a) {
+    case A_DM_JOIN:
+      if (arg >= 0 && arg < (int)g_dm_join_codes.size()) { launcher::room::open(g_dm_join_codes[arg], 0, false); toast(L"Joining their party."); }
+      return;
+    case A_DM_TAB: if (!user.empty()) { launcher::yglobby::dm_toggle(user); g_dm_focus = user; } break;
+    case A_DM_FOCUS: if (!user.empty()) { g_dm_focus = user; if (g_dm_edit) SetFocus(g_dm_edit); } break;
+    case A_DM_CLOSE: if (!user.empty()) launcher::yglobby::dm_close(user); break;
+    case A_DM_STYLE: launcher::yglobby::set_dm_style(arg); launcher::yglobby::settings_changed(); break;
+    case A_DM_ADD:
+      if (!user.empty())
+        launcher::yglobby::friend_action(user, false, [](const std::wstring& say) { if (g_window) PostMessageW(g_window, WM_APP + 3, 0, (LPARAM)new std::wstring(say)); });
+      break;
+    case A_DM_SEND: {
+      if (!g_dm_edit || g_dm_focus.empty()) break;
+      wchar_t b[2048] = {};
+      GetWindowTextW(g_dm_edit, b, 2047);
+      std::wstring t = b;
+      while (!t.empty() && iswspace(t.back())) t.pop_back();
+      if (t.empty()) break;
+      launcher::yglobby::dm_send(g_dm_focus, t);
+      SetWindowTextW(g_dm_edit, L"");
+      break;
+    }
   }
 }
