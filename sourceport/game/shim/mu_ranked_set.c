@@ -24,6 +24,7 @@ int mu_ranked_practice_control(unsigned action)
     return mu_slippi_cmd(MU_YG_COMMAND, request, 2, &ok, 1, &got) == 0 && got == 1 && ok == 1;
 }
 #endif
+int mu_ranked_test_ranks;
 MuRankedSet* mu_ranked_set_mut(void) { return &ranked_set; }
 const MuRankedSet* mu_ranked_set(void) { return &ranked_set; }
 void mu_ranked_set_reset(void)
@@ -47,6 +48,15 @@ int mu_ranked_read_ranks(MuYgRanks* out)
 #ifdef MU_NO_SLIPPI
     return 0;
 #else
+    {
+        /* MELEE_TEST_RANKED_SETUP (tests only, set by mu_slippi_menu.c): stand-in ranks, Gold 2 and Diamond 1. */
+        extern int mu_ranked_test_ranks;
+        if (mu_ranked_test_ranks) {
+            out->self.known = out->self.placed = 1; out->self.tier = 3; out->self.division = 2;
+            out->opponent.known = out->opponent.placed = 1; out->opponent.tier = 5; out->opponent.division = 1;
+            return 1;
+        }
+    }
     /* Optional API-22 command: failure leaves an unknown rank for text fallback. */
     return mu_slippi_cmd(MU_YG_COMMAND, &sub, 1, reply, sizeof reply, &got) == 0 &&
            mu_yg_ranks_decode(out, reply, got);

@@ -1276,6 +1276,15 @@ void scene_route_test_tick() {
       host::log("scene route test: to scene %02X (from %02X/%02X)", major, current_major(), current_minor());
       request_major((uint8_t)major);
     }
+    // MELEE_TEST_RANKED_SETUP=1|2: the online major at retrace 60, where the game opens its Ranked
+    // setup screen with stand-in players (shim/mu_ranked_setup_online.c), no network.
+    static const char* ranked = host::test_env::getenv("MELEE_TEST_RANKED_SETUP");
+    static bool ranked_gone = false;
+    if (ranked && *ranked && *ranked != '0' && !go && !ranked_gone && host::retrace_count() >= 60) {
+      ranked_gone = true;
+      host::log("scene route test: Ranked setup test, to scene %02X", kOnlineMajor);
+      request_major(kOnlineMajor);
+    }
   }
   static const char* spec = host::test_env::getenv("MELEE_TEST_GO_ONLINE");
   if (!spec) return;
