@@ -251,7 +251,7 @@ bool join_friend() {
   yougame::set_launcher_session(true);   // the YouGame page: a YouGame choice, as its rows are
   return slippi::online::join_friends_typed(target);
 }
-bool friend_info(const std::string& key, std::string* name, bool* in_match, std::string* room) {
+bool friend_info(const std::string& key, std::string* name, bool* in_match, std::string* room, std::string* user) {
   const auto fold = [](std::string s) { for (char& c : s) c = (char)std::tolower((unsigned char)c); return s; };
   const std::string k = fold(key);
   if (k.empty()) return false;
@@ -261,6 +261,7 @@ bool friend_info(const std::string& key, std::string* name, bool* in_match, std:
     if (name) *name = n;
     if (in_match) *in_match = m;
     if (room) *room = r;
+    if (user) *user = c;
     return true;
   };
   for (const auto& f : g_model.friends) if (take(f.name, f.code, f.room, f.in_match)) return true;

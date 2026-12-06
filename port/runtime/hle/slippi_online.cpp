@@ -3930,6 +3930,7 @@ struct TypedJoin {
   bool met = false;        // someone was with this player in that room
   bool told = false;       // "<name> is in a match; you're waiting in their room" said (and the friend told)
   bool hold = false;       // the friend is in a match: wait in their room, never hop home
+  std::string typed;       // what was typed or picked (a friend's username from the YouGame page)
 } g_typed;
 std::mutex g_typed_mutex;
 uint64_t typed_now() {
@@ -4075,6 +4076,7 @@ bool join_friends_typed(const std::string& input) {
       g_typed = TypedJoin{};
       g_typed.target = target;
       g_typed.room = room;
+      g_typed.typed = typed;
       g_typed.until = typed_now() + 180000;
     }
     host::log("friends: \"%s\" is room %s%s%s", typed.c_str(), room.c_str(), target.empty() ? "" : " (the room of ",
@@ -4291,11 +4293,17 @@ void typed_join_tick() {
   // Alone in the friend's own room (12-05 bug: a friend in a match, not in a room, left this player there as host
   // with no word). Owner's rule: their game in progress if possible (Melee can't add a player mid-match), else watch
   // it (YouGame has no watching yet), else wait in their room: say so plainly, once, and tell the friend.
-  if (!t.at_home && !g_typed.told && now - g_typed.alone_since >= 1500) {
+  std::string name, room, user;
+  bool busy = false;
+  // the page lists a friend by their username (what A on them typed); a typed connect code finds them too
+  const bool listed = !t.at_home && !g_typed.told &&
+                      (yg_page::friend_info(t.typed, &name, &busy, &room, &user) || yg_page::friend_info(t.target, &name, &busy, &room, &user));
+  // A friend in a match: said at once. A friend who is only away is said only by the one who stays (the higher code)
+  // after 25 s: two friends who picked each other at once meet within that (real sign-ins 12-06: both were told
+  // "waiting in your room" while they were crossing over).
+  const bool stays = !mine.empty() && !(mine < t.target);
+  if (!t.at_home && !g_typed.told && now - g_typed.alone_since >= (listed && busy ? 1500u : 25000u) && (listed && busy || stays)) {
     g_typed.told = true;
-    std::string name, room;
-    bool busy = false;
-    const bool listed = yg_page::friend_info(t.target, &name, &busy, &room);
     if (name.empty()) name = t.target;
     g_typed.hold = listed && busy;
     const std::string line = busy ? name + " is in a match; you're waiting in their room"
@@ -4304,8 +4312,9 @@ void typed_join_tick() {
     // the beta: a line in the room's own chat (native, never an overlay on the lobby); else the usual notice
     if (host::lobby_beta()) chat::system_note(line); else yougame::friends::events.notice(line, now);
     if (host::lobby_beta() && listed) {
-      const std::string who = t.target;
-      const std::string me = yougame::identity().name.empty() ? mine : yougame::identity().name;
+      const std::string who = !user.empty() ? user : t.target;   // YouGame's chats go by username
+      std::string me = yougame::identity().name.empty() ? mine : yougame::identity().name;
+      if (const size_t hash = me.find('#'); hash != std::string::npos && hash > 0) me.resize(hash);   // the name, not its tag
       const std::string dm = busy ? me + " is waiting in your room. Your next match there puts them in."
                                   : me + " is waiting in your room. Open Friends to play.";
       std::thread([who, dm] {

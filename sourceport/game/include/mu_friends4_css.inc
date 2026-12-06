@@ -2484,7 +2484,10 @@ static void mu_f4_texts(int mine)
             static const char suffix[] = "'s room";
             const char* s = v->seats[v->host_seat].name;
             int k = 0, j;
-            while (k < (int) MU_LOBBY_NAME && k < (int) (sizeof code_line - sizeof suffix) && s[k]) { code_line[k] = s[k]; ++k; }
+            /* the beta: the name only, never YouGame's tag after it ("ShadowMango#3001" drew "ShadowMango#300's room",
+             * cut at the seat name's length, on a real sign-in 12-06) */
+            while (k < (int) MU_LOBBY_NAME && k < (int) (sizeof code_line - sizeof suffix) && s[k] &&
+                   !(s[k] == '#' && k > 0 && (v->flags & MU_LOBBY_F_BETA))) { code_line[k] = s[k]; ++k; }
             if (v->flags & MU_LOBBY_F_BETA) for (j = 0; suffix[j]; ++j) code_line[k++] = suffix[j];
             code_line[k] = 0;
             top[n++] = code_line;

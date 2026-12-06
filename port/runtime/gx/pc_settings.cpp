@@ -5343,11 +5343,11 @@ static void draw_chat(RenderOptions& options) {
     f.tags[i].x = true_widescreen_active() ? 320.0f + (p.tag_x - 320.0f) * true_widescreen_factor() : p.tag_x;
     f.tags[i].y = p.tag_y;
   }
-  chat_overlay::frame(f);
   chat_overlay::door_voice_icons(f);   // owner 12-04: VM1 (VM2 an option) on the Friends lobby's doors
   chat_overlay::own_door_mark(f);     // owner's pick PZ2
   chat_overlay::open_door_bars(f);    // owner's pick IV2
   chat_overlay::door_ready(f);         // owner 12-05: "Ready" on a locked-in player's card
+  chat_overlay::frame(f);              // 12-06: the chat plate and the controller's keyboard over the door marks, never under them
   chat_overlay::door_menu(f);          // owner 12-04: KP2, the menu on another person's door
   chat_overlay::settings_panel(f);     // owner 12-04: LS2, the Lobby settings panel
 }

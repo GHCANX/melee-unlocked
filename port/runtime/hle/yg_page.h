@@ -30,7 +30,7 @@ uint32_t carousel_serial();         // changes whenever the carousel picture doe
 bool join_friend();
 // A friend in the launcher's last lobby view, by their YouGame code (case ignored) or name: their name, whether they
 // are in a match, the room they are in. False when the view does not list them.
-bool friend_info(const std::string& code_or_name, std::string* name, bool* in_match, std::string* room);
+bool friend_info(const std::string& code_or_name, std::string* name, bool* in_match, std::string* room, std::string* user = nullptr);   // user: their YouGame username (the view's code)
 bool players_open();                // A on the players-online line: the list (NC3)
 bool players_close();               // B in it: back to the line
 bool join_player();                 // A in it: that player's game

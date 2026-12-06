@@ -8,6 +8,11 @@
 #include <cstdlib>
 #include <stdexcept>
 #include <string>
+#include <cctype>
+#include <thread>
+#include <mutex>
+#include <vector>
+#include <windows.h>
 
 using json = nlohmann::json;
 using namespace launcher::yougame;
@@ -60,6 +65,9 @@ json call(Fake& f, const HttpRequest& r, int* status = nullptr) {
 // launcher.ini): a session saved there is used as it is, as a launcher started again does; otherwise
 // YouGame's sign-in page opens (run it on a desktop nobody sees) and SCRIPT, a file, types a test
 // account into it. Prints "BRIDGE <url> <token> <name> <code>", then answers until stdin closes.
+std::mutex g_inbox_mx;
+std::vector<std::pair<std::string, std::string>> g_inbox;
+bool g_peek_started = false;
 int serve_web(int argc, char** argv) {
   if (argc < 6) return 2;
   auto wide = [](const char* s) { std::wstring w; for (; *s; ++s) w += (wchar_t)(unsigned char)*s; return w; };
@@ -94,6 +102,77 @@ int serve_web(int argc, char** argv) {
   set_build(argv[3], wide(argv[4]), wide(argv[5]));
   refresh_allowed(argv[3], wide(argv[4]), wide(argv[5]));
   const Account a = account();
+  // The lobby beta's muDmSend (the real launcher sends it through its chat windows, launcher_yglobby dm_send): here it
+  // goes straight to YouGame's /api/chats, so a hidden run proves a message reaches the other account.
+  static auto chat_path = [](const std::string& user) {
+    std::string out;
+    for (unsigned char c : user) { if (std::isalnum(c) || c == '-' || c == '_' || c == '.') out += (char)c; else { char h[4]; std::snprintf(h, sizeof h, "%%%02X", c); out += h; } }
+    return "/api/chats/" + out + "/messages";
+  };
+  set_dm_send([](const std::string& user, const std::string& text) {
+    int status = 0; std::string body, why;
+    const bool ok = site_call("POST", chat_path(user), nlohmann::json{{"text", text}}.dump(), &status, &body, &why);
+    std::printf("DMSEND to %s: %d\n", user.c_str(), ok ? status : 0); std::fflush(stdout);
+    return ok && status >= 200 && status < 300;
+  });
+  {   // this account's YouGame username (the chats and friends go by it), printed for the run's notes
+    int status = 0; std::string body, why;
+    if (site_call("GET", "/api/multiplayer/code", "", &status, &body, &why) && status == 200) {
+      const auto j = nlohmann::json::parse(body, nullptr, false);
+      if (j.is_object()) std::printf("USERNAME %s\n", j.value("username", std::string()).c_str());
+    }
+  }
+  // MU_TEST_FRIEND=<username>[:accept]: a friend request to that player (or the answer to theirs), as the launcher's own.
+  if (const char* fr = std::getenv("MU_TEST_FRIEND"); fr && *fr) {
+    std::string who = fr; const bool accept = who.size() > 7 && who.compare(who.size() - 7, 7, ":accept") == 0;
+    if (accept) who.resize(who.size() - 7);
+    int status = 0; std::string body, why;
+    site_call("POST", "/api/friends", nlohmann::json{{"action", accept ? "accept" : "request"}, {"username", who}}.dump(), &status, &body, &why);
+    std::printf("FRIEND %s %s: %d %s\n", accept ? "accept" : "request", who.c_str(), status, body.substr(0, 120).c_str());
+  }
+  // MU_TEST_RESOLVE=<username>=<code>,...: muResolve as the launcher's lobby answers it (a friend's username to their code).
+  if (const char* rs = std::getenv("MU_TEST_RESOLVE"); rs && *rs)
+    set_resolve([map = std::string(rs)](const std::string& typed, bool* lobby) {
+      if (lobby) *lobby = false;
+      size_t at = 0;
+      while (at < map.size()) {
+        const size_t comma = map.find(',', at), end = comma == std::string::npos ? map.size() : comma, eq = map.find('=', at);
+        if (eq != std::string::npos && eq < end && _stricmp(map.substr(at, eq - at).c_str(), typed.c_str()) == 0) return map.substr(eq + 1, end - eq - 1);
+        at = end + 1;
+      }
+      return std::string();
+    });
+  std::fflush(stdout);
+  set_dm_inbox([] {
+    nlohmann::json msgs = nlohmann::json::array();
+    std::lock_guard<std::mutex> lk(g_inbox_mx);
+    for (const auto& [from, text] : g_inbox) msgs.push_back({{"from", from}, {"text", text}});
+    g_inbox.clear();
+    return nlohmann::json{{"messages", msgs}}.dump();
+  });
+  // MU_TEST_DM_PEEK=<user>: this account's chat with that player, read every 3 s; each new last message printed.
+  if (const char* peek = std::getenv("MU_TEST_DM_PEEK"); peek && *peek)
+    std::thread([user = std::string(peek)] {
+      std::string last;
+      for (;;) {
+        int status = 0; std::string body, why;
+        if (site_call("GET", chat_path(user) + "?limit=3&peek=1", "", &status, &body, &why) && status == 200) {
+          const auto j = nlohmann::json::parse(body, nullptr, false);
+          const auto& list = j.is_object() && j.count("messages") ? j["messages"] : j;
+          if (list.is_array() && !list.empty()) {
+            const auto& m = list.back();
+            const std::string t = m.is_object() ? m.value("text", std::string()) : std::string();
+            if (t != last) {
+              const bool first = !g_peek_started;   // the chat's last message before this run: not new
+              last = t; g_peek_started = true; std::printf("DMPEEK %s\n", t.c_str()); std::fflush(stdout);
+              // the game's muDmInbox: what arrived while it runs (the launcher's dm_take_inbox does the same)
+              if (!first) { std::lock_guard<std::mutex> lk(g_inbox_mx); g_inbox.push_back({user, t}); }
+            }
+          }
+        }
+        Sleep(3000);
+      }
+    }).detach();
   std::printf("BRIDGE %s %s %s %s\n", bridge_url().c_str(), token.c_str(), a.name.c_str(), a.code.c_str());
   std::fflush(stdout);
   while (std::getchar() != EOF) {}
