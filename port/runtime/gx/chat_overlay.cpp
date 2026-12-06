@@ -847,7 +847,8 @@ void bubbles(const chat::View& v, const Frame& f, float u, float px) {
       }
       const float w = std::max(row_width(p1), row_width(p2)), pad = 12 * u, row_h = bpx * 1.3f;
       const float h = row_h * (p2.empty() ? 1 : 2) + 10 * u;
-      float cx = f.game_x0 + tag.x / 640.0f * gw, bottom = f.game_y0 + tag.y / 480.0f * gh - 26 * u;
+      // 12-06 (a real match): 26 above the tag's point sat over the P2 letters; the point now sits 6 above them
+      float cx = f.game_x0 + tag.x / 640.0f * gw, bottom = f.game_y0 + tag.y / 480.0f * gh - 100 * u;
       cx = std::clamp(cx, f.game_x0 + w * 0.5f + pad + 8 * u, f.game_x1 - w * 0.5f - pad - 8 * u);
       bottom = std::clamp(bottom, f.game_y0 + h + 12 * u, f.game_y0 + 760 * u);
       const float x0 = cx - w * 0.5f - pad, x1 = cx + w * 0.5f + pad, y0 = bottom - h;
