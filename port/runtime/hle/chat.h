@@ -47,6 +47,7 @@ struct Settings {
   bool hud_chat = true, hud_players = true, hud_party = true, hud_cards = true, hud_panel = true;
   // Friends' faces on the lobby panel (owner 12-04): the select icon with its name plate (PEACH, MARTH), or the head alone (C2)
   bool face_plates = false;   // C2 (owner 12-05): the head alone
+  bool room_seats = false;    // NR4 (owner's option): room cards show the seats as faces and open circles
   int panel_skin = 1;        // the lobby page's style: 0 Melee's (dark, gold; the owner's NF3), 1 the launcher's purple (NF4),
                              // 2 YouGame's (one screen: Join bar, lobbies, chat; OJ1F)
   int translate = 0;         // Perfect Pivot (Mods/Plugins/PerfectPivot): other players' lines in 0 their own words,

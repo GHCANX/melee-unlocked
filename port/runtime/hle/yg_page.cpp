@@ -85,7 +85,7 @@ uint32_t poll() {
   if (key != g_chat_key) { g_chat_key = key; g_model.chat = std::move(lines); g_dirty = true; }
   {   // a HUD switch changed in Settings: the pictures again
     const int hud = (chat::hud_shows(chat::kHudPanel) ? 1 : 0) | (chat::hud_shows(chat::kHudPlayers) ? 2 : 0) | (chat::hud_shows(chat::kHudParty) ? 4 : 0) |
-                    (chat::hud_shows(chat::kHudCards) ? 8 : 0) | (chat::hud_shows(chat::kHudChat) ? 16 : 0) | (chat::settings().face_plates ? 32 : 0) | (chat::settings().panel_skin << 6);
+                    (chat::hud_shows(chat::kHudCards) ? 8 : 0) | (chat::hud_shows(chat::kHudChat) ? 16 : 0) | (chat::settings().face_plates ? 32 : 0) | (chat::settings().panel_skin << 6) | (chat::settings().room_seats ? 512 : 0);
     static int last = -1;
     if (hud != last) { last = hud; g_dirty = true; }
   }
@@ -122,6 +122,7 @@ uint32_t poll() {
     // chat exists): never a Chat box that cannot send.
     g_model.show_chat = chat::hud_shows(chat::kHudChat) && chat::available();
     g_model.plates = chat::settings().face_plates;
+    g_model.seats_look = chat::settings().room_seats;
     g_model.skin = chat::settings().panel_skin == 1 ? 1 : 0;
     g_model.layout = chat::settings().panel_skin == 2 ? 1 : 0;   // the YouGame style (OJ1F)
     g_img[0] = chat::hud_shows(chat::kHudPanel) ? yg_panel::panel(g_model) : yg_panel::Image{};

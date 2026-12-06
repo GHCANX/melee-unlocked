@@ -401,6 +401,7 @@ bool settings_read(const std::string& key, const std::string& value) {
   else if (key == "chat_hud_cards") g_settings.hud_cards = n != 0;
   else if (key == "chat_hud_panel") g_settings.hud_panel = n != 0;
   else if (key == "chat_face_plates") g_settings.face_plates = n != 0;
+  else if (key == "chat_room_seats") g_settings.room_seats = n != 0;
   else if (key == "chat_panel_skin") g_settings.panel_skin = std::clamp(n, 0, 2);
   else if (key == "chat_mute") {
     const size_t bar = value.find('|');
@@ -429,6 +430,7 @@ std::string settings_lines() {
   // Always written: C2's heads alone and NF4's purple are the defaults (owner 12-05), so either choice must stick.
   out += std::string("chat_face_plates ") + (g_settings.face_plates ? "1" : "0") + "\n";
   out += "chat_panel_skin " + std::to_string(g_settings.panel_skin) + "\n";
+  if (g_settings.room_seats) out += "chat_room_seats 1\n";
   for (const auto& m : g_settings.muted) {
     std::string key = m.key;
     key.erase(std::remove_if(key.begin(), key.end(), [](char c) { return c == '|' || c == '\n' || c == '\r'; }), key.end());

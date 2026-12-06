@@ -11297,6 +11297,8 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
           }
           chat_changed |= settings_toggle("Name plates on friends' faces", &cs.face_plates);
           if (ImGui::IsItemHovered()) ImGui::SetTooltip("On: each friend's face is the select screen's icon with the fighter's name plate (PEACH, MARTH).\nOff: the fighter's head alone, bigger.");
+          chat_changed |= settings_toggle("Rooms show their seats", &cs.room_seats);
+          if (ImGui::IsItemHovered()) ImGui::SetTooltip("On: each room card shows its seats: the faces it knows, a filled circle for each other player, an open one for each free seat (NR4).\nOff: the faces with the player count.");
           ImGui::Unindent();
           ImGui::EndDisabled();
         }

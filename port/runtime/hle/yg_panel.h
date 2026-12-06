@@ -31,6 +31,7 @@ struct Model {
   std::string join_text;            // the Join bar's typed line (area 5: the cursor is on the bar)
   int skin = 0;                     // the look: 0 Melee's (NF1 / NF3: dark plate, gold), 1 the launcher's purple (NF4 / NF6)
   bool plates = true;               // friends' faces: the select icon with its name plate, else the head alone (C2)
+  bool seats_look = false;          // NR4: a room card's seats as faces and circles (filled taken, open free), A Join on the cursor's
   std::vector<Player> players;      // every player online, friends first (NC3)
   int pick = 0;                     // the player under the cursor in that list
   int area = 0;                     // where the cursor is: 0 the menu's rows, 1 the friends, 2 the rooms, 3 the players list,

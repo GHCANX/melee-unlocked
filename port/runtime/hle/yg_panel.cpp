@@ -456,6 +456,24 @@ Image panel(const Model& m) {
     fill_box(c, L, y, R - L, row_h, 8, hot ? kHot : kRow);
     line_box(c, L + 4, y + 4, R - L - 8, row_h - 8, 5.5f, 1.8f, kRowInner);   // the inner shade under the border
     line_box(c, L, y, R - L, row_h, 8, 4.0f, hot ? kGold : kRowEdge);
+    if (m.seats_look) {
+      // NR4 (owner's option): the name with its rules beside it on top; under it the seats: the faces the room knows,
+      // a filled circle for each other taken seat, an open circle for each free one; A Join on the cursor's card.
+      const float tx0 = L + X(12);
+      const float nw = text(c, r.name, tx0, y + Y(9), 18.5f, kWhite, X(250));
+      text(c, r.line, tx0 + nw + X(8), y + Y(12), 14.5f, kSoft, X(400) - tx0 - nw - X(8));
+      const float d = Y(16), sy = y + Y(38);
+      float sx = tx0;
+      const int known = std::min<int>((int)r.members.size(), std::min(2, r.players));
+      for (int n = 0; n < known; ++n, sx += X(28)) face(c, r.members[n], sx, sy - X(11), X(24), r.host);
+      for (int s = known; s < std::min(r.size, 6); ++s, sx += X(24)) {
+        if (s < r.players) disc(c, sx + d / 2, sy, d, r.in_game ? kAmber : kGreen);
+        else { line_box(c, sx, sy - d / 2, d, d, d / 2, 2.2f, kSoft); }
+      }
+      if (hot && !r.in_game && r.players < r.size) text(c, "A Join", R - X(9), y + Y(30), 15.5f, kGold, 0, true);
+      y += step;
+      continue;
+    }
     const float iw = compact ? X(27) : X(34), ih = iw * 56.0f / 64.0f;
     float ix = L + X(9);
     for (int n = 0; n < (int)r.members.size() && n < 2; ++n, ix += iw + X(4)) face(c, r.members[n], ix, y + (row_h - ih) / 2, iw, r.host);
