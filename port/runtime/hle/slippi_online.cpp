@@ -95,6 +95,14 @@ void controls_pump();   // tap jump off and tilt stick: the exchange (below), al
 bool static_friends_after_match();   // the Static Recomp back on its select after a YouGame Friends room match (below)
 namespace {
 
+// 12-06: a YouGame session shows the player's name, never YouGame's "#1234" tag ("ShadowMango#300" read on the
+// name tags, the HUD and the splash). The room title's rule (a47f7008). Display only: never in anything compared.
+std::string shown_name(std::string s) {
+  if (!yougame::session()) return s;   // Slippi connect-code names unchanged
+  if (const size_t hash = s.find('#'); hash != std::string::npos && hash > 0) s.resize(hash);
+  return s;
+}
+
 Config g_config;
 
 // The online menu's remembered choices (its two pages, owner's pick 11-18): the page last shown and
@@ -2417,7 +2425,7 @@ void prepare_online_match_state(std::vector<uint8_t>& q) {
       chat_message_player_idx = g_local_player_index;
     }
     if (single || !g_matchmaking) chat_message_player_idx = sent_chat_message_id > 0 ? g_local_player_index : g_remote_player_index;
-    local_name = yougame::session() && yougame::launcher() ? yougame::identity().name : me.display_name;
+    local_name = shown_name(yougame::session() && yougame::launcher() ? yougame::identity().name : me.display_name);
   }
   const bool setup_built = local_ready && remote_ready;
   // The Friends lobby's frozen setup (yougame_lobby_setup.h): when there is one, it defines the match.
@@ -2996,7 +3004,7 @@ void prepare_online_match_state(std::vector<uint8_t>& q) {
   q.push_back(ranks[1]);
   std::string ln = convert_string_for_game(local_name, 15);
   q.insert(q.end(), ln.begin(), ln.end());
-  for (int i = 0; i < 4; ++i) { std::string n = convert_string_for_game(g_matchmaking->GetPlayerName((uint8_t)i), 15); q.insert(q.end(), n.begin(), n.end()); }
+  for (int i = 0; i < 4; ++i) { std::string n = convert_string_for_game(shown_name(g_matchmaking->GetPlayerName((uint8_t)i)), 15); q.insert(q.end(), n.begin(), n.end()); }
   std::vector<std::string> opponent_names;
   auto players = g_matchmaking->GetPlayerInfo();
   int team_idx = block[0x69 + g_local_player_index * 0x24];
@@ -3005,7 +3013,7 @@ void prepare_online_match_state(std::vector<uint8_t>& q) {
     bool same_team = block[0x69 + i * 0x24] == team_idx;
     bool human = block[0x61 + i * 0x24] == 0;
     if (g_local_player_index == i || !human || (same_team && teams)) continue;
-    std::string n = g_matchmaking->GetPlayerName((uint8_t)i);
+    std::string n = shown_name(g_matchmaking->GetPlayerName((uint8_t)i));
     if (!n.empty()) opponent_names.push_back(n);
   }
   if (mm_state == Matchmaking::OPPONENT_CONNECTING) {
@@ -3014,7 +3022,7 @@ void prepare_online_match_state(std::vector<uint8_t>& q) {
     opponent_names.clear();
     const int local = g_matchmaking->LocalPlayerIndex();
     for (const auto& p : players)
-      if (p.port - 1 != local && !p.display_name.empty()) opponent_names.push_back(p.display_name);
+      if (p.port - 1 != local && !p.display_name.empty()) opponent_names.push_back(shown_name(p.display_name));
   }
   size_t num_opp = opponent_names.empty() ? 1 : opponent_names.size();
   int chars_per_name = (int)((15 - (num_opp - 1)) / num_opp);
@@ -3084,7 +3092,7 @@ void prepare_online_status(std::vector<uint8_t>& q) {
   // No Slippi account, signed in to YouGame through the launcher: the select shows YouGame's name and code (it was blank).
   const bool yg_shown = yougame::launcher() && (yougame::session() || !g_user->IsLoggedIn());
   const std::string yg_name = yg_shown ? yougame::identity().name : std::string();
-  std::string name = convert_string_for_game(yg_name.empty() ? me.display_name : yg_name, 15);
+  std::string name = convert_string_for_game(shown_name(yg_name.empty() ? me.display_name : yg_name), 15);
   q.insert(q.end(), name.begin(), name.end());
   // And the YouGame code under it: a YouGame Friends search finds people by that code, and the select showed the
   // Slippi account's code there, so players shared the wrong one (reports 11-29: "codes mismatched").
@@ -3648,10 +3656,10 @@ std::array<std::string, 4> player_names_for_overlay() {
   if (p2p_session_up()) return host::netplay::player_names();
   std::array<std::string, 4> names{};
   if (!g_in_online_match || !g_matchmaking) return names;
-  for (int i = 0; i < 4; ++i) names[i] = g_matchmaking->GetPlayerName((uint8_t)i);
+  for (int i = 0; i < 4; ++i) names[i] = shown_name(g_matchmaking->GetPlayerName((uint8_t)i));
   // HUD nicknames stay plain; provider labels belong to the CSS summary only.
   if (g_user && g_local_player_index < 4 && names[g_local_player_index].empty())
-    names[g_local_player_index] = g_user->GetUserInfo().display_name;
+    names[g_local_player_index] = shown_name(g_user->GetUserInfo().display_name);
   return names;
 }
 // Each port's connect code from the matchmaking server's ticket (Slippi or YouGame), empty where none: what a
