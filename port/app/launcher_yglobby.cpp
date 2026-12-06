@@ -2683,6 +2683,21 @@ void sign_out_code() {
 bool me_pending() { return !g_preview && !data().me_known && launcher::yougame::app::running(launcher::yougame::staging_env()); }
 
 // ---- Direct messages
+// A chat's name: the player's display name when the lobby lists them, else their username without YouGame's number
+// ("retrokoala-6530" -> "retrokoala"); real sign-ins 12-06 showed the bare username on the window and its tab.
+std::string to_utf8(const std::wstring& w) {
+  const int n = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), nullptr, 0, nullptr, nullptr);
+  std::string s(n > 0 ? n : 0, 0);
+  if (n > 0) WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), s.data(), n, nullptr, nullptr);
+  return s;
+}
+std::wstring dm_display_name(const std::string& user) {
+  for (const auto& p : current().players) if (!p.name.empty() && _wcsicmp(p.code.c_str(), wide(user).c_str()) == 0) return p.name;
+  std::string u = user;
+  const size_t dash = u.find_last_of('-');
+  if (dash != std::string::npos && dash > 0 && dash + 1 < u.size() && u.find_first_not_of("0123456789", dash + 1) == std::string::npos) u.resize(dash);
+  return wide(u);
+}
 namespace dm {
 std::mutex g_mx;
 std::vector<DmChat> g_chats;
@@ -2758,12 +2773,12 @@ void worker() {
                   const std::string id = m.value("id", std::string()), who = m.value("from", std::string()), at = m.value("at", std::string());
                   if (id.empty() || _stricmp(who.c_str(), from.c_str()) != 0 || g_forwarded.count(id)) continue;
                   g_forwarded.insert(id);
-                  if (g_since.empty() || at >= g_since) g_inbox.push_back({who, m.value("text", std::string())});
+                  if (g_since.empty() || at >= g_since) g_inbox.push_back({to_utf8(dm_display_name(who)), m.value("text", std::string())});   // the game shows "[Friend] Name"
                 }
               }
             }
             if (!known && !from.empty() && n > 0) {   // someone wrote: their tab appears at the bottom, folded, with the count
-              DmChat c; c.user = from; c.name = wide(from); c.expanded = false; c.unread = n; g_chats.push_back(std::move(c));
+              DmChat c; c.user = from; c.name = dm_display_name(from); c.expanded = false; c.unread = n; g_chats.push_back(std::move(c));
               if (g_chats.size() > 4) g_chats.erase(g_chats.begin());
             }
           }
