@@ -1254,7 +1254,8 @@ void frame(const Frame& f) {
         else feed_up(last, X(85), X(1355), Y(1072), Y(990), px * 0.95f, false);
         return;
       }
-      const float y0 = Y(962), y1 = f.game_y1;
+      // 12-06: on the Friends room's doors the grey help strip (y 1032 on) stays clear: the drawer ends 6 above it
+      const float y0 = f.many_doors ? Y(912) : Y(962), y1 = f.many_doors ? Y(1026) : f.game_y1;
       dl()->AddRectFilledMultiColor(ImVec2(f.game_x0, y0), ImVec2(f.game_x1, y1), IM_COL32(10, 14, 36, 235), IM_COL32(10, 14, 36, 235),
                                     IM_COL32(4, 6, 18, 247), IM_COL32(4, 6, 18, 247));
       dl()->AddRectFilled(ImVec2(f.game_x0, y0), ImVec2(f.game_x1, y0 + 3 * u), IM_COL32(163, 167, 176, 255));
