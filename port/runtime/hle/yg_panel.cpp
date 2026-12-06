@@ -731,18 +731,21 @@ Image top_line(const Model& m) {
 Image join_strip(const Model& m) {
   use_skin(m.skin);
   if (!menu_label_art::font_ready()) return {};
-  Canvas c(492, 60);
+  // owner 12-06: players could not find how to join a friend; a heading that says so and a bigger field, its own box
+  Canvas c(492, 112);
   const bool on = m.area == 5;
-  fill_box(c, 0, 0, 492, 60, 10, kTop, kBottom);
-  line_box(c, 0, 0, 492, 60, 10, 2.5f, on ? kGold : kEdge);
-  text(c, "Join", 16, 14, 24.5f, kGold);
-  const float tx = 16 + text_w("Join", 24.5f) + 16, w = 492 - tx - 16;
-  fill_box(c, tx - 8, 10, w + 8, 40, 8, rgb(0x0A0814, 0.8f));
+  fill_box(c, 0, 0, 492, 112, 10, kTop, kBottom);
+  line_box(c, 0, 0, 492, 112, 10, 2.5f, on ? kGold : kEdge);
+  text(c, "Join a friend", 16, 9, 25, kGold);
+  text(c, on ? "Enter: join   B: back" : "Up / click: type", 476, 13, 17, kSoft, 220, true);
+  const float tx = 26, w = 492 - tx - 26;
+  fill_box(c, 14, 46, 464, 54, 9, rgb(0x0A0814, 0.85f));
+  if (on) line_box(c, 14, 46, 464, 54, 9, 2.0f, kPill);
   if (!m.join_text.empty() || on) {
-    const std::string shown = fit(m.join_text, 19, w - 24);
-    const float tw = text(c, shown, tx, 17, 19, kWhite);
-    if (on) fill_box(c, tx + tw + 3, 41, 14, 2.5f, 0, kWhite);   // the caret
-  } else text(c, "name, code or invite link", tx, 18, 17, kDim, w - 12);
+    const std::string shown = fit(m.join_text, 23, w - 24);
+    const float tw = text(c, shown, tx, 58, 23, kWhite);
+    if (on) fill_box(c, tx + tw + 3, 87, 16, 3, 0, kWhite);   // the caret
+  } else text(c, "Type their code or name", tx, 60, 21, kSoft, w - 12);
   return to_gx(c);
 }
 

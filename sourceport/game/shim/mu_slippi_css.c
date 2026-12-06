@@ -1845,9 +1845,11 @@ static int plain_room_frame(int room_on, int conn)
                     rv_put(guest_x, y, 0.24f, line[0] == ' ' ? line + 1 : line, &color_gray);
                 }
             }
-            if (rows <= 1)
-                rv_put(right, 108.0f + step * (float) (rows > 0 ? rows : 1) + 4.0f, 0.30f,
-                       rows == 1 ? "Press START to enter code" : "", &color_gray);
+            if (rows == 1) {   /* owner 12-06: alone, say how to join a friend (the bare "enter code" was missed) */
+                const float hy = 108.0f + step + 4.0f;
+                rv_put(right, hy, 0.30f, "Join a friend: press START", &color_white);
+                rv_put(right, hy + 14.0f, 0.26f, "and type their code or name", &color_gray);
+            }
         }
         plain_names_scroll = scrolls;
         plain_scroll_tick = tick;

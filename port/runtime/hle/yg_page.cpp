@@ -91,7 +91,16 @@ uint32_t poll() {
   }
   {   // the Join bar (the YouGame style): the line typed on the PC keyboard, and what its Enter, Escape or Down did
     if (g_model.area == 5) {
+      static bool test_typed = false;   // hidden runs: MELEE_TEST_JOIN_TYPE, a code typed into the box and Enter
+      if (const char* t = host::test_env::getenv("MELEE_TEST_JOIN_TYPE"); t && *t && !test_typed) {
+        test_typed = true; chat::capture_open(t);
+        host::log("yougame page (beta): test typed \"%s\" into the Join box", t);
+      }
       const std::string typed = chat::capture_text();
+      if (test_typed && !typed.empty() && host::test_env::getenv("MELEE_TEST_JOIN_TYPE") && g_join_typed.empty()) {
+        static bool entered = false;
+        if (!entered) { entered = true; g_model.join_text = typed; g_join_typed = typed; }
+      }
       if (typed != g_model.join_text) { g_model.join_text = typed; g_dirty = true; }
       std::string done;
       const int ev = chat::capture_event(&done);
@@ -334,7 +343,7 @@ constexpr float kPanelHOJ = 436.0f * 290 / 360;   // its height in the YouGame s
 constexpr float kTopX = 108, kTopY = 32, kTopW = 409, kTopH = 36.5f;         // yg_img[1]
 constexpr float kListX = 104, kListY = 234, kListW = 423, kListH = 463;      // yg_img[4]
 constexpr float kPartyX = 987, kPartyY = 26, kPartyW = 336, kPartyH = 50.6f;  // yg_img[2]
-constexpr float kJoinX = 946, kJoinY = 334, kJoinW = 290, kJoinH = 290.0f * 60 / 492;   // yg_img[5], over the panel
+constexpr float kJoinX = 946, kJoinY = 303, kJoinW = 290, kJoinH = 290.0f * 112 / 492;   // yg_img[5], over the panel
 
 Hit hit_at(const yg_panel::Model& m, bool panel_shown, bool top_shown, float cx, float cy) {
   Hit h;
