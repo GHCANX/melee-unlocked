@@ -197181,7 +197181,7 @@ index d97b3cc64..49a8dd7f7 100644
  }
  
  Gm_PKind Player_GetPlayerSlotType(s32 slot)
-@@ -437,15 +474,13 @@ Gm_PKind Player_GetPlayerSlotType(s32 slot)
+@@ -437,15 +475,13 @@ Gm_PKind Player_GetPlayerSlotType(s32 slot)
      StaticPlayer* player;
      Player_CheckSlot(slot);
      player = &player_slots[slot];
@@ -197198,7 +197198,7 @@ index d97b3cc64..49a8dd7f7 100644
      StaticPlayer* player;
  
      Player_CheckSlot(slot);
-@@ -453,15 +488,15 @@ Gm_PKind Player_8003248C(s32 slot, bool arg1)
+@@ -453,15 +489,15 @@ Gm_PKind Player_8003248C(s32 slot, bool arg1)
      player = &player_slots[slot];
  
      if (arg1 == 1) {
@@ -197218,7 +197218,7 @@ index d97b3cc64..49a8dd7f7 100644
  
      return slot_type;
  }
-@@ -471,11 +506,16 @@ void Player_SetSlottype(s32 slot, Gm_PKind value)
+@@ -471,11 +507,16 @@ void Player_SetSlottype(s32 slot, Gm_PKind value)
      StaticPlayer* player;
      Player_CheckSlot(slot);
      player = &player_slots[slot];
@@ -197236,7 +197236,7 @@ index d97b3cc64..49a8dd7f7 100644
      if (!b) {
          return ftMapping_list[kind].internal_id;
      } else if (b == 1) {
-@@ -488,19 +528,22 @@ s8 Player_800325C8(CharacterKind kind, bool b)
+@@ -488,19 +529,22 @@ s8 Player_800325C8(CharacterKind kind, bool b)
  s8 Player_80032610(s32 slot, bool arg1)
  { //// decomp.me/scratch/pHTx2
  
@@ -197263,7 +197263,7 @@ index d97b3cc64..49a8dd7f7 100644
      }
  
      return error_value;
-@@ -745,22 +788,22 @@ void Player_SetCostumeId(int slot, int costume_id)
+@@ -745,22 +789,22 @@ void Player_SetCostumeId(int slot, int costume_id)
      player->costume_id = costume_id;
  }
  
@@ -197292,7 +197292,7 @@ index d97b3cc64..49a8dd7f7 100644
  }
  
  int Player_GetTeam(int slot)
-@@ -781,22 +824,22 @@ void Player_SetTeam(int slot, s8 team)
+@@ -781,22 +825,22 @@ void Player_SetTeam(int slot, s8 team)
      player->team = team;
  }
  
@@ -197321,7 +197321,7 @@ index d97b3cc64..49a8dd7f7 100644
  }
  
  int Player_GetCpuLevel(int slot)
-@@ -1294,13 +1337,11 @@ s32 Player_GetRemainingHPByIndex(s32 slot, s32 index)
+@@ -1294,13 +1338,11 @@ s32 Player_GetRemainingHPByIndex(s32 slot, s32 index)
  s32 Player_GetFalls(s32 slot)
  { /// decomp.me/scratch/8ijor
      StaticPlayer* player;
@@ -197337,7 +197337,7 @@ index d97b3cc64..49a8dd7f7 100644
      {
          return player->falls[player->transformed[0]] +
                 player->falls[player->transformed[1]];
-@@ -1360,6 +1401,9 @@ void Player_UpdateKOsBySlot(int slot, bool bool_arg, int other_slot)
+@@ -1360,6 +1402,9 @@ void Player_UpdateKOsBySlot(int slot, bool bool_arg, int other_slot)
  
          if (kos < U32_MAX) {
              player->kos_by_player[other_slot]++;
@@ -197347,7 +197347,7 @@ index d97b3cc64..49a8dd7f7 100644
          }
  
          if (slot == other_slot) {
-@@ -1410,41 +1454,41 @@ void Player_UpdateMatchFrameCount(int slot, bool condition)
+@@ -1410,41 +1455,41 @@ void Player_UpdateMatchFrameCount(int slot, bool condition)
      }
  }
  
@@ -197399,7 +197399,7 @@ index d97b3cc64..49a8dd7f7 100644
              ifStatus_802F6C04(slot);
          }
      }
-@@ -1808,7 +1852,7 @@ u32 Player_GetUnk45(s32 slot)
+@@ -1808,7 +1853,7 @@ u32 Player_GetUnk45(s32 slot)
      StaticPlayer* player;
      Player_CheckSlot(slot);
      player = &player_slots[slot];
@@ -197408,7 +197408,7 @@ index d97b3cc64..49a8dd7f7 100644
          return player->unk45;
      }
  
-@@ -1912,7 +1956,7 @@ void Player_InitOrResetPlayer(s32 slot)
+@@ -1912,7 +1957,7 @@ void Player_InitOrResetPlayer(s32 slot)
      player = &player_slots[slot];
  
      player->player_state = 0;
@@ -197417,7 +197417,7 @@ index d97b3cc64..49a8dd7f7 100644
      transformed0 = &player->transformed[0];
      transformed1 = &player->transformed[1];
  
-@@ -1933,14 +1977,14 @@ void Player_InitOrResetPlayer(s32 slot)
+@@ -1933,14 +1978,14 @@ void Player_InitOrResetPlayer(s32 slot)
      player->player_poses.byIndex[3].x = zerofloat;
  
      player->costume_id = 0;
@@ -197435,7 +197435,7 @@ index d97b3cc64..49a8dd7f7 100644
      player->cpu_level = 0;
  
      player->cpu_type = 4;
-@@ -1972,7 +2016,7 @@ void Player_InitOrResetPlayer(s32 slot)
+@@ -1972,7 +2017,7 @@ void Player_InitOrResetPlayer(s32 slot)
      player->kos_by_player[5] = 0;
  
      player->match_frame_count = -1;
@@ -197444,7 +197444,7 @@ index d97b3cc64..49a8dd7f7 100644
      player->stocks = 0;
  
      player->current_coins = 0;
-@@ -2042,22 +2086,21 @@ void Player_80036DA4(void)
+@@ -2042,22 +2087,21 @@ void Player_80036DA4(void)
  
  void Player_80036DD8(void)
  {
@@ -197475,7 +197475,7 @@ index d97b3cc64..49a8dd7f7 100644
      }
  }
  
-@@ -2085,20 +2128,19 @@ void Player_80036F34(s32 slot, s32 arg1)
+@@ -2085,20 +2129,19 @@ void Player_80036F34(s32 slot, s32 arg1)
  
      Player_CheckSlot(slot);
      player = &player_slots[slot];
@@ -197501,7 +197501,7 @@ index d97b3cc64..49a8dd7f7 100644
          some_struct.has_transformation = 1;
          player->player_entity[1] = ftDemo_CreateFighter(&some_struct);
      }
-@@ -2112,20 +2154,19 @@ void Player_80037054(s32 slot, s32 arg1)
+@@ -2112,20 +2155,19 @@ void Player_80037054(s32 slot, s32 arg1)
  
      Player_CheckSlot(slot);
      player = &player_slots[slot];
