@@ -11,6 +11,7 @@
 #include "slippi_gone_port.h"
 #include "slippi_port_inputs.h"
 #include "yougame_lobby_setup.h"
+#include "yougame_added_fighters.h"
 #include "slippi_online.h"
 #include "slippi_report.h"
 #include "slippi_account.h"
@@ -1045,6 +1046,7 @@ void NetplayClient::OnData(Packet& packet, ENetPeer* peer) {
         remote_build_[pidx].controls = has_caps4 && (caps4 & MU_BUILD_CAPS4_CONTROLS) != 0;
         remote_build_[pidx].controls6 = has_caps5 && (caps5 & MU_BUILD_CAPS5_CONTROLS6) != 0;
         remote_build_[pidx].meleevs = has_caps5 && (caps5 & MU_BUILD_CAPS5_MELEEVS) != 0;
+        remote_build_[pidx].added_fighters = has_caps5 && (caps5 & MU_BUILD_CAPS5_ADDED_FIGHTERS) != 0;
         remote_build_[pidx].melee103 = has_caps4 && (caps4 & MU_BUILD_CAPS4_20XX103) != 0;
         remote_build_[pidx].arena_stage_pick = has_caps4 && (caps4 & MU_BUILD_CAPS4_ARENA_STAGE_PICK) != 0;
         remote_build_[pidx].frozen_stadium = has_caps4 && (caps4 & MU_BUILD_CAPS4_FROZEN_STADIUM) != 0;
@@ -1074,6 +1076,8 @@ void NetplayClient::OnData(Packet& packet, ENetPeer* peer) {
       if ((caps2 & MU_BUILD_CAPS2_AUTO_LCANCEL) || upstream_lcancel) host::log("slippi: opponent %u has automatic L-cancel on", port);
       if (has_caps4 && (caps4 & MU_BUILD_CAPS4_CONTROLS)) host::log("slippi: opponent %u takes control options (tap jump, tilt stick)", port);
       if (has_caps5 && (caps5 & MU_BUILD_CAPS5_CONTROLS6)) host::log("slippi: opponent %u takes six-port control options", port);
+      host::log("added fighters: opponent %u %s", port, has_caps5 && (caps5 & MU_BUILD_CAPS5_ADDED_FIGHTERS)
+                ? "sends its YouGame room fighters" : "has no YouGame room added fighters (an older build)");
       if (layout != 2) host::log("slippi: opponent %u speaks the %s build message", port, layout ? "YouGame 1xx" : "Melee Unlocked 0.9.216 and older");
       if (warmup) host::log("slippi: opponent %u takes warm-up messages (id 0x%02X)", port, layout == 0 ? NP_MSG_MU_WARMUP_UPSTREAM : (unsigned)NP_MSG_MU_WARMUP);
 #if MU_SQUAD
@@ -1211,6 +1215,30 @@ void NetplayClient::OnData(Packet& packet, ENetPeer* peer) {
       if (!sender) { host::log("setup hash: message for port %u not from that peer, rejected", h.port); break; }
       std::lock_guard<std::mutex> lk(build_mutex_);
       setup_hash_[pidx] = {true, h};
+      break;
+    }
+    case NP_MSG_MU_FIGHTERS: {
+      // 'M' 'U' 'F' version, sender port, match key, seats (yougame_added_fighters.h), nothing more.
+      yougame::added_fighters::Message m;
+      if (packet.size() < 1 || !yougame::added_fighters::decode(packet.data() + 1, packet.size() - 1, &m)) {
+        host::log("added fighters: malformed message rejected (%u bytes)", (unsigned)packet.size());
+        break;
+      }
+      const uint8_t pidx = PlayerIdxFromPort(m.sender);
+      // Bound to ENet's sender, never only to the port the payload claims (as the setup hash).
+      bool sender = m.sender != player_idx_ && pidx < remote_player_count_;
+      if (sender) {
+        sender = false;
+        for (const auto& connection : active_connections_)
+          for (const auto& entry : connection.second)
+            if (entry.first == peer && !entry.second.is_disconnected && entry.second.player_idx == m.sender) sender = true;
+      }
+      if (!sender) { host::log("added fighters: message for port %u not from that peer, rejected", m.sender); break; }
+      {
+        std::lock_guard<std::mutex> lk(build_mutex_);
+        fighters_[pidx] = {true, std::vector<uint8_t>(packet.data() + 1, packet.data() + packet.size())};
+      }
+      host::log("added fighters: port %u sent %d seat(s) for match key %016llx", m.sender, m.count, (unsigned long long)m.key);
       break;
     }
     case NP_MSG_MU_PICK_PREVIEW: {
@@ -1365,6 +1393,12 @@ static bool test_no_frozen_stadium() {
   return on;
 }
 bool frozen_stadium_advertised() { return !test_no_frozen_stadium(); }
+// Tests (hidden runs): MELEE_TEST_NO_ADDED_FIGHTERS=1 plays a build from before YouGame room added fighters (no bit, no
+// message, and the Static Recomp's pick refused as before).
+bool added_fighters_advertised() {
+  static const bool on = [] { const char* v = host::test_env::getenv("MELEE_TEST_NO_ADDED_FIGHTERS"); return !(v && *v == '1'); }();
+  return on;
+}
 
 void NetplayClient::SendBuild() {
   // Tests only: behave like Slippi Dolphin, which never sends a build.
@@ -1452,7 +1486,8 @@ void NetplayClient::SendBuild() {
   const bool controls6 = controls::advertise() && !host::test_env::getenv("MELEE_TEST_NO_CONTROLS6");
   // MeleeVS ships in every build (a runtime mode). Tests can impersonate a build without it: MELEE_TEST_NO_MELEEVS.
   const bool meleevs = !host::test_env::getenv("MELEE_TEST_NO_MELEEVS");
-  *p << (uint8_t)((controls6 ? MU_BUILD_CAPS5_CONTROLS6 : 0) | (meleevs ? MU_BUILD_CAPS5_MELEEVS : 0));
+  *p << (uint8_t)((controls6 ? MU_BUILD_CAPS5_CONTROLS6 : 0) | (meleevs ? MU_BUILD_CAPS5_MELEEVS : 0) |
+                  (added_fighters_advertised() ? MU_BUILD_CAPS5_ADDED_FIGHTERS : 0));
   host::log("slippi: sending build: %s%s%s", me.mod_view ? "mod " : "retail game", me.mod_view ? name.c_str() : "",
             early ? " (takes early inputs)" : "");
   SendAsync(std::move(p));
@@ -1644,6 +1679,20 @@ NetplayClient::PeerSetupHash NetplayClient::GetSetupHash(int index) {
   std::lock_guard<std::mutex> lk(build_mutex_);
   if (index < 0 || index >= REMOTE_PLAYER_MAX) return {};
   return setup_hash_[index];
+}
+
+void NetplayClient::SendFighters(const uint8_t* bytes, size_t size) {
+  if (!added_fighters_advertised() || !bytes || !size || size > yougame::added_fighters::kWireMax) return;
+  auto p = std::make_unique<Packet>();
+  *p << (uint8_t)NP_MSG_MU_FIGHTERS;
+  p->append(bytes, size);
+  SendAsync(std::move(p));   // reliable, ordered channel 0
+}
+
+NetplayClient::PeerFighters NetplayClient::GetFighters(int index) {
+  std::lock_guard<std::mutex> lk(build_mutex_);
+  if (index < 0 || index >= REMOTE_PLAYER_MAX) return {};
+  return fighters_[index];
 }
 
 void NetplayClient::SendSlippiPadSuggestion(int32_t target_frame, uint32_t seq, const uint8_t pad[host::early_input::kPadBytes]) {
@@ -1846,6 +1895,11 @@ void NetplayClient::Send(Packet& packet) {
       // Only to a peer whose build said it reads them; reliable, on the control channel.
       std::lock_guard<std::mutex> lk(build_mutex_);
       if (i >= (size_t)REMOTE_PLAYER_MAX || !remote_build_[i].warmup) continue;
+    }
+    if (mid == NP_MSG_MU_FIGHTERS) {
+      // Only to a peer whose build said it plays them (the sender waits for every build before it sends).
+      std::lock_guard<std::mutex> lk(build_mutex_);
+      if (i >= (size_t)REMOTE_PLAYER_MAX || !remote_build_[i].added_fighters) continue;
     }
     if (mid == NP_MSG_MU_MEDIA) {
       // Together: only to a peer whose build said it reads them (a Slippi Dolphin peer never gets one).

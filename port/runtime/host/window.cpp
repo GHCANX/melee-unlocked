@@ -1891,6 +1891,10 @@ static bool g_script_scene_match_relative = false;
 static uint32_t g_scene_wait_major = 0, g_scene_wait_minor = 0;
 static bool g_scene_wait_has_minor = false;
 static std::atomic<uint32_t> g_scene_start_retrace{0};   // 0 = not observed yet
+// `@scene-each <major>[:<minor>]`: as `@scene`, but the section starts each time the scene comes back after a match
+// (the online character select after every match, for scripts that play several in a row); the first visit plays the
+// script's opening entries.
+static bool g_scene_wait_each = false;
 // `@matchrt` (after `@scene`): later entries count retraces from the start of each match instead
 // of match frames, so they keep advancing while the game is paused (the match frame stops there).
 // A match frame lower than the last one seen marks a new match and restarts the count.
@@ -2050,6 +2054,7 @@ bool input_load_script(const char* path) {
   g_scene_wait_major = g_scene_wait_minor = 0;
   g_scene_wait_has_minor = false;
   g_scene_start_retrace.store(0);
+  g_scene_wait_each = false;
   g_match_rt_start = g_match_rt_last = 0;
   g_script_release_after = 0; g_script_release_at = 0;
   char line[256];
@@ -2081,6 +2086,7 @@ bool input_load_script(const char* path) {
     if (!strncmp(p, "@loop", 5)) { g_script_loop = (uint32_t)strtoul(p + 5, nullptr, 10); continue; }
     if (!strncmp(p, "@scene", 6)) {
       char* q = p + 6;
+      if (!strncmp(q, "-each", 5)) { g_scene_wait_each = true; q += 5; }
       while (*q == ' ' || *q == '\t') ++q;
       g_scene_wait_major = (uint32_t)strtoul(q, &q, 0);
       g_scene_wait_has_minor = (*q == ':');
@@ -2298,10 +2304,19 @@ static void script_pads(uint32_t frame, bool update_state, PadState out[], int f
   if (g_script_has_scene_wait) {
     uint32_t major, minor;
     current_scene(&major, &minor, &match_frame);
-    if (!g_scene_start_retrace.load() &&
-        major == g_scene_wait_major &&
-        (!g_scene_wait_has_minor || minor == g_scene_wait_minor))
-      if (update_state) g_scene_start_retrace.store(frame);
+    const bool in_scene = major == g_scene_wait_major && (!g_scene_wait_has_minor || minor == g_scene_wait_minor);
+    // Left the scene, or a match began since the section started: the section starts over when the scene is up.
+    if (g_scene_wait_each && update_state && g_scene_start_retrace.load() &&
+        (!in_scene || g_match_start_retrace.load() > g_scene_start_retrace.load())) {
+      g_scene_start_retrace.store(0);
+      log("script: scene %02X:%02X section over (now %02X:%02X); it starts again after the match", g_scene_wait_major,
+          g_scene_wait_minor, major, minor);
+    }
+    if (!g_scene_start_retrace.load() && in_scene && (!g_scene_wait_each || g_match_start_retrace.load()))
+      if (update_state) {
+        g_scene_start_retrace.store(frame);
+        if (g_scene_wait_each) log("script: scene %02X:%02X section starts at retrace %u", major, minor, frame);
+      }
   }
   uint32_t start = g_script_has_scene_wait ? g_scene_start_retrace.load() : g_match_start_retrace.load();
   bool use_match_frame = g_script_has_scene_wait && start && match_frame != 0;
