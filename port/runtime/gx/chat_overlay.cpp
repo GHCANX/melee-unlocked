@@ -1034,13 +1034,16 @@ void door_menu(const Frame& f) {
   // owner 12-04 "disable what isn't working yet": no Promote until YouGame's rooms can give host
   const char* const names[2] = {"Message", "Kick"};
   const int rows = host ? 2 : 1;
+  // 12-06, side by side with KP2r: PC1's rows (x+10, 138 wide of a 158 door, 34 tall, 40 apart from y 566 under the HMN
+  // tag, radius 6, (26,22,34) with a (70,66,90) edge), the words size 14 from the row's left, as the owner's own card
+  const float sx = w / 158.0f;
   for (int r = 0; r < rows; ++r) {
-    const float x0 = X(left + 6), x1 = X(left + w - 6), y0 = Y(548 + r * 44), y1 = Y(548 + r * 44 + 38);
+    const float x0 = X(left + 10 * sx), x1 = X(left + 148 * sx), y0 = Y(566 + r * 40), y1 = Y(566 + r * 40 + 34);
     const bool on = r == row;
-    dl()->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y1), on ? IM_COL32(255, 144, 0, 255) : IM_COL32(10, 10, 14, 235), 5 * k);
-    dl()->AddRect(ImVec2(x0, y0), ImVec2(x1, y1), on ? IM_COL32(165, 108, 25, 255) : IM_COL32(150, 150, 160, 255), 5 * k, 0, 2 * k);
-    const float px = 17 * k, tw = practice_menu::text_width(px, names[r]);
-    practice_menu::text(dl(), (x0 + x1) / 2 - tw / 2, (y0 + y1) / 2 - px / 2, px, on ? IM_COL32(20, 12, 6, 255) : IM_COL32(255, 255, 255, 255),
+    dl()->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y1), on ? IM_COL32(255, 144, 0, 255) : IM_COL32(26, 22, 34, 255), 6 * k);
+    dl()->AddRect(ImVec2(x0, y0), ImVec2(x1, y1), on ? IM_COL32(165, 108, 25, 255) : IM_COL32(70, 66, 90, 255), 6 * k, 0, 2 * k);
+    const float px = 14 * k;
+    practice_menu::text(dl(), x0 + 14 * k, (y0 + y1) / 2 - px * 0.55f, px, on ? IM_COL32(20, 12, 6, 255) : IM_COL32(255, 255, 255, 255),
                         names[r], 0.0f, true);
   }
 }
@@ -1153,9 +1156,11 @@ void settings_panel(const Frame& f) {
                        {"Mode", mode_text, f.settings_host && !(mode & 0x90)},
                        {time ? "Time" : "Stocks", count, f.settings_host && !(mode & 0x90)},
                        {"Items", items, f.settings_host && !(mode & 0x90)}};
-  // the panel
-  dl()->AddRectFilled(ImVec2(X(215), Y(199)), ImVec2(X(1065), Y(764)), IM_COL32(0, 0, 0, 240), 14 * k);
-  dl()->AddRect(ImVec2(X(215), Y(199)), ImVec2(X(1065), Y(764)), IM_COL32(255, 255, 255, 255), 14 * k, 0, 4 * k);
+  // the panel: as tall as its rows (12-06: the mockup's rows the room has; the rows it lacks are left out, not left as
+  // empty space), the footer 38 under the last row, the edge 40 under the footer
+  const float bottom = 316 + 2 * 42 + 32 + 38 + 18 + 40;
+  dl()->AddRectFilled(ImVec2(X(215), Y(199)), ImVec2(X(1065), Y(bottom)), IM_COL32(0, 0, 0, 240), 14 * k);
+  dl()->AddRect(ImVec2(X(215), Y(199)), ImVec2(X(1065), Y(bottom)), IM_COL32(255, 255, 255, 255), 14 * k, 0, 4 * k);
   {
     const float px = 32 * k, tw = practice_menu::text_width(px, "Lobby settings");
     practice_menu::text(dl(), (X(215) + X(1065)) / 2 - tw / 2, Y(212), px, IM_COL32(255, 210, 60, 255), "Lobby settings", 0.0f, true);
@@ -1184,7 +1189,7 @@ void settings_panel(const Frame& f) {
   {
     const char* foot = f.settings_host ? "Left  Right  change        B  close" : "The host sets these        B  close";
     const float px = 18 * k, tw = practice_menu::text_width(px, foot);
-    practice_menu::text(dl(), (X(215) + X(1065)) / 2 - tw / 2, Y(718), px, IM_COL32(170, 170, 178, 255), foot, 0.0f, true);
+    practice_menu::text(dl(), (X(215) + X(1065)) / 2 - tw / 2, Y(316 + 2 * 42 + 32 + 38), px, IM_COL32(170, 170, 178, 255), foot, 0.0f, true);
   }
 }
 

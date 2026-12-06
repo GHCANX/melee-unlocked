@@ -375,7 +375,9 @@ Image panel(const Model& m) {
   auto X = [](float v) { return v * 492.0f / 450.0f; };
   auto Y = [](float v) { return v * 700.0f / 637.0f; };
   fill_box(c, 0, 0, 492, 700, 10, kTop, kBottom);
-  line_box(c, 0, 0, 492, 700, 10, 2.5f, kEdge);
+  // NF4 measured on screen: ~3 px edges at the mockup's size; this picture shows at 290 px (x0.59), so its edges are
+  // drawn ~4 px here to read the same, with the darker inner line under each card's border.
+  line_box(c, 0, 0, 492, 700, 10, 4.2f, kEdge);
   const float L = X(15), R = X(434);
   // ---- Friends: three faces in frames the colour of where they are, the name, then where
   text(c, "Friends", L, Y(13), 24.5f, kGold);
@@ -420,7 +422,7 @@ Image panel(const Model& m) {
     text(c, "L", x, letter_y, 16, kDim); x += lw + gap;
     for (int t = 0; t < 2; ++t) {
       if (m.tab == t) fill_box(c, x, py, tw[t], ph, ph / 2, kPill);
-      else line_box(c, x, py, tw[t], ph, ph / 2, 2.2f, kPill);
+      else line_box(c, x, py, tw[t], ph, ph / 2, 3.4f, kPill);
       text(c, tabs[t], x + pad, pill_letter_y, 17, m.tab == t ? kPillOn : kPillText);
       x += tw[t] + gap;
     }
@@ -452,8 +454,8 @@ Image panel(const Model& m) {
       continue;
     }
     fill_box(c, L, y, R - L, row_h, 8, hot ? kHot : kRow);
-    line_box(c, L + 2, y + 2, R - L - 4, row_h - 4, 6.5f, 1.2f, kRowInner);   // the inner shade under the border
-    line_box(c, L, y, R - L, row_h, 8, 2.2f, hot ? kGold : kRowEdge);
+    line_box(c, L + 4, y + 4, R - L - 8, row_h - 8, 5.5f, 1.8f, kRowInner);   // the inner shade under the border
+    line_box(c, L, y, R - L, row_h, 8, 4.0f, hot ? kGold : kRowEdge);
     const float iw = compact ? X(27) : X(34), ih = iw * 56.0f / 64.0f;
     float ix = L + X(9);
     for (int n = 0; n < (int)r.members.size() && n < 2; ++n, ix += iw + X(4)) face(c, r.members[n], ix, y + (row_h - ih) / 2, iw, r.host);
@@ -493,8 +495,8 @@ Image panel(const Model& m) {
     const Room& r = m.rooms[card_room];
     const float cy = std::max(ly + Y(1), Y(421)), ch = Y(62);   // owner 12-05: every line 4 px inside the card (Y(58): 1 px)
     fill_box(c, L, cy, R - L, ch, 8, kCard);
-    hline(c, L + 6, cy + 3, R - L - 12, kCardLine);   // the lighter line inside its top
-    line_box(c, L, cy, R - L, ch, 8, 2.2f, kCardEdge);
+    hline(c, L + 8, cy + 5, R - L - 16, kCardLine);   // the lighter line inside its top
+    line_box(c, L, cy, R - L, ch, 8, 4.0f, kCardEdge);
     float x = L + X(10);
     x += text(c, r.host.empty() ? r.name : r.host, x, cy + Y(8), 17, kAmber, X(150));
     x += text(c, " is hosting ", x, cy + Y(8), 17, kWhite);
