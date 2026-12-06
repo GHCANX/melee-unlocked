@@ -175,6 +175,7 @@ void set_resolve(std::function<std::string(const std::string&, bool*)> handler);
 void set_lobby_view(std::function<std::string()> handler);
 void set_party_invite(std::function<bool(const std::string&, const std::string&)> handler);
 void set_dm_inbox(std::function<std::string()> handler);   // muDmInbox: {"messages": [{from, text}]}   // muPartyInvite (user, name)
+void set_dm_send(std::function<bool(const std::string&, const std::string&)> handler);   // muDmSend (user, text): a message to a friend
 // What this player's game searches now, from its tickets ("Ranked", "Unranked", "Doubles", "Ranked Doubles"), "" when
 // not searching: no ticket for 90 s, or its match opened (owner 12-01: the player list says "Searching Ranked").
 std::string searching_now();

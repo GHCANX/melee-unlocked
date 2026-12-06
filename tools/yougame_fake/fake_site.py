@@ -195,7 +195,8 @@ class Handler(socketserver.BaseRequestHandler):
                 host = headers.get('host', '127.0.0.1')
                 return 200, {'url': f'ws://{host}', 'ticket': tk, 'queue': 'casual', 'player': {'id': user['id']}, 'rank': 'Unranked'}
             if friends:
-                asked = lobby.get('seats') == 6
+                # a v2 ticket asks six by its players (the by-code join: no lobby.seats)
+                asked = lobby.get('seats') == 6 or ('friends-lobby-2' in str(lobby.get('compatibility', '')) and q.get('players') == 6)
                 if asked and s.lobby_seats == 'refuse':
                     s.log(route='ticket-refused', user=user['id'], why='lobby seats')
                     return 400, {'error': 'Invalid lobby', 'code': 'bad_lobby'}

@@ -156,6 +156,9 @@ std::string lobby_view_json();
 bool party_invite(const std::string& user, const std::string& name);
 // The launcher's new direct messages for this player (from, text), taken; false when there is no launcher to ask.
 bool dm_inbox(std::vector<std::pair<std::string, std::string>>* out);
+// The lobby beta: a direct message to a player (their YouGame code) through the launcher's chats. Blocking (up to
+// 5 s): never on the game's thread. False when the launcher did not take it.
+bool dm_send(const std::string& user, const std::string& text);
 // --online-mode ranked|direct: the launcher started this game for that YouGame mode. 1 ranked,
 // 2 direct, 0 none; answered once.
 void set_online_mode_arg(int mode);

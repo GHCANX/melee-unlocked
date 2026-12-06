@@ -3914,6 +3914,16 @@ bool dm_inbox(std::vector<std::pair<std::string, std::string>>* out) {
     return true;
   } catch (const std::exception&) { return false; }
 }
+bool dm_send(const std::string& user, const std::string& text) {
+  if (!(g_launcher || g_match_bridge) || g_bridge_url.empty() || g_bridge_token.empty() || user.empty() || text.empty()) return false;
+  try {
+    const json answer = bridge_http(json{{"type", "muDmSend"}, {"user", user}, {"text", text}}, 5000);
+    return answer.is_object() && answer.value("ok", false);
+  } catch (const std::exception& e) {
+    host::log("yougame: message to a friend: no answer (%s)", channel::log_text(e.what()).c_str());
+    return false;
+  }
+}
 bool party_invite(const std::string& user, const std::string& name) {
   if (!(g_launcher || g_match_bridge) || g_bridge_url.empty() || g_bridge_token.empty() || user.empty()) return false;
   try {

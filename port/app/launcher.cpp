@@ -3209,6 +3209,11 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         launcher::skin::invite_from_game(user, name);
         return true;
       });
+      launcher::yougame::set_dm_send([](const std::string& user, const std::string& text) {
+        if (!g_lobby_beta) return false;
+        launcher::yglobby::dm_send(user, widen(text));   // YouGame's chats, as the launcher's own Message window
+        return true;
+      });
       if (!vanilla_active())
         std::thread([exe = source_exe_dir() + "\\melee_source.exe", dll = source_exe_dir() + "\\melee_game.dll",
                      version = g_active_version.empty() ? std::string(MELEE_PORT_VERSION) : g_active_version.substr(0, g_active_version.find('-'))] {

@@ -28,6 +28,9 @@ uint32_t carousel_serial();         // changes whenever the carousel picture doe
 // A on the friend in front: their game first (joining the room they are in, whose host puts you in at the next match;
 // a match in progress is watched once YouGame lets rooms be watched), else their own room by their code.
 bool join_friend();
+// A friend in the launcher's last lobby view, by their YouGame code (case ignored) or name: their name, whether they
+// are in a match, the room they are in. False when the view does not list them.
+bool friend_info(const std::string& code_or_name, std::string* name, bool* in_match, std::string* room);
 bool players_open();                // A on the players-online line: the list (NC3)
 bool players_close();               // B in it: back to the line
 bool join_player();                 // A in it: that player's game

@@ -248,7 +248,24 @@ bool join_friend() {
   const std::string target = !room.empty() ? room : !code.empty() ? code : name;
   if (target.empty()) return false;
   host::log("yougame page (beta): joining %s (%s): %s", name.c_str(), where.c_str(), target.c_str());
+  yougame::set_launcher_session(true);   // the YouGame page: a YouGame choice, as its rows are
   return slippi::online::join_friends_typed(target);
+}
+bool friend_info(const std::string& key, std::string* name, bool* in_match, std::string* room) {
+  const auto fold = [](std::string s) { for (char& c : s) c = (char)std::tolower((unsigned char)c); return s; };
+  const std::string k = fold(key);
+  if (k.empty()) return false;
+  std::lock_guard<std::mutex> lock(g_mx);
+  const auto take = [&](const std::string& n, const std::string& c, const std::string& r, bool m) {
+    if (fold(c) != k && fold(n) != k) return false;
+    if (name) *name = n;
+    if (in_match) *in_match = m;
+    if (room) *room = r;
+    return true;
+  };
+  for (const auto& f : g_model.friends) if (take(f.name, f.code, f.room, f.in_match)) return true;
+  for (const auto& p : g_model.players) if (take(p.name, p.code, p.room, p.in_match)) return true;
+  return false;
 }
 const yg_panel::Image& image(int which) { static const yg_panel::Image none; return which == 5 ? g_join : which == 4 ? g_list : which == 3 ? g_car : which >= 0 && which < 3 ? g_img[which] : none; }
 void tab(int to) {
@@ -284,6 +301,7 @@ bool join_focus() {
   }
   if (code.empty()) return false;
   host::log("yougame page (beta): joining \"%s\" (%s)", name.c_str(), code.c_str());
+  yougame::set_launcher_session(true);   // the YouGame page: a YouGame choice, as its rows are
   return slippi::online::join_friends_typed(code);
 }
 void closed() { g_asked_ms = 0; chat::capture_close(); std::lock_guard<std::mutex> lock(g_mx); g_model.focus = -1; if (g_model.area == 5) g_model.area = 0; g_dirty = true; }
@@ -298,6 +316,7 @@ bool join_typed() {
   const size_t slash = text.find_last_of('/');
   if (slash != std::string::npos && slash + 1 < text.size()) text = text.substr(slash + 1);
   host::log("yougame page (beta): joining \"%s\" from the Join bar", text.c_str());
+  yougame::set_launcher_session(true);   // the YouGame page: a YouGame choice, as its rows are
   return slippi::online::join_friends_typed(text);
 }
 bool join_typed_pending() { std::lock_guard<std::mutex> lock(g_mx); return !g_join_typed.empty(); }
