@@ -400,9 +400,17 @@ int main() {
     CHECK(options.overlay_style == 2); // legacy choice never replaces modern selection
   }
 
+  // Training's D-pad save states start on (owner 12-05): a file without "practicedpad" adds the lab bit
+  // (MU_GAME_OPTION_LAB, 0x8000) on top of the file's options; a saved 0 keeps them off.
   { std::ofstream f(path); f << "te_options 0\nte_options2 0\n"; }
   gx::load_pc_settings(options, volume);
+  CHECK(options.te_options == 0x8000u && gx::RenderOptions::live_te_options() == 0x8000u);
+  { std::ofstream f(path); f << "te_options 0\nte_options2 0\npracticedpad 0\n"; }
+  gx::load_pc_settings(options, volume);
   CHECK(options.te_options == 0 && gx::RenderOptions::live_te_options() == 0);
+  { std::ofstream f(path); f << "te_options 0\nte_options2 0\npracticedpad 1\n"; }
+  gx::load_pc_settings(options, volume);
+  CHECK(options.te_options == 0x8000u && gx::RenderOptions::live_te_options() == 0x8000u);
 
   std::error_code ec;
   fs::remove(path, ec);
@@ -516,7 +524,8 @@ int main() {
     CHECK(o.path_tracing == gx::RenderOptions::kPathTracingAvailable &&
           o.ray_reconstruction == gx::RenderOptions::kPathTracingAvailable);   // loaded as before
     CHECK(o.input_overlay && o.input_overlay_ports == 3 && o.lab_view && !o.lab_skip_scene && o.dump_textures);
-    CHECK(gecko::option_no_screen_shake && o.te_options == 0x30u && o.te_options2 == 0x2100u && o.overlay_style == 3);
+    // 0x8000: the D-pad save states' lab bit, on by default (no "practicedpad" in this older file).
+    CHECK(gecko::option_no_screen_shake && o.te_options == 0x8030u && o.te_options2 == 0x2100u && o.overlay_style == 3);
     CHECK(gx::save_pc_settings(o, vol));
     const std::string written = read_text(old_path);
     for (const char* key : {"fps", "scale", "fullscreen", "exclusivefullscreen", "vsync", "widescreen", "fodreflections",
@@ -525,6 +534,7 @@ int main() {
                             "inputoverlay", "inputoverlayports", "labview", "labskipscene", "dumptextures",
                             "noscreenshake", "te_options", "te_options2", "overlaystyle"})
       CHECK(has_key_line(written, key));
+    CHECK(written.find("\npracticedpad 1\n") != std::string::npos);
     CHECK(written.find("\nadvancedvideo 0\n") != std::string::npos);
     CHECK(written.find("\nadvancedoverlays 0\n") != std::string::npos);
     gx::RenderOptions again;
@@ -926,7 +936,7 @@ int main() {
     gx::load_pc_settings(o, vol);
     CHECK(gx::RenderOptions::mod_features_available() && vol == 35);
     CHECK(o.mod_profile == "My ACE Profile" && o.mod_choices.at("tmce") == 1);
-    CHECK(o.cpu_20xx && o.cpu_tech == 5 && o.te_options == 0x30u && o.te_options2 == 0x100u);
+    CHECK(o.cpu_20xx && o.cpu_tech == 5 && o.te_options == 0x8030u && o.te_options2 == 0x100u);   // 0x8000: D-pad states
     CHECK(lcancel::automatic_enabled());
     fs::remove(vanilla_path);
   }

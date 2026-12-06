@@ -168,14 +168,17 @@ int main() {
   mu_ranked_rank_enter(); CHECK(!panel.text && reads == 0);
   state.mode = MU_SLP_MODE_RANKED;
 
-  // Still fetching, nothing known: Slippi's PENDING and "????".
-  e3_status = 0; enter(); CHECK(fetches == 0 && text_count == 1 && joints == 1);
+  // Still fetching, nothing known: Slippi's PENDING and "????". Owner 12-05 ("says pending 5 sets when I'm
+  // already ranked"): every Ranked visit asks for this player's rank, not only mid-set.
+  e3_status = 0; enter(); CHECK(fetches == 1 && text_count == 1 && joints == 1);
   shows("PENDING", "\x81\x48\x81\x48\x81\x48\x81\x48");
   // Slippi's icon: slpCSS rank_icons x2, texture frame = rank, at (-9, -14.3): Slippi's -12.5 put its top over
   // the "Rank" label here (owner 11-25), so it sits beside the rank and rating lines.
   CHECK(panel.icon && panel.icon->linked && panel.icon->translate.x == -9.f && panel.icon->translate.y == -14.3f);
   CHECK(panel.icon->scale.x == 2.f && panel.icon->scale.y == 2.f && panel.icon->tex_frame == 0 && panel.icon->bob_frame == 0);
   e3_status = 1;
+  // Not known yet with the fetch done: still "????", never an empty record's "5 SETS REQUIRED".
+  tick(); shows("PENDING", "\x81\x48\x81\x48\x81\x48\x81\x48");
   // YouGame's four divisions show as Slippi's three: division 1 is the tier's top.
   struct { int tier, division; const char* name; int frame; } names[] = {
     {1,4,"BRONZE 1",1},{1,3,"BRONZE 1",1},{1,2,"BRONZE 2",2},{1,1,"BRONZE 3",3},{2,2,"SILVER 2",5},
@@ -238,9 +241,9 @@ int main() {
   set.cur_game = 3; set.score[0] = set.score[1] = 1;
   match.connection_state = MU_SLP_MM_ERROR; tick(1); CHECK(row(SET_SCORE).empty());
   match.connection_state = MU_SLP_MM_IDLE; tick(1);
-  const auto after = set; leave(); enter();
-  CHECK(fetches == 1 && !std::memcmp(&after, &set, sizeof set)); leave();
-  set = initial; enter(); CHECK(fetches == 1); leave();
+  const auto after = set; const int asked = fetches; leave(); enter();
+  CHECK(fetches == asked + 1 && !std::memcmp(&after, &set, sizeof set)); leave();
+  set = initial; enter(); CHECK(fetches == asked + 2); leave();   // a fresh set asks too
 
   // After a rated set: Slippi's count-up from the old rating, its sounds, the green change and
   // the new rank, played once however often the CSS comes back.
