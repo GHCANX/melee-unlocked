@@ -291,8 +291,10 @@ inline bool squad_setup(const Plan& p, MuSquadSetup* out) {
 // counts Melee's X/Y cycle uses, gm_GetNumCostumesForCKind, sent by the select with COSTUMES; Melee's
 // own when none came), then its last (the select's door clamps the same way, mu_friends4_css.inc
 // mu_f4_color). Every machine in a room runs the same build (the room's key), so every machine writes the
-// same colour before the setup hash.
+// same colour before the setup hash. A mod's added fighter (past kCharMax, from its player's game:
+// yougame_added_fighters.h) wears the costume that player picked on their own select: every game runs the same mod.
 inline uint8_t costume_for(int ch, int color, const uint8_t* costumes) {
+  if (ch > kCharMax) return color >= 0 && color <= 0x3F ? (uint8_t)color : 0;
   const unsigned n = ch >= 0 && ch <= kCharMax ? (costumes ? costumes[ch] : mu_lobby_costumes_melee(ch)) : 0;
   if (!n || color < 0) return 0;
   return (unsigned)color < n ? (uint8_t)color : (uint8_t)(n - 1);

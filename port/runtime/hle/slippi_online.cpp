@@ -18,6 +18,7 @@
 #include "yougame_link.h"
 #include "slippi_arena.h"   // the Lobby: a typed code under YouGame by code (note_direct_code)
 #include "yougame_lobby_setup.h"
+#include "yougame_added_fighters.h"
 #include "yougame_lobby_screen.h"
 #include "../host/lobby_beta.h"
 #include "yougame_unranked.h"
@@ -91,6 +92,7 @@
 
 namespace slippi::online {
 void controls_pump();   // tap jump off and tilt stick: the exchange (below), also run while a match is set up
+bool static_friends_after_match();   // the Static Recomp back on its select after a YouGame Friends room match (below)
 namespace {
 
 Config g_config;
@@ -416,6 +418,18 @@ struct SetupHashState {
   MuSetupHashWait wait[REMOTE_PLAYER_MAX] = {};         // each peer's latest hash: the wait counts from it too
 };
 SetupHashState g_setup_hash;
+// A mod's added fighters in a YouGame Friends room (yougame_added_fighters.h). This game's picks as it posted them to
+// the room (the Static Recomp's Direct select, typed_join_tick), newest last: the frame each one sent and the fighter
+// it stood for. The match's frozen setup holds one of those frames for this player's seat, and the newest pick that
+// sent it says which fighter plays there.
+struct PostedPick { yougame::lobby::Pick room; int ch = 0, color = 0; };
+std::mutex g_posted_mutex;
+std::vector<PostedPick> g_posted_picks;
+// The connection and match this game's message went out for (one per both), and the wait for the other games' ones.
+const void* g_fighters_sent_client = nullptr;
+uint64_t g_fighters_sent_key = 0;
+uint64_t g_fighters_wait_since = 0;
+uint64_t g_fighters_logged = 0;
 bool g_play_session_active = false;
 // The Unranked character select says "Opponent left" (MU_YG_SUB_UNRANKED_NOTE) until the next search or
 // any other cleanup. Set only where the opponent's link dropped (prepare_online_match_state). Game thread.
@@ -453,6 +467,7 @@ static void stop_early_inputs() {
 }
 static int g_match_delay = 0;
 bool g_in_online_match = false;
+bool g_match_reported = false;   // the game's report (CMD_REPORT_GAME) of the match last started has come
 // Tap jump off and tilt stick (controls.h): set at the online game's first frame; the next character
 // select frame after it is the end of that match (the select is never polled during one).
 bool g_controls_match_running = false;
@@ -735,6 +750,9 @@ void cleanup_connection(yougame::Leave why = yougame::Leave::Lost) {
   g_forced_error.clear();
   g_overwrite_selections.clear();
   g_setup_hash = {};
+  g_fighters_sent_client = nullptr;
+  g_fighters_sent_key = 0;
+  g_fighters_wait_since = 0;
   g_play_session_active = false;
   g_in_online_match = false;
   late_read::end();
@@ -1246,6 +1264,7 @@ void handle_online_inputs(const uint8_t* payload, uint32_t size, std::vector<uin
     g_latched_delay = (int)delay;   // the delay the game took: every later answer this match agrees with it
     late_read::begin((int)delay, chosen_for_game);
     g_in_online_match = true;
+    g_match_reported = false;
     g_friends_lobby.note.clear();
     gecko_session::match_started();   // the agreed Gecko codes, decided from both locks
     g_controls_match_running = true;
@@ -1695,6 +1714,16 @@ void set_match_selections(const uint8_t* payload) {
 #endif
   g_local_selections.Merge(s);
   if (s.is_stage_selected) g_local_random_stage = stage_option == 3 && !(local_peer.enabled && local_peer.test_stage >= 0);
+  if (static_yougame_friends()) {   // the Static Recomp's YouGame Friends route: each lock-in it sends, once
+    static uint32_t logged = 0xFFFFFFFFu;
+    const uint32_t now = (uint32_t)s.character_id << 24 | (uint32_t)s.character_color << 16 | (uint32_t)s.team_id << 8 |
+                         (s.is_character_selected ? 1u : 0u);
+    if (now != logged) {
+      logged = now;
+      host::log("slippi: this player's selection: fighter %u colour %u team %u%s", s.character_id, s.character_color,
+                s.team_id, s.is_character_selected ? ", locked in" : "");
+    }
+  }
   lock_room_team_selection();
 #if MU_SQUAD
   const bool squad = friend_room ? (g_last_search.squad || (g_netplay && g_netplay->SquadAdopted()))
@@ -1986,6 +2015,124 @@ int setup_hash_gate(uint8_t remote_count, uint64_t inputs, uint64_t setup, std::
   return 0;
 }
 
+// ---- A mod's added fighters in a YouGame Friends room (yougame_added_fighters.h) ----
+void note_posted_pick(const yougame::lobby::Pick& room, int ch, int color) {
+  std::lock_guard<std::mutex> lk(g_posted_mutex);
+  g_posted_picks.push_back({room, ch, color});
+  if (g_posted_picks.size() > 8) g_posted_picks.erase(g_posted_picks.begin());
+}
+void clear_posted_picks() {
+  std::lock_guard<std::mutex> lk(g_posted_mutex);
+  g_posted_picks.clear();
+}
+
+// This game's message for the match: its seat, when the frozen setup holds a stand-in this game posted for an added
+// fighter (the newest posted pick that sent that frame), with that fighter and its costume.
+yougame::added_fighters::Message local_fighters(const yougame::lobby::Plan& plan) {
+  namespace af = yougame::added_fighters;
+  af::Message m;
+  m.sender = (uint8_t)std::max(0, plan.local_port);
+  m.key = af::key(plan);
+  if (plan.local_port < 0 || plan.local_port >= plan.ports) return m;
+  const yougame::lobby::Pick frozen = plan.port[(size_t)plan.local_port].pick;
+  std::lock_guard<std::mutex> lk(g_posted_mutex);
+  for (auto it = g_posted_picks.rbegin(); it != g_posted_picks.rend(); ++it) {
+    if (it->room != frozen) continue;
+    if (af::added(it->ch)) {
+      af::Seat& s = m.seat[m.count++];
+      s.port = (uint8_t)plan.local_port;
+      s.ch = (uint8_t)it->ch;
+      s.costume = (uint8_t)(it->color >= 0 && it->color <= af::kCostumeMax ? it->color : 0);
+      s.stand_in = frozen;
+    }
+    break;
+  }
+  return m;
+}
+
+// Sends this game's message once the room froze the match and every other game's build has said what it plays (a
+// game without MU_BUILD_CAPS5_ADDED_FIGHTERS never gets one): once a connection and match.
+void send_local_fighters(const yougame::lobby::Plan& plan) {
+  namespace af = yougame::added_fighters;
+  if (!g_netplay || !added_fighters_advertised() ||
+      g_netplay->GetSlippiConnectStatus() != NetplayClient::ConnectStatus::CONNECTED) return;
+  const uint64_t key = af::key(plan);
+  if (g_fighters_sent_client == g_netplay.get() && g_fighters_sent_key == key) return;
+  const int remotes = bounded_remote_machine_count();
+  for (int i = 0; i < remotes; ++i) if (!g_netplay->GetRemoteBuild(i).received) return;
+  const af::Message m = local_fighters(plan);
+  unsigned char bytes[af::kWireMax];
+  const size_t size = af::encode(m, bytes, sizeof bytes);
+  if (!size) return;
+  g_netplay->SendFighters(bytes, size);
+  g_fighters_sent_client = g_netplay.get();
+  g_fighters_sent_key = key;
+  if (m.count) host::log("added fighters: sent for match %s: P%d plays fighter %u costume %u (the room holds %d)",
+                         plan.match_id.c_str(), m.seat[0].port + 1, m.seat[0].ch, m.seat[0].costume, m.seat[0].stand_in.ch);
+  else host::log("added fighters: sent for match %s: none", plan.match_id.c_str());
+}
+
+// The frozen setup with every seat's real fighter (*played). 1: ready, 0: a game's message is still on its way, -1:
+// refused (*why for the select). A seat on an added fighter with a game that can't play it refuses on every game.
+int added_fighters_gate(const yougame::lobby::Plan& plan, yougame::lobby::Plan* played, std::string* why) {
+  namespace af = yougame::added_fighters;
+  *played = plan;
+  const uint64_t key = af::key(plan);
+  std::string w;
+  af::Message mine = local_fighters(plan);
+  // Tests only (MELEE_TEST_ADDED_FIGHTER_SKEW=1): this game plays another costume than it sent, so a pair run shows
+  // the setup hash refusing the match.
+  if (const char* skew = host::test_env::getenv("MELEE_TEST_ADDED_FIGHTER_SKEW"); skew && skew[0] == '1' && mine.count)
+    mine.seat[0].costume = (uint8_t)((mine.seat[0].costume + 1) & af::kCostumeMax);
+  if (!af::apply(mine, plan.local_port, played, &w)) {
+    host::log("added fighters: this game's own seat can't be played (%s); match not started", w.c_str());
+    *why = "Your fighter didn't match the room. Match not started.";
+    return -1;
+  }
+  bool any = mine.count > 0, waiting = false;
+  int old_port = -1;
+  const int remotes = bounded_remote_machine_count();
+  for (int i = 0; i < remotes; ++i) {
+    const auto rb = g_netplay->GetRemoteBuild(i);
+    if (!rb.received) { waiting = true; continue; }
+    if (!rb.added_fighters) { if (old_port < 0) old_port = rb.port; continue; }
+    const auto f = g_netplay->GetFighters(i);
+    af::Message m;
+    if (!f.received || !af::decode(f.bytes.data(), f.bytes.size(), &m) || m.key != key) { waiting = true; continue; }
+    if (!af::apply(m, m.sender, played, &w)) {
+      host::log("added fighters: port %u's fighters can't be played (%s); match not started", m.sender, w.c_str());
+      *why = "A player's fighter didn't match the room. Match not started.";
+      return -1;
+    }
+    any = any || m.count > 0;
+  }
+  if (any && old_port >= 0) {
+    host::log("added fighters: P%d's game has no YouGame room added fighters; match not started", old_port + 1);
+    // Short enough for the character select's error box.
+    *why = "Player " + std::to_string(old_port + 1) + " needs the latest Melee Unlocked for added fighters. Pick a standard fighter.";
+    return -1;
+  }
+  if (waiting) {
+    const uint64_t now = time_ms();
+    if (!g_fighters_wait_since) g_fighters_wait_since = now;
+    if (now - g_fighters_wait_since < kConnectTimeoutMs) return 0;
+    host::log("added fighters: a game's fighters never came in %llu ms; match not started", (unsigned long long)kConnectTimeoutMs);
+    *why = "A player's fighter didn't arrive. Match not started.";
+    return -1;
+  }
+  g_fighters_wait_since = 0;
+  if (g_fighters_logged != key) {
+    g_fighters_logged = key;
+    char line[256];
+    int len = std::snprintf(line, sizeof line, "added fighters: match %s plays", plan.match_id.c_str());
+    for (int p = 0; p < played->ports && len > 0 && len < (int)sizeof line; ++p)
+      len += std::snprintf(line + len, sizeof line - len, " P%d %d/%d%s", p + 1, played->port[(size_t)p].pick.ch,
+                           played->port[(size_t)p].pick.color, played->port[(size_t)p].pick != plan.port[(size_t)p].pick ? " (added)" : "");
+    host::log("%s", line);
+  }
+  return 1;
+}
+
 // Retrace of the last CMD_GET_MATCH_STATE. The game polls it every frame the online menus are up
 // (mode select, the online character select, waiting for the opponent) and never during a match,
 // so it is the signal for "the player is in the online menus right now".
@@ -2064,6 +2211,9 @@ void controls_freeze(const yougame::lobby::Plan* plan) {
 }
 
 void prepare_online_match_state(std::vector<uint8_t>& q) {
+  // The Static Recomp's YouGame Friends room, back on its select after the room's match: the room stays for the next
+  // one (static_friends_after_match).
+  if (g_in_online_match && g_match_reported && yougame::friends_lobby().open) static_friends_after_match();
   // The guest polls again on returning to CSS. End the match flag, retaining the peer and room.
   if (g_in_online_match && yougame::unranked::keep_css(yougame::active(), (int)g_last_search.mode)) {
     yougame::online_match_state(false);
@@ -2274,6 +2424,27 @@ void prepare_online_match_state(std::vector<uint8_t>& q) {
   const yougame::FriendsLobby lobby = yougame::friends_lobby();
   const yougame::lobby::Plan* lobby_plan = lobby.open && lobby.plan && lobby.plan->ok ? lobby.plan.get() : nullptr;
   g_lobby_six = lobby_plan && lobby_plan->ports > SLIPPI_PLAYER_MAX;
+  // A mod's added fighters (yougame_added_fighters.h): the room's setup holds stand-ins; every game sends its real ones
+  // for this match, and every game plays the setup with all of them. One still on its way holds the match (never a
+  // stand-in played); a game that can't play them, or a disagreement, refuses it.
+  yougame::lobby::Plan lobby_played;
+  bool fighters_wait = false;
+  if (lobby_plan && !lobby_plan->code_match && g_netplay && added_fighters_advertised()) {
+    send_local_fighters(*lobby_plan);
+    if (setup_built) {
+      std::string why;
+      const int gate = added_fighters_gate(*lobby_plan, &lobby_played, &why);
+      if (gate < 0) {
+        g_netplay->ForceDisconnect();
+        cleanup_connection();
+        g_forced_error = why;
+        prepare_online_match_state(q);
+        return;
+      }
+      if (gate == 0) fighters_wait = true;
+      else lobby_plan = &lobby_played;
+    }
+  }
   uint64_t setup_lobby = 0;
   uint64_t setup_inputs = 0;
   std::vector<uint8_t> setup_squad;   // the Squad Strike setup bytes, empty when it is not live
@@ -2765,7 +2936,9 @@ void prepare_online_match_state(std::vector<uint8_t>& q) {
   }
   // The block is final here. Both sides ready: hold "opponent ready" until every peer that sends a
   // setup hash has sent the same one; a different one refuses the match, before any frame runs.
-  if (setup_built) {
+  if (setup_built && fighters_wait) {
+    q[2] = 0;   // MSRB_REMOTE_READY: a game's added fighters are still on their way; no hash of a stand-in setup
+  } else if (setup_built) {
     std::string why;
     // The exchange moves here too, not only on character select frames: a match set up without the
     // select on screen still settles instead of waiting out its 10 seconds.
@@ -2942,6 +3115,7 @@ void handle_report_game(const uint8_t* p) {
   int stage = be16(info_block + 0xE);
   host::log("slippi: game report: mode %u, %u frames, game %u, tiebreak %u, winner %d, end %u, lras %d, stage %d",
             mode, frames, game_index, tiebreak, winner, end_method, lras, stage);
+  g_match_reported = true;
   host::log("slippi: online game summary: delay %d frames, average ping %.1f ms, %llu rollbacks, %llu stalled frames, %llu waits for the other player, %llu frames advanced, %u frames",
             g_match_delay, g_netplay ? g_netplay->GetAndResetAvgPingMs() : 0.0,
             (unsigned long long)(g_rollbacks - g_match_rollbacks_start), (unsigned long long)g_match_stalls,
@@ -3766,9 +3940,101 @@ std::string upper_code(std::string s) { for (char& c : s) c = (char)std::toupper
 // The Static Recomp has no Friends lobby screen (that is the Source Port's game code). Signed in to YouGame through the
 // launcher with no Slippi account, its Direct row is YouGame Friends: the typed code joins that room here, and the
 // fighter locked in on Slippi's Direct select is this seat's pick (owner 12-05: Static plays YouGame Friends too).
-namespace { std::mutex g_static_friends_mutex; std::string g_static_friends_room; bool g_static_friends_picked = false; }
+namespace {
+std::mutex g_static_friends_mutex;
+std::string g_static_friends_room;
+bool g_static_friends_picked = false;
+bool g_static_friends_again = false;   // the code typed again for the room this game is in: search it for the next match
+bool g_static_unpick = false;          // back from a room match: this seat's pick is taken back (typed_join_tick)
+int g_static_picks_sent = 0;           // tests only (MELEE_TEST_STATIC_PICKS): this game's picks sent so far
+// The host: each seat whose pick went back since this game's last room match (a fresh pick follows), all true before
+// the room's first match. A match starts once every other person's pick is fresh (or after kStaticFreshWaitMs, for a
+// game that never takes its pick back).
+std::array<bool, yougame::lobby::kSeatsMax> g_static_fresh{};
+uint64_t g_static_own_pick_at = 0;
+constexpr uint64_t kStaticFreshWaitMs = 8000;
+}
 bool static_yougame_friends() {
   return g_local_build.static_engine && yougame::launcher() && g_user && !g_user->IsLoggedIn() && yougame::identity().ok;
+}
+
+// The Static Recomp back on its Direct select after a YouGame Friends room match (prepare_online_match_state's first
+// poll there, once the game's report came): the match's connection ends and the room stays, parked for the next match,
+// as the Source Port's lobby select does (its cleanup reason 2). This seat's pick goes back (typed_join_tick), so the
+// room waits for every player's next lock-in and a match never starts on an earlier pick: the player types the code
+// again (Start, then A on the suggestion), with the same fighter or a new one.
+bool static_friends_after_match() {
+  if (!g_local_build.static_engine || !g_friends_lobby.armed || g_friends_lobby.closed) return false;
+  {
+    std::lock_guard<std::mutex> lk(g_static_friends_mutex);
+    if (g_static_friends_room.empty()) return false;
+    g_static_friends_picked = true;   // no pick until the code is typed again
+    g_static_unpick = true;
+  }
+  host::log("friends: the Static Recomp is back on its select after the room's match; the room stays for the next one");
+  const PlayerSelections keep = g_local_selections;
+  cleanup_connection(yougame::Leave::Next);
+  g_local_selections = keep;   // the select still shows this lock-in
+  // The parked room's session lets the played match go now (as the next search's adoption does), so this seat's pick
+  // goes back while the player is still on the select, and the host waits for everyone's fresh pick.
+  if (g_friends_lobby.control) g_friends_lobby.control->post([](yougame::lobby::Session& s) { s.next_match(); });
+  g_static_fresh.fill(false);
+  g_static_own_pick_at = 0;
+  return true;
+}
+
+// Tests only (hidden runs): MELEE_TEST_STATIC_ROOM="cpu=<fighter>,<fighter>;teams;humans=<n>" makes a Static host seat
+// CPUs (level 3) with those fighters, on team 1 with teams on, and wait for n people, before it starts: the room's 4-6
+// seat and teams setups without a lobby screen. True while it changes the room or waits (the start waits too).
+bool static_room_test_setup(const yougame::lobby::Control::View& v) {
+  namespace lb = yougame::lobby;
+  static const char* spec = host::test_env::getenv("MELEE_TEST_STATIC_ROOM");
+  if (!spec || !*spec || !g_friends_lobby.control) return false;
+  const std::string text = spec;
+  std::vector<int> cpus;
+  if (const size_t at = text.find("cpu="); at != std::string::npos)
+    for (size_t a = at + 4; a < text.size() && text[a] != ';';) {
+      cpus.push_back(std::atoi(text.c_str() + a));
+      const size_t comma = text.find_first_of(",;", a);
+      if (comma == std::string::npos || text[comma] == ';') break;
+      a = comma + 1;
+    }
+  const bool teams = text.find("teams") != std::string::npos;
+  if (const size_t at = text.find("humans="); at != std::string::npos) {
+    int humans = 0;
+    for (int i = 0; i < v.state.size && i < lb::kSeatsMax; ++i) humans += v.state.seats[(size_t)i].kind == lb::Kind::Human;
+    if (humans < std::atoi(text.c_str() + at + 7)) return true;
+  }
+  static int64_t acted = -1;
+  if (acted == v.state.rev) return true;
+  if (teams && !v.state.rules.teams) {
+    acted = v.state.rev;
+    lb::Rules r = v.state.rules;
+    r.teams = true;
+    g_friends_lobby.control->post([r](lb::Session& s) { s.set_rules(r); });
+    host::log("friends test: the Static host turns teams on");
+    return true;
+  }
+  for (size_t k = 0; k < cpus.size(); ++k) {
+    const int seat = v.state.size - 1 - (int)k;
+    if (seat < 0 || seat >= lb::kSeatsMax) break;
+    const lb::Seat& x = v.state.seats[(size_t)seat];
+    if (x.kind == lb::Kind::Human) continue;
+    if (x.kind != lb::Kind::Cpu) {
+      acted = v.state.rev;
+      g_friends_lobby.control->post([seat](lb::Session& s) { s.set_cpu(seat, 3); });
+      host::log("friends test: the Static host seats a CPU at seat %d", seat + 1);
+      return true;
+    }
+    const lb::Pick want{cpus[k], 0, teams ? 1 : 0};
+    if (!x.picked || x.pick != want) {
+      acted = v.state.rev;
+      g_friends_lobby.control->post([seat, want](lb::Session& s) { s.cpu_pick(seat, want); });
+      host::log("friends test: CPU seat %d picks fighter %d team %d", seat + 1, want.ch, want.team);
+      return true;
+    }
+  }
+  return false;
 }
 bool join_friends_typed(const std::string& input) {
   const std::string typed = lobby_code::typed_text(input);
@@ -3820,6 +4086,7 @@ bool join_friends_typed(const std::string& input) {
       std::lock_guard<std::mutex> lk(g_static_friends_mutex);
       g_static_friends_room = room;
       g_static_friends_picked = false;
+      g_static_friends_again = true;
     } else {
       slippi::native_practice::submit_launcher_friends_join(room, 6);
     }
@@ -3833,58 +4100,145 @@ bool join_friends_typed(const std::string& input) {
 // A friend who was only away is met either way: their own room is where they arrive.
 void typed_join_tick() {
   // The Static Recomp's Friends join (join_friends_typed): enter the room on the game thread, then send the fighter
-  // locked in on Slippi's Direct select as this seat's pick once the room has seated this player.
+  // locked in on Slippi's Direct select as this seat's pick while this game searches the room. A mod's added fighter
+  // goes to the room as its stand-in (yougame_added_fighters.h); the real one goes to the other games with the match.
   if (g_local_build.static_engine) {
     std::string room;
-    bool picked;
-    { std::lock_guard<std::mutex> lk(g_static_friends_mutex); room = g_static_friends_room; picked = g_static_friends_picked; }
+    bool picked, again, unpick;
+    {
+      std::lock_guard<std::mutex> lk(g_static_friends_mutex);
+      room = g_static_friends_room; picked = g_static_friends_picked; unpick = g_static_unpick;
+      again = std::exchange(g_static_friends_again, false);
+    }
     if (!room.empty()) {
       auto& lobby = g_friends_lobby;
       const bool own_home = room == "!";
-      if (!lobby.armed || lobby.room != (own_home ? std::string() : room)) {
+      const bool searching = g_matchmaking && g_matchmaking->IsSearching();
+      const bool connected = g_matchmaking && g_matchmaking->GetMatchmakeState() == Matchmaking::CONNECTION_SUCCESS;
+      // A closed room (the player backed out of its search) opens again only when the code is typed again.
+      if (!lobby.armed || (lobby.closed && again) || lobby.room != (own_home ? std::string() : room)) {
         yougame::set_menu_service(1);
         yougame::set_launcher_session(true);
         host::log(own_home ? "friends: the Static Recomp opens its own room for the friend (no lobby screen)"
                            : "friends: the Static Recomp joins room %s (no lobby screen; its Direct pick plays)", room.c_str());
+        clear_posted_picks();
+        { std::lock_guard<std::mutex> lk(g_static_friends_mutex); g_static_unpick = false; }
+        g_static_fresh.fill(true);   // a new room: every pick in it is fresh
+        g_static_own_pick_at = 0;
         arm_friends_lobby(own_home ? std::string() : room);
-      } else if (!picked && lobby.control && !lobby.closed && lobby.control->view().my_seat >= 0) {
-        const auto& s = g_local_selections;
-        const yougame::lobby::Pick pick{s.character_id, s.character_color, s.team_id};
-        if (s.character_id > yougame::lobby::kCharMax) {
-          g_forced_error = "Added fighters play in Slippi Direct only. Pick a standard fighter.";
-          host::log("friends: Static pick %u is an added fighter; YouGame rooms carry 0-%d", s.character_id,
-                    yougame::lobby::kCharMax);
-        } else {
-          lobby.control->post([pick](yougame::lobby::Session& ss) { ss.pick(pick); });
-          host::log("friends: Static pick sent: fighter %u colour %u", s.character_id, s.character_color);
-        }
-        std::lock_guard<std::mutex> lk(g_static_friends_mutex);
-        g_static_friends_picked = true;
-      } else if (picked && lobby.control && !lobby.closed) {
-        // No lobby screen to press Start on: a Static host starts once every seated player has picked (Rooms says
-        // nothing blocks it), on a random legal stage. Two Static players (Terminal is Static-only) meet this way.
-        static int64_t started_rev = -1;
-        static int last_block = -2;
+      } else if (again && !searching && !connected) {
+        // The code typed again after a room match: this game searches the room it is still in (parked) for the next.
+        host::log("friends: the Static Recomp searches its room again for the next match");
+        if (!start_lobby_search()) host::log("friends: the room's search can't start (%s)", g_forced_error.c_str());
+      } else if (lobby.control && !lobby.closed) {
         const auto v = lobby.control->view();
-        // The host's items and damage (MU_LOBBY_OP_RULES_X) come from the Source Port's lobby screen; a Static host
-        // sends the standard ones once (items off, damage 1.0), or the room waits on RulesSync for good.
-        static int64_t rules_x_room = -1;
-        if (v.host && rules_x_room != (int64_t)g_lobby_arm) {
-          rules_x_room = (int64_t)g_lobby_arm;
-          yougame::lobby::Session::RulesX x{};
-          x[0] = 0xFF;   // item frequency: off
-          x[9] = 10;     // damage ratio 1.0 (tenths)
-          lobby.control->post([x](yougame::lobby::Session& ss) { ss.set_rules_x(x); });
-          host::log("friends: the Static host sends the room's items off, damage 1.0");
-        }
-        if (v.host && (int)v.start != last_block) {
-          last_block = (int)v.start;
-          host::log("friends: Static host, room rev %lld, start blocker %d", (long long)v.state.rev, last_block);
-        }
-        if (v.host && !v.started && v.start == yougame::lobby::StartBlock::None && started_rev != v.state.rev) {
-          started_rev = v.state.rev;
-          lobby.control->post([](yougame::lobby::Session& ss) { ss.start(0); });
-          host::log("friends: the Static host starts the room's match (everyone picked)");
+        const auto& s = g_local_selections;
+        static yougame::lobby::Pick last_sent{-1, -1, -1};
+        static yougame::lobby::Pick last_room_pick{-1, -1, -1};   // the frame this game's last pick sent
+        const yougame::lobby::Pick want{s.character_id, s.character_color, s.team_id};
+        for (int i = 0; i < v.state.size && i < yougame::lobby::kSeatsMax; ++i)   // a pick that went back: fresh next
+          if (i == v.my_seat || v.state.seats[(size_t)i].kind != yougame::lobby::Kind::Human || !v.state.seats[(size_t)i].picked)
+            g_static_fresh[(size_t)i] = true;
+        // A lock-in changed on the select while this game searches the room, before the room starts: the room gets it.
+        static const bool test_picks = [] { const char* t = host::test_env::getenv("MELEE_TEST_STATIC_PICKS"); return t && *t; }();
+        const bool changed = picked && searching && s.is_character_selected && !v.started && want != last_sent && !test_picks;
+        if (unpick) {
+          // Back from a room match: the seat's pick goes back (once the room is open again) before this game sends a
+          // pick or starts anything, so the next match never starts on a pick from the last one.
+          static int64_t unpick_rev = -1;
+          if (v.my_seat < 0 || v.started) return;
+          const bool seat_picked = v.state.seats[(size_t)v.my_seat].picked;
+          if (!seat_picked) {
+            std::lock_guard<std::mutex> lk(g_static_friends_mutex);
+            g_static_unpick = false;
+          } else if (unpick_rev != v.state.rev) {
+            unpick_rev = v.state.rev;
+            lobby.control->post([](yougame::lobby::Session& ss) { ss.unpick(); });
+            host::log("friends: the Static seat's pick goes back until the next lock-in");
+          }
+        } else if (v.my_seat >= 0 && searching && (!picked || changed)) {
+          namespace af = yougame::added_fighters;
+          // Tests only: MELEE_TEST_STATIC_PICKS="<fighter>/<costume>,..." locks in the next one of those on the select
+          // for each pick this game sends (a player who changes fighters between the room's matches); -1 keeps the
+          // select's own lock-in.
+          if (const char* t = host::test_env::getenv("MELEE_TEST_STATIC_PICKS"); t && *t && !picked) {
+            std::vector<std::pair<int, int>> list;
+            for (const char* c = t; *c;) {
+              const int ch = std::atoi(c);
+              const char* slash = std::strchr(c, '/');
+              const char* comma = std::strchr(c, ',');
+              const int costume = slash && (!comma || slash < comma) ? std::atoi(slash + 1) : 0;
+              list.push_back({ch, costume});
+              if (!comma) break;
+              c = comma + 1;
+            }
+            const auto& next = list[(size_t)g_static_picks_sent % list.size()];
+            if (next.first >= 0) {
+              g_local_selections.character_id = (uint8_t)next.first;
+              g_local_selections.character_color = (uint8_t)next.second;
+              g_local_selections.is_character_selected = true;
+              host::log("friends test: this player locks in fighter %d costume %d", next.first, next.second);
+            }
+          }
+          if (af::added(s.character_id) && !added_fighters_advertised()) {
+            // A build without YouGame room added fighters (tests: MELEE_TEST_NO_ADDED_FIGHTERS) keeps the refusal.
+            g_forced_error = "This game can't play added fighters in YouGame rooms. Pick a standard fighter.";
+            host::log("friends: Static pick %u is an added fighter; this build sends rooms 0-%d only", s.character_id,
+                      yougame::lobby::kCharMax);
+          } else {
+            int team = s.team_id;   // tests only: MELEE_TEST_STATIC_TEAM puts this seat on another team
+            if (const char* t = host::test_env::getenv("MELEE_TEST_STATIC_TEAM"); t && *t) team = std::atoi(t);
+            const yougame::lobby::Pick pick = af::room_pick(s.character_id, s.character_color, team);
+            note_posted_pick(pick, s.character_id, s.character_color);
+            last_room_pick = pick;
+            lobby.control->post([pick](yougame::lobby::Session& ss) { ss.pick(pick); });
+            if (af::added(s.character_id))
+              host::log("friends: Static pick sent: added fighter %u costume %u goes to the room as fighter %d colour %d "
+                        "(the real one goes to the other games with the match)", s.character_id, s.character_color, pick.ch, pick.color);
+            else host::log("friends: Static pick sent: fighter %u colour %u", s.character_id, s.character_color);
+          }
+          last_sent = yougame::lobby::Pick{s.character_id, s.character_color, s.team_id};
+          std::lock_guard<std::mutex> lk(g_static_friends_mutex);
+          g_static_friends_picked = true;
+          g_static_unpick = false;
+          ++g_static_picks_sent;
+        } else if (picked && searching) {
+          // No lobby screen to press Start on: a Static host starts once every seated player has picked (Rooms says
+          // nothing blocks it), on a random legal stage. Two Static players (Terminal is Static-only) meet this way.
+          static int64_t started_rev = -1;
+          static int last_block = -2;
+          // The host's items and damage (MU_LOBBY_OP_RULES_X) come from the Source Port's lobby screen; a Static host
+          // sends the standard ones once (items off, damage 1.0), or the room waits on RulesSync for good.
+          static int64_t rules_x_room = -1;
+          if (v.host && rules_x_room != (int64_t)g_lobby_arm) {
+            rules_x_room = (int64_t)g_lobby_arm;
+            yougame::lobby::Session::RulesX x{};
+            x[0] = 0xFF;   // item frequency: off
+            x[9] = 10;     // damage ratio 1.0 (tenths)
+            lobby.control->post([x](yougame::lobby::Session& ss) { ss.set_rules_x(x); });
+            host::log("friends: the Static host sends the room's items off, damage 1.0");
+          }
+          if (v.host && static_room_test_setup(v)) return;
+          if (v.host && (int)v.start != last_block) {
+            last_block = (int)v.start;
+            host::log("friends: Static host, room rev %lld, start blocker %d", (long long)v.state.rev, last_block);
+          }
+          // Only once the room shows this seat's own latest pick: a Start queued right behind a new pick would
+          // otherwise freeze the pick the room held before it.
+          const bool own_pick_in = v.my_seat >= 0 && v.state.seats[(size_t)v.my_seat].picked &&
+                                   v.state.seats[(size_t)v.my_seat].pick == last_room_pick;
+          if (!own_pick_in) g_static_own_pick_at = 0;
+          else if (!g_static_own_pick_at) g_static_own_pick_at = typed_now();
+          // Every other person's pick is from after the last match (it went back, then came again), or a game that
+          // never takes its pick back had a while to.
+          bool fresh = true;
+          for (int i = 0; i < v.state.size && i < yougame::lobby::kSeatsMax; ++i) if (!g_static_fresh[(size_t)i]) fresh = false;
+          if (!fresh && g_static_own_pick_at && typed_now() - g_static_own_pick_at >= kStaticFreshWaitMs) fresh = true;
+          if (v.host && !v.started && own_pick_in && fresh && v.start == yougame::lobby::StartBlock::None && started_rev != v.state.rev) {
+            started_rev = v.state.rev;
+            lobby.control->post([](yougame::lobby::Session& ss) { ss.start(0); });
+            host::log("friends: the Static host starts the room's match (everyone picked)");
+          }
         }
       }
       return;   // the crossing below moves the Source Port's lobby screen; the Static meets in the higher code's home

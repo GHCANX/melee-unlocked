@@ -114,6 +114,11 @@ enum NetMsg : uint8_t {
   // Melee Unlocked only: one 20 ms frame of proximity voice chat (host/voice_wire.h), in a YouGame match only,
   // sent only to a peer whose build message carried MU_BUILD_CAPS4_VOICE. Unreliable, on the pads' channel.
   NP_MSG_MU_VOICE = 0xED,
+  // Melee Unlocked only: a YouGame Friends room's added fighters for one match (yougame_added_fighters.h): the real
+  // fighter and costume of each of the sender's seats that holds a stand-in in the room's frozen setup, none when it
+  // has none. Sent to every peer once a match; only a peer whose build carried MU_BUILD_CAPS5_ADDED_FIGHTERS is waited
+  // for. Reliable, on the control channel.
+  NP_MSG_MU_FIGHTERS = 0xEE,
 };
 static_assert(NP_MSG_MU_SETUP_HASH == MU_SETUP_HASH_MSG, "one setup hash id");
 // The warm-up message's id on the wire toward (and from) Melee Unlocked 0.9.215 and 0.9.216, which have
@@ -162,6 +167,11 @@ constexpr uint8_t MU_BUILD_CAPS5_CONTROLS6 = 0x01;
 // 0x02 this game plays MeleeVS Tag Battle (a Friends room's "meleevs" mode). A MeleeVS match is refused unless every
 // peer sends it (MU_LOBBY_HINT_MELEEVS_UNAVAILABLE): a build without it would play a plain 2v2 with two CPUs.
 constexpr uint8_t MU_BUILD_CAPS5_MELEEVS = 0x02;
+// 0x04 this game plays a YouGame Friends room's added fighters (yougame_added_fighters.h): it sends NP_MSG_MU_FIGHTERS
+// every match and plays the other games' ones. Whenever a seat plays an added fighter, a peer without it refuses the
+// match on every game (its game would play the room's stand-in).
+constexpr uint8_t MU_BUILD_CAPS5_ADDED_FIGHTERS = 0x04;
+bool added_fighters_advertised();   // this build sends it (tests can leave it out: MELEE_TEST_NO_ADDED_FIGHTERS)
 
 // sf::Packet wire format: integers big-endian, bool as one byte, strings as u32 length + bytes.
 class Packet {
@@ -436,6 +446,7 @@ class NetplayClient {
                        bool controls = false;         // MU_BUILD_CAPS4_CONTROLS (NP_MSG_MU_CONTROLS)
                        bool controls6 = false;        // MU_BUILD_CAPS5_CONTROLS6 (wire v2, ports 0-5)
                        bool meleevs = false;          // MU_BUILD_CAPS5_MELEEVS
+                       bool added_fighters = false;   // MU_BUILD_CAPS5_ADDED_FIGHTERS (NP_MSG_MU_FIGHTERS)
                        bool melee103 = false;         // MU_BUILD_CAPS4_20XX103
                        bool arena_stage_pick = false; // MU_BUILD_CAPS4_ARENA_STAGE_PICK
                        bool frozen_stadium = false;   // MU_BUILD_CAPS4_FROZEN_STADIUM
@@ -477,6 +488,11 @@ class NetplayClient {
   struct PeerSetupHash { bool received = false; MuSetupHash value{}; };
   void SendSetupHash(uint64_t inputs, uint64_t setup);
   PeerSetupHash GetSetupHash(int index);
+  // A YouGame Friends room's added fighters (yougame_added_fighters.h). SendFighters queues this game's message for
+  // every peer (any thread); GetFighters gives remote `index`'s latest one, checked and bound to its connection.
+  struct PeerFighters { bool received = false; std::vector<uint8_t> bytes; };
+  void SendFighters(const uint8_t* bytes, size_t size);
+  PeerFighters GetFighters(int index);
   uint64_t ConnectedAtMs() const { return connected_at_ms_.load(std::memory_order_acquire); }
   // Early inputs. SendEarlyPad goes to the peers that take them (any thread: it only queues).
   // EarlyPads gives remote `index`'s early pads for frames after `latest` (its confirmed pads reach
@@ -615,6 +631,7 @@ class NetplayClient {
   std::mutex build_mutex_;
   RemoteBuild remote_build_[REMOTE_PLAYER_MAX];
   PeerSetupHash setup_hash_[REMOTE_PLAYER_MAX];   // under build_mutex_
+  PeerFighters fighters_[REMOTE_PLAYER_MAX];      // under build_mutex_
   std::atomic<uint64_t> connected_at_ms_{0};
   host::early_input::Buffer early_pads_[REMOTE_PLAYER_MAX];   // under pad_mutex_
   std::mutex arena_mutex_;                       // arena_inbox_ (network thread in, game thread out)
