@@ -39,8 +39,9 @@ std::vector<std::wstring> rule_words(const std::wstring& rules) {
 // One line of coloured words after `x`, each once; cut where the room ends. Returns the end.
 double words_line(HDC dc, const std::vector<std::pair<std::wstring, COLORREF>>& words, double x, double y, double right) {
   for (size_t i = 0; i < words.size(); ++i) {
-    if (i) { if (x + 12 > right) break; x += tx(dc, kDot, x, y, g_f12, P.dim) * 96.0 / dpi(); }
     const double w = text_w(dc, g_f12, words[i].first) * 96.0 / dpi();
+    // 12-06 (the M8 / M10 divider narrows the rows): a setting that does not fit whole is left out, never cut
+    if (i) { const double dw = text_w(dc, g_f12, kDot) * 96.0 / dpi(); if (x + dw + w > right) break; x += tx(dc, kDot, x, y, g_f12, P.dim) * 96.0 / dpi(); }
     if (x + w > right) { tx(dc, words[i].first, x, y, g_f12, words[i].second, std::max(8.0, right - x)); return right; }
     x += tx(dc, words[i].first, x, y, g_f12, words[i].second) * 96.0 / dpi();
   }
@@ -86,7 +87,15 @@ void room_button(HDC dc, const launcher::yglobby::Room& r, int i, double x, doub
 }
 
 // ---------------------------------------------------------------- RS7: rooms (left) and chat (right)
-constexpr double kRoomsL = 244, kRoomsW = 425, kChatL = 681, kChatW = 283;
+// M8 / M10 (owner's picks): a divider between the two panels drags sideways; rooms 360 to 478 wide (chat 230 at least),
+// 425 by default (RS7's). The panels span 244..964 with a 12 px gap.
+double kRoomsL = 244, kRoomsW = 425, kChatL = 681, kChatW = 283;
+double g_split = 425;
+bool g_split_drag = false;
+void split_to(double pointer_x) {
+  g_split = std::clamp(pointer_x - 6 - kRoomsL, 360.0, 478.0);
+}
+void split_layout() { kRoomsW = g_split; kChatL = kRoomsL + kRoomsW + 12; kChatW = 964 - kChatL; }
 void beta_rooms(HDC dc, const launcher::yglobby::Data& d, double rt, double rb) {
   line_box(dc, kRoomsL, rt, kRoomsW, rb - rt, 10, P.line_strong);
   mt(dc, L"Public rooms", 261, rt + 21, 23, RGB(255, 255, 255));
@@ -153,8 +162,8 @@ double join_card(HDC dc, const launcher::yglobby::Data& d, const SeenRoom& seen,
 }
 void beta_chat(HDC dc, const launcher::yglobby::Data& d, double rt, double rb) {
   line_box(dc, kChatL, rt, kChatW, rb - rt, 10, P.line_strong);
-  mt(dc, L"Chat", 697, rt + 21, 23, RGB(255, 255, 255));
-  if (d.known) tx(dc, fill(L"{} online", std::to_wstring(d.online)), 697 + mw(dc, L"Chat", 23) * 96.0 / dpi() + 14, rt + 23, g_f12, P.dim);
+  mt(dc, L"Chat", kChatL + 16, rt + 21, 23, RGB(255, 255, 255));   // follows the divider (M8 / M10)
+  if (d.known) tx(dc, fill(L"{} online", std::to_wstring(d.online)), kChatL + 16 + mw(dc, L"Chat", 23) * 96.0 / dpi() + 14, rt + 23, g_f12, P.dim);
   hline(dc, kChatL + 1, rt + 59, kChatW - 2, P.soft_page);
   // Owner 12-04: the Join bar at the top (OJ1F's place), the chat's own line at the bottom; no Times switch.
   const double jy = rt + 68;
@@ -187,8 +196,12 @@ void beta_chat(HDC dc, const launcher::yglobby::Data& d, double rt, double rb) {
 void beta_play_page(HDC dc, const launcher::yglobby::Data& d, double bottom) {
   // The heading, Play Melee, the queues and your rank are the stable page's (RS7 keeps them as they are).
   const double rt = 226, rb = bottom - (g_cb.status ? 50 : 18);
+  split_layout();
   beta_rooms(dc, d, rt, rb);
   beta_chat(dc, d, rt, rb);
+  // the divider: the gap between the panels; a grip shows on hover and while dragged
+  hit(R(kRoomsL + kRoomsW, rt, 12, rb - rt), A_SPLIT, 0);
+  if (g_split_drag || is_hot(A_SPLIT, 0)) fill_box(dc, kRoomsL + kRoomsW + 4, (rt + rb) / 2 - 22, 4, 44, 2, P.accent);
 }
 
 // ---------------------------------------------------------------- the party (owner 12-04: Invite never opens the game)
@@ -249,7 +262,7 @@ double beta_party(HDC dc, const launcher::yglobby::Data& d, double x0, double y)
   const int cap = lobby.capacity > 0 ? lobby.capacity : 6;
   tx(dc, std::to_wstring(lobby.members.size()) + L"/" + std::to_wstring(cap), bx + 13 + mw(dc, L"Your party", 18) * 96.0 / dpi() + 6, y + 13, g_f12, P.dim);
   outline_button(dc, bx + bw - 76, y + 9, 64, 24, L"Leave", false, false, A_LEAVE_ROOM, 0);
-  double mx = bx + 12; const double my = y + 44;
+  double mx = bx + 10; const double my = y + 44;
   const std::string host = lobby.host.empty() ? std::string() : lobby.host;
   int shown = 0;
   for (const auto& m : lobby.members) {
@@ -264,19 +277,33 @@ double beta_party(HDC dc, const launcher::yglobby::Data& d, double x0, double y)
     tx(dc, name, mx, my + 36, g_f12, P.text, 56, DT_CENTER);
     const bool leader = !host.empty() && m.name == host;
     tx(dc, leader ? L"Leader" : lobby.in_match ? L"In a match" : m.ready ? L"Ready" : L"Waiting", mx, my + 52, g_f11, leader || m.ready ? kOk : kAmber, 56, DT_CENTER);
-    mx += 60; ++shown;
+    mx += 56; ++shown;
   }
   // Invited and not in yet (ten minutes at most): a dim slot each, "Invited" under the name
   g_invites.erase(std::remove_if(g_invites.begin(), g_invites.end(), [&](const PendingInvite& i) {
     if (GetTickCount64() - i.at > 600000) return true;
     for (const auto& m : lobby.members) if (_wcsicmp(w(m.name).c_str(), i.name.c_str()) == 0) return true;
     return false; }), g_invites.end());
+  // 12-06 (owner's pick: a greyed "Invited" slot with the friend's stock icon and a timer): their icon, greyed by the
+  // card's own colour over it, and the minutes left under the name
   for (const auto& inv : g_invites) {
-    if (shown == 3) break;
-    open_seat(dc, mx + 12, my, 32); tx(dc, inv.name.substr(0, 1), mx + 12, my + 7, g_f13b, P.dim, 32, DT_CENTER);
+    if (shown == 4) break;
+    int main = -1; std::string pic;
+    for (const auto& pl : d.players) if (_wcsicmp(pl.name.c_str(), inv.name.c_str()) == 0) { main = pl.main; pic = pl.avatar; break; }
+    avatar(dc, main, mx + 12, my, 32, pic, inv.name);
+    {
+      static HDC tint = nullptr;
+      if (!tint) { tint = CreateCompatibleDC(nullptr); HBITMAP bm = CreateCompatibleBitmap(GetDC(nullptr), 1, 1); SelectObject(tint, bm); }
+      const RECT one{0, 0, 1, 1}; HBRUSH br = CreateSolidBrush(P.raised); FillRect(tint, &one, br); DeleteObject(br);
+      const RECT r = R(mx + 10, my - 2, 36, 36);
+      const BLENDFUNCTION bf{AC_SRC_OVER, 0, 150, 0};
+      AlphaBlend(dc, r.left, r.top, r.right - r.left, r.bottom - r.top, tint, 0, 0, 1, 1, bf);
+    }
     tx(dc, inv.name, mx, my + 36, g_f12, P.dim, 56, DT_CENTER);
-    tx(dc, L"Invited", mx, my + 52, g_f11, kAmber, 56, DT_CENTER);
-    mx += 60; ++shown;
+    const ULONGLONG left_ms = 600000 - std::min<ULONGLONG>(600000, GetTickCount64() - inv.at);
+    wchar_t t[24]; std::swprintf(t, 24, L"Invited %d:%02d", (int)(left_ms / 60000), (int)(left_ms / 1000 % 60));
+    tx(dc, t, mx - 4, my + 52, g_f11, kAmber, 64, DT_CENTER);   // 4 px inside the card at the fourth slot (56 apart)
+    mx += 56; ++shown;
   }
   if (shown < 4 && (int)lobby.members.size() < cap) {   // Invite: your room's code to paste to a friend (the game's invite opens there)
     open_seat(dc, mx + 12, my, 32); tx(dc, L"+", mx + 12, my + 6, g_f15, P.accent, 32, DT_CENTER);
@@ -296,7 +323,8 @@ std::vector<PItem> pmenu_items(const launcher::yglobby::Player& pl) {
   v.push_back({PMI_JOIN, pl.party.empty() ? L"Join their party (not in one)" : L"Join their party", !pl.party.empty(), false});
   // Watch stays out until YouGame has match watching (owner 12-04: disable what isn't working yet).
   v.push_back({PMI_PROFILE, L"View profile", !pl.code.empty(), false});
-  if (pl.link == 1) v.push_back({PMI_REMOVE, L"Remove friend", !pl.code.empty(), true});
+  if (pl.link == 1 || (pl.friend_ && pl.link == 0)) v.push_back({PMI_REMOVE,   // 12-06: a listed friend is never offered "Add friend"
+    L"Remove friend", !pl.code.empty(), true});
   else if (pl.link == 3) v.push_back({PMI_ACCEPT, L"Accept friend request", true, false});
   else if (pl.link == 0) v.push_back({PMI_ADD, L"Add friend", !pl.code.empty(), false});
   return v;
@@ -763,6 +791,7 @@ void beta_dm_action(int a, int arg) {
     case A_DM_PICK: g_pick_open = !g_pick_open; return;
     case A_DM_PICK_KEEP: return;
     case A_DM_PICK_ITEM: picker_insert(arg); return;
+    case A_SPLIT: g_split_drag = true; SetCapture(g_window); return;
     case A_DM_DRAG:
       if (!user.empty()) { g_dm_drag = user; GetCursorPos(&g_dm_drag_at); g_dm_focus = user; SetCapture(g_window); }
       return;

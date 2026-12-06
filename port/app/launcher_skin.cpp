@@ -67,7 +67,7 @@ ULONG_PTR g_gdiplus = 0;
 enum Act { A_BUILD_MENU, A_PLAYER_MENU, A_ADD_TYPED, A_SIGN_IN, A_STATUS, A_RAIL_ART, A_WATCH_PLAYER, A_NAV, A_PLAY_OFFLINE, A_QUEUE, A_JOIN_CODE, A_CREATE, A_ROOM, A_WATCH, A_RAIL_TAB, A_ELO, A_TOOL, A_ME, A_MY_MAIN, A_LEAVE_ROOM, A_PLAY_LISTED, A_JOIN_PARTY, A_COPY_ROOM,
            A_CHAT_TIMES, A_PMENU_CLOSE, A_PMENU_KEEP, A_PMENU_ITEM,
            A_DM_TAB, A_DM_FOCUS, A_DM_CLOSE, A_DM_STYLE, A_DM_ADD, A_DM_SEND, A_DM_JOIN,
-           A_DM_PICK, A_DM_PICK_ITEM, A_DM_PICK_KEEP, A_DM_DRAG };   // the last four: the lobby beta (launcher_skin_beta.inl)
+           A_DM_PICK, A_DM_PICK_ITEM, A_DM_PICK_KEEP, A_DM_DRAG, A_SPLIT };   // the last four: the lobby beta (launcher_skin_beta.inl)
 // The lobby beta (set_beta, launcher_beta.h): the RS7 Play page and the PF2 rail. Off: this look exactly as before.
 bool g_beta = false;
 bool g_chat_times = true;                              // the beta chat's Times switch
@@ -238,7 +238,7 @@ void press_effect(HDC dc) {
   if (!h) return;
   // Areas, not buttons (owner 12-04: the whole window flashed black and shook when a click closed the player menu):
   // the menu's click-anywhere, the chat windows and their headers never press down.
-  if (h->act == A_PMENU_CLOSE || h->act == A_PMENU_KEEP || h->act == A_DM_FOCUS || h->act == A_DM_DRAG || h->act == A_DM_PICK_KEEP ||
+  if (h->act == A_PMENU_CLOSE || h->act == A_PMENU_KEEP || h->act == A_DM_FOCUS || h->act == A_DM_DRAG || h->act == A_SPLIT || h->act == A_DM_PICK_KEEP ||
       h->act == A_PLAYER_MENU) return;   // a player's row (owner 12-04: its background flashed black) opens a menu, never presses
   const RECT r = h->r; const int w = r.right - r.left, ht = r.bottom - r.top;
   if (w <= 0 || ht <= 2 || (w > X(420) && ht > X(200))) return;
@@ -912,6 +912,8 @@ void toast(const std::wstring& s) { g_toast = L10(s); g_toast_until = GetTickCou
 }  // namespace
 void set_play_listed(std::function<std::wstring(const std::string&)> handler) { g_play_listed = std::move(handler); }
 void toast_text(const std::wstring& s) { if (g_window) toast(s); }
+int room_split() { return (int)std::lround(g_split); }
+void set_room_split(int w) { g_split = std::clamp((double)w, 360.0, 478.0); }
 void invite_from_game(const std::string& user, const std::string& name) {
   if (!g_window) return;
   auto* job = new std::pair<std::string, std::wstring>(user, std::wstring(name.begin(), name.end()));
@@ -999,7 +1001,7 @@ void act(int a, int arg) {
     case A_PMENU_KEEP: return;
     case A_PMENU_ITEM: beta_player_action(arg); break;
     case A_DM_TAB: case A_DM_FOCUS: case A_DM_CLOSE: case A_DM_STYLE: case A_DM_ADD: case A_DM_SEND: case A_DM_JOIN:
-    case A_DM_PICK: case A_DM_PICK_ITEM: case A_DM_PICK_KEEP: case A_DM_DRAG:
+    case A_DM_PICK: case A_DM_PICK_ITEM: case A_DM_PICK_KEEP: case A_DM_DRAG: case A_SPLIT:
       beta_dm_action(a, arg); InvalidateRect(g_window, nullptr, FALSE); return;
     case A_PLAYER_MENU: if (g_beta && arg >= 0 && arg < (int)d.players.size()) {   // PF2: the drawn menu at the pointer
         const POINT p = g_click;
@@ -1096,6 +1098,11 @@ LRESULT CALLBACK proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
       return 0;
     }
     case WM_MOUSEMOVE: {
+      if (g_split_drag) {   // M8 / M10: the divider between the rooms and the chat follows the pointer while held
+        const bool held = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) || (g_press_script && g_press_held);
+        if (!held) { g_split_drag = false; if (GetCapture() == w) ReleaseCapture(); InvalidateRect(w, nullptr, FALSE); }
+        else { split_to((short)LOWORD(lp) * 96.0 / dpi()); InvalidateRect(w, nullptr, FALSE); return 0; }
+      }
       if (!g_dm_drag.empty()) {   // a chat window follows the pointer while its header is held
         if (!(GetAsyncKeyState(VK_LBUTTON) & 0x8000)) { g_dm_drag.clear(); if (GetCapture() == w) ReleaseCapture(); InvalidateRect(w, nullptr, FALSE); }
         else {
@@ -1143,7 +1150,8 @@ LRESULT CALLBACK proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
       }
       return 0;
     }
-    case WM_LBUTTONUP: g_dm_drag.clear(); press_release(); if (GetCapture() == w) ReleaseCapture(); InvalidateRect(w, nullptr, FALSE); return 0;
+    case WM_LBUTTONUP: g_dm_drag.clear(); if (std::exchange(g_split_drag, false) && g_main) SetTimer(g_main, 0x5A1E, 300, nullptr);   // the divider saved (launcher.ini roomsplit)
+      press_release(); if (GetCapture() == w) ReleaseCapture(); InvalidateRect(w, nullptr, FALSE); return 0;
     case WM_RBUTTONDOWN: {   // the lobby beta: a right click on a player opens their menu (PF2)
       if (!g_beta) break;
       POINT p{(short)LOWORD(lp), (short)HIWORD(lp)};

@@ -55,6 +55,9 @@ void toast_text(const std::wstring& s);   // a short line over the page for 4 s
 // The lobby beta's party: invite a player from any thread (the game's players list); the players invited and not
 // in yet, with the seconds each has left (for the game's party chip).
 void invite_from_game(const std::string& user, const std::string& name);
+// M8 / M10: the rooms panel's width beside the chat (the divider), 360-478 (launcher.ini roomsplit).
+int room_split();
+void set_room_split(int width);
 struct Invited { std::string name; int left = 0; };
 std::vector<Invited> invited_now();
 

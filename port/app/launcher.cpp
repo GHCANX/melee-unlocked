@@ -459,6 +459,7 @@ void load_ini() {
       else if (line.rfind("lobbyopen=", 0) == 0) g_lobby_prefs.open_to = line.substr(10);
       else if (line == "lobbypreview=1") launcher::yglobby::set_preview(true);
       else if (line == "lobbyelo=1") launcher::yglobby::set_elo(true);
+      else if (line.rfind("roomsplit=", 0) == 0) launcher::skin::set_room_split(std::atoi(line.c_str() + 10));   // M8 / M10 divider
       else if (line == "dmstyle=1") launcher::yglobby::set_dm_style(1);   // the chats as tabs in the rail (default: windows)
       else if (line.rfind("look=", 0) == 0) launcher::melee_look::set_look(std::atoi(line.c_str() + 5));
       else if (line.rfind("pointer=", 0) == 0) launcher::melee_look::set_pointer(std::atoi(line.c_str() + 8), launcher::melee_look::pointer_left());
@@ -516,6 +517,7 @@ void save_ini() {
     if (launcher::yglobby::preview()) f << "lobbypreview=1\n";
     if (launcher::yglobby::elo()) f << "lobbyelo=1\n";
     if (launcher::yglobby::dm_style() == 1) f << "dmstyle=1\n";
+    if (launcher::skin::room_split() != 425) f << "roomsplit=" << launcher::skin::room_split() << "\n";
     f << "look=" << (g_look_saved >= 0 ? g_look_saved : launcher::melee_look::look()) << "\n";
     f << "pointer=" << launcher::melee_look::pointer() << "\n";
     if (launcher::melee_look::pointer_left()) f << "pointer_left=1\n";
@@ -3293,6 +3295,11 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
               PostMessageW(w, WM_MOUSEMOVE, 0x4000, xy);   // marked: the script moved
               if (op == "click") { Sleep(60); PostMessageW(w, WM_LBUTTONDOWN, MK_LBUTTON, xy); Sleep(60); PostMessageW(w, WM_LBUTTONUP, 0, xy); focus = w; }
               Sleep(250);
+            }
+            else if (op == "rclick") {   // a right click (the lobby beta's player menu, PF2)
+              int x = 0, y = 0; ss >> x >> y; POINT p{}; HWND w = at(x, y, &p); const LPARAM xy = MAKELPARAM(p.x, p.y);
+              PostMessageW(w, WM_MOUSEMOVE, 0x4000, xy); Sleep(60); PostMessageW(w, WM_RBUTTONDOWN, MK_RBUTTON, xy); Sleep(60);
+              PostMessageW(w, WM_RBUTTONUP, 0, xy); Sleep(250);
             }
             else if (op == "type") { std::string t; std::getline(ss, t); if (!t.empty() && t[0] == ' ') t.erase(0, 1);
               if (focus) { SendMessageW(focus, WM_SETFOCUS, 0, 0); for (char c : t) { PostMessageW(focus, WM_CHAR, (WPARAM)(unsigned char)c, 1); Sleep(30); } } Sleep(250); }
