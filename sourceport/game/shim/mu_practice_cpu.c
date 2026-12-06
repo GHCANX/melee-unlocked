@@ -258,6 +258,19 @@ static int vs_pro_allowed(void)
     }
     return !mu_online_active() && !mu_online_pending() && !mu_replay_abi_active();
 }
+
+/* Player_SetPlayerCharacter (pl/player.c): a CPU whose pro plays Sheik (Jmook, pro 7) starts as Sheik. Melee's select
+ * only offers Zelda and a CPU cannot hold A at the start, so Jmook never played (owner's report 12-06). VS: the
+ * port's Pro AI in VS Mode; Training: the CPU (port 2) set to Fight a pro as Jmook. */
+int mu_cpu_pro_plays_sheik(int slot)
+{
+    const MuPcConfig* c;
+    if (slot < 0 || slot > 3 || mu_online_active() || mu_online_pending() || mu_replay_abi_active()) return 0;
+    if (vs_pro_allowed() && vs_pro_for(slot) == 7) return 1;
+    c = pc_settings();
+    return gm_GetCurrentGameMode() == GM_TRAINING && slot == 1 && c != NULL && c->enabled &&
+           c->preset == (mu_pc_u8) MU_PC_PRESET_PRO(7);
+}
 /* The nearest fighter on another team (any other fighter when every one shares a team: no teams). */
 static Fighter* vs_pro_opponent(Fighter* fp)
 {

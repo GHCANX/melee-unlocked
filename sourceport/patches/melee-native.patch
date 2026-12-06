@@ -197162,13 +197162,14 @@ index d97b3cc64..49a8dd7f7 100644
  }
  
  void Player_SetPlayerCharacter(s32 slot, CharacterKind value)
-@@ -428,7 +456,16 @@ void Player_SetPlayerCharacter(s32 slot, CharacterKind value)
+@@ -428,7 +456,17 @@ void Player_SetPlayerCharacter(s32 slot, CharacterKind value)
      StaticPlayer* player;
      Player_CheckSlot(slot);
      player = &player_slots[slot];
 -    player->player_character = value;
 +#ifdef MU_NATIVE
-+    if (mu_te(MU_TE_CPU_ZELDA_SHEIK) && player->pkind == Gm_PKind_Cpu && value == CKind_Zelda) {
++    int mu_cpu_pro_plays_sheik(int slot);   /* shim/mu_practice_cpu.c: a CPU playing Jmook starts as Sheik */
++    if ((mu_te(MU_TE_CPU_ZELDA_SHEIK) || mu_cpu_pro_plays_sheik(slot)) && player->pkind == Gm_PKind_Cpu && value == CKind_Zelda) {
 +        value = CKind_Seak;
 +    }
 +    /* Settings > Game > Zelda starts as Sheik (shim/mu_slippi_css.c): offline only. */
