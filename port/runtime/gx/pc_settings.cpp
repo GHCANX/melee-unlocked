@@ -2789,6 +2789,7 @@ void load_pc_settings(RenderOptions& options, int& volume) {
       // 20XX Hack Pack choices (MU_HP_SET_*): playlists, stage variants and page, its menu's switches.
       else if (key == "hp_settings") source_port::hackpack::settings_parse(value);
       else if (key == "discord_app_id") { if (value.find_first_not_of("0123456789") == std::string::npos && value.size() <= 24) options.discord_app_id = value; }
+      else if (key == "backend_chosen") options.api_chosen = value == "1";
       else if (key == "backend") options.api = value == "d3d11" ? RenderApi::D3D11 : value == "vulkan" ? RenderApi::Vulkan : RenderApi::D3D12;
       else if (key == "volume") { volume = std::clamp(std::stoi(value), 0, 100); g_volume = volume; }
       else if (key.rfind("key_", 0) == 0) {
@@ -5453,6 +5454,7 @@ static bool write_settings_file_impl(const SettingsState& state, const RenderOpt
        << "\ndlss5reconstruction " << options.dlss5_tuning.reconstruction
        << "\ndlss5defaults 2"
 #endif
+       << "\nbackend_chosen " << (options.api_chosen ? 1 : 0)
        << "\nbackend " << (options.api == RenderApi::D3D11 ? "d3d11" : options.api == RenderApi::Vulkan ? "vulkan" : "d3d12")
        << "\ncrt_filter " << options.crt_filter << "\ncrt_curve " << options.crt_curve << "\nborderart " << options.border_art << "\nborderedge " << options.border_edge << "\nshaderpreset " << options.shader_preset <<"\nsharpness " << options.sharpness << "\nssao " << options.screen_space_ao << "\nbrightness " << options.brightness
        << "\ncontrast " << options.contrast << "\nvibrance " << options.vibrance
@@ -8340,7 +8342,7 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
       int linux_index = options.api == RenderApi::Vulkan ? 1 : 0;
       if (vulkan_available()) {
         if (settings_combo("Graphics backend", &linux_index, linux_backends, 2)) {
-          options.api = linux_index ? RenderApi::Vulkan : RenderApi::D3D12; changed = true;
+          options.api = linux_index ? RenderApi::Vulkan : RenderApi::D3D12; options.api_chosen = true; changed = true;
           if (linux_index) vulkan_forget_failed_starts();
         }
         settings_hint("Takes effect at the next launch: save settings, then restart.");
@@ -8355,7 +8357,7 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
     const char* backends[] = {"Direct3D 12 (default)", "Direct3D 11 (older GPUs and drivers)", "Vulkan (experimental)"};
     int api_index = options.api == RenderApi::D3D11 ? 1 : options.api == RenderApi::Vulkan ? 2 : 0;
     if (settings_combo("Graphics backend", &api_index, backends, vulkan_available() ? 3 : 2)) {
-      options.api = api_index == 1 ? RenderApi::D3D11 : api_index == 2 ? RenderApi::Vulkan : RenderApi::D3D12; changed = true;
+      options.api = api_index == 1 ? RenderApi::D3D11 : api_index == 2 ? RenderApi::Vulkan : RenderApi::D3D12; options.api_chosen = true; changed = true;
       if (api_index == 2) vulkan_forget_failed_starts();
     }
     settings_hint("Takes effect at the next launch: save settings, then restart.");
