@@ -1373,7 +1373,10 @@ void handle_input(const Frame& f, const View& v) {
   }
   // In a panel: the hand moves on as the game moves it (nothing holds it at a button), and the
   // button level with it lights up. Out once it leaves the edge or is level with no button, or on B.
-  g.swallow |= f.buttons & kPanelButtons;
+  // Connected to an opponent (Direct, Teams): Z stays the game's, held to disconnect as in Slippi (Wiseman 12-05: it opened
+  // the add-a-friend keypad and the player could not leave Direct).
+  const bool linked = slippi::online::warmup_link().link_up;
+  g.swallow |= f.buttons & (linked ? (kPanelButtons & ~kZ) : kPanelButtons);
   // Out of a room the cards reach in further (a hand let in resting beside one stays in).
   const bool at_edge = have_hand && arena_hand::at_side(g.side, hx, v.active);
   if (!at_edge || !(hand_level(g.side, hy, v.active) >= g.stay_level) || (pressed & kB)) { leave_panel(); return; }
@@ -1384,7 +1387,7 @@ void handle_input(const Frame& f, const View& v) {
   if (pressed & kA) { host::log("arena panel: A on button %d", (int)g.hover); press((Do)g.hover, v); }
   if (pressed & kX) press(Do::Spot, v);
   if (pressed & kY) press(Do::Rules, v);
-  if (pressed & kZ) press(Do::AddCode, v);
+  if ((pressed & kZ) && !linked) press(Do::AddCode, v);
   if (pressed & kR) press(Do::Doubles, v);
 }
 
