@@ -333,7 +333,7 @@ bool hand_link_to_running_game(const std::string& mode, int character) {
   log_line("link: %s handed to the game already open (no second game)", mode.c_str());
   return true;
 }
-bool hand_friends_room_to_running_game(bool join, const std::string& code, int seats, bool public_room) {
+bool hand_friends_room_to_running_game(bool join, const std::string& code, int seats, bool public_room, const std::string& rules) {
   if (join && !::yougame::friends_room_contract::valid_join(code, seats)) return false;
   HWND game = running_game_window();
   if (!game) return false;
@@ -344,8 +344,8 @@ bool hand_friends_room_to_running_game(bool join, const std::string& code, int s
   if (!f) return false;
   if (join) std::fprintf(f, "{\"action\":\"friends-join\",\"room\":\"%s\",\"seats\":%d,\"at\":%lld}\n",
                          code.c_str(), seats, (long long)std::time(nullptr));
-  else std::fprintf(f, "{\"action\":\"friends-create\",\"public\":%s,\"at\":%lld}\n",
-                    public_room ? "true" : "false", (long long)std::time(nullptr));
+  else std::fprintf(f, "{\"action\":\"friends-create\",\"public\":%s,\"rules\":\"%s\",\"at\":%lld}\n",
+                    public_room ? "true" : "false", rules.c_str(), (long long)std::time(nullptr));
   std::fclose(f);
   if (!MoveFileExA(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING)) return false;
   if (IsIconic(game)) ShowWindow(game, SW_RESTORE);
@@ -4111,19 +4111,21 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int show) {
     if (what >= 0 && what < 3) g_open_mode_args = std::string(" --open-mode ") + modes[what];
     if (what == 6) {
       const bool public_room = launcher::yglobby::take_public_want() != 0;
+      const std::string rules = launcher::yglobby::take_room_rules_want();   // the Create room dialog's (the beta)
       if (g_playing || running_game_window()) {
-        if (!hand_friends_room_to_running_game(false, {}, 4, public_room))
+        if (!hand_friends_room_to_running_game(false, {}, 4, public_room, rules))
           log_line("Friends room: couldn't hand Create to the game already open");
         return;
       }
       g_open_mode_args = public_room ? " --create-friends-room public" : " --create-friends-room private";
+      if (!rules.empty()) g_open_mode_args += " --room-rules " + rules;
     }
     if (what == 8) {
       int seats = 0;
       const std::string code = launcher::yglobby::take_join_friends_room(&seats);
       if (code.empty()) { log_line("Friends room: Join had no validated room code"); return; }
       if (g_playing || running_game_window()) {
-        if (!hand_friends_room_to_running_game(true, code, seats, false))
+        if (!hand_friends_room_to_running_game(true, code, seats, false, {}))
           log_line("Friends room: couldn't hand Join to the game already open");
         return;
       }

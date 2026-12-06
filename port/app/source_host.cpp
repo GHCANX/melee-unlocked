@@ -1999,6 +1999,13 @@ int32_t h_meleevs_tag_bind(int32_t port) {
 #endif
   return host::g_tag_bind[port].load(std::memory_order_relaxed);
 }
+int32_t h_launch_room_rules(uint8_t out[3]) {
+#ifndef MELEE_NO_SLIPPI
+  return out && slippi::native_practice::take_launch_room_rules(out) ? 1 : 0;
+#else
+  (void)out; return 0;
+#endif
+}
 int32_t h_meleevs_lobby() {
 #ifndef MELEE_NO_SLIPPI
   return slippi::online::meleevs_lobby_match() ? 1 : 0;
@@ -6199,6 +6206,7 @@ MuHostApi make_host() {
   h.meleevs_tag_bind = h_meleevs_tag_bind;
   h.meleevs_battle = h_meleevs_battle;
   h.meleevs_lobby = h_meleevs_lobby;
+  h.launch_room_rules = h_launch_room_rules;
   return h;
 }
 

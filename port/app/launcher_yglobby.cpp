@@ -2401,6 +2401,11 @@ void watch(const std::wstring& code) { if (!code.empty()) open_yougame(L"/g/" + 
 // Create a native YouGame Friends room through the same game coordinator used by game-side Friends rooms.
 int g_public_want = 0;
 int take_public_want() { return std::exchange(g_public_want, 0); }
+std::string g_rules_want;
+void set_room_rules_want(int teams, int stocks, int items) {
+  g_rules_want = std::to_string(teams ? 1 : 0) + "," + std::to_string(std::clamp(stocks, 1, 99)) + "," + std::to_string(items);
+}
+std::string take_room_rules_want() { return std::exchange(g_rules_want, std::string()); }
 void create_room(bool is_public) {
   int want = is_public ? 1 : 0;
   g_public_want = want;

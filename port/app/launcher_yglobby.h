@@ -117,6 +117,9 @@ void attach_view(HWND view);   // the worker also runs while this window is in v
 void join(const std::wstring& code, int players = 0);
 void watch(const std::wstring& code);
 void create_room(bool is_public);
+// The Create room dialog's rules for the next create (teams 0/1, stocks 1-99, items 0-4 or 0xFF off); taken once.
+void set_room_rules_want(int teams, int stocks, int items);
+std::string take_room_rules_want();   // "teams,stocks,items", or empty
 void play(int queue);
 void open_yougame_page();
 // The page's own art for other views: a rank badge by rating (? ring when unranked), a character's stock icon (a plain

@@ -1424,6 +1424,27 @@ static void mu_f4_rules(CSSData* css)
         !(mu_f4.view.mode & MU_LOBBY_M_SQUAD)) {   /* Doubles: the room's fixed rules, for both players */
         MuLobbyRules mine;
         unsigned char req[1 + MU_LOBBY_RULES_SIZE];
+        if (!mu_f4.rules_sent_ok) {
+            /* The launcher's Create room dialog (the lobby beta, MuHostApi.launch_room_rules): the room starts on the
+             * rules chosen there. They become this select's own, as its Rules screens would make them, before the first
+             * send; the host changes them afterwards in LS2 as usual. Answered once. */
+            extern int mu_launch_room_rules_abi(unsigned char out[3]);
+            unsigned char lr[3];
+            if (mu_launch_room_rules_abi(lr)) {
+                GameRules* g = gmMainLib_GetGameRules();
+                struct GamePrefs* prefs = gmMainLib_GetGamePrefs();
+                int i;
+                const int teams_changed = css->vs.start.rules.is_teams != (lr[0] != 0);
+                css->vs.start.rules.is_teams = lr[0] != 0;
+                g->mode = 1;   /* stock */
+                g->stock_count = lr[1];
+                prefs->item_freq = lr[2];
+                mnCharSel_8025EE8C(css->match_type);
+                if (teams_changed)
+                    for (i = 0; i < mu_f4_doors_built(); ++i) mnCharSel_8025DB34((u8) i);
+                OSReport("friends lobby: the launcher's room rules: teams %d, %d stocks, items %d\n", lr[0], lr[1], lr[2]);
+            }
+        }
         mu_f4_rules_local(css, &mine);
         if (mu_f4_rules_same(&mine, room) || (mu_f4.rules_sent_ok && mu_f4_rules_same(&mine, &mu_f4.rules_sent))) return;
         req[0] = MU_LOBBY_OP_RULES;

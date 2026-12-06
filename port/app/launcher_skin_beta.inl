@@ -89,6 +89,7 @@ void room_button(HDC dc, const launcher::yglobby::Room& r, int i, double x, doub
 // ---------------------------------------------------------------- RS7: rooms (left) and chat (right)
 // M8 / M10 (owner's picks): a divider between the two panels drags sideways; rooms 360 to 478 wide (chat 230 at least),
 // 425 by default (RS7's). The panels span 244..964 with a 12 px gap.
+bool beta_create_showing();   // the Create room dialog is open (below)
 double kRoomsL = 244, kRoomsW = 425, kChatL = 681, kChatW = 283;
 double g_split = 425;
 bool g_split_drag = false;
@@ -120,19 +121,23 @@ void beta_rooms(HDC dc, const launcher::yglobby::Data& d, double rt, double rb) 
     if (i > s.skip) hline(dc, kRoomsL + 1, y - 1, kRoomsW - 2, P.soft_page);
     // the name and the seats stop 8 px short of the count (owner 12-04: "Luna's Friends room" ran over "4/6"); a
     // six-seat room keeps all its rings (they stopped at x 400)
-    mt(dc, r.name, 261, y + 11, 19, RGB(240, 240, 240), right - 118 - 8 - 261);
-    double sx = seats(dc, r, 261, y + 30, 18, right - 124) + 5;
+    // LR5 (12-06): the count, then a status word (Waiting green, In game amber, Full dim), then the button
+    const std::wstring status = r.in_game ? L"In game" : r.players >= r.size ? L"Full" : L"Waiting";
+    const double stw = text_w(dc, g_f13, status) * 96.0 / dpi(), st_x = right - 75 - stw, cnt_r = st_x - 8;
+    const double info_r = cnt_r - 34 - 8;
+    mt(dc, r.name, 261, y + 11, 19, RGB(240, 240, 240), info_r - 261);
+    double sx = seats(dc, r, 261, y + 30, 18, info_r - 6) + 5;
     std::vector<std::pair<std::wstring, COLORREF>> words;
     words.push_back({r.host.empty() ? r.code : r.host, P.dim});
     if (r.build > 0 && r.build < 4) words.push_back({kBuild[r.build], kBuildCol[r.build]});
     words.push_back({mode_word(r), kWordMode});
     if (r.size > 2 && r.size != 4 && r.mode != 1) words.push_back({std::to_wstring(r.size) + L" seats", kWordSeats});
     for (const auto& w : rule_words(r.rules)) words.push_back({w, word_colour(w)});
-    words_line(dc, words, sx, y + 31, right - 124);   // measured 12-05: on the seat icons' centre line within 1.5 px
+    words_line(dc, words, sx, y + 31, info_r);   // measured 12-05: on the seat icons' centre line within 1.5 px
     // owner 12-05: the count, its dot and the button on the row's own middle (y + 28.75), measured on captures (the count
     // sat 2.5 px under the button's middle)
-    tx(dc, std::to_wstring(r.players) + L"/" + std::to_wstring(r.size), right - 118, y + 18.75, g_f13, P.text2, 34, DT_RIGHT);
-    dot(dc, right - 76, y + row_h / 2, 7, r.in_game ? kAmber : kOk);
+    tx(dc, std::to_wstring(r.players) + L"/" + std::to_wstring(r.size), cnt_r - 34, y + 18.75, g_f13, P.text2, 34, DT_RIGHT);
+    tx(dc, status, st_x, y + 18.75, g_f13, r.in_game ? kAmber : r.players >= r.size ? P.dim : kOk);
     room_button(dc, r, i, right - 67, y + row_h / 2 - 13, 52, 26);
     y += row_h;
   }
@@ -172,7 +177,8 @@ void beta_chat(HDC dc, const launcher::yglobby::Data& d, double rt, double rb) {
   { const RECT j = R(jx, jy + 3, jw, 26); hit(j, A_JOIN_CODE); if (is_hot(A_JOIN_CODE, 0)) fill_box(dc, jx, jy + 3, jw, 26, 5, P.raised);
     tx(dc, L"Join", jx + 8, jy + 7.5, g_f13b, P.accent); }
   if (g_code) {
-    place_edit(g_code, RECT{X(kChatL + 21), X(jy + 8), X(jx - 4), X(jy + 8) + X(17)});
+    if (beta_create_showing()) { if (IsWindowVisible(g_code)) ShowWindow(g_code, SW_HIDE); }   // never over the Create room dialog
+    else place_edit(g_code, RECT{X(kChatL + 21), X(jy + 8), X(jx - 4), X(jy + 8) + X(17)});
     SendMessageW(g_code, EM_SETCUEBANNER, TRUE, (LPARAM)L10(L"Name, code or invite link").c_str());
   }
   // No public typing line until YouGame has public chat (owner 12-04: disable what isn't working yet); join cards
@@ -311,6 +317,61 @@ double beta_party(HDC dc, const launcher::yglobby::Data& d, double x0, double y)
     hit(R(mx + 4, my - 2, 48, 54), A_COPY_ROOM, 0);
   }
   return y + bh + 10;
+}
+
+// ---------------------------------------------------------------- Create room (owner 12-05: a full dialog in the launcher)
+// "Create room opens a full dialog in the launcher (all lobby options), then launches into the room": the room's own
+// settings as LS2 shows them in the game (Privacy, Mode, Stocks, Items), each with arrows; Create room starts the game
+// into that room and the host's select takes them as its own (MuHostApi.launch_room_rules). Room limit is the room's
+// (4 doors, 6 when seats 5-6 fill), so it is not a choice here.
+struct CreateDialog { bool open = false; int privacy = 0, mode = 0, stocks = 4, items = 0; } g_create;   // items: 0 off, 1-5
+const wchar_t* const kCrItems[6] = {L"Off", L"Very low", L"Low", L"Medium", L"High", L"Very high"};
+void beta_create_open() { g_create.open = true; }
+bool beta_create_showing() { return g_create.open; }
+void beta_create_step(int row, int dir) {
+  if (row == 0) g_create.privacy ^= 1;
+  else if (row == 1) g_create.mode ^= 1;
+  else if (row == 2) g_create.stocks = std::clamp(g_create.stocks + dir, 1, 99);
+  else if (row == 3) g_create.items = (g_create.items + dir + 6) % 6;
+  InvalidateRect(g_window, nullptr, FALSE);
+}
+void beta_create_go() {
+  if (launcher::yglobby::repeat_press()) return;
+  g_create.open = false;
+  launcher::yglobby::set_room_rules_want(g_create.mode, g_create.stocks, g_create.items == 0 ? 0xFF : g_create.items - 1);
+  launcher::yglobby::create_room(g_create.privacy == 0);
+  toast(L"Starting the game: your room opens with these rules.");
+}
+void beta_create_dialog(HDC dc, int W, int H) {
+  if (!g_create.open) return;
+  const double right = W * 96.0 / dpi(), bottom = H * 96.0 / dpi();
+  hit(R(0, 0, right, bottom), A_CR_KEEP);   // the page under it takes no clicks while it is open
+  const double w = 440, rh = 40, h = 74 + 4 * (rh + 8) + 64, x = 216 + (right - 216 - 300 - w) / 2, y = (bottom - h) / 2;   // the page's middle (sidebar 216, rail 300)
+  box(dc, x + 3, y + 4, w, h, 12, &P.shell, nullptr);
+  box(dc, x, y, w, h, 12, &P.raised, &P.accent);
+  hit(R(x, y, w, h), A_CR_KEEP);
+  mt(dc, L"Create room", x + 22, y + 18, 23, RGB(255, 255, 255));
+  hline(dc, x + 1, y + 60, w - 2, P.line_strong);
+  const wchar_t* names[4] = {L"Privacy", L"Mode", L"Stocks", L"Items"};
+  const std::wstring vals[4] = {g_create.privacy ? L"Friends" : L"Public", g_create.mode ? L"Teams" : L"Free-for-all",
+                                std::to_wstring(g_create.stocks), kCrItems[g_create.items]};
+  for (int r = 0; r < 4; ++r) {
+    const double ry = y + 74 + r * (rh + 8);
+    box(dc, x + 18, ry, w - 36, rh, 8, &P.page, &P.line_strong);
+    tx(dc, names[r], x + 34, ry + (rh - 17) / 2, g_f13b, P.text);
+    // the value between its arrows, on the row's right; each arrow is its own button
+    const double vx = x + w - 18 - 200;
+    for (int dir = 0; dir < 2; ++dir) {
+      const double ax = dir ? x + w - 18 - 40 : vx, ay = ry + 4;
+      if (is_hot(A_CR_STEP, r * 2 + dir)) fill_box(dc, ax, ay, 32, rh - 8, 6, P.soft_page);
+      mt(dc, dir ? L">" : L"<", ax, ay + (rh - 8 - 22) / 2, 22, P.accent, 32, 0, DT_CENTER);
+      hit(R(ax, ay, 32, rh - 8), A_CR_STEP, r * 2 + dir);
+    }
+    tx(dc, vals[r], vx + 32, ry + (rh - 17) / 2, g_f13b, kTier[2], 200 - 32 - 40, DT_CENTER);
+  }
+  const double by = y + h - 50;
+  outline_button(dc, x + w - 18 - 150 - 12 - 96, by, 96, 32, L"Cancel", false, false, A_CR_CANCEL, 0);
+  frame_button(dc, x + w - 18 - 150, by, 150, 32, L"Create room", 19, A_CR_GO);
 }
 
 // ---------------------------------------------------------------- PF2: the player menu
@@ -792,6 +853,10 @@ void beta_dm_action(int a, int arg) {
     case A_DM_PICK_KEEP: return;
     case A_DM_PICK_ITEM: picker_insert(arg); return;
     case A_SPLIT: g_split_drag = true; SetCapture(g_window); return;
+    case A_CR_KEEP: return;
+    case A_CR_STEP: beta_create_step(arg / 2, arg % 2 ? 1 : -1); return;
+    case A_CR_CANCEL: g_create.open = false; return;
+    case A_CR_GO: beta_create_go(); return;
     case A_DM_DRAG:
       if (!user.empty()) { g_dm_drag = user; GetCursorPos(&g_dm_drag_at); g_dm_focus = user; SetCapture(g_window); }
       return;

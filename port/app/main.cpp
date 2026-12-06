@@ -2100,6 +2100,11 @@ static int melee_main(int argc, char** argv) {
       slippi::native_practice::submit_launcher_friends_create(visibility == "public");
       continue;
     }
+    if (a == "--room-rules") {   // the launcher's Create room dialog: "teams,stocks,items"
+      int t = -1, s = -1, i = -1;
+      if (std::sscanf(next(), "%d,%d,%d", &t, &s, &i) != 3 || !slippi::native_practice::set_launch_room_rules(t, s, i)) return 2;
+      continue;
+    }
 #ifndef MELEE_NO_SLIPPI
     if (a == "--launcher-arena") {
       const std::string code = next();

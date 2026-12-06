@@ -1908,6 +1908,30 @@ void submit_launcher_friends_join(const std::string& room, int seats) {
   std::lock_guard<std::mutex> lock(g_launcher_friends_action_mutex);
   g_launcher_friends_action = {LauncherFriendsActionKind::Join, room, seats, false, std::chrono::steady_clock::now()};
 }
+namespace {
+std::mutex g_launch_rules_mutex;
+struct LaunchRules { bool set = false; uint8_t v[3] = {}; std::chrono::steady_clock::time_point at; } g_launch_rules;
+}
+bool set_launch_room_rules(int teams, int stocks, int items) {
+  if ((teams != 0 && teams != 1) || stocks < 1 || stocks > 99 || !((items >= 0 && items <= 4) || items == 0xFF)) return false;
+  std::lock_guard<std::mutex> lock(g_launch_rules_mutex);
+  g_launch_rules.set = true;
+  g_launch_rules.v[0] = (uint8_t)teams; g_launch_rules.v[1] = (uint8_t)stocks; g_launch_rules.v[2] = (uint8_t)items;
+  g_launch_rules.at = std::chrono::steady_clock::now();
+  host::log("launcher Friends room: the Create dialog's rules: %s, %d stocks, items %s", teams ? "teams" : "free-for-all", stocks,
+            items == 0xFF ? "off" : std::to_string(items).c_str());
+  return true;
+}
+bool take_launch_room_rules(uint8_t out[3]) {
+  std::lock_guard<std::mutex> lock(g_launch_rules_mutex);
+  if (!g_launch_rules.set) return false;
+  g_launch_rules.set = false;
+  // a room made long ago (the player went elsewhere first) never takes them
+  if (std::chrono::steady_clock::now() - g_launch_rules.at > std::chrono::minutes(3)) return false;
+  for (int i = 0; i < 3; ++i) out[i] = g_launch_rules.v[i];
+  host::log("launcher Friends room: the host's select takes the Create dialog's rules");
+  return true;
+}
 void submit_launcher_friends_create(bool public_room) {
   std::lock_guard<std::mutex> lock(g_launcher_friends_action_mutex);
   g_launcher_friends_action = {LauncherFriendsActionKind::Create, {}, 4, public_room, std::chrono::steady_clock::now()};
@@ -2293,6 +2317,8 @@ void tick() {
         if (const char* r = std::strstr(buf, "\"room\"")) { r += 6; while (*r == ' ' || *r == ':' || *r == '\"') ++r; std::sscanf(r, "%15[a-z0-9]", room); }
         if (const char* s = std::strstr(buf, "\"seats\":")) seats = std::atoi(s + 8);
         if (const char* p = std::strstr(buf, "\"public\":")) public_room = std::strncmp(p + 9, "true", 4) == 0;
+        int rt = -1, rs = -1, ri = -1;   // the Create dialog's rules: "rules":"teams,stocks,items"
+        if (const char* r = std::strstr(buf, "\"rules\":\"")) std::sscanf(r + 9, "%d,%d,%d", &rt, &rs, &ri);
         if (const char* c = std::strstr(buf, "\"char\":")) ch = std::atoi(c + 7);
         if (const char* t = std::strstr(buf, "\"at\":")) at = std::atoll(t + 5);
         const long long age = (long long)std::time(nullptr) - at;
@@ -2305,7 +2331,7 @@ void tick() {
         const bool friends_create = request_action == "friends-create";
         if ((friends_join || friends_create) && age >= -60 && age <= 60) {
           if (friends_join) submit_launcher_friends_join(room, seats);
-          else submit_launcher_friends_create(public_room);
+          else { if (rt >= 0) set_launch_room_rules(rt, rs, ri); submit_launcher_friends_create(public_room); }
           request_pending = false;
           open_mode_done = true;
           host::log("launcher Friends room: a %s request reached this game", friends_join ? "join" : "create");

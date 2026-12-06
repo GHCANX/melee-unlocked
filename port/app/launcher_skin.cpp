@@ -67,7 +67,8 @@ ULONG_PTR g_gdiplus = 0;
 enum Act { A_BUILD_MENU, A_PLAYER_MENU, A_ADD_TYPED, A_SIGN_IN, A_STATUS, A_RAIL_ART, A_WATCH_PLAYER, A_NAV, A_PLAY_OFFLINE, A_QUEUE, A_JOIN_CODE, A_CREATE, A_ROOM, A_WATCH, A_RAIL_TAB, A_ELO, A_TOOL, A_ME, A_MY_MAIN, A_LEAVE_ROOM, A_PLAY_LISTED, A_JOIN_PARTY, A_COPY_ROOM,
            A_CHAT_TIMES, A_PMENU_CLOSE, A_PMENU_KEEP, A_PMENU_ITEM,
            A_DM_TAB, A_DM_FOCUS, A_DM_CLOSE, A_DM_STYLE, A_DM_ADD, A_DM_SEND, A_DM_JOIN,
-           A_DM_PICK, A_DM_PICK_ITEM, A_DM_PICK_KEEP, A_DM_DRAG, A_SPLIT };   // the last four: the lobby beta (launcher_skin_beta.inl)
+           A_DM_PICK, A_DM_PICK_ITEM, A_DM_PICK_KEEP, A_DM_DRAG, A_SPLIT,
+           A_CR_KEEP, A_CR_STEP, A_CR_CANCEL, A_CR_GO };   // A_CR_*: the Create room dialog (launcher_skin_beta.inl)   // the last four: the lobby beta (launcher_skin_beta.inl)
 // The lobby beta (set_beta, launcher_beta.h): the RS7 Play page and the PF2 rail. Off: this look exactly as before.
 bool g_beta = false;
 bool g_chat_times = true;                              // the beta chat's Times switch
@@ -238,7 +239,7 @@ void press_effect(HDC dc) {
   if (!h) return;
   // Areas, not buttons (owner 12-04: the whole window flashed black and shook when a click closed the player menu):
   // the menu's click-anywhere, the chat windows and their headers never press down.
-  if (h->act == A_PMENU_CLOSE || h->act == A_PMENU_KEEP || h->act == A_DM_FOCUS || h->act == A_DM_DRAG || h->act == A_SPLIT || h->act == A_DM_PICK_KEEP ||
+  if (h->act == A_PMENU_CLOSE || h->act == A_PMENU_KEEP || h->act == A_DM_FOCUS || h->act == A_DM_DRAG || h->act == A_SPLIT || h->act == A_CR_KEEP || h->act == A_DM_PICK_KEEP ||
       h->act == A_PLAYER_MENU) return;   // a player's row (owner 12-04: its background flashed black) opens a menu, never presses
   const RECT r = h->r; const int w = r.right - r.left, ht = r.bottom - r.top;
   if (w <= 0 || ht <= 2 || (w > X(420) && ht > X(200))) return;
@@ -899,6 +900,7 @@ void paint(HDC target) {
   rail(dc, d, W, H);
   if (g_beta) beta_dms(dc, d, W, H);          // the chat windows (owner 12-04), over the page, under the menu
   if (g_beta) beta_player_menu(dc, d, W, H);   // over everything, under the toast
+  if (g_beta) beta_create_dialog(dc, W, H);
   if (!g_toast.empty() && GetTickCount64() < g_toast_until) {
     const double tw = text_w(dc, g_f13, g_toast) * 96.0 / dpi() + 28, tl = 216 + (W * 96.0 / dpi() - 488 - tw) / 2, tt = 12;   // owner 12-05: at the top, never over the chats docked on the bottom edge
     box(dc, tl, tt, tw, 34, 8, &P.raised, &P.line_strong); tx(dc, g_toast, tl, tt + 8.5, g_f13, P.text, tw, DT_CENTER);
@@ -938,7 +940,8 @@ void act(int a, int arg) {
       if (g_cb.open_page) g_cb.open_page(arg - 2); return;
     case A_PLAY_OFFLINE: if (launcher::yglobby::repeat_press()) return; if (g_cb.play_offline) g_cb.play_offline(); return;
     case A_QUEUE: if (launcher::yglobby::repeat_press()) return; launcher::yglobby::play(arg); toast(L"Starting the game..."); return;
-    case A_CREATE: if (launcher::yglobby::repeat_press()) return; launcher::yglobby::create_room(true); return;
+    case A_CREATE: if (g_beta) { beta_create_open(); InvalidateRect(g_window, nullptr, FALSE); return; }   // the beta: the Create room dialog first
+      if (launcher::yglobby::repeat_press()) return; launcher::yglobby::create_room(true); return;
     case A_LEAVE_ROOM: launcher::room::leave(); toast(L"You left the room."); InvalidateRect(g_window, nullptr, FALSE); return;
     case A_COPY_ROOM: {   // your game room's code, to paste to a friend (they type it in Join)
       const auto lobby = launcher::yglobby::game_lobby();
@@ -1002,6 +1005,7 @@ void act(int a, int arg) {
     case A_PMENU_ITEM: beta_player_action(arg); break;
     case A_DM_TAB: case A_DM_FOCUS: case A_DM_CLOSE: case A_DM_STYLE: case A_DM_ADD: case A_DM_SEND: case A_DM_JOIN:
     case A_DM_PICK: case A_DM_PICK_ITEM: case A_DM_PICK_KEEP: case A_DM_DRAG: case A_SPLIT:
+    case A_CR_KEEP: case A_CR_STEP: case A_CR_CANCEL: case A_CR_GO:
       beta_dm_action(a, arg); InvalidateRect(g_window, nullptr, FALSE); return;
     case A_PLAYER_MENU: if (g_beta && arg >= 0 && arg < (int)d.players.size()) {   // PF2: the drawn menu at the pointer
         const POINT p = g_click;
