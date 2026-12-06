@@ -649,6 +649,46 @@ int main() {
     if (host) sync_rules_x_for_test(s);
     CHECK(s.can_start() == (host ? StartBlock::None : StartBlock::NotHost));
   }
+  // ---- 12-06 (production): a room joined while it holds the frozen setup of a match its players left mid-way
+  //      (no setup frame reached this player, so no matchId; none of its seats is in the room): never planned;
+  //      the host ends it by the room's own match id, a guest only waits; a match being played is never ended ----
+  for (const bool host : {true, false}) {
+    Session s(opts(host ? "a" : "b", false));
+    json frozen = {{"seed", 5},
+                   {"seats", {{{"seat", 0}, {"port", 0}, {"kind", "human"}, {"id", "olda"}, {"name", "a"}, {"char", 2}, {"color", 0}, {"team", 0}},
+                              {{"seat", 1}, {"port", 1}, {"kind", "human"}, {"id", "oldb"}, {"name", "b"}, {"char", 2}, {"color", 0}, {"team", 0}}}},
+                   {"rules", {{"teams", false}, {"friendlyFire", false}, {"mode", "stock"}, {"stocks", 4}, {"minutes", 8}, {"pause", false}}},
+                   {"stage", 28}};
+    json held = state(4, 0, {seat_human(0, "a", true), seat_human(1, "b", true), seat_open(2), seat_open(3)});
+    held["rev"] = 5; held["setup"] = frozen;
+    s.set_room_participants(json::array({{{"connectionId", "ca"}, {"id", "a"}, {"localIndex", 0}}, {{"connectionId", "cb"}, {"id", "b"}, {"localIndex", 0}}}));
+    s.receive(held);
+    CHECK(s.has_setup() && s.setup_unplayed());
+    s.call_off_unplayed("m-old");
+    CHECK(!s.has_setup() && !s.setup_unplayed() && s.calling_off());
+    int n = 0;
+    for (const auto& f : s.due(now)) if (f.value("t", "") == "end-session") { ++n; CHECK(f.value("sessionId", "") == "m-old"); }
+    CHECK(n == (host ? 1 : 0));
+    s.receive(held);                                   // still held: stays off
+    CHECK(!s.has_setup());
+    json open = held; open.erase("setup"); open["rev"] = 6;
+    s.receive(open);
+    CHECK(!s.has_setup() && !s.calling_off());
+  }
+  {   // a match its players are still in is never called off
+    Session s(opts("c", false));
+    json frozen = {{"seed", 5}, {"seats", {{{"seat", 0}, {"port", 0}, {"kind", "human"}, {"id", "a"}, {"name", "a"}, {"char", 2}, {"color", 0}, {"team", 0}},
+                                         {{"seat", 1}, {"port", 1}, {"kind", "human"}, {"id", "c"}, {"name", "c"}, {"char", 2}, {"color", 0}, {"team", 0}}}},
+                   {"rules", {{"teams", false}, {"friendlyFire", false}, {"mode", "stock"}, {"stocks", 4}, {"minutes", 8}, {"pause", false}}}, {"stage", 28}};
+    json held = state(4, 0, {seat_human(0, "a", true), seat_human(1, "c", true), seat_open(2), seat_open(3)});
+    held["rev"] = 5; held["setup"] = frozen;
+    s.set_room_participants(json::array({{{"connectionId", "ca"}, {"id", "a"}, {"localIndex", 0}}, {{"connectionId", "cc"}, {"id", "c"}, {"localIndex", 0}}}));
+    s.receive(held);
+    CHECK(s.has_setup() && !s.setup_unplayed());
+    s.call_off_unplayed("m-live");
+    CHECK(s.has_setup());
+    for (const auto& f : s.due(now)) CHECK(f.value("t", "") != "end-session");
+  }
   // ---- the call-off survives a host who moves before frame 1, and a re-joined socket ----
   {
     json st = state(4, 0, {seat_human(0, "a", true), seat_human(1, "b", true), seat_open(2), seat_open(3)});

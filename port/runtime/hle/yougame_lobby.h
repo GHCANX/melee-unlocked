@@ -597,6 +597,31 @@ class Session {
     return {};
   }
   const std::string& pending_call_off() const { return pending_call_off_; }
+  // A frozen setup this player found on arriving (no setup frame of its own: no matchId), whose human seats are all
+  // gone from the room: a match nobody plays any more (production 12-06: players who quit mid-match left their home
+  // room holding it, and every later join failed as "a match this game can't play"). Never one being played.
+  bool setup_unplayed() const {
+    if (!has_setup_ || began_ || !setup_.match_id.empty()) return false;
+    for (const auto& seat : setup_.seats) {
+      if (seat.kind != Kind::Human || seat.local_index != 0) continue;
+      for (const auto& p : room_participants_)
+        if ((!seat.connection_id.empty() && p.connection == seat.connection_id) || (!seat.id.empty() && p.id == seat.id && p.connection != opt_.connection_id)) return false;
+    }
+    return true;
+  }
+  // Calls that setup off by the room's own match id (the room's messages carry it): the host now, a guest once it is
+  // the host; until the room's state drops it, the setup is stale and never planned.
+  void call_off_unplayed(const std::string& match_id) {
+    if (match_id.empty() || !setup_unplayed()) return;
+    pending_call_off_ = match_id;
+    pending_frozen_ = state_.setup;
+    call_off_sent_ = false;
+    stale_frozen_ = true;
+    has_setup_ = false;
+    setup_ = Setup{};
+    if (is_host()) send_call_off();
+  }
+  bool calling_off() const { return !pending_call_off_.empty(); }
 
  private:
   // The one place the call-off's shape lives (a room frame, not a lobby op, so it skips frame_text).

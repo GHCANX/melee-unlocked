@@ -5845,6 +5845,8 @@ Match find_match(const Search& search_in, const std::function<bool()>& cancel_re
   const auto close_app = [](const json& q, int ms) { return bridge(q, ms); };
   std::unique_ptr<lobby::Session> lobby_session;
   std::shared_ptr<const lobby::Plan> lobby_plan;
+  std::string room_match_id;          // the room's running match, from its own messages (matchId; null between matches)
+  bool unplayed_logged = false;
   json lobby_view = json::array();
   json arena_view = json::array();   // an arena game's fighters from the room's roster, slot = ring slot
   std::string lobby_me;
@@ -6052,6 +6054,10 @@ Match find_match(const Search& search_in, const std::function<bool()>& cancel_re
           }
           friends::events.room_seen(room_code, kind);
         } else if (t == "welcome" && !welcome_at) welcome_at = std::max<uint64_t>(now_ms(), 1);
+      }
+      {   // the room's own match id: on the welcome and its updates, at the top or inside "room"
+        const json* src = m.count("matchId") ? &m : m.count("room") && m["room"].is_object() && m["room"].count("matchId") ? &m["room"] : nullptr;
+        if (src) room_match_id = (*src)["matchId"].is_string() ? (*src)["matchId"].get<std::string>().substr(0, 128) : std::string();
       }
       if (m.count("participants") && m["participants"].is_array()) {
         participants = m["participants"];
@@ -6494,7 +6500,18 @@ Match find_match(const Search& search_in, const std::function<bool()>& cancel_re
         lobby_plan.reset();
       }
     }
-    if (lobby_match && lobby_session) {
+    if (lobby_match && lobby_session && !doubles_room && !lobby_plan && lobby_session->setup_unplayed()) {
+      // A frozen setup from a match nobody in the room is playing (its players left mid-match): never this player's
+      // match. The host ends it by the room's match id so the room can start a fresh one; a guest waits for that.
+      if (!unplayed_logged) {
+        unplayed_logged = true;
+        host::log("friends lobby: the room still holds a match nobody is playing (%s); %s", room_match_id.empty() ? "no match id yet" : "ending it",
+                  lobby_session->is_host() ? "this player is the host" : "the host ends it");
+        if (!lobby_session->is_host()) friends::events.notice("Waiting for the host to clear the room's last match...", now_ms());
+      }
+      lobby_session->call_off_unplayed(room_match_id);
+    }
+    if (lobby_match && lobby_session && !lobby_session->setup_unplayed()) {
       if (!lobby_plan && lobby_session->has_setup()) {
         auto built = std::make_shared<lobby::Plan>(lobby::plan(lobby_session->setup(), lobby_me, lobby_settings, lobby_card, lobby_profile, lobby_session->squad_budget()));
         if (!built->ok) {
