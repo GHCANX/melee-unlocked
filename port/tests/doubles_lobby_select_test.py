@@ -307,7 +307,7 @@ class TwoPortraits(unittest.TestCase):
 
     def test_door_labels_outside_doubles_only(self):
         texts = body(self.inc, 'static void mu_f4_texts(int mine)')
-        order = ['&& !doubles) {', '"Inviting..." : "Invite"', 'sprintf(buf, "CPU Lv %u", (unsigned) s->level);',
+        order = ['&& !doubles) {', '"Inviting..." : (v->flags & MU_LOBBY_F_BETA) ? "" : "Invite"', 'sprintf(buf, "CPU Lv %u", (unsigned) s->level);',
                  'else if (s->kind == MU_LOBBY_KIND_HUMAN && (v->flags & MU_LOBBY_F_BETA))', 'else if (s->route != MU_LOBBY_ROUTE_NONE)']
         at = [texts.index(x) for x in order]
         self.assertEqual(at, sorted(at))
@@ -501,13 +501,19 @@ class TwoDoorsOnTheLeft(unittest.TestCase):
         self.inc = read(INC)
 
     def test_nothing_moves_the_doors(self):
+        # Code only: a comment may say the beta's grey-strip buttons are centred (not a door).
+        code = re.sub(r'/\*.*?\*/|//[^\n]*', '', self.inc, flags=re.S)
         for gone in ('mu_f4_centre', 'mu_f4_uncentre', 'mu_f4_dx', 'mu_f4_labels', 'centre_dx', 'centred',
                      'MU_F4_CENTRE_', 'label_put', 'HSD_JObjSetTranslateX'):
-            self.assertNotIn(gone, self.inc, gone)
-        # Texts move in one place only: the beta's six door lines (owner's pick IV2), never a door.
-        self.assertEqual(self.inc.count('HSD_SisLib_803A746C'), 1)
-        at = self.inc.index('HSD_SisLib_803A746C')
-        self.assertIn('The beta, six doors', self.inc[at - 900:at])
+            self.assertNotIn(gone, code, gone)
+        # Texts move in one place only: the beta's door lines (owner's pick IV2; its four doors, 12-05, and its
+        # six), never a door. Both moves sit in that one block.
+        self.assertEqual(self.inc.count('HSD_SisLib_803A746C'), 2)
+        start = self.inc.index('The beta, six doors')
+        end = self.inc.index('for (i = 0; i < mu_f4_doors_built(); ++i) {', start)
+        block = self.inc[start:end]
+        self.assertEqual(block.count('HSD_SisLib_803A746C'), 2)
+        self.assertIn('want == 3', block[:block.index('HSD_SisLib_803A746C')])   # the beta's four doors only
 
     def test_hit_areas_are_melees_own(self):
         bounds = body(self.inc, 'static void mu_f4_bounds(int mine)')

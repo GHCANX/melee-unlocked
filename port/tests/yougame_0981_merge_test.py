@@ -58,8 +58,9 @@ class YouGame0981MergeTest(unittest.TestCase):
     def test_fight_a_pro_as_main_and_native_diagnostic_gates_remain(self):
         # 0.9.990 (owner): Fight a pro exactly as main ships it; slot 2 alone is never offered.
         ghosts = source("port/runtime/hle/practice_ghosts.h")
-        self.assertIn('kReleased[] = {true, true, false, true, true};', ghosts)
-        self.assertIn('kPreferredCostume[] = {0, 1, 0, 3, 1};', ghosts)
+        # 1.0.61 (owner): Wizzrobe, RapMonster and Jmook (5 to 7) released too; slot 2 still never offered.
+        self.assertIn('kReleased[] = {true, true, false, true, true, true, true, true};', ghosts)
+        self.assertIn('kPreferredCostume[] = {0, 1, 0, 3, 1, 0, 2, 0};', ghosts)
         cpu = source("port/runtime/hle/practice_cpu.cpp")
         select = cpu.split('bool ghost(int index, MuPcConfig& c) {', 1)[1].split('return true;', 1)[0]
         self.assertNotIn('kReleased', select)

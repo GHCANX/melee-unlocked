@@ -134,10 +134,12 @@ Backend* create_vulkan_backend(VulkanWindow,int,int,RenderOptions) { return vk_o
 Backend* create_d3d11_backend(void*,int,int,RenderOptions) { return d11_ok?&d11:nullptr; }
 Backend* create_d3d12_backend(void*,int,int,RenderOptions) { return &d12; }
 bool d3d12_usable() { return usable; }
+bool intel=false;   // 1.0.61: Intel integrated graphics start Direct3D 12 on Vulkan (Capri)
+bool intel_integrated_first() { return intel; }
 namespace fsr { bool is_fsr_mode(int mode) { return mode >= 11 && mode <= 15; } }   // gx_fsr.h (v0.9.104)
 bool d3d11_available() { return true; }   // a DirectX 11 GPU is present; its backend may still fail
 [[noreturn]] void no_directx11_gpu(void*) { std::abort(); }
-''' + tracker + '\nBackend* create_render_backend(void* hwnd,int client_w,int client_h,const RenderOptions& options) {' + body(win, 'create_render_backend') + r'''
+''' + tracker + '\nBackend* create_render_backend(void* hwnd,int client_w,int client_h,const RenderOptions& options_in) {' + body(win, 'create_render_backend') + r'''
 }
 int main() {
   int checks=0;
@@ -150,6 +152,14 @@ int main() {
       const char* name=expected==&vk?"Vulkan":expected==&d11?"D3D11":"D3D12";
       if (std::string(started_render_backend())!=name) std::abort(); ++checks;
     }
+  // Intel integrated: Direct3D 12 starts on Vulkan, on Direct3D 12 still when Vulkan can't; other APIs untouched.
+  intel=true;
+  for (bool v : {false,true}) for (auto api : {RenderApi::D3D11,RenderApi::D3D12,RenderApi::Vulkan}) {
+    vk_ok=v; d11_ok=true; usable=true;
+    Backend* expected=api==RenderApi::D3D11 ? &d11 : v ? &vk : &d12;
+    if (create_render_backend(nullptr,640,480,{api})!=expected) std::abort(); ++checks;
+  }
+  intel=false;
   // Graphics-only mode must not fall back into an unlocked backend cache.
   vk_ok=false; usable=true;
   if (create_render_backend(nullptr,640,480,{RenderApi::Vulkan,0,0,true})!=nullptr) std::abort();
@@ -158,7 +168,7 @@ int main() {
     try { create_render_backend(nullptr,640,480,{api,0,0,true}); std::abort(); }
     catch (const UnsupportedPrewarmBackend&) {}
   }
-  printf("backend startup: %d checks across 24 actual/fallback combinations; 3 prewarm refusal paths\n",checks);
+  printf("backend startup: %d checks across 24 actual/fallback combinations, 6 Intel integrated; 3 prewarm refusal paths\n",checks);
 }
 ''')
         linux = (ROOT / 'port/linux/full/gx_backend_linux.cpp').read_text()

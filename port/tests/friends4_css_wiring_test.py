@@ -225,7 +225,8 @@ class Screen(unittest.TestCase):
 
     def test_open_doors_invite_and_links_show_once_up(self):
         texts = body(self.inc, 'static void mu_f4_texts(int mine)')
-        self.assertIn('"Inviting..." : "Invite"', texts)
+        # The beta draws its IV2 Invite bars on the host (an empty line there); every other room says "Invite".
+        self.assertIn('"Inviting..." : (v->flags & MU_LOBBY_F_BETA) ? "" : "Invite"', texts)
         self.assertIn('"CPU Lv %u"', texts)
         # The beta (owner's pick KP2, 12-04): a person's door says Message (X opens its menu); else 1.0.59's link.
         self.assertIn('else if (s->kind == MU_LOBBY_KIND_HUMAN && (v->flags & MU_LOBBY_F_BETA))', texts)
@@ -240,7 +241,7 @@ class Screen(unittest.TestCase):
         self.assertIn('for (i = 0; why == NULL && i < mu_f4_doors_open(); ++i) {', invite)
         # Only the door whose card opened the picker says "Inviting..."; the other open doors keep "Invite".
         self.assertIn('mu_f4.invite_door = (unsigned char) (i + 1);', invite)
-        self.assertIn('i == mu_f4_inviting_door(v, mine) ? "Inviting..." : "Invite"', texts)
+        self.assertIn('i == mu_f4_inviting_door(v, mine) ? "Inviting..." : (v->flags & MU_LOBBY_F_BETA) ? "" : "Invite"', texts)
         door = body(self.inc, 'static int mu_f4_inviting_door(const MuLobbyView* v, int mine)')
         self.assertIn('if (!v || !(v->flags & MU_LOBBY_F_INVITING)) return -1;', door)
         self.assertIn("if (d >= 0 && d < mu_f4_doors_open() && d != mine && v->seats[d].kind == MU_LOBBY_KIND_OPEN) return d;", door)
@@ -327,7 +328,8 @@ class ReviewFixes(unittest.TestCase):
         self.assertLess(read_.index('if (!g_forced_error.empty()) lobby.note = g_forced_error;'), read_.index('start_lobby_search()'))
         self.assertIn('if (!yougame::lobby_parked() || !start_lobby_search()) lobby.closed = true;', read_)
         self.assertNotIn('lobby.note.clear();', read_)
-        self.assertIn('g_in_online_match = true;\n    g_friends_lobby.note.clear();', self.online)
+        # 1.0.61: the match's report is awaited again (same-room rematches) between the two.
+        self.assertIn('g_in_online_match = true;\n    g_match_reported = false;\n    g_friends_lobby.note.clear();', self.online)
         self.assertIn('flags.note = lobby.note;', read_)
         link = read('port/runtime/hle/yougame_link.cpp')
         started = body(link, 'void game_started(int64_t rng, int stage)')
@@ -754,8 +756,9 @@ using u16 = uint16_t;
 struct PADStatus { u16 button = 0; int stickX = 0; int err = 0; };
 constexpr int PAD_ERR_NO_CONTROLLER = -1, PAD_BUTTON_START = 0x1000, PAD_BUTTON_B = 0x200, PAD_BUTTON_A = 0x100;
 constexpr int MU_LOBBY_WANT_FIND = 0, MU_LOBBY_WANT_P2 = 2, MU_LOBBY_WANT_PROAI = 4;
-struct { int view_ok = 1, partner_source = -1, partner_b_held = 0, partner_want = 0, curtain = 0, cancel_held = 0, cancel_mask = 0, menu_door = 0; unsigned short join_held[4]{}; MuLobbyView view{}; PADStatus extra[2]{}; } lobby;
+struct { int view_ok = 1, partner_source = -1, partner_b_held = 0, partner_want = 0, curtain = 0, cancel_held = 0, cancel_mask = 0, menu_door = 0; unsigned short join_held[4]{}, menu_eat = 0; MuLobbyView view{}; PADStatus extra[2]{}; } lobby;
 void mu_lobby_menu_think(PADStatus*) {}   // KP2's door menu: not open in these samples
+void mu_lobby_settings_think(PADStatus*) {}   // LS2's Lobby settings: the beta's only, never open in these samples
 int screen = 1, requests = 0, op = -1, arg = -1;
 int mu_lobby_css() { return screen; }
 int gm_801677F0() { return 2; }
@@ -934,12 +937,13 @@ class OtherScreensUnchanged(unittest.TestCase):
         self.assertIn('if (mu_f4.view_ok ? mu_f4_doubles() : mu_f4.shut) mu_f4_shut();\n    else mu_f4_unshut();', frame)
         restore = body(inc, 'static void mu_f4_restore(void)')
         self.assertIn('} else {\n        mu_f4_unshut();\n    }', restore)
-        self.assertNotIn('centre', inc)
+        # Code only: a comment says the beta's grey-strip buttons are centred (not a door).
+        self.assertNotIn('centre', re.sub(r'/\*.*?\*/|//[^\n]*', '', inc, flags=re.S))
         self.assertIn('static int mu_f4_doubles(void) { return mu_f4.view_ok && (mu_f4.view.mode & MU_LOBBY_M_DOUBLES); }', inc)
         texts = body(inc, 'static void mu_f4_texts(int mine)')
         # Build 95: the hint, rules and door labels stay outside Doubles; build 96: the panel is blank there.
         self.assertIn('const int doubles = v ? (v->mode & MU_LOBBY_M_DOUBLES) != 0 : mu_f4.shut;', texts)
-        friends_open = texts.index('"Inviting..." : "Invite"')
+        friends_open = texts.index('"Inviting..." : (v->flags & MU_LOBBY_F_BETA) ? "" : "Invite"')
         self.assertLess(texts.index('&& !doubles) {'), friends_open)
         self.assertIn('if (!doubles) mu_f4_panel(v, 0, hint, noted, "", mine);', texts)
         self.assertIn('} else mu_f4_line(0, hint == MU_LOBBY_HINT_PRESS_START ? "" : mu_lobby_hint_text(hint));', texts)
