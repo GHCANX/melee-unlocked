@@ -2973,6 +2973,51 @@ static GameModeState online_states[] = {
       { GS_SLIPPI_GAME_SETUP, NULL, NULL } },
     { GM_GAMEMODESTATE_TERMINATE },
 };
+/* MELEE_TEST_RANKED_SETUP=1|2 (tests only, through the host's test variables; the host opens the online
+ * major at retrace 60): the online major is the Ranked setup screen alone, with stand-in players, ranks and
+ * Slippi's v1 rules, no network and no steps taken, so a hidden run can capture it. 1: "Hero" on the left
+ * and a 30-character name on the right; 2: the other way round; 3: no names or codes (a measuring baseline). */
+static int ranked_setup_test(void)
+{
+    static int test = -1;
+    if (test < 0) {
+        const char* v = mu_test_getenv("MELEE_TEST_RANKED_SETUP");
+        test = v && *v >= '1' && *v <= '3' ? *v - '0' : 0;
+    }
+    return test;
+}
+static int ranked_setup_test_begin(MuRankedSetupModel* model, MuRankedSet* set)
+{
+    static const MuRankedPolicy v1 = { 1, 1, {2, 28, 8, 32, 31}, {2, 28, 8, 31, 32, 3}, {0, 1, 0}, {1, 2, 1},
+        {0, 1}, {0, 1, 0, 1}, 1, 1, 1, {25, 25}, {30, 30, 10}, {30, 30, 45, 45}, 3, 15 };
+    static const char* const names[2] = { "Hero", "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWW" };
+    /* As the host sends them (sis_text): '#' is the font's full-width 81 94, at most 9 bytes, so
+     * "WWWW#999" is the widest code that fits. */
+    static const char* const codes[2] = { "HERO\x81\x94" "162", "WWWW\x81\x94" "999" };
+    MuRankedSetupResult previous;
+    unsigned i, swap = ranked_setup_test() == 2;
+    memset(&previous, 0, sizeof previous);
+    previous.stage = 31; previous.fighters[0].character = 2; previous.fighters[1].character = 20;
+    last_match.connection_state = MU_SLP_MM_CONNECTION_SUCCESS;
+    last_match.local_index = 0; last_match.remote_index = 1;
+    for (i = 0; i < 2; ++i) {
+        memset(last_match.names[i], 0, sizeof last_match.names[i]);
+        memset(last_match.codes[i], 0, sizeof last_match.codes[i]);
+        if (ranked_setup_test() == 3) continue;
+        strncpy(last_match.names[i], names[i ^ swap], sizeof last_match.names[i] - 1);
+        strncpy(last_match.codes[i], codes[i ^ swap], sizeof last_match.codes[i] - 1);
+    }
+    mu_ranked_set_reset();
+    mu_ranked_setup_model_init(model, &v1, set, 0, &previous);
+    return 1;
+}
+extern int (*mu_ranked_setup_test_begin)(MuRankedSetupModel*, MuRankedSet*);
+extern int mu_ranked_test_ranks;
+static GameModeState ranked_setup_test_states[] = {
+    { MU_SLP_STATE_GAME_SETUP, lbDvdPreload_3, 0, setup_prep, setup_decide,
+      { GS_SLIPPI_GAME_SETUP, NULL, NULL } },
+    { GM_GAMEMODESTATE_TERMINATE },
+};
 
 /* main.asm, once at boot: the online major, and the online bytes cleared. The '#' key of the name
  * entry belongs to the name-entry owner (see s6-core-api.md). */
@@ -2990,6 +3035,11 @@ void mu_slippi_scene_install(void)
             mode->on_load = online_on_load;
             mode->on_unload = online_on_unload;
             mode->states = online_states;
+            if (ranked_setup_test()) {
+                mode->states = ranked_setup_test_states;
+                mu_ranked_setup_test_begin = ranked_setup_test_begin;
+                mu_ranked_test_ranks = 1;
+            }
             installed = 1;
             break;
         }

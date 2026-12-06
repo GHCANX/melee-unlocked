@@ -438,6 +438,23 @@ static void text_set(HSD_Text* t, unsigned sub, const char* value)
  * screen edges. 1 in 4:3 and with Slippi's widescreen code. */
 float mu_picture_widen(void);
 static float widen_x(float x) { return 320.f + (x - 320.f) / mu_picture_widen(); }
+/* The name+code pair (header_text): its line's y, its size, the room from its anchor to the turn arrows
+ * (pixel units of this canvas) and the most characters kept before "..". */
+#define NAME_Y 24.3f
+#define NAME_SCALE (.7f*5.f/6.f)
+#define NAME_ROOM 130.f
+#define NAME_CHARS 16
+static void mu_ranked_fit_name(char name[31])
+{
+    /* Characters, not bytes: a full-width character (a lead byte of 0x80 or more) is two bytes and never cut in half. */
+    unsigned i=0, chars=0, cut=0;
+    while (name[i]) {
+        unsigned len=(unsigned char)name[i] >= 0x80 && name[i+1] ? 2 : 1;
+        if (chars == NAME_CHARS-2) cut=i;
+        i+=len; ++chars;
+    }
+    if (chars > NAME_CHARS) { name[cut]='.'; name[cut+1]='.'; name[cut+2]=0; }
+}
 static void header_text(MuRankedWidgets* w, const MuRankedSetupModel* m, const MuMatchState* ms)
 {
     unsigned i;
@@ -478,18 +495,27 @@ static void header_text(MuRankedWidgets* w, const MuRankedSetupModel* m, const M
          * code under the bar's edge): 21 px up from Slippi's 39, measured on his screenshots */
         /* owner 12-05, measured on his 1.0.60 screenshot (3.85 px a unit): the bar runs y 26.5 to 57; the name's middle at 35.5
          * (level with the timer) and the code 12 under it put the pair in the bar's middle, the code inside it */
-        w->names[i]=text_create(w,widen_x(i ? 550.5f : 89.5f),35.5f,.7f*5.f/6.f);
+        /* 12-06, measured hidden at 1440x1080 and 1920x1080 (MELEE_TEST_RANKED_SETUP, bugwatch/runs/ranked-setup):
+         * at 35.5 the pair's middle sat 25 px under the bar's middle; NAME_Y centres it. */
+        w->names[i]=text_create(w,widen_x(i ? 550.5f : 89.5f),NAME_Y,NAME_SCALE);
         if (w->names[i]) {
             unsigned player=i ? !m->local_player : m->local_player;
             char name[31], code[10];
             memcpy(name,ms->names[player],30); name[30]=0;
             memcpy(code,ms->codes[player],9); code[9]=0;
+            /* A long name never reaches the turn arrows and the timer: past NAME_CHARS it ends in "..", and
+             * the game's own fitting squeezes what is left into the room up to the arrows (NAME_ROOM). */
+            mu_ranked_fit_name(name);
+            w->names[i]->default_fitting=1;
+            /* The fitting compares the box with the scaled line, whose width True widescreen divides by the widening
+             * (text_create) before the flat layer is stretched back: the room is divided the same way. */
+            w->names[i]->box_size_x=NAME_ROOM/mu_picture_widen();
             w->names[i]->default_alignment=i ? 2 : 0;
             text_set(w->names[i],0,name);
             {
                 const GXColor code_gray={128,128,128,255};
                 /* owner 12-04: the code hung under the bar, across its edge, bigger than Slippi's: right under the name, inside */
-                const int sub=HSD_SisLib_803A6B98(w->names[i],0,12.f/(.7f*5.f/6.f),"%s",code);
+                const int sub=HSD_SisLib_803A6B98(w->names[i],0,12.f/NAME_SCALE,"%s",code);
                 HSD_SisLib_803A7548(w->names[i],sub,.5f/mu_picture_widen(),.5f);
                 HSD_SisLib_803A74F0(w->names[i],sub,(GXColor*)&code_gray);
             }
