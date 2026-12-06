@@ -80,7 +80,7 @@ const launcher::yglobby::Room* room_by_code(const launcher::yglobby::Data& d, co
 }
 // The row's Join / Watch / Full, as the stable page decides it.
 void room_button(HDC dc, const launcher::yglobby::Room& r, int i, double x, double y, double w, double h) {
-  if (r.in_game) outline_button(dc, x, y, w, h, L"Watch", false, false, A_ROOM, i);
+  if (r.in_game) return;   // owner 12-05 (FINAL-PICKS): no Watch until YouGame has watching; hidden, never shown broken
   else if (r.players >= r.size) { line_box(dc, x, y, w, h, 6, P.line_strong); tx(dc, L"Full", x, y + (h - 17) / 2, g_f13, P.dim, w, DT_CENTER); }
   else outline_button(dc, x, y, w, h, L"Join", true, false, A_ROOM, i);
 }
@@ -119,10 +119,12 @@ void beta_rooms(HDC dc, const launcher::yglobby::Data& d, double rt, double rb) 
     words.push_back({mode_word(r), kWordMode});
     if (r.size > 2 && r.size != 4 && r.mode != 1) words.push_back({std::to_wstring(r.size) + L" seats", kWordSeats});
     for (const auto& w : rule_words(r.rules)) words.push_back({w, word_colour(w)});
-    words_line(dc, words, sx, y + 31, right - 124);
-    tx(dc, std::to_wstring(r.players) + L"/" + std::to_wstring(r.size), right - 118, y + 20, g_f13, P.text2, 34, DT_RIGHT);
-    dot(dc, right - 76, y + 29, 7, r.in_game ? kAmber : kOk);
-    room_button(dc, r, i, right - 67, y + 15, 52, 26);
+    words_line(dc, words, sx, y + 31, right - 124);   // measured 12-05: on the seat icons' centre line within 1.5 px
+    // owner 12-05: the count, its dot and the button on the row's own middle (y + 28.75), measured on captures (the count
+    // sat 2.5 px under the button's middle)
+    tx(dc, std::to_wstring(r.players) + L"/" + std::to_wstring(r.size), right - 118, y + 18.75, g_f13, P.text2, 34, DT_RIGHT);
+    dot(dc, right - 76, y + row_h / 2, 7, r.in_game ? kAmber : kOk);
+    room_button(dc, r, i, right - 67, y + row_h / 2 - 13, 52, 26);
     y += row_h;
   }
   scrollbar(dc, s, right - 7, rt + 64, rb - rt - 70);
@@ -144,7 +146,7 @@ double join_card(HDC dc, const launcher::yglobby::Data& d, const SeenRoom& seen,
   double dx = x + 12;
   for (int k = 0; k < std::clamp(r->size, 1, 6); ++k, dx += 10) dot(dc, dx, y + 77, 6, k < r->players ? kOk : P.line_strong);
   tx(dc, std::to_wstring(r->players) + L"/" + std::to_wstring(r->size), dx + 4, y + 69, g_f12, P.text2);
-  if (r->in_game) outline_button(dc, x + w - 116, y + 64, 106, 24, L"Watch", false, false, A_ROOM, index);
+  if (r->in_game) {}   // owner 12-05 (FINAL-PICKS): no Watch until YouGame has watching
   else if (r->players >= r->size) { line_box(dc, x + w - 116, y + 64, 106, 24, 6, P.line_strong); tx(dc, L"Full", x + w - 116, y + 67, g_f13, P.dim, 106, DT_CENTER); }
   else outline_button(dc, x + w - 116, y + 64, 106, 24, L"Join", true, false, A_ROOM, index);
   return y + h + 8;
@@ -630,6 +632,23 @@ const launcher::yglobby::Player* dm_player(const launcher::yglobby::Data& d, con
   return nullptr;
 }
 
+// The x span the docked chat windows and tabs cover on the bottom edge (Facebook style), as beta_dms lays them out;
+// false when there are none there (none open, or the rail's panel style).
+bool beta_dm_span(double* left, double* right) {
+  const auto chats = launcher::yglobby::dm_chats();
+  if (chats.empty() || launcher::yglobby::dm_style() != 0) return false;
+  double right_edge = kChatL - 10, l = right_edge;
+  for (const auto& c : chats) {
+    double w = c.expanded ? 300 : 220;
+    if (!c.expanded && right_edge - w < 236) w = right_edge - 236;   // as beta_dms: a narrower tab
+    if ((!c.expanded && w < 110) || right_edge - w < 236) break;
+    l = right_edge - w; right_edge = l - 10;
+  }
+  if (l >= kChatL - 10) return false;
+  *left = l; *right = kChatL - 10;
+  return true;
+}
+
 void beta_dms(HDC dc, const launcher::yglobby::Data& d, int W, int H) {
   const auto chats = launcher::yglobby::dm_chats();
   g_dm_users.clear();
@@ -647,12 +666,14 @@ void beta_dms(HDC dc, const launcher::yglobby::Data& d, int W, int H) {
     // right next to it (to its left, the next ones further left); a folded chat is a tab on that same bottom line.
     // A window's header drags it anywhere on the page (kept while the launcher runs).
     const double win_w = 300, win_h = 340, tab_w = 220, tab_h = 30, gap = 10;
-    const double base = bottom - (g_cb.status ? 50 : 18);   // the Chat panel's bottom
+    const double base = bottom;   // owner 12-05 (4th time): open chats sit on the launcher's very bottom edge, as Messenger's
     double right_edge = kChatL - gap;
     for (size_t i = 0; i < chats.size(); ++i) {
       const auto& c = chats[i];
-      const double w = c.expanded ? win_w : tab_w;
-      if (right_edge - w < 236) break;   // never under the sidebar
+      double w = c.expanded ? win_w : tab_w;
+      // owner 12-05: a folded chat never goes missing beside an open window: its tab narrows to the room left (110 at least)
+      if (!c.expanded && right_edge - w < 236) w = right_edge - 236;
+      if ((!c.expanded && w < 110) || right_edge - w < 236) break;   // never under the sidebar
       g_dm_users.push_back(c.user);
       const int idx = (int)g_dm_users.size() - 1;
       const auto* pl = dm_player(d, c.user);
@@ -660,20 +681,21 @@ void beta_dms(HDC dc, const launcher::yglobby::Data& d, int W, int H) {
       right_edge = x - gap;
       if (!c.expanded) {
         const double ty = bottom - tab_h;   // owner 12-05: folded chats dock on the launcher's bottom edge (Messenger)
-        box(dc, x, ty, tab_w, tab_h, 7, &kDmWin, &P.line_strong);
+        const double tw = w, name_room = std::min(100.0, tw - 22 - (c.unread > 0 ? 54 : 32));
+        box(dc, x, ty, tw, tab_h, 7, &kDmWin, &P.line_strong);
         dot(dc, x + 12, ty + 15, 7, pl ? kOk : P.dim);
-        tx(dc, c.name, x + 22, ty + 7, g_f13b, RGB(255, 255, 255), 100);
-        if (!c.code.empty()) tx(dc, c.code, x + 22 + std::min(100.0, text_w(dc, g_f13b, c.name) * 96.0 / dpi()) + 6, ty + 8, g_f12, P.dim, 60);
-        if (c.unread > 0) { dot(dc, x + tab_w - 40, ty + 15, 17, RGB(0xE5, 0x3E, 0x3E)); tx(dc, std::to_wstring(std::min(c.unread, 9)), x + tab_w - 49, ty + 7, g_f12, RGB(255, 255, 255), 18, DT_CENTER); }
-        tx(dc, L"×", x + tab_w - 22, ty + 4, g_f15, P.dim);
-        hit(R(x, ty, tab_w - 28, tab_h), A_DM_TAB, idx);
-        hit(R(x + tab_w - 28, ty, 28, tab_h), A_DM_CLOSE, idx);
+        tx(dc, c.name, x + 22, ty + 7, g_f13b, RGB(255, 255, 255), name_room);
+        if (!c.code.empty() && tw >= 200) tx(dc, c.code, x + 22 + std::min(100.0, text_w(dc, g_f13b, c.name) * 96.0 / dpi()) + 6, ty + 8, g_f12, P.dim, 60);
+        if (c.unread > 0) { dot(dc, x + tw - 40, ty + 15, 17, RGB(0xE5, 0x3E, 0x3E)); tx(dc, std::to_wstring(std::min(c.unread, 9)), x + tw - 49, ty + 7, g_f12, RGB(255, 255, 255), 18, DT_CENTER); }
+        tx(dc, L"×", x + tw - 22, ty + 4, g_f15, P.dim);
+        hit(R(x, ty, tw - 28, tab_h), A_DM_TAB, idx);
+        hit(R(x + tw - 28, ty, 28, tab_h), A_DM_CLOSE, idx);
         continue;
       }
       double wy = base - win_h;
       if (auto off = g_dm_off.find(c.user); off != g_dm_off.end()) {   // dragged
         x = std::clamp(x + off->second.first, 236.0, right - 280 - win_w);
-        wy = std::clamp(wy + off->second.second, 0.0, bottom - win_h - 4);
+        wy = std::clamp(wy + off->second.second, 0.0, bottom - win_h);
       }
       box(dc, x + 2, wy + 3, win_w, win_h, 10, &P.shell, nullptr);   // shadow
       box(dc, x, wy, win_w, win_h, 10, &kDmWin, &P.line_strong);

@@ -319,7 +319,7 @@ Image panel_oj(const Model& m) {
   }
   y += 46 * k;
   const std::vector<int> list = tab_rooms(m);
-  const float rh = 48 * k;
+  const float rh = 51 * k;   // owner 12-05: each lobby's two lines 4 px inside its box (at 48 / 42 the name touched its top)
   const int shown = std::min<int>((int)list.size(), 4);
   const int first = m.focus >= shown ? m.focus - shown + 1 : 0;
   if (list.empty()) text(c, m.known ? "No lobbies open right now." : "Connecting to YouGame...", L + 4, y + 14 * k, 16 * f, kDim);
@@ -327,12 +327,12 @@ Image panel_oj(const Model& m) {
     const Room& r = m.rooms[list[first + i]];
     const bool hot = m.area == 2 && first + i == m.focus;
     const float ry = y + i * rh;
-    fill_box(c, 8 * k, ry, 492 - 16 * k, rh - 6 * k, 6 * k, rgb(0x1A1622));
-    line_box(c, 8 * k, ry, 492 - 16 * k, rh - 6 * k, 6 * k, 2 * k, hot ? warm : rgb(0x46425A));
+    fill_box(c, 8 * k, ry, 492 - 16 * k, rh - 2 * k, 6 * k, rgb(0x1A1622));
+    line_box(c, 8 * k, ry, 492 - 16 * k, rh - 2 * k, 6 * k, 2 * k, hot ? warm : rgb(0x46425A));
     const std::string count = std::to_string(r.players) + "/" + std::to_string(r.size);
     const float cw = text_w(count, 17 * f);
-    text(c, r.name, 18 * k, ry + 3 * k, 18 * f, kWhite, 492 - 36 * k - cw - 10 * k);
-    text(c, count, 492 - 18 * k, ry + 4 * k, 17 * f, r.players >= r.size || r.in_game ? rgb(0xFFBE5A) : rgb(0x96E696), 0, true);
+    text(c, r.name, 18 * k, ry + 7.5f * k, 18 * f, kWhite, 492 - 36 * k - cw - 10 * k);
+    text(c, count, 492 - 18 * k, ry + 8 * k, 17 * f, r.players >= r.size || r.in_game ? rgb(0xFFBE5A) : rgb(0x96E696), 0, true);
     // its rules, each word in its colour, a grey dot between
     float xx = 18 * k;
     std::string rest = r.line;
@@ -341,8 +341,8 @@ Image panel_oj(const Model& m) {
       const std::string word = rest.substr(0, at);
       rest = at == std::string::npos ? std::string() : rest.substr(at + 3);
       if (word.empty()) continue;
-      if (n) { text(c, ".", xx, ry + 24 * k, 13 * f, rgb(0x9696A0)); xx += 12 * k; }
-      xx += text(c, word, xx, ry + 24 * k, 13 * f, rule_colour(word), 492 - 18 * k - xx) + 6 * k;
+      if (n) { text(c, ".", xx, ry + 28.5f * k, 13 * f, rgb(0x9696A0)); xx += 12 * k; }
+      xx += text(c, word, xx, ry + 28.5f * k, 13 * f, rule_colour(word), 492 - 18 * k - xx) + 6 * k;
     }
   }
   const float chat_top = 298 * k;
@@ -397,10 +397,11 @@ Image panel(const Model& m) {
     if (picked) { line_box(c, x - 6, y - 6, w + 12, h + 12, 8, 4.5f, kGold); line_box(c, x - 2, y - 2, w + 4, h + 4, 5, 1.5f, kWhite); }
     else line_box(c, x - 3, y - 3, w + 6, h + 6, 6, 2.5f, where_col);
     const std::string n = fit(f.name, 17.5f, X(130)), wh = fit(f.where.empty() ? std::string("Menus") : f.where, 14.5f, X(135));
-    text(c, n, cols[i] - text_w(n, 17.5f) / 2, Y(99), 17.5f, picked ? kGold : kWhite);
-    text(c, wh, cols[i] - text_w(wh, 14.5f) / 2, Y(119), 14.5f, where_col);
+    // owner 12-05: the name 4 px under the cursor's thick gold frame (at Y(99) it touched the frame's bottom)
+    text(c, n, cols[i] - text_w(n, 17.5f) / 2, Y(105.5f), 17.5f, picked ? kGold : kWhite);
+    text(c, wh, cols[i] - text_w(wh, 14.5f) / 2, Y(124.5f), 14.5f, where_col);
   }
-  hline(c, L, Y(141), R - L, kDivider);
+  hline(c, L, Y(145), R - L, kDivider);   // owner 12-05: 4 px under the carousel's "where" line (Y(141) touched it)
   // ---- Rooms: L [All] [Friends'] R, then the tab's rooms as cards
   text(c, "Rooms", L, Y(154), 24.5f, kGold);
   const std::vector<int> list = tab_rooms(m);
@@ -409,7 +410,7 @@ Image panel(const Model& m) {
   {   // owner 12-04: L [All] [Friends'] R as one group, centred between "Rooms" and "N open", equal gaps, the letters
       // centred in their pills and on the pills' middle line
     const char* tabs[2] = {"All", "Friends"};   // owner 12-04: no apostrophe
-    const float pad = X(11), gap = X(8), ph = Y(27), py = Y(152), mid = py + ph / 2;
+    const float pad = X(11), gap = X(8), ph = Y(29), py = Y(151), mid = py + ph / 2;   // owner 12-05: 4 px over and under the letters (Y(27): 3)
     const float tw[2] = {text_w(tabs[0], 17) + 2 * pad, text_w(tabs[1], 17) + 2 * pad};
     const float lw = text_w("L", 16), rw = text_w("R", 16);
     const float group = lw + gap + tw[0] + gap + tw[1] + gap + rw;
@@ -427,7 +428,8 @@ Image panel(const Model& m) {
     text(c, open_text, R, pill_letter_y, 17, kGreen, 0, true);
   }
   const bool compact = list.size() > 3;   // NR5: past three, one line a room
-  const float row_h = compact ? Y(32) : Y(49), step = compact ? Y(36) : Y(55);
+  // owner 12-05: a card's two lines 4 px inside its edge (at Y(49) the name sat 2 px under the card's top edge)
+  const float row_h = compact ? Y(32) : Y(52), step = compact ? Y(36) : Y(56);
   const int shown = std::min<int>((int)list.size(), compact ? 5 : 3);
   float y = Y(186);
   if (list.empty()) text(c, m.tab == 1 ? "No rooms from friends right now." : m.known ? "No rooms open right now." : "Connecting to YouGame...", L + 4, y + Y(14), 18, kDim);
@@ -461,8 +463,8 @@ Image panel(const Model& m) {
     text(c, count, X(422), y + (row_h - 21) / 2, 21, r.in_game ? kAmber : kGreen, 0, true);
     if (compact) text(c, r.name, nx, y + (row_h - 18) / 2, 18, kWhite, X(370) - nx);
     else {
-      text(c, r.name, nx, y + Y(5), 19.5f, kWhite, X(370) - nx);
-      text(c, r.line, nx, y + Y(26), 16, kSoft, X(370) - nx);
+      text(c, r.name, nx, y + Y(8), 19.5f, kWhite, X(370) - nx);
+      text(c, r.line, nx, y + Y(29), 16, kSoft, X(370) - nx);
     }
     y += step;
   }
@@ -489,20 +491,20 @@ Image panel(const Model& m) {
   if (k < (int)m.chat.size()) chat_line(m.chat[k++]);
   if (card_room >= 0) {
     const Room& r = m.rooms[card_room];
-    const float cy = std::max(ly + Y(1), Y(421)), ch = Y(58);
+    const float cy = std::max(ly + Y(1), Y(421)), ch = Y(62);   // owner 12-05: every line 4 px inside the card (Y(58): 1 px)
     fill_box(c, L, cy, R - L, ch, 8, kCard);
     hline(c, L + 6, cy + 3, R - L - 12, kCardLine);   // the lighter line inside its top
     line_box(c, L, cy, R - L, ch, 8, 2.2f, kCardEdge);
     float x = L + X(10);
-    x += text(c, r.host.empty() ? r.name : r.host, x, cy + Y(5), 17, kAmber, X(150));
-    x += text(c, " is hosting ", x, cy + Y(5), 17, kWhite);
-    text(c, r.name, x, cy + Y(5), 17, kWhite, R - X(10) - x);
-    text(c, r.card_line, L + X(10), cy + Y(31), 14.5f, kSoft, X(260));
+    x += text(c, r.host.empty() ? r.name : r.host, x, cy + Y(8), 17, kAmber, X(150));
+    x += text(c, " is hosting ", x, cy + Y(8), 17, kWhite);
+    text(c, r.name, x, cy + Y(8), 17, kWhite, R - X(10) - x);
+    text(c, r.card_line, L + X(10), cy + Y(34), 14.5f, kSoft, X(260));
     float dx = X(329);
-    for (int s = 0; s < std::min(r.size, 6); ++s, dx += X(10)) disc(c, dx, cy + Y(40), Y(8), s < r.players ? kGreen : rgb(0x2A2150));
-    fill_box(c, X(361), cy + Y(27), X(64), Y(25), Y(7), kJoin);
+    for (int s = 0; s < std::min(r.size, 6); ++s, dx += X(10)) disc(c, dx, cy + Y(42), Y(8), s < r.players ? kGreen : rgb(0x2A2150));
+    fill_box(c, X(361), cy + Y(29), X(64), Y(26), Y(7), kJoin);
     const float jw = text_w("A Join", 15.5f);
-    text(c, "A Join", X(361) + (X(64) - jw) / 2, cy + Y(31), 15.5f, kJoinText);
+    text(c, "A Join", X(361) + (X(64) - jw) / 2, cy + Y(36.5f), 15.5f, kJoinText);   // its letters in the pill's middle
     ly = cy + ch + Y(6);
   }
   for (; k < (int)m.chat.size(); ++k) chat_line(m.chat[k]);

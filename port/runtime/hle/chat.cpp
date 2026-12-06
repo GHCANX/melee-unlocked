@@ -426,8 +426,9 @@ std::string settings_lines() {
   if (!g_settings.hud_party) out += "chat_hud_party 0\n";
   if (!g_settings.hud_cards) out += "chat_hud_cards 0\n";
   if (!g_settings.hud_panel) out += "chat_hud_panel 0\n";
-  if (!g_settings.face_plates) out += "chat_face_plates 0\n";
-  if (g_settings.panel_skin) out += "chat_panel_skin " + std::to_string(g_settings.panel_skin) + "\n";
+  // Always written: C2's heads alone and NF4's purple are the defaults (owner 12-05), so either choice must stick.
+  out += std::string("chat_face_plates ") + (g_settings.face_plates ? "1" : "0") + "\n";
+  out += "chat_panel_skin " + std::to_string(g_settings.panel_skin) + "\n";
   for (const auto& m : g_settings.muted) {
     std::string key = m.key;
     key.erase(std::remove_if(key.begin(), key.end(), [](char c) { return c == '|' || c == '\n' || c == '\r'; }), key.end());
@@ -795,7 +796,7 @@ View view() {
     if (!e.self && !e.system && !e.key.empty() && muted(e.key)) continue;   // a mute hides their lines at once, old ones too
     Line l;
     l.time = time_text(e.wall, e.dm && !g_settings.timestamps ? 1 : g_settings.timestamps);   // a DM always says when
-    l.name = e.dm ? "[DM] " + e.name : e.name;
+    l.name = e.dm ? "[Friend] " + e.name : e.name;   // owner 12-05: a launcher DM reads [Friend] Hero88go in the game
     l.dm = e.dm;
     l.colour = e.colour;
     l.text = g_settings.hide_words && !e.system ? wire::mask_words(e.text, words()) : e.text;

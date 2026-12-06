@@ -183472,7 +183472,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
 +            ucf->default_alignment = 1;
 +            ucf->font_size.x = 0.1f;
 +            ucf->font_size.y = 0.1f;
-+            line = HSD_SisLib_803A6B98(ucf, 38.0f, -275.0f, "UCF 0.84");
++            line = HSD_SisLib_803A6B98(ucf, 38.0f, -279.0f, "UCF 0.84");   /* owner 12-05: at -275 it sat on the banner's top edge */
 +            HSD_SisLib_803A7548(ucf, line, 0.45f, 0.45f);
 +        }
 +        /* 20XX TE: its label in the corner, like TE's version indicator. */
@@ -183483,7 +183483,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
 +            te->default_alignment = 1;
 +            te->font_size.x = 0.1f;
 +            te->font_size.y = 0.1f;
-+            line = HSD_SisLib_803A6B98(te, 118.0f, -275.0f, "20XX TE");   /* beside the UCF label */
++            line = HSD_SisLib_803A6B98(te, 118.0f, -279.0f, "20XX TE");   /* beside the UCF label */
 +            HSD_SisLib_803A7548(te, line, 0.45f, 0.45f);
 +        }
 +        for (i = 0; i < 4; i++) {
@@ -183648,7 +183648,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
 +#ifdef MELEE_DOUBLES
 +    mu_doubles_css_frame();
 +#endif
-+    if (mu_friends_css_frames < 2) ++mu_friends_css_frames;
++    if (mu_friends_css_frames < 0x3FFFFFFF) ++mu_friends_css_frames;   /* owner 12-05: counts on (R2-F takes turns by it; it stopped at 2) */
 +    /* A room arrival locks before input/START can decide a scene change. */
 +    if (mu_css_join_locked()) { mnCharSel_804D6CF6 = 0; return; }
 +#if MU_SQUAD

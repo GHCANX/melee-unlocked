@@ -1863,6 +1863,47 @@ static void mu_f4_art_frame(int mine)
     }
 }
 
+/* Owner 12-05: every text inside its box, centred, never touching an edge. Measured on 1440 x 1080 captures of
+ * this text (textcheck/check.py): a line at y (these units) and size s has its letters' middle at
+ * 599.7 + 1.8748 y - 29.1 s px, its letters (capitals to descenders) about 55 s px tall and up to 42 s px per letter
+ * across. The hint fills the grey strip under the doors (its inside 1032 to 1080, middle 1056) at 0.52, smaller only
+ * for a line too long for the strip (1220 px); the room's title sits in the banner's inside (99 to 146, middle
+ * 122.5; 608 px across) at 0.56 with an 8 px gap above and below, smaller for a name too wide (580 px). */
+#ifndef MU_F4_TITLE_X
+#define MU_F4_TITLE_X 38.0f    /* the banner's middle in this text's units (0.1 world); owner 12-05: 40 sat 3.5 px right at 0.56 (measured) */
+#endif
+#define MU_F4_HINT_MID 1056.0f
+#define MU_F4_HINT_SIZE 0.52f
+#define MU_F4_HINT_WIDTH 1220.0f
+#define MU_F4_TITLE_MID 122.5f
+#define MU_F4_TITLE_SIZE 0.56f
+#define MU_F4_TITLE_WIDTH 580.0f
+static float mu_f4_line_y(float mid, float size) { return (mid - 599.7f + 29.1f * size) / 1.8748f; }
+/* The line's width in letters (a wide letter counts more, a thin one less), for its size. */
+static float mu_f4_letters(const char* s)
+{
+    float n = 0.0f;
+    for (; *s; ++s) {
+        const unsigned char c = (unsigned char) *s;
+        if (c >= 0x80) { n += 1.0f; if (s[1]) ++s; }   /* a two-byte glyph ('#') */
+        else if (c == 'M' || c == 'W' || c == 'm' || c == 'w') n += 1.45f;
+        else if (c == 'i' || c == 'l' || c == 'I' || c == 'j' || c == '\'' || c == '.' || c == ':' || c == '!') n += 0.5f;
+        else if (c == ' ') n += 0.6f;
+        else n += 1.0f;
+    }
+    return n;
+}
+static void mu_f4_fit(int line, const char* out)
+{
+    const float full = line == 0 ? MU_F4_HINT_SIZE : MU_F4_TITLE_SIZE;
+    const float room = line == 0 ? MU_F4_HINT_WIDTH : MU_F4_TITLE_WIDTH;
+    const float wide = mu_f4_letters(out) * 42.0f * full;
+    const float size = wide > room ? full * room / wide : full;
+    HSD_SisLib_803A7548(mu_f4.text, mu_f4.line[line], size, size);
+    HSD_SisLib_803A746C(mu_f4.text, mu_f4.line[line], line == 0 ? 0.0f : MU_F4_TITLE_X,
+                        mu_f4_line_y(line == 0 ? MU_F4_HINT_MID : MU_F4_TITLE_MID, size));
+}
+
 /* Melee's label font: letters, digits, spaces and periods; anything else becomes a space. */
 static void mu_f4_line(int line, const char* s)
 {
@@ -1897,6 +1938,7 @@ filtered:
     if (line == 0 && out[1] && ((mu_f4.view.mode & MU_LOBBY_M_SQUAD) || (mu_f4.note_frames > 0 && mu_f4.note >= MU_LOBBY_HINT_SQUAD_TWO)))
         OSReport("friends lobby: squad line \"%s\"\n", out);
     HSD_SisLib_803A70A0(mu_f4.text, mu_f4.line[line], "%s", out);
+    if (line <= 1) mu_f4_fit(line, out);
 }
 
 /* Doubles: the right-hand panel, made as Slippi's online select makes its own (mu_slippi_css_text_init): one
@@ -1940,10 +1982,6 @@ static void mu_f4_panel_make(void)
     memset(mu_f4.panel_drawn, 0, sizeof mu_f4.panel_drawn);
 }
 
-#ifndef MU_F4_TITLE_X
-#define MU_F4_TITLE_X 40.0f    /* the banner's middle in this text's units (0.1 world); owner 12-04: 37.5 sat 4 px left (measured) */
-#define MU_F4_TITLE_Y -249.0f
-#endif
 static void mu_f4_text_make(void)
 {
     HSD_Text* text = HSD_SisLib_803A6754(0, 0);
@@ -1957,10 +1995,12 @@ static void mu_f4_text_make(void)
      * a label in each door's lower band, under the name plate and above the hint.
      * Higher (y 177) it sits on the fighter's name; below the KO counter (y 232) it is off the screen. */
     /* Owner 12-04: the help line on the grey strip under the doors, in its middle, a little bigger. */
-    mu_f4.line[0] = HSD_SisLib_803A6B98(text, 0.0f, 240.0f, " ");
-    HSD_SisLib_803A7548(text, mu_f4.line[0], 0.52f, 0.52f);
-    mu_f4.line[1] = HSD_SisLib_803A6B98(text, MU_F4_TITLE_X, MU_F4_TITLE_Y, " ");   /* owner 12-04: the room's line in the title banner */
-    HSD_SisLib_803A7548(text, mu_f4.line[1], 0.7f, 0.7f);
+    /* Owner 12-05: vertically centred on the strip's inside (it sat on the strip's top edge at y 240) and the
+     * title inside the banner with a gap (at 0.7 it filled the banner and touched its edge); mu_f4_fit. */
+    mu_f4.line[0] = HSD_SisLib_803A6B98(text, 0.0f, mu_f4_line_y(MU_F4_HINT_MID, MU_F4_HINT_SIZE), " ");
+    HSD_SisLib_803A7548(text, mu_f4.line[0], MU_F4_HINT_SIZE, MU_F4_HINT_SIZE);
+    mu_f4.line[1] = HSD_SisLib_803A6B98(text, MU_F4_TITLE_X, mu_f4_line_y(MU_F4_TITLE_MID, MU_F4_TITLE_SIZE), " ");   /* owner 12-04: the room's line in the title banner */
+    HSD_SisLib_803A7548(text, mu_f4.line[1], MU_F4_TITLE_SIZE, MU_F4_TITLE_SIZE);
     for (i = 0; i < mu_f4_doors_built(); ++i) {
         /* Six cards: under each card's middle, on Melee's spacing for the six (mncharsel.c MU_CSS6_LEFT and
          * MU_CSS6_SPACING, 10.25 world units, 106.5 here), in the cards' own 0.66 width. */
@@ -2388,6 +2428,24 @@ static void mu_f4_texts(int mine)
             mu_f4_line(0, "Z  Controls     R  Room     X  Player menu     Y  Chat");
         } else mu_f4_line(0, hint == MU_LOBBY_HINT_PRESS_START ? "" : mu_lobby_hint_text(hint));
     }
+    {   /* Tests only (MELEE_TEST_F4_HINTS=<frames>): every hint in turn, that many frames each (textcheck captures). */
+        extern const char* mu_test_getenv(const char* name);
+        extern u32 VIGetRetraceCount(void);
+        const char* t = mu_test_getenv("MELEE_TEST_F4_HINTS");
+        if (t != NULL && *t) {
+            static const char* const extra[3] = { "Z  Controls     R  Room     X  Player menu     Y  Chat",
+                                                  "Squads too big to load together: pick a lighter fighter.",
+                                                  "Pick 4 fighters first (4/4)." };
+            int every = 0, k;
+            const char* c;
+            for (c = t; *c >= '0' && *c <= '9'; ++c) every = every * 10 + (*c - '0');
+            if (every <= 0) every = 30;
+            k = (int) ((VIGetRetraceCount() / (u32) every) % (MU_LOBBY_HINT_COUNT - 1 + 3));
+            const char* s = k < MU_LOBBY_HINT_COUNT - 1 ? mu_lobby_hint_text((unsigned) (k + 1)) : extra[k - (MU_LOBBY_HINT_COUNT - 1)];
+            if (VIGetRetraceCount() % (u32) every == 0) OSReport("friends lobby: test hint %d \"%s\"\n", k, s);
+            mu_f4_line(0, s);
+        }
+    }
     if (!doubles) mu_f4_panel(v, 0, hint, noted, "", mine);
     if (doubles) {
         mu_f4_line(1, "");   /* Doubles' rules are fixed, so nothing to say here */
@@ -2432,19 +2490,22 @@ static void mu_f4_texts(int mine)
          * 20 px letters. 1.0.59's line drew 31 px right of the middle, 8 px high and 1.29 times smaller (106.5 of these
          * units are 171.5 px there). Placed again whenever the beta or the door count changes. */
         static int placed = -1;
+        static HSD_Text* placed_text;   /* a new select makes its texts anew at the first places: place them again */
         const int beta = v && (v->flags & MU_LOBBY_F_BETA);
         const int six = mu_f4_doors_built() == 6, want = six ? (beta ? 2 : 1) : (beta ? 3 : 0);
+        if (mu_f4.text != placed_text) { placed = -1; placed_text = mu_f4.text; }
         if (mu_f4.text != NULL && want != placed && want == 3) {
-            /* The beta's four doors (owner 12-05: "Invite" sat right of the middle, about 10 px): each line on its
-             * door's middle (doors 257.5 px apart from x 135, 160 of these units), the same letters' offset taken off. */
-            for (i = 0; i < 4; ++i)
-                if (!mu_skin_pos_set[i]) HSD_SisLib_803A746C(mu_f4.text, mu_f4.line[2 + i], -246.0f + 160.0f * i, 196.0f);
+            /* The beta's four doors (owner 12-05: every line in the middle of its door's lower box, measured on 1440 x
+             * 1080 captures: the boxes' middles at x 287 + 288.7 per door, y 959.5; textcheck/check.py). */
+            for (i = 0; i < 4; ++i) HSD_SisLib_803A746C(mu_f4.text, mu_f4.line[2 + i], -236.6f + 157.8f * i, 198.0f);
             placed = want;
         }
         if (mu_f4.text != NULL && want != placed) {
             for (i = 0; six && i < 6; ++i) {
                 const float size = want == 2 ? 0.34f : 0.4f * 0.66f;
-                HSD_SisLib_803A746C(mu_f4.text, mu_f4.line[2 + i], (want == 2 ? -259.25f : -240.0f) + 106.5f * i, want == 2 ? 201.0f : 196.0f);
+                /* the beta: each bar's middle (x 242 + 192.15 per door, y 968 on 1440 x 1080; 106.5 a door drew
+                 * the fifth door's line 20 px right of its bar's middle) */
+                HSD_SisLib_803A746C(mu_f4.text, mu_f4.line[2 + i], want == 2 ? -255.1f + 102.97f * i : -240.0f + 106.5f * i, want == 2 ? 202.0f : 196.0f);
                 HSD_SisLib_803A7548(mu_f4.text, mu_f4.line[2 + i], size, size);
             }
             placed = want;
@@ -2473,6 +2534,9 @@ static void mu_f4_texts(int mine)
             s->kind == MU_LOBBY_KIND_HUMAN)
             buf[0] = 0;   /* the owner's pick PZ2: the host draws the Z mark + Controls there (chat_overlay own_door_mark) */
         mu_f4_line(2 + i, buf);
+        if (mu_f4.text != NULL && v && (v->flags & MU_LOBBY_F_BETA) && mu_f4_doors_built() == 4)
+            /* "CPU Lv 9" (a digit last) drew 4 px right of its box's middle where "Message" sat in it (measured) */
+            HSD_SisLib_803A746C(mu_f4.text, mu_f4.line[2 + i], -236.6f + 157.8f * i - (buf[0] == 'C' ? 2.0f : 0.0f), 198.0f);
         if (mu_f4.text != NULL) {
             static const GXColor pz_gold = { 0xF8, 0xD8, 0x1C, 0xFF }, pz_white = { 0xFF, 0xFF, 0xFF, 0xFF };
             HSD_SisLib_803A74F0(mu_f4.text, mu_f4.line[2 + i], i == mine && buf[0] == 'Z' ? &pz_gold : &pz_white);

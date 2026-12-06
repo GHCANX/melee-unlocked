@@ -266,7 +266,25 @@ static u32 yg_mouse_buttons(void)
         yg_mouse_sound = 0;
         yg_mouse_joined = -1;
     }
-    if (yg_mouse_left > 0) { --yg_mouse_left; OSReport("online menu: YouGame page (beta): mouse A\n"); return MenuInput_Confirm; }
+    if (yg_mouse_left > 0) {
+        --yg_mouse_left;
+        /* owner 12-05: a click on empty space (beside the panel, between rows) does nothing; it pressed A on the
+         * highlighted row and opened a lobby. A click is A only on a row, the one under the hand. */
+        if (yg_area == 0) {
+            const int row = yg_mouse_row(), at = mn_804A04F0.hovered_selection;
+            if (row < 0) {
+                OSReport("online menu: YouGame page (beta): mouse click off the rows, ignored\n");
+                return 0;
+            }
+            if (row != at && cursor_stops(row) && mn_80229938(MENU_KIND_8, row)) {
+                ++yg_mouse_left;   /* the click waits while the cursor walks to the row under the hand */
+                return row < at ? MenuInput_Up : MenuInput_Down;
+            }
+            if (row != at) return 0;   /* a row the cursor cannot stop on */
+        }
+        OSReport("online menu: YouGame page (beta): mouse A\n");
+        return MenuInput_Confirm;
+    }
     if (yg_mouse_right > 0) { --yg_mouse_right; OSReport("online menu: YouGame page (beta): mouse B\n"); return MenuInput_Back; }
     if (yg_mouse_wheel != 0) {
         const u32 b = yg_mouse_wheel > 0 ? MenuInput_Up : MenuInput_Down;

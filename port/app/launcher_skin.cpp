@@ -560,8 +560,13 @@ void play_page(HDC dc, const launcher::yglobby::Data& d, double bottom) {
 // ---------------------------------------------------------------- the status line (Play and Spectate)
 // Accounts, mods, version and language, as the Classic Play page lists them: one quiet line under the page's box.
 constexpr double kStatusFont = 16;   // the status line's one size (style A)
+bool beta_dm_span(double* left, double* right);   // launcher_skin_beta.inl: the chat windows docked on the bottom edge
 void status_line_bar(HDC dc, double bottom) {
   if (!g_cb.status) return;
+  // owner 12-05 (no text cut off, nothing under the chat windows): the beta's chat windows sit on the bottom edge over
+  // this row; its words stop short of them and the right-hand ones under them are left out
+  double dm_l = 0, dm_r = 0;
+  const bool dm = g_beta && beta_dm_span(&dm_l, &dm_r);
   const auto s = g_cb.status();
   const double y = bottom - 31, h = 24;   // centred on the side bar's tool icons (bottom - 19), owner 11-29
   const std::wstring extension = launcher::lang::txw(L"Launch with YouGame extension");
@@ -572,7 +577,7 @@ void status_line_bar(HDC dc, double bottom) {
   const double language_x = 960 - language_width - (update_w > 0 ? update_w + 16 : 0);
   const double extension_width = (g_status_style == 0 ? mw(dc, extension, kStatusFont) : text_w(dc, g_f12, extension)) * 96.0 / dpi() + 20;
   const double extension_x = language_x - 34 - extension_width;
-  const double content_right = extension_x - 12;
+  const double content_right = dm && dm_l - 12 < extension_x - 12 ? dm_l - 12 : extension_x - 12;
   double x = 248;
   auto part = [&](int id, bool dotted, COLORREF dot_c, const std::wstring& label, const std::wstring& value, COLORREF value_c, double limit = 0.0) {
     const double x0 = x; const bool hot = is_hot(A_STATUS, id);
@@ -626,6 +631,8 @@ void status_line_bar(HDC dc, double bottom) {
   part(2, true, s.mods_on ? kOk : P.dim, L"Mods", mods, P.text2, mods_limit);
   part(3, false, 0, L"", s.version, P.text2);
   const bool extension_hot = is_hot(A_STATUS, 6);
+  const auto clear_of_dms = [&](double x0, double x1) { return !dm || x1 < dm_l - 8 || x0 > dm_r + 8; };
+  if (clear_of_dms(extension_x - 4, extension_x + extension_width)) {
   line_box(dc, extension_x, y + h / 2 - 6, 12, 12, 3, extension_hot ? P.accent : P.dim);
   if (s.extension) {
     fill_box(dc, extension_x+2, y + h / 2 - 4, 8, 8, 1, P.accent);
@@ -633,16 +640,17 @@ void status_line_bar(HDC dc, double bottom) {
   if (g_status_style == 0) mt(dc, extension, extension_x+19, y + (h - kStatusFont * 0.78) / 2, kStatusFont, extension_hot ? RGB(255,255,255) : P.text2);
   else tx(dc, extension, extension_x+19, y+4, g_f12, extension_hot ? RGB(255,255,255) : P.text2);
   hit(R(extension_x-4,y,extension_width+8,h),A_STATUS,6);
+  }
   // the language, at the right edge, with the globe
   const double lw = language_width, lx = language_x;
-  {
+  if (clear_of_dms(lx - 24, lx + lw)) {
     const bool hot = is_hot(A_STATUS, 5);
     icon(dc, I_GLOBE, lx - 20, y + 4, 15, hot ? RGB(255, 255, 255) : P.dim);
     if (g_status_style == 0) mt(dc, s.language, lx, y + (h - kStatusFont * 0.78) / 2, kStatusFont, hot ? RGB(255, 255, 255) : P.text2);
     else tx(dc, s.language, lx, y + 4, g_f12, hot ? RGB(255, 255, 255) : P.text2);
     hit(R(lx - 24, y, lw + 28, h), A_STATUS, 5);
   }
-  if (!s.update.empty()) {   // the update link, last on the row
+  if (!s.update.empty() && clear_of_dms(lx + lw + 12, lx + lw + 16 + update_w)) {   // the update link, last on the row
     const double ux = lx + lw + 16;
     const bool hot = is_hot(A_STATUS, 4);
     const COLORREF c = hot ? RGB(255, 255, 255) : P.accent;
@@ -790,7 +798,8 @@ void rail(HDC dc, const launcher::yglobby::Data& d, int W, int H) {
     if (!pl.party.empty() && !pl.you) {   // their party: ask to join (it opens their lobby in the game)
       const int i = (int)g_party_codes.size(); g_party_codes.push_back(pl.party);
       outline_button(dc, x0 + 128, y + (h - 22) / 2, 80, 22, L"Ask to join", true, false, A_JOIN_PARTY, i);
-    } else if (pl.in_match && !pl.you) { icon(dc, I_EYE, x0 + 184, y + (h - 16) / 2, 16, P.accent); hit(R(x0 + 180, y + (h - 24) / 2, 24, 24), A_WATCH_PLAYER); }
+    } else if (false && pl.in_match && !pl.you) {   // owner 12-05: no Watch eye until YouGame's watch list exists
+      icon(dc, I_EYE, x0 + 184, y + (h - 16) / 2, 16, P.accent); hit(R(x0 + 180, y + (h - 24) / 2, 24, 24), A_WATCH_PLAYER); }
     const double by = g_elo ? y + 6 + (content - 40) / 2 : y + (h - 22) / 2;
     if (!g_beta || g_elo) launcher::yglobby::draw_badge(dc, pl.rating, X(x0 + 213), X(by), X(22));   // PF13: no badge column; Elo on brings it back
     if (g_elo) tx(dc, pl.rating >= 0 ? std::to_wstring(pl.rating) : L"\u2013", x0 + 207, by + 23, g_f11b, t >= 0 ? kTier[t] : P.dim, 34, DT_CENTER);
@@ -891,7 +900,7 @@ void paint(HDC target) {
   if (g_beta) beta_dms(dc, d, W, H);          // the chat windows (owner 12-04), over the page, under the menu
   if (g_beta) beta_player_menu(dc, d, W, H);   // over everything, under the toast
   if (!g_toast.empty() && GetTickCount64() < g_toast_until) {
-    const double tw = text_w(dc, g_f13, g_toast) * 96.0 / dpi() + 28, tl = 216 + (W * 96.0 / dpi() - 488 - tw) / 2, tt = bottom - (g_cb.status ? 92 : 60);   // above the status line
+    const double tw = text_w(dc, g_f13, g_toast) * 96.0 / dpi() + 28, tl = 216 + (W * 96.0 / dpi() - 488 - tw) / 2, tt = 12;   // owner 12-05: at the top, never over the chats docked on the bottom edge
     box(dc, tl, tt, tw, 34, 8, &P.raised, &P.line_strong); tx(dc, g_toast, tl, tt + 8.5, g_f13, P.text, tw, DT_CENTER);
   }
   press_effect(dc);

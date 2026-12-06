@@ -56,6 +56,15 @@ class Lobby:
         self.log = log
         self.rev = 0
         self.seats = [{'seat': i, 'kind': 'open'} for i in range(seats)]
+        # Layout captures with one game: FAKE_LOBBY_SEATS="2=human:Lucky,4=cpu" seats stand-ins nobody plays.
+        import os
+        for item in filter(None, os.environ.get('FAKE_LOBBY_SEATS', '').split(',')):
+            at, what = item.split('=', 1)
+            i = int(at)
+            if i < seats and what.startswith('human:'):
+                self.seats[i] = {'seat': i, 'kind': 'human', 'id': f'standin{i}', 'name': what[6:]}
+            elif i < seats and what == 'cpu':
+                self.seats[i] = {'seat': i, 'kind': 'cpu', 'level': 9}
         self.rules = fresh_rules()
         self.host = None          # a seat
         self.setup = None         # the frozen setup during a match

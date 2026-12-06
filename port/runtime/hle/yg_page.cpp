@@ -118,7 +118,9 @@ uint32_t poll() {
     if (++g_list_serial == 0) g_list_serial = 1;
     // Settings > Online > Online HUD: a hidden piece is no picture (the page then shows as without the beta)
     g_model.show_cards = chat::hud_shows(chat::kHudCards);
-    g_model.show_chat = chat::hud_shows(chat::kHudChat);
+    // owner 12-05: no chat on the panel unless it works there (only a room or a match carries it until YouGame's public
+    // chat exists): never a Chat box that cannot send.
+    g_model.show_chat = chat::hud_shows(chat::kHudChat) && chat::available();
     g_model.plates = chat::settings().face_plates;
     g_model.skin = chat::settings().panel_skin == 1 ? 1 : 0;
     g_model.layout = chat::settings().panel_skin == 2 ? 1 : 0;   // the YouGame style (OJ1F)
@@ -336,7 +338,7 @@ Hit hit_at(const yg_panel::Model& m, bool panel_shown, bool top_shown, float cx,
     if (ty >= 6 * k && ty < 46 * k) { h.kind = kHitJoin; return h; }
     const std::vector<int> rooms = yg_panel::tab_rooms(m);
     const int shown = std::min<int>((int)rooms.size(), 4), first = m.focus >= shown ? m.focus - shown + 1 : 0;
-    const int row = (int)std::floor((ty - 96 * k) / (48 * k));
+    const int row = (int)std::floor((ty - 96 * k) / (51 * k));   // yg_panel panel_oj's rh
     if (ty >= 96 * k && row < shown && first + row < (int)rooms.size()) { h.kind = kHitRoom; h.index = first + row; }
     return h;
   }
@@ -358,7 +360,7 @@ Hit hit_at(const yg_panel::Model& m, bool panel_shown, bool top_shown, float cx,
   if (ty >= Y(150) && ty < Y(181)) { h.kind = kHitTabs; return h; }
   const std::vector<int> list = yg_panel::tab_rooms(m);
   const bool compact = list.size() > 3;
-  const float row_h = compact ? Y(32) : Y(49), step = compact ? Y(36) : Y(55);
+  const float row_h = compact ? Y(32) : Y(52), step = compact ? Y(36) : Y(56);   // as yg_panel draws the cards
   const int shown = std::min<int>((int)list.size(), compact ? 5 : 3);
   const int first = m.focus >= shown ? m.focus - shown + 1 : 0;
   for (int k = 0; k < shown && first + k < (int)list.size(); ++k) {

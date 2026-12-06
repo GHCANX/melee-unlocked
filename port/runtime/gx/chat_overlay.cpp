@@ -1063,11 +1063,18 @@ void own_door_mark(const Frame& f) {
   auto X = [&](float x) { return f.game_x0 + (x - 64.0f * 1280.0f / 1440.0f) * k; };
   auto Y = [&](float y) { return f.game_y0 + y * k; };
   const int door = f.own_door;
-  const float left = f.six_doors ? 135.0f + 171.5f * door : 135.0f + 257.5f * door, w = f.six_doors ? 158.0f : 240.0f;
-  const float bx0 = X(left + 6 * w / 158.0f), bx1 = X(left + 155 * w / 158.0f), by0 = Y(844), by1 = Y(878);
-  const float px = 18 * k, zp = 15 * k, pw = 30 * k, ph = 18 * k, gap = 8 * k;
+  // owner 12-05 (text in its box, measured on 1440 x 1080 captures, textcheck/check.py): this overlay's Y() drew 17 px over
+  // the doors' bars (the select's picture starts 15.6 of these units above game_y0's line), the four doors' box under the
+  // name plate is y 837..868 here (the bars' 844..878 is the six doors'), and the doors are 259.5 apart from 133.7 (six: 174 from 131.6; 171.5 drew door 6's bar 10 px left)
+  const float left = f.six_doors ? 131.6f + 174.0f * door : 133.7f + 259.5f * door, w = f.six_doors ? 158.0f : 240.0f;
+  const float bx0 = X(left + 6 * w / 158.0f), bx1 = X(left + 155 * w / 158.0f);
+  const float by0 = Y((f.six_doors ? 844.0f : 836.9f) + 15.6f), by1 = Y((f.six_doors ? 878.0f : 867.9f) + 15.6f);
+  // six doors: 0.9 the size, so the pair keeps 4 px inside its 152 px bar (at full size: 3 px)
+  const float s6 = f.six_doors ? 0.9f : 1.0f;
+  const float px = 18 * k * s6, zp = 15 * k * s6, pw = 30 * k * s6, ph = 18 * k * s6, gap = 8 * k * s6;
   const float tw = practice_menu::text_width(px, "Controls");
-  const float total = pw + gap + tw, sx = (bx0 + bx1) / 2 - total / 2, cy = (by0 + by1) / 2;
+  // the letters draw 12 px wider than text_width says (bold): the pair's middle measured 7 px right of the box's
+  const float total = pw + gap + tw + (f.six_doors ? 5.0f : 12.4f) * k * s6, sx = (bx0 + bx1) / 2 - total / 2, cy = (by0 + by1) / 2;
   dl()->AddRectFilled(ImVec2(sx, cy - ph / 2), ImVec2(sx + pw, cy + ph / 2), IM_COL32(96, 84, 236, 255), 9 * k);
   const float zw = practice_menu::text_width(zp, "Z");
   practice_menu::text(dl(), sx + pw / 2 - zw / 2, cy - zp * 0.55f, zp, IM_COL32(235, 235, 245, 255), "Z", 0.0f, false);
@@ -1086,8 +1093,10 @@ void open_door_bars(const Frame& f) {
   auto Y = [&](float y) { return f.game_y0 + y * k; };
   for (int door = 0; door < (f.six_doors ? 6 : 4); ++door) {
     if (!(f.open_doors & (1u << door)) || (f.menu_door == door)) continue;
-    const float left = f.six_doors ? 135.0f + 171.5f * door : 135.0f + 257.5f * door, w = f.six_doors ? 158.0f : 240.0f;
-    const float x0 = X(left + 6), x1 = X(left + w - 6), y0 = Y(845), y1 = Y(876);
+    // owner 12-05: on the bar's middle (as own_door_mark: 15.6 units lower, the four doors' box and spacing)
+    const float left = f.six_doors ? 131.6f + 174.0f * door : 133.7f + 259.5f * door, w = f.six_doors ? 158.0f : 240.0f;
+    const float x0 = X(left + 6), x1 = X(left + w - 6);
+    const float y0 = Y((f.six_doors ? 845.0f : 836.9f) + 15.6f), y1 = Y((f.six_doors ? 876.0f : 867.9f) + 15.6f);
     dl()->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y1), IM_COL32(16, 16, 22, 255), 3 * k);
     const float px = 20 * k, tw = practice_menu::text_width(px, "Invite");
     practice_menu::text(dl(), (x0 + x1) / 2 - tw / 2, (y0 + y1) / 2 - px * 0.55f, px, IM_COL32(255, 255, 255, 255), "Invite", 0.0f, true);
@@ -1234,7 +1243,10 @@ void frame(const Frame& f) {
       if (v.typers.empty()) {
         // Closed: the newest line fades along the bottom edge for a while.
         const auto last = shown_lines(v, false, 1);
-        feed_up(last, X(85), X(1355), Y(1072), Y(990), px * 0.95f, false);
+        // owner 12-05: on the Friends room's doors the bottom edge is the grey strip with the room's help line: the
+        // newest line fades in the clear band over the logo instead (top left, clear of the UCF label), never over it
+        if (f.many_doors) feed_up(last, X(85), X(700), Y(54), Y(6), px * 0.95f, false);
+        else feed_up(last, X(85), X(1355), Y(1072), Y(990), px * 0.95f, false);
         return;
       }
       const float y0 = Y(962), y1 = f.game_y1;
