@@ -42,7 +42,7 @@ namespace launcher::skin {
 namespace {
 #include "launcher_skin_icons.inc"
 
-HWND g_main = nullptr, g_window = nullptr, g_code = nullptr, g_search = nullptr, g_dm_edit = nullptr;   // g_dm_edit: the beta's Message box
+HWND g_main = nullptr, g_window = nullptr, g_code = nullptr, g_search = nullptr, g_dm_edit = nullptr, g_pub_edit = nullptr;   // g_pub_edit: the public chat line   // g_dm_edit: the beta's Message box
 std::vector<HWND> g_hidden;   // the Classic controls the skin hid, shown again when it goes
 Callbacks g_cb;
 std::vector<std::wstring> g_party_codes;   // this paint's "Ask to join" buttons: each one's party (host code)
@@ -366,6 +366,7 @@ void sidebar(HDC dc, const launcher::yglobby::Data& d, int H, double sw = 216) {
   }
 }
 
+bool g_pub_drawn = false;   // the public chat line was placed this paint
 void place_edit(HWND e, RECT r) {
   if (!e) return;
   RECT cur{}; GetWindowRect(e, &cur); MapWindowPoints(nullptr, g_window, (POINT*)&cur, 2);
@@ -895,7 +896,9 @@ void paint(HDC target) {
   grain(dc, page);
   sidebar(dc, d, H);
   const double bottom = H * 96.0 / dpi();
+  g_pub_drawn = false;
   if (g_page == 0) play_page(dc, d, bottom); else spectate_page(dc, d, bottom);
+  if (!g_pub_drawn && g_pub_edit && IsWindowVisible(g_pub_edit)) ShowWindow(g_pub_edit, SW_HIDE);
   status_line_bar(dc, bottom);
   rail(dc, d, W, H);
   if (g_beta) beta_dms(dc, d, W, H);          // the chat windows (owner 12-04), over the page, under the menu
@@ -1203,6 +1206,19 @@ void show() {
       return DefSubclassProc(e, m, wp, lp);
     }, 1, 0);
     SendMessageW(g_search, EM_SETCUEBANNER, TRUE, (LPARAM)L10(L"Search players").c_str()); SendMessageW(g_search, EM_LIMITTEXT, 30, 0);
+    g_pub_edit = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | ES_AUTOHSCROLL, 0, 0, 10, 10, g_window, nullptr, GetModuleHandleW(nullptr), nullptr);
+    SendMessageW(g_pub_edit, WM_SETFONT, (WPARAM)g_f13, FALSE); SendMessageW(g_pub_edit, EM_LIMITTEXT, 500, 0);
+    SendMessageW(g_pub_edit, EM_SETCUEBANNER, TRUE, (LPARAM)L10(L"Message everyone in Melee Unlocked").c_str());
+    SetWindowSubclass(g_pub_edit, [](HWND e, UINT m, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR) -> LRESULT {
+      if (m == WM_GETDLGCODE && lp && ((MSG*)lp)->message == WM_KEYDOWN && ((MSG*)lp)->wParam == VK_RETURN) return DLGC_WANTALLKEYS;
+      if (m == WM_KEYDOWN && wp == VK_RETURN) {   // Enter sends to the public chat (YouGame's #general for the game)
+        wchar_t buf[512] = {}; GetWindowTextW(e, buf, 511);
+        if (buf[0]) { launcher::yglobby::public_chat_send(buf); SetWindowTextW(e, L""); }
+        return 0;
+      }
+      if (m == WM_CHAR && (wp == L'\r' || wp == L'\n')) return 0;
+      return DefSubclassProc(e, m, wp, lp);
+    }, 3, 0);
     g_dm_edit = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | ES_AUTOHSCROLL, 0, 0, 10, 10, g_window, nullptr, GetModuleHandleW(nullptr), nullptr);
     SendMessageW(g_dm_edit, WM_SETFONT, (WPARAM)g_f13, FALSE); SendMessageW(g_dm_edit, EM_LIMITTEXT, 2000, 0);
     SetWindowSubclass(g_dm_edit, [](HWND e, UINT m, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR) -> LRESULT {

@@ -166,5 +166,11 @@ int dm_style();                                       // 0 Facebook-style window
 void set_dm_style(int style);
 // New messages to this player while a game this launcher started runs (from, text), taken by the game (muDmInbox).
 std::vector<std::pair<std::string, std::string>> dm_take_inbox();
+// The game's public chat (YouGame's #general for Melee Unlocked, /api/games/<slug>/chat; owner 12-06). Polled while
+// the launcher is open; send answers YouGame's refusal as given ("sign_in", "muted", "banned").
+struct PublicLine { std::string id; std::wstring name, body; long long at = 0; bool mine = false; };
+struct PublicChat { std::vector<PublicLine> lines; std::wstring note; bool signed_in = false, loaded = false; };
+PublicChat public_chat();
+void public_chat_send(const std::wstring& text);
 
 }  // namespace launcher::yglobby

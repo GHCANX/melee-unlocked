@@ -101,9 +101,15 @@ void beta_rooms(HDC dc, const launcher::yglobby::Data& d, double rt, double rb) 
   line_box(dc, kRoomsL, rt, kRoomsW, rb - rt, 10, P.line_strong);
   mt(dc, L"Public rooms", 261, rt + 21, 23, RGB(255, 255, 255));
   const bool in_room = !launcher::room::current().code.empty();
-  const wchar_t* room_label = in_room ? L"Leave room" : L"Create room";
-  const double cw = mw(dc, room_label, 21) * 96.0 / dpi() + 30, cx = kRoomsL + kRoomsW - 18 - cw;
-  frame_button(dc, cx, rt + 14, cw, 32, room_label, 21, in_room ? A_LEAVE_ROOM : A_CREATE);
+  // owner 12-06: "Leave room" beside "No public rooms" read as nonsense. A private party room has its own Leave on
+  // the party card: no button here then; Leave room only when your room is one of the listed public rooms.
+  bool listed = false;
+  if (in_room) { const std::string c = launcher::room::current().code; for (const auto& r : d.rooms) if (r.code == std::wstring(c.begin(), c.end())) listed = true; }
+  if (!in_room || listed) {
+    const wchar_t* room_label = in_room ? L"Leave room" : L"Create room";
+    const double cw = mw(dc, room_label, 21) * 96.0 / dpi() + 30, cx = kRoomsL + kRoomsW - 18 - cw;
+    frame_button(dc, cx, rt + 14, cw, 32, room_label, 21, in_room ? A_LEAVE_ROOM : A_CREATE);
+  }
   hline(dc, kRoomsL + 1, rt + 59, kRoomsW - 2, P.soft_page);
   // The code box lives in the chat's typing line on this page (OJ: a name, a room code or a link).
   double y = rt + 60;
@@ -181,23 +187,38 @@ void beta_chat(HDC dc, const launcher::yglobby::Data& d, double rt, double rb) {
     else place_edit(g_code, RECT{X(kChatL + 21), X(jy + 8), X(jx - 4), X(jy + 8) + X(17)});
     SendMessageW(g_code, EM_SETCUEBANNER, TRUE, (LPARAM)L10(L"Name, code or invite link").c_str());
   }
-  // No public typing line until YouGame has public chat (owner 12-04: disable what isn't working yet); join cards
-  // use the whole column.
-  const double iy = rb - 8;
-  // Join cards, newest at the bottom, as many as fit above the typing line.
+  // Owner 12-06: public chat (YouGame's #general for the game, gameChat in the SDK), the same look as the rest; the
+  // typing line at the bottom, the newest line just above it, join cards on top of the column.
+  const auto pc = launcher::yglobby::public_chat();
+  const double iy = rb - 8, line_h = 34;
+  box(dc, kChatL + 11, iy - line_h, kChatW - 22, line_h - 2, 7, &P.page, &P.line_strong);
+  if (g_pub_edit) {
+    if (beta_create_showing() || !pc.signed_in) { if (IsWindowVisible(g_pub_edit)) ShowWindow(g_pub_edit, SW_HIDE); }
+    else { place_edit(g_pub_edit, RECT{X(kChatL + 21), X(iy - line_h + 8), X(kChatL + kChatW - 21), X(iy - line_h + 8) + X(17)}); g_pub_drawn = true; }
+  }
+  if (!pc.signed_in) tx(dc, L10(L"Sign in to YouGame to chat with everyone."), kChatL + 21, iy - line_h + 8, g_f13, P.dim, kChatW - 42);
+  double msg_bottom = iy - line_h - 6;
+  if (!pc.note.empty()) { tx(dc, pc.note, kChatL + 18, msg_bottom - 18, g_f12, kAmber, kChatW - 36); msg_bottom -= 22; }
+  // Join cards, newest at the bottom of their block, at most one row above the chat lines.
   note_rooms(d);
-  const double top = jy + 40, room = iy - 8 - top;
+  const double top = jy + 40;
   std::vector<const SeenRoom*> live;
   for (const auto& s : g_seen_rooms) if (room_by_code(d, s.code)) live.push_back(&s);
-  const int fit = std::max(0, (int)(room / 104));
-  if (live.empty()) {
-    RECT r = R(kChatL + 18, top + 20, kChatW - 36, 120); HGDIOBJ o = SelectObject(dc, g_f13); SetBkMode(dc, TRANSPARENT); SetTextColor(dc, P.dim);
-    const std::wstring s = L10(L"Rooms people open show up here with a Join button. Public chat opens here when YouGame turns it on.");
-    DrawTextW(dc, s.c_str(), -1, &r, DT_CENTER | DT_WORDBREAK | DT_NOPREFIX); SelectObject(dc, o);
-    return;
+  double lines_top = top;
+  if (!live.empty()) { join_card(dc, d, *live.back(), top); lines_top = top + 104; }
+  double y = msg_bottom;
+  for (auto it = pc.lines.rbegin(); it != pc.lines.rend(); ++it) {
+    const double h = 38;
+    if (y - h < lines_top) break;
+    y -= h;
+    tx(dc, it->name, kChatL + 18, y, g_f12, it->mine ? kOk : P.accent, kChatW - 36);
+    tx(dc, it->body, kChatL + 18, y + 16, g_f13, P.text, kChatW - 36);
   }
-  double y = iy - 8 - std::min<int>(fit, (int)live.size()) * 104;
-  for (size_t k = live.size() - std::min<size_t>(fit, live.size()); k < live.size(); ++k) y = join_card(dc, d, *live[k], y);
+  if (pc.lines.empty() && live.empty()) {
+    RECT r = R(kChatL + 18, top + 20, kChatW - 36, 120); HGDIOBJ o = SelectObject(dc, g_f13); SetBkMode(dc, TRANSPARENT); SetTextColor(dc, P.dim);
+    const std::wstring s = L10(pc.loaded ? L"No messages yet. Say hi to everyone playing Melee Unlocked." : L"Loading the chat...");
+    DrawTextW(dc, s.c_str(), -1, &r, DT_CENTER | DT_WORDBREAK | DT_NOPREFIX); SelectObject(dc, o);
+  }
 }
 void beta_play_page(HDC dc, const launcher::yglobby::Data& d, double bottom) {
   // The heading, Play Melee, the queues and your rank are the stable page's (RS7 keeps them as they are).
@@ -273,19 +294,22 @@ double beta_party(HDC dc, const launcher::yglobby::Data& d, double x0, double y)
   double mx = bx + 10; const double my = y + 44;
   const std::string host = lobby.host.empty() ? std::string() : lobby.host;
   int shown = 0;
+  // owner 12-06: names fit (they cut to "Shadow..." with room to spare): the slots share the card's width
+  const int slots = std::min(4, std::min(3, (int)lobby.members.size()) + (int)g_invites.size() + ((int)lobby.members.size() < cap ? 1 : 0));
+  const double sw = std::min(76.0, (bw - 20) / std::max(1, slots));
   for (const auto& m : lobby.members) {
     if (shown == 3) break;
     const std::wstring name = w(m.name);
     int main = -1; std::string pic;   // their main and picture when the online list knows them (you included)
-    auto same = [&](const std::wstring& a) { return _wcsicmp(a.c_str(), name.c_str()) == 0; };
+    auto same = [&](const std::wstring& a) { return _wcsicmp(bare_name(a).c_str(), bare_name(name).c_str()) == 0; };
     if (d.me_known && (same(d.me.name) || same(d.me.code))) { main = d.me.main; pic = d.me.avatar; }
     else for (const auto& pl : d.players) if (same(pl.name) || same(pl.code)) { main = pl.main; pic = pl.avatar; break; }
-    avatar(dc, main, mx + 12, my, 32, pic, name);
-    if (!host.empty() && m.name == host) tx(dc, L"★", mx + 40, my - 6, g_f12, kTier[2]);
-    tx(dc, bare_name(name), mx, my + 36, g_f12, P.text, 56, DT_CENTER);
+    avatar(dc, main, mx + (sw - 32) / 2, my, 32, pic, name);
+    if (!host.empty() && m.name == host) tx(dc, L"★", mx + (sw + 32) / 2 - 4, my - 6, g_f12, kTier[2]);
+    tx(dc, bare_name(name), mx, my + 36, g_f12, P.text, sw, DT_CENTER);
     const bool leader = !host.empty() && m.name == host;
-    tx(dc, leader ? L"Leader" : lobby.in_match ? L"In a match" : m.ready ? L"Ready" : L"Waiting", mx, my + 52, g_f11, leader || m.ready ? kOk : kAmber, 56, DT_CENTER);
-    mx += 56; ++shown;
+    tx(dc, leader ? L"Leader" : lobby.in_match ? L"In a match" : m.ready ? L"Ready" : L"Waiting", mx, my + 52, g_f11, leader || m.ready ? kOk : kAmber, sw, DT_CENTER);
+    mx += sw; ++shown;
   }
   // Invited and not in yet (ten minutes at most): a dim slot each, "Invited" under the name
   g_invites.erase(std::remove_if(g_invites.begin(), g_invites.end(), [&](const PendingInvite& i) {
@@ -298,25 +322,25 @@ double beta_party(HDC dc, const launcher::yglobby::Data& d, double x0, double y)
     if (shown == 4) break;
     int main = -1; std::string pic;
     for (const auto& pl : d.players) if (_wcsicmp(pl.name.c_str(), inv.name.c_str()) == 0 || _wcsicmp(pl.code.c_str(), std::wstring(inv.user.begin(), inv.user.end()).c_str()) == 0) { main = pl.main; pic = pl.avatar; break; }
-    avatar(dc, main, mx + 12, my, 32, pic, inv.name);
+    avatar(dc, main, mx + (sw - 32) / 2, my, 32, pic, inv.name);
     {
       static HDC tint = nullptr;
       if (!tint) { tint = CreateCompatibleDC(nullptr); HBITMAP bm = CreateCompatibleBitmap(GetDC(nullptr), 1, 1); SelectObject(tint, bm); }
       const RECT one{0, 0, 1, 1}; HBRUSH br = CreateSolidBrush(P.raised); FillRect(tint, &one, br); DeleteObject(br);
-      const RECT r = R(mx + 10, my - 2, 36, 36);
+      const RECT r = R(mx + (sw - 36) / 2, my - 2, 36, 36);
       const BLENDFUNCTION bf{AC_SRC_OVER, 0, 150, 0};
       AlphaBlend(dc, r.left, r.top, r.right - r.left, r.bottom - r.top, tint, 0, 0, 1, 1, bf);
     }
-    tx(dc, bare_name(inv.name), mx, my + 36, g_f12, P.dim, 56, DT_CENTER);
+    tx(dc, bare_name(inv.name), mx, my + 36, g_f12, P.dim, sw, DT_CENTER);
     const ULONGLONG left_ms = 600000 - std::min<ULONGLONG>(600000, GetTickCount64() - inv.at);
     wchar_t t[24]; std::swprintf(t, 24, L"Invited %d:%02d", (int)(left_ms / 60000), (int)(left_ms / 1000 % 60));
-    tx(dc, t, mx - 4, my + 52, g_f11, kAmber, 64, DT_CENTER);   // 4 px inside the card at the fourth slot (56 apart)
-    mx += 56; ++shown;
+    tx(dc, t, mx - 4, my + 52, g_f11, kAmber, sw + 8, DT_CENTER);   // 4 px inside the card at the fourth slot (56 apart)
+    mx += sw; ++shown;
   }
   if (shown < 4 && (int)lobby.members.size() < cap) {   // Invite: your room's code to paste to a friend (the game's invite opens there)
-    open_seat(dc, mx + 12, my, 32); tx(dc, L"+", mx + 12, my + 6, g_f15, P.accent, 32, DT_CENTER);
-    tx(dc, L"Invite", mx, my + 36, g_f12, P.accent, 56, DT_CENTER);
-    hit(R(mx + 4, my - 2, 48, 54), A_COPY_ROOM, 0);
+    open_seat(dc, mx + (sw - 32) / 2, my, 32); tx(dc, L"+", mx + (sw - 32) / 2, my + 6, g_f15, P.accent, 32, DT_CENTER);
+    tx(dc, L"Invite", mx, my + 36, g_f12, P.accent, sw, DT_CENTER);
+    hit(R(mx + 4, my - 2, sw - 8, 54), A_COPY_ROOM, 0);
   }
   return y + bh + 10;
 }

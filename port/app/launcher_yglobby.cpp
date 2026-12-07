@@ -1205,6 +1205,11 @@ Data data_raw() {
 // Live games most watched first everywhere: the featured match (LIVE bar, Spectate) is the one most people watch.
 Data data() {
   Data d = data_raw();
+  // owner 12-06: the name without YouGame's #tag everywhere it shows (list rows, your account box, chat, invites)
+  auto bare = [](std::wstring& n) { const size_t h = n.find(L'#'); if (h != std::wstring::npos && h > 0) n.resize(h); };
+  for (auto& p : d.players) bare(p.name);
+  bare(d.me.name);
+  for (auto& r : d.rooms) { bare(r.name); bare(r.host); for (auto& m : r.member_names) bare(m); }
   // Higher ranks on top, then the unranked (owner 11-29); the list keeps friends in their own group.
   std::stable_sort(d.players.begin(), d.players.end(), [](const Player& x, const Player& y) { return x.rating > y.rating; });
   std::stable_sort(d.live.begin(), d.live.end(), [](const Live& a, const Live& b) { return a.viewers > b.viewers; });
@@ -2930,6 +2935,81 @@ void dm_send(const std::string& user, const std::wstring& text) {
     if (ok && status >= 200 && status < 300) dm::load(user, true);
     else { std::lock_guard<std::mutex> lock(dm::g_mx); for (auto& c : dm::g_chats) if (c.user == user) c.note = dm::refusal(ok ? status : 0, body, why); }
     dm::paint();
+  }).detach();
+}
+namespace pubchat {
+std::mutex g_mx;
+PublicChat g_chat;
+std::set<std::string> g_ids;
+std::string g_newer;
+std::atomic<bool> g_started{false};
+std::wstring refusal(int status, const std::string& body) {
+  const json a = json::parse(body, nullptr, false);
+  if (a.is_object()) {
+    const std::string msg = a.value("message", a.value("error", std::string()));
+    if (!msg.empty()) return wide(msg);
+    if (a.value("code", std::string()) == "sign_in") return L"Sign in to YouGame to chat.";
+  }
+  if (status == 401) return L"Sign in to YouGame to chat.";
+  return status ? L"YouGame didn't take that message." : L"No connection to YouGame.";
+}
+void take(const json& j) {
+  if (!j.is_object()) return;
+  std::lock_guard<std::mutex> lock(g_mx);
+  g_chat.loaded = true;
+  if (j.count("newer") && j["newer"].is_string()) g_newer = j["newer"].get<std::string>();
+  else if (j.count("newer") && j["newer"].is_number()) g_newer = std::to_string(j["newer"].get<long long>());
+  if (!j.count("messages") || !j["messages"].is_array()) return;
+  for (const auto& m : j["messages"]) {
+    if (!m.is_object()) continue;
+    const std::string id = str(m, "id");
+    if (id.empty() || g_ids.count(id)) continue;
+    g_ids.insert(id);
+    PublicLine l; l.id = id; l.body = wide(str(m, "body")); l.mine = m.value("mine", false);
+    std::wstring n = wide(str(m, "name").empty() ? str(m, "username") : str(m, "name"));
+    if (const size_t h = n.find(L'#'); h != std::wstring::npos && h > 0) n.resize(h);
+    l.name = n.empty() ? L"Player" : n;
+    l.at = m.count("at") && m["at"].is_number() ? m["at"].get<long long>() : 0;
+    g_chat.lines.push_back(std::move(l));
+  }
+  if (g_chat.lines.size() > 200) g_chat.lines.erase(g_chat.lines.begin(), g_chat.lines.end() - 200);
+}
+void start() {
+  if (g_started.exchange(true)) return;
+  std::thread([] {
+    for (;;) {
+      int wait = 5;
+      std::string path = std::string("/api/games/") + kSlug + "/chat";
+      { std::lock_guard<std::mutex> lock(g_mx); if (!g_newer.empty()) path += "?after=" + g_newer; }
+      std::string body;
+      const int st = launcher::yougame::site_get(path, &body);
+      if (st != 200) { body.clear(); const std::wstring url = L"/api/games/" + wide(kSlug) + L"/chat"; if (https_get(device::host(), url, &body) != 200) body.clear(); }
+      const json j = json::parse(body, nullptr, false);
+      take(j);
+      if (j.is_object() && j.count("wait") && j["wait"].is_number()) wait = std::clamp(j["wait"].get<int>(), 2, 60);
+      { std::lock_guard<std::mutex> lock(g_mx); g_chat.signed_in = launcher::yougame::account().signed_in; }
+      trace("public chat: read status %d", st);
+      publish_view();
+      std::this_thread::sleep_for(std::chrono::seconds(wait));
+    }
+  }).detach();
+}
+}  // namespace pubchat
+PublicChat public_chat() { pubchat::start(); std::lock_guard<std::mutex> lock(pubchat::g_mx); return pubchat::g_chat; }
+void public_chat_send(const std::wstring& text) {
+  std::string utf8 = to_utf8(text);
+  if (utf8.empty() || utf8.size() > 2000) return;
+  std::thread([utf8] {
+    int status = 0; std::string body, why;
+    const bool ok = launcher::yougame::site_call("POST", std::string("/api/games/") + kSlug + "/chat", json{{"body", utf8}}.dump(), &status, &body, &why);
+    trace("public chat: send status %d", status);
+    if (ok && status >= 200 && status < 300) {
+      { std::lock_guard<std::mutex> lock(pubchat::g_mx); pubchat::g_chat.note.clear(); }
+      const json a = json::parse(body, nullptr, false);
+      if (a.is_object() && a.count("id")) pubchat::take(json{{"messages", json::array({a})}});
+      else if (a.is_object() && a.count("message") && a["message"].is_object()) pubchat::take(json{{"messages", json::array({a["message"]})}});
+    } else { std::lock_guard<std::mutex> lock(pubchat::g_mx); pubchat::g_chat.note = pubchat::refusal(ok ? status : 0, body); }
+    publish_view();
   }).detach();
 }
 std::vector<std::pair<std::string, std::string>> dm_take_inbox() {
