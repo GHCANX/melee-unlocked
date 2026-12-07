@@ -72,6 +72,8 @@ PhaseFlipStats& subframe_phase_flips();
 // the largest correction, in view-space units.
 struct PredictGlideStats { uint64_t ticks = 0, draws = 0, arrival_ticks = 0; float largest = 0; };
 PredictGlideStats& subframe_predict_glide();
+// Predict: draws of a fighter that could not be sampled, moved with the rest of that fighter (one timeline).
+uint64_t& subframe_fighter_joined();
 StageSplitAudit& subframe_stage_split_audit();
 
 class SubFrameSolver {

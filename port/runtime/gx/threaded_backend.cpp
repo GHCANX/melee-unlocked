@@ -971,6 +971,11 @@ class ThreadedBackend final : public Backend {
                         (unsigned long long)(g.draws - last_glide.draws), (unsigned long long)(g.ticks - last_glide.ticks),
                         (unsigned long long)(g.arrival_ticks - last_glide.arrival_ticks), g.largest);
             last_glide = g;
+            static uint64_t last_joined = 0;
+            if (subframe_fighter_joined() != last_joined)
+              host::log("fighter joined: %llu fighter draws that could not be sampled moved with their fighter",
+                        (unsigned long long)(subframe_fighter_joined() - last_joined));
+            last_joined = subframe_fighter_joined();
             const StageSplitAudit& a = subframe_stage_split_audit();
             if (a.checked)
               host::log("stage split audit: %llu of %llu static draws placed off the camera transform, worst %.4f units",
