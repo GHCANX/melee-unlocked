@@ -468,6 +468,32 @@ int main() {
     std::error_code ec;
     fs::remove(low_path, ec);
   }
+  {   // bug 50: Direct3D 12 picked in the settings stays Direct3D 12 on Intel integrated graphics; the default still switches
+    const fs::path path = test_dir() / "melee_unlocked_settings_backend_chosen_test.ini";
+    gx::RenderOptions o;
+    o.settings_path = path.string();
+    o.api = gx::RenderApi::D3D12; o.api_chosen = true;
+    int vol = 100;
+    CHECK(gx::save_pc_settings(o, vol));
+    CHECK(read_text(path).find("\nbackend_chosen 1\n") != std::string::npos);
+    gx::RenderOptions picked;
+    picked.settings_path = path.string();
+    gx::load_pc_settings(picked, vol);
+    CHECK(picked.api == gx::RenderApi::D3D12 && picked.api_chosen);
+    CHECK(!gx::intel_vulkan_switch_applies(picked, true, false));      // picked: kept on Intel integrated
+    gx::RenderOptions fresh;                                             // no settings line: the default
+    CHECK(fresh.api == gx::RenderApi::D3D12 && !fresh.api_chosen);
+    CHECK(gx::intel_vulkan_switch_applies(fresh, true, false));        // the default still starts on Vulkan
+    CHECK(!gx::intel_vulkan_switch_applies(fresh, false, false));      // not Intel integrated: no switch
+    CHECK(!gx::intel_vulkan_switch_applies(fresh, true, true));        // MELEE_KEEP_D3D12
+    { std::ofstream f(path); f << "backend d3d12\n"; }               // an older file without backend_chosen: the default
+    gx::RenderOptions old;
+    old.settings_path = path.string();
+    gx::load_pc_settings(old, vol);
+    CHECK(!old.api_chosen && gx::intel_vulkan_switch_applies(old, true, false));
+    std::error_code ec;
+    fs::remove(path, ec);
+  }
 
   // The Lossless adapter lag test arms one launch. 0.9.62's switch stayed on, so every launch after
   // it booted to an FFA character select that rumbled and turned the picture black and white on X/A.
