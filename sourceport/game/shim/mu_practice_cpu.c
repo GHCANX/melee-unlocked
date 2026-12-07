@@ -873,7 +873,7 @@ int mu_code_tag(int slot)
 int mu_tag_icon_room(int slot)
 {
     if (slot < 0 || slot > 3) return 0;
-    return mu_player_badge(slot) == 1 || (Player_GetPlayerSlotType(slot) == Gm_PKind_Cpu && mu_code_tag(slot) != 1);
+    return mu_player_badge(slot) >= 1 || (Player_GetPlayerSlotType(slot) == Gm_PKind_Cpu && mu_code_tag(slot) != 1);
 }
 
 const char* mu_pro_tag_text(int slot)
@@ -883,7 +883,7 @@ const char* mu_pro_tag_text(int slot)
     static const char dev_room[] = {(char) 0x81, (char) 0x40, (char) 0x81, (char) 0x40, (char) 0x81, (char) 0x40, 0};
     /* owner 12-04: an invisible tag (three blank letters) keeps the tag's own drawing hook, which draws DEV; the hook
      * hides the plate behind it (shim/mu_pro_tag_robot.c), so DEV alone stands in the tag's place */
-    if (slot >= 0 && slot <= 3 && mu_player_badge(slot) == 1) return dev_room;
+    if (slot >= 0 && slot <= 3 && mu_player_badge(slot) >= 1) return dev_room;
     if (mu_code_tag(slot) == 1) return code_tag_sjis[slot];
     /* Capitals, as Melee's own name tags are (name entry has no lower case). */
     static const char* const names[] = {"MANG0", "ZAIN", "", "CODY", "AMSA", "WIZZY", "RAPMN", "JMOOK"};
