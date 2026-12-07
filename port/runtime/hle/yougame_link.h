@@ -271,6 +271,7 @@ void lobby_invite(const std::string& room, const std::function<bool()>& cancelle
 bool live_publish_wanted();
 void live_publish_begin();
 void live_publish_message(const uint8_t* data, uint32_t size);
+void live_publish_finish();   // the game ended: the rest goes out, then the room's pump slows down again
 void live_publish_stop();
 using LiveFeedSink = std::function<void(const uint8_t* data, size_t size)>;
 bool live_watch(const std::string& room, LiveFeedSink sink, std::function<void()> reset = {});

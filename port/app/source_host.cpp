@@ -158,7 +158,7 @@ void friends_feed_event(const uint8_t* data, uint32_t size) {
   }
   if (!g_friends_feeding) return;
   g_friends_feed.event(data, size);
-  if (data[0] == 0x39) g_friends_feeding = false;   // Game End: the feed's end went out with it
+  if (data[0] == 0x39) { g_friends_feeding = false; yougame::live_publish_finish(); }   // Game End: the feed's end went out with it
 }
 }  // namespace
 #endif
@@ -5230,6 +5230,8 @@ void* launch_arena_viewer(const std::string& path) {
   wchar_t owner[32];
   swprintf(owner, 32, L"%llx", (unsigned long long)(uintptr_t)host::window_native());
   cmd += L" --spectate-owner " + std::wstring(owner);
+  // A Friends room's match comes through YouGame in bursts about every quarter second: the window keeps that much in hand.
+  if (slippi::arena::outside_watching()) cmd += L" --live-hold 18";
   // Its own recording of what it showed goes beside the live one (tests compare the two).
   cmd += L" --replay-dir " + quote((live.parent_path() / L"viewer").wstring());
   if (hidden) cmd += L" --log-file " + quote((live.parent_path() / (live.stem().wstring() + L".log")).wstring());
@@ -5288,6 +5290,7 @@ void* launch_arena_viewer(const std::string& path) {
   const std::filesystem::path live = std::filesystem::u8path(path);
   cmd += " --replay " + quote(live.u8string());
   cmd += " --spectate-view " + std::to_string(std::clamp(gx::RenderOptions::live_spectate_view(), 0, 2));
+  if (slippi::arena::outside_watching()) cmd += " --live-hold 18";   // YouGame's bursts (above)
   cmd += " --replay-dir " + quote((live.parent_path() / "viewer").u8string());
   if (hidden) cmd += " --log-file " + quote((live.parent_path() / (live.stem().u8string() + ".log")).u8string());
   STARTUPINFOA si{};
@@ -5564,7 +5567,10 @@ uint8_t replay_gate(int32_t frame, uint8_t phase) {
         if (!catching_up) { host::log("replay: caught up with the live game at frame %d", frame); joined_replay = g_replay.get(); nudging = false; }
       }
       if (!catching_up && joined) {
-        const bool want = nudging ? behind > 4 : behind > 12;
+        // --live-hold N (a Friends room's match through YouGame, which forwards it in bursts about every 250 ms): keep
+        // about N frames in hand so the window never runs dry between bursts; a little faster only above N + 22.
+        const int hold = host::options.live_hold;
+        const bool want = hold > 0 ? (nudging ? behind > hold : behind > hold + 22) : nudging ? behind > 4 : behind > 12;
         if (want != nudging) { nudging = want; host::options.fast = want; if (!want) host::log("replay: back within 4 frames of live at frame %d", frame); }
       }
     } else if (nudging && !catching_up) {

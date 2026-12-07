@@ -50,6 +50,7 @@ struct Options {
   bool spectate = false;
   int spectate_view = 0;
   uint64_t spectate_owner = 0;
+  int live_hold = 0;             // --live-hold N: a live recording's window keeps about N frames in hand (0: within a few)
   std::string card_dir = "User/GC/CardA";    // memory card slot A as a folder of .gci files
   std::string audio_dump;        // optional WAV file receiving everything the AI DMA plays
   std::string input_log;         // --input-log: CSV of every PADRead (retrace, port, buttons, sticks, triggers)

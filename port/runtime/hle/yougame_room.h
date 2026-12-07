@@ -1,6 +1,7 @@
 // Room lifecycle shared verbatim by WinHTTP's adapter and offline fake-broker tests.
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
+#include <algorithm>
 #include "yougame_transport.h"
 #include "yougame_lobby_setup.h"
 #ifdef YOUGAME_AGENT_TEST_HOOK
@@ -99,6 +100,9 @@ struct RoomIO {
   std::function<void(const json&)> result = [](const json&) {};
   std::function<void(const std::string&)> started = [](const std::string&) {};
   std::function<void()> settled = [] {};  // a Doubles match room's one match is over (called once, unlocked)
+  // The longest the pump waits for a message before its next tick, in ms; 0 (and by default): its own 100 or 250.
+  // A Friends room's match streamed for watchers asks for 33, so the stream goes out every two frames.
+  std::function<int()> poll_ms = [] { return 0; };
   // Every room message, under the room mutex: a Friends lobby room keeps its lobby current through the
   // match and between matches (yougame_lobby.h Session::receive), so the next select starts from it.
   std::function<void(const json&)> message = [](const json&) {};
@@ -311,7 +315,8 @@ template<class Room> void pump_room(Room* r, std::mutex& mutex, const RoomIO& io
       }
     }
     json m;
-    const bool got = r->socket->next(m, broker ? 100 : 250);
+    const int poll = io.poll_ms ? io.poll_ms() : 0;
+    const bool got = r->socket->next(m, poll > 0 ? std::min(poll, broker ? 100 : 250) : broker ? 100 : 250);
     if (!got && r->socket->closed()) {
       { std::lock_guard<std::mutex> lock(mutex); r->participants = json::array(); }
       if (!broker) {

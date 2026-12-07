@@ -1861,6 +1861,11 @@ transport::RoomIO room_io(Room& r) {
     for (auto& f : r.lobby_session->due(now_ms())) out.push_back(std::move(f));
   };
   io.keep_links = [&r] { return r.keep_links.load(); };
+  io.poll_ms = [&r] {   // the watch stream goes out every two frames while there is any
+    if (!r.lobby_session) return 0;
+    std::lock_guard<std::mutex> lock(g_live_mutex);
+    return g_live_pub.on() ? (int)live_stream::kFlushMs : 0;
+  };
   io.own_drop = [&r] { return r.socket && r.socket->own_dropped(); };
   io.own_heard = [&r] { return r.socket ? r.socket->heard_at() : 0; };
   io.own_relay_heard = [&r] { return r.socket ? r.socket->relay_heard_at() : 0; };
@@ -7539,6 +7544,10 @@ void live_publish_message(const uint8_t* data, uint32_t size) {
   const bool was_over = g_live_pub.over_limit();
   g_live_pub.message(data, size);
   if (!was_over && g_live_pub.over_limit()) host::log("friends lobby: watch stream: 8 MiB reached; the rest of this game is not sent");
+}
+void live_publish_finish() {
+  std::lock_guard<std::mutex> lock(g_live_mutex);
+  g_live_pub.finish();
 }
 void live_publish_stop() {
   std::lock_guard<std::mutex> lock(g_live_mutex);
