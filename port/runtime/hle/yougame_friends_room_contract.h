@@ -55,4 +55,27 @@ inline std::string home_room(const std::string& connect_code) {
   return room;
 }
 
+// A home room YouGame keeps set up for another configuration (12-07, a tester's home on production: "403
+// lobby_mismatch" on every open, so its owner could not host and nobody could join them): the owner holds this
+// room instead, made from the home's code and the lobby key it plays with, and a friend whose join of the home is
+// refused the same way tries this one with their own key. The same key meets here; another key still hears no.
+inline bool is_home_room(const std::string& room) {
+  if (room.size() != 12 || room[0] != 'm' || room[1] != 'f') return false;
+  for (size_t i = 2; i < room.size(); ++i)
+    if (!((room[i] >= 'a' && room[i] <= 'z') || (room[i] >= '0' && room[i] <= '9'))) return false;
+  return true;
+}
+inline std::string keyed_home_room(const std::string& home, const std::string& lobby_key) {
+  if (!is_home_room(home) || lobby_key.empty()) return {};
+  uint64_t h = 1469598103934665603ull;   // FNV-1a 64
+  for (const char* p = "mu-friends-home-keyed:"; *p; ++p) { h ^= (unsigned char)*p; h *= 1099511628211ull; }
+  for (char c : home) { h ^= (unsigned char)c; h *= 1099511628211ull; }
+  h ^= (unsigned char)':'; h *= 1099511628211ull;
+  for (char c : lobby_key) { h ^= (unsigned char)c; h *= 1099511628211ull; }
+  static const char kDigits[] = "abcdefghijklmnopqrstuvwxyz0123456789";
+  std::string room = "mk";   // never "mf": a keyed room is not tried again as a home
+  for (int i = 0; i < 10; ++i) { room += kDigits[h % 36]; h /= 36; }
+  return room;
+}
+
 }  // namespace yougame::friends_room_contract

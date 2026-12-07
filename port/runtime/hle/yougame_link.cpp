@@ -5394,7 +5394,7 @@ Match find_match(const Search& search_in, const std::function<bool()>& cancel_re
             const Identity me = identity();
             if (me.ok && !me.code.empty()) home = friends_room_contract::home_room(me.code);
           }
-          if (!home.empty()) host::log("friends lobby: holding this player's own room %s", home.c_str());
+          if (!home.empty()) host::log("friends lobby: holding this player's own room %s (key %s)", home.c_str(), lobby_key.c_str());
           ticket = ticket_bridge(friends::lobby_v2_hold(lobby_key, visibility, home), 30000);
           const std::string held = ticket.is_object() && ticket.count("room") && ticket["room"].is_string()
                                        ? ticket["room"].get<std::string>() : std::string();
@@ -5481,7 +5481,7 @@ Match find_match(const Search& search_in, const std::function<bool()>& cancel_re
     if (g_rank.standing(ticket["rank"], ticket.count("rating") ? ticket["rating"] : json()))
       host::log("yougame: ranked standing: %s", g_rank.header().c_str());
   }
-  const std::string url = ticket.value("url", "");
+  std::string url = ticket.value("url", "");   // a home YouGame keeps for another key moves to its keyed copy (below)
   std::string pass = ticket.value("ticket", "");
   uint64_t pass_at = now_ms();   // a ticket lives 5 minutes at the rooms edge (TICKET_TTL_MS)
   std::string room_code = ticket.count("room") && ticket["room"].is_string() ? ticket["room"].get<std::string>() : "";
@@ -5682,7 +5682,54 @@ Match find_match(const Search& search_in, const std::function<bool()>& cancel_re
     else friends::events.room_retry(room_code, kind);
     return fail("Cancelled");   // quiet: the menu takes the queued join at once
   };
-  if (!adopted && !room->socket->open_session(url, pass, room_code, &error, 10000, cancelled)) {
+  bool opened = adopted || room->socket->open_session(url, pass, room_code, &error, 10000, cancelled);
+  bool own_home_refused = false;
+  // 12-07: a Friends home YouGame keeps set up for another configuration (403 lobby_mismatch on every open: its owner
+  // could not host, nobody could join them). The owner holds the home's keyed copy instead; a friend whose join of a
+  // home is refused that way tries the keyed copy with their own key (friends_room_contract::keyed_home_room).
+  if (!opened && !adopted && lobby_route && lobby_profile == lobby::Profile::FriendsV2 && !cancelled() &&
+      room->socket->lobby_mismatch()) {
+    const std::string keyed = friends_room_contract::keyed_home_room(room_code, lobby_key);
+    if (!keyed.empty()) {
+      const bool own = search.lobby_room.empty();
+      const std::string first_error = error;
+      host::log("friends lobby: room %s is set up for another configuration (lobby_mismatch); %s %s", room_code.c_str(),
+                own ? "holding this player's room as" : "trying its keyed copy", keyed.c_str());
+      try {
+        json again;
+        if (own) {
+          again = ticket_bridge(friends::lobby_v2_hold(lobby_key, g_friends_lobby_visibility, keyed), 30000);
+          const std::string held = again.is_object() && again.count("room") && again["room"].is_string() ? again["room"].get<std::string>() : std::string();
+          if (held.empty()) throw std::runtime_error("YouGame did not return a Friends lobby room");
+          request = friends::lobby_v2_ticket(lobby_key, held);
+        } else {
+          request = friends::lobby_v2_ticket(lobby_key, keyed);
+          again = ticket_bridge(request, 30000);
+        }
+        const std::string next_url = again.value("url", ""), next_pass = again.value("ticket", "");
+        if ((g_broker || !next_url.empty()) && !next_pass.empty()) {
+          url = next_url; pass = next_pass; pass_at = now_ms();
+          room_code = friends::room(request);
+          {
+            std::lock_guard<std::mutex> lock(g_mutex);
+            friends::events.current_room(room_code);
+          }
+          room->socket = std::make_unique<Socket>();
+          room->url = url; room->ticket = pass; room->code = room_code; room->ticket_request = request;
+          error.clear();
+          opened = room->socket->open_session(url, pass, room_code, &error, 10000, cancelled);
+          host::log("friends lobby: keyed room %s %s", room_code.c_str(), opened ? "opened" : "refused too");
+        }
+      } catch (const std::exception& e) {
+        host::log("friends lobby: keyed room %s not reached (%.120s)", keyed.c_str(), e.what());
+      }
+      if (!opened && error.empty()) error = first_error;
+      own_home_refused = own && !opened;
+    }
+  }
+  if (!opened && own_home_refused && !cancelled())
+    return fail("YouGame refused your Friends room: it is set up for other settings or mods than this game has.");
+  if (!opened) {
     // A full Friends lobby or Doubles home an invite named says so too, never "try again from their invite".
     if ((friends_mode || invited) && !cancelled() && room->socket->room_full()) return fail_room_full(room_code);
     // lobby_mismatch is also a different build's or remix's refusal: only an invite that named no size or
