@@ -6774,7 +6774,7 @@ bool d3d12_usable() {
 }
 
 bool intel_integrated_first() {
-  if (const char* t = std::getenv("MELEE_TEST_INTEL_IGPU")) return t[0] == '1';   // tests only: act as Intel integrated graphics (bug 50 proof)
+  if (const char* t = host::test_env::getenv("MELEE_TEST_INTEL_IGPU")) return t[0] == '1';   // tests only: act as Intel integrated graphics (bug 50 proof)
   ComPtr<IDXGIFactory4> factory;
   if (FAILED(create_factory(false, factory.GetAddressOf())) || !factory) return false;
   ComPtr<IDXGIAdapter1> adapter;

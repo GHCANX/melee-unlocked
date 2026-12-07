@@ -124,7 +124,7 @@ int main(int, char** argv) {
 using gx::UnsupportedPrewarmBackend;
 struct Backend {} d11,d12,vk;
 enum class RenderApi { D3D11,D3D12,Vulkan };
-struct RenderOptions { RenderApi api; int dlss_mode=0,frame_generation_mode=0; bool prewarm_only=false; };
+struct RenderOptions { RenderApi api; int dlss_mode=0,frame_generation_mode=0; bool prewarm_only=false; bool api_chosen=false; };
 struct VulkanWindow { void* window; std::function<void(int*,int*)> drawable_size; };
 using HWND=void*; struct RECT { int left,top,right,bottom; };
 void GetClientRect(HWND, RECT*) {}
@@ -136,6 +136,10 @@ Backend* create_d3d12_backend(void*,int,int,RenderOptions) { return &d12; }
 bool d3d12_usable() { return usable; }
 bool intel=false;   // 1.0.61: Intel integrated graphics start Direct3D 12 on Vulkan (Capri)
 bool intel_integrated_first() { return intel; }
+// render_options.h (bug 50): a backend the player picked is kept
+inline bool intel_vulkan_switch_applies(const RenderOptions& o, bool intel_integrated_first, bool keep_d3d12) {
+  return o.api == RenderApi::D3D12 && !o.prewarm_only && !o.api_chosen && !keep_d3d12 && intel_integrated_first;
+}
 namespace fsr { bool is_fsr_mode(int mode) { return mode >= 11 && mode <= 15; } }   // gx_fsr.h (v0.9.104)
 bool d3d11_available() { return true; }   // a DirectX 11 GPU is present; its backend may still fail
 [[noreturn]] void no_directx11_gpu(void*) { std::abort(); }
