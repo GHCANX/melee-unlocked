@@ -2823,7 +2823,7 @@ void worker() {
                   const std::string id = str(m, "id"), who = str(m, "from"), at = str(m, "at");
                   if (id.empty() || _stricmp(who.c_str(), from.c_str()) != 0 || g_forwarded.count(id)) continue;
                   g_forwarded.insert(id);
-                  if (g_since.empty() || at >= g_since) g_inbox.push_back({false, who, to_utf8(dm_display_name(who)), str(m, "text")});   // the game shows "[Friend] Name"
+                  if (!g_since.empty() && at >= g_since) g_inbox.push_back({false, who, to_utf8(dm_display_name(who)), str(m, "text")});   // the game shows "[Friend] Name"
                 }
               }
             }
