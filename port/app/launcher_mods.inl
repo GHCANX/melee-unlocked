@@ -999,23 +999,43 @@ bool builtin_20xx_on() {
   }
   return on;
 }
-bool set_builtin_20xx(bool on, std::string* error) {
+// One "key value" line of the game's settings file set (the others kept as they are).
+bool set_setting_line(const std::string& want, int value, std::string* error) {
   const fs::path path = fs::u8path(settings_ini_path());
   std::ifstream in(path, std::ios::binary); std::string contents, line;
   std::error_code ec;
   if (!in && (fs::exists(path, ec) || ec)) { *error = "Could not read your existing settings."; return false; }
   while (std::getline(in, line)) {
     std::istringstream row(line); std::string key; row >> key;
-    if (key != "melee103") contents += line + '\n';
+    if (key != want) contents += line + '\n';
   }
   in.close();
-  contents += std::string("melee103 ") + (on ? "1\n" : "0\n");
+  contents += want + " " + std::to_string(value) + "\n";
   const fs::path staged = path.wstring() + L".mods-tmp";
   { std::ofstream out(staged, std::ios::binary | std::ios::trunc); out << contents; if (!out.flush()) { *error = "Could not save your settings."; return false; } }
   if (!MoveFileExW(staged.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
     fs::remove(staged, ec); *error = "Could not save your settings."; return false;
   }
   return true;
+}
+bool set_builtin_20xx(bool on, std::string* error) { return set_setting_line("melee103", on ? 1 : 0, error); }
+// Perfect Pivot's language (owner 12-06: picked here, "so it's easy, not in game"): the game's own setting, the same
+// file (chat.cpp chat_translate2: 0 Off, 1 English, 2 Spanish, 3 Automatic, the default; the old chat_translate counts
+// only for 1 or 2 and only without the new key).
+int pivot_language() {
+  std::ifstream in(fs::u8path(settings_ini_path())); std::string line;
+  int v2 = -1, v1 = -1;
+  while (std::getline(in, line)) {
+    std::istringstream row(line); std::string key; int value = 0;
+    if (!(row >> key >> value)) continue;
+    if (key == "chat_translate2") v2 = value;
+    else if (key == "chat_translate") v1 = value;
+  }
+  if (v2 >= 0 && v2 <= 3) return v2;
+  return v1 == 1 || v1 == 2 ? v1 : 3;
+}
+const char* pivot_language_name(int v) {
+  return v == 0 ? "Off" : v == 1 ? "English" : v == 2 ? "Spanish" : "Automatic (this PC's language)";
 }
 int disc_skins(const std::string& disc_path, std::string* sets);
 std::vector<Row> g_rows;
@@ -1173,6 +1193,11 @@ void refresh_window() {
       p[1].label = launcher::lang::txw(up_to_date ? L"Up to date" : L"Update"); p[1].style = 0;
       p[1].enabled = row.found && released && !up_to_date && !busy && !g_playing;
       p[3].enabled = row.found && !busy && !g_playing;
+      if (m.id == "perfect-pivot" && row.found) {   // the fifth slot: its language, a press goes to the next one
+        p[4].label = widen(launcher::lang::fill(tx("Language: {name}"), launcher::lang::Args{{"name", tx(pivot_language() == 3 ? "Automatic" : pivot_language_name(pivot_language()))}}));
+        p[4].enabled = !busy && !g_playing;
+        p[4].place = place(right - 476, top + 92, 160, 28);
+      }
     }
     if (builtin) {
       const bool on = builtin_20xx_on();
@@ -1180,7 +1205,7 @@ void refresh_window() {
       p[3].label = launcher::lang::txw(on ? L"On" : L"Off"); p[3].style = on ? STYLE_ON : 0; p[3].enabled = !g_playing;
     }
     for (int k = 0; k < 5; ++k) {
-      p[k].shown = builtin ? (k == 0 || k == 3) : !(k == 4 && !has_skins);
+      p[k].shown = builtin ? (k == 0 || k == 3) : !(k == 4 && !has_skins && !(m.id == "perfect-pivot" && row.found));
       drawn += L"|" + std::to_wstring(i) + L":" + std::to_wstring(k) + L":" + std::to_wstring(p[k].place.left) + L"," + std::to_wstring(p[k].place.top) +
                L"," + std::to_wstring(p[k].place.right) + L"," + std::to_wstring(p[k].place.bottom) + L":" + p[k].label + L":" +
                (p[k].enabled ? L"1" : L"0") + std::to_wstring((long long)p[k].style) + (p[k].shown ? L"1" : L"0");
@@ -1325,7 +1350,10 @@ void paint_page(HDC dc) {
     std::string line; COLORREF line_color = C_DIM;
     if (is_plugin(row)) {
       if (status.count(m.id)) { line = tx(status[m.id]); line_color = C_TEXT; }
-      else if (row.found) line = tx(f.enabled ? (m.id == "perfect-pivot" ? "In the game: Settings > Chat > Translate chat." : "In the game: F3, or Esc > SHFFL.") : "Off: the game starts without it.");
+      else if (row.found && f.enabled && m.id == "perfect-pivot")
+        line = launcher::lang::fill(tx("Translates other players' chat into {name}. Language: changes it."),
+                                    launcher::lang::Args{{"name", tx(pivot_language() == 0 ? "nothing (Off)" : pivot_language() == 3 ? "this PC's language" : pivot_language_name(pivot_language()))}});
+      else if (row.found) line = tx(f.enabled ? "In the game: F3, or Esc > SHFFL." : "Off: the game starts without it.");
     } else if (builtin) {
       line = g_engine == ENGINE_SOURCE ? tx("The same switch as Settings, Controls. Online every player must agree; never Ranked or Slippi.")
                                        : tx("Plays on the Source Port.");
@@ -1541,6 +1569,14 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         if (base == ID_MOD_BUTTON && is_busy(pid)) { cancel_job(pid); set_status(pid, "Cancelling..."); return 0; }
         if (g_playing) return 0;
         std::string error;
+        if (base == ID_MOD_SKINS && pid == "perfect-pivot" && row.found) {   // Off -> Automatic -> English -> Spanish -> Off
+          const int now = pivot_language(), next = now == 0 ? 3 : now == 3 ? 1 : now == 1 ? 2 : 0;
+          if (set_setting_line("chat_translate2", next, &error))
+            set_status(pid, launcher::lang::fill(tx("Translate chat: {name}."), launcher::lang::Args{{"name", tx(pivot_language_name(next))}}));
+          else set_status(pid, error);
+          PostMessageW(w, WM_MODS_REFRESH, 0, 0);
+          return 0;
+        }
         if ((base == ID_MOD_BUTTON || base == ID_MOD_TOGGLE) && row.found) {
           if (catalog_core::enable_plugin(fs::u8path(work_dir()), row.catalog.folder, !row.installed.enabled, &error))
             set_status(pid, row.installed.enabled ? "Off. The game starts without it." : "On. It starts with the game.");

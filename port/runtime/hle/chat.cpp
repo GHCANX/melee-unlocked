@@ -42,12 +42,15 @@ struct Entry {
   bool team = false, system = false, self = false, blocked = false, dm = false, pub = false;
   uint32_t id = 0;            // for a translation that comes back later
   std::string original;       // the sender's own words, once translated
+  bool party = false;           // a room's line (an arena room or a lobby): the plate's [Party]
+  std::string dm_with;          // a DM's other player (its [<name>] tag)
   mutable int feed_noted = -1;  // tests: the in-match feed decision last logged for this line (-1 none, 0 hidden, 1 shown)
 };
 
 std::mutex g_mu;
 Settings g_settings;
 bool g_settings_changed = false;
+bool g_translate2_read = false;   // the settings file had chat_translate2 (then the old chat_translate is not read)
 Session g_session;
 bool g_session_on = false;
 bool g_room = false;          // in a room that carries lines: an arena room or a lobby's (g_room_arena || g_room_lobby)
@@ -158,6 +161,18 @@ std::wstring pivot_dir() {
 }
 #endif
 void pivot_log(const char* line) { host::log("%s", line ? line : ""); }
+// This PC's language for Automatic: Spanish when Windows' display language is (LANG on Linux starts "es"), else
+// English. Tests: MELEE_TEST_UI_LANG=es or en.
+int system_language() {
+  if (const char* t = host::test_env::getenv("MELEE_TEST_UI_LANG"); t && *t) return (t[0] == 'e' && t[1] == 's') ? 2 : 1;
+#ifdef _WIN32
+  return (GetUserDefaultUILanguage() & 0x3FF) == 0x0A ? 2 : 1;   // LANG_SPANISH
+#else
+  const char* l = std::getenv("LC_ALL");
+  if (!l || !*l) l = std::getenv("LANG");
+  return l && l[0] == 'e' && l[1] == 's' ? 2 : 1;
+#endif
+}
 bool pivot_load() {
   if (g_pivot.tried) return g_pivot.ok;
   g_pivot.tried = true;
@@ -182,6 +197,7 @@ void pivot_done(void* ctx, const char* text) {
   const uint32_t id = (uint32_t)(uintptr_t)ctx;
   std::lock_guard<std::mutex> lk(g_mu);
   for (auto& e : g_lines) if (e.id == id) {
+    if (wire::sanitize(text, 200) == e.text) break;   // already in this language
     e.original = e.text;
     e.text = wire::sanitize(text, 200);
     host::log("chat: translated: %s", e.text.c_str());
@@ -192,9 +208,11 @@ void pivot_done(void* ctx, const char* text) {
 void add_line(Entry e, const char* via) {
   e.ms = now_ms();
   e.id = g_next_id++;
-  if (!e.self && !e.system && !e.blocked && g_settings.translate != 0 && !e.text.empty() && pivot_load())
-    g_pivot.translate(e.text.c_str(), g_settings.translate, pivot_done, (void*)(uintptr_t)e.id);
+  if (const int to = translate_target(g_settings.translate); !e.self && !e.system && !e.blocked && to != 0 && !e.text.empty() && pivot_load())
+    g_pivot.translate(e.text.c_str(), to, pivot_done, (void*)(uintptr_t)e.id);
   e.wall = std::time(nullptr);
+  if (std::strcmp(via, "room") == 0) e.party = true;
+  if (e.dm && e.dm_with.empty()) e.dm_with = e.name;
   host::log("chat: %s%s%s [%s] %s: %s", via, e.team ? " team" : "", e.self ? " sent" : e.system ? " note" : "",
             g_in_match ? "match" : "menus", e.name.empty() ? "-" : e.name.c_str(), e.text.c_str());
   g_lines.push_back(std::move(e));
@@ -266,6 +284,7 @@ void dm_reply_locked(const std::string& text_in) {
   Entry e;
   e.self = true; e.dm = true;
   e.name = "To " + g_last_dm_name;
+  e.dm_with = g_last_dm_name;
   e.text = text;
   add_line(std::move(e), "dm");
   std::thread([user = g_last_dm_user, text] {
@@ -425,7 +444,10 @@ void set_settings(const Settings& s) {
   g_settings.css_place = std::clamp(g_settings.css_place, 0, 2);
   g_settings.pad_layout = std::clamp(g_settings.pad_layout, 0, 1);
   g_settings.bubbles = std::clamp(g_settings.bubbles, 0, 2);
-  g_settings.translate = std::clamp(g_settings.translate, 0, 2);
+  g_settings.translate = std::clamp(g_settings.translate, 0, 3);
+}
+int translate_target(int setting) {
+  return setting == 3 ? system_language() : std::clamp(setting, 0, 2);
 }
 bool hud_shows(HudPiece piece) {
   std::lock_guard<std::mutex> lk(g_mu);
@@ -455,7 +477,10 @@ bool settings_read(const std::string& key, const std::string& value) {
   else if (key == "chat_css_place") g_settings.css_place = std::clamp(n, 0, 2);
   else if (key == "chat_css_show") g_settings.css_show = n != 0;
   else if (key == "chat_bubbles") g_settings.bubbles = std::clamp(n, 0, 2);
-  else if (key == "chat_translate") g_settings.translate = std::clamp(n, 0, 2);
+  // owner 12-06: Automatic (3) is the default; the old key held 0 for everyone, so it counts only for a language picked
+  // on purpose (1, 2) and only while the new key is not in the file.
+  else if (key == "chat_translate") { if ((n == 1 || n == 2) && !g_translate2_read) g_settings.translate = n; }
+  else if (key == "chat_translate2") { g_settings.translate = std::clamp(n, 0, 3); g_translate2_read = true; }
   else if (key == "chat_pad_layout") g_settings.pad_layout = std::clamp(n, 0, 1);
   else if (key == "chat_pad_open") g_settings.pad_open = std::clamp(n, 0, 2);
   else if (key == "chat_hud_all") g_settings.hud_hide_all = n != 0;
@@ -482,7 +507,7 @@ std::string settings_lines() {
                     "\nchat_pad_layout " + std::to_string(g_settings.pad_layout) + "\nchat_css_place " +
                     std::to_string(g_settings.css_place) + "\nchat_css_show " + std::to_string(g_settings.css_show ? 1 : 0) +
                     "\nchat_bubbles " + std::to_string(g_settings.bubbles) + "\nchat_feed_bg " + std::to_string(g_settings.feed_bg) + "\nchat_feed_scope " + std::to_string(g_settings.feed_scope) + "\nchat_feed_x " + std::to_string(g_settings.feed_x) +
-                    "\nchat_feed_y " + std::to_string(g_settings.feed_y) + "\nchat_translate " + std::to_string(g_settings.translate) +
+                    "\nchat_feed_y " + std::to_string(g_settings.feed_y) + "\nchat_translate2 " + std::to_string(g_settings.translate) +
                     "\nchat_pad_open " + std::to_string(g_settings.pad_open) + "\n";
   // the online HUD: only what differs from shown, so a file from before reads the same
   if (g_settings.hud_hide_all) out += "chat_hud_all 1\n";
@@ -926,7 +951,11 @@ View view() {
     if (e.pub && g_settings.mode != kEveryone) continue;
     Line l;
     l.time = time_text(e.wall, e.dm && !g_settings.timestamps ? 1 : g_settings.timestamps);   // a DM always says when
-    l.name = e.dm && !e.self ? "[Friend] " + e.name : e.pub ? "[Public] " + e.name : e.name;   // owner 12-05: a launcher DM reads [Friend] Hero88go in the game
+    // owner 12-06 (N1): the channel is the plate's own coloured tag ([All] [Team] [Party] [Public] [<name>]), the name
+    // stays the sender's; your own DM line reads [<their name>] <you>: text
+    l.name = e.dm && e.self ? (g_session.local_name.empty() ? (g_room_name.empty() ? std::string("You") : g_room_name) : g_session.local_name) : e.name;
+    l.pub = e.pub; l.party = e.party; l.dm_with = e.dm_with;
+    l.original = e.original;
     l.dm = e.dm;
     l.colour = e.colour;
     l.text = g_settings.hide_words && !e.system ? wire::mask_words(e.text, words()) : e.text;

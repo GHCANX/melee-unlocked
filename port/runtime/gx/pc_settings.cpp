@@ -11356,10 +11356,10 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
           if (ImGui::IsItemHovered()) ImGui::SetTooltip("In a match: Panel puts a soft dark panel behind the chat lines so they read on any stage.\nNone: the lines alone, over the stage.");
         }
         if (chat::translator_available()) {   // Perfect Pivot is in Mods/Plugins
-          static const char* const langs[] = {"Off", "English", "Spanish"};
+          static const char* const langs[] = {"Off", "English", "Spanish", "Automatic (this PC's language)"};
           ImGui::SetNextItemWidth(220.0f);
-          chat_changed |= settings_combo("Translate chat (Perfect Pivot)", &cs.translate, langs, 3);
-          if (ImGui::IsItemHovered()) ImGui::SetTooltip("Other players' Spanish or English lines show in the language picked here.\nTranslated offline on this PC by Perfect Pivot (Firefox's translation engine): nothing is sent anywhere.");
+          chat_changed |= settings_combo("Translate chat (Perfect Pivot)", &cs.translate, langs, 4);
+          if (ImGui::IsItemHovered()) ImGui::SetTooltip("Other players' Spanish or English lines show in the language picked here.\nAutomatic: this PC's language (Spanish Windows: Spanish, else English); the launcher's Mods page sets it too.\nTranslated offline on this PC by Perfect Pivot (Firefox's translation engine): nothing is sent anywhere.");
         }
         {   // The online HUD (owner 12-04, required): Hide all, else each piece; everything shown by default.
           chat_changed |= settings_toggle("Hide all online HUD", &cs.hud_hide_all);

@@ -47,10 +47,19 @@ constexpr ImU32 kGrey = IM_COL32(158, 166, 184, 255);
 constexpr ImU32 kHint = IM_COL32(217, 220, 227, 255);
 constexpr ImU32 kGold = IM_COL32(248, 216, 28, 255);
 constexpr ImU32 kNote = IM_COL32(184, 191, 204, 255);
+// Owner 12-06: the chat looks as his picks (N1, N2, N3, NK4, PB3) for every player, not only with the lobby beta.
+constexpr bool picks() { return true; }
+// The plate's channel tags, measured on N1 (1920 x 1150): [Party] green, [Team] blue, a DM's [<name>] purple, [All]
+// white; [Public] (YouGame's public chat, after the picks) gold, in the same style.
+constexpr ImU32 kTagParty = IM_COL32(122, 226, 122, 255);
+constexpr ImU32 kTagTeam = IM_COL32(92, 202, 250, 255);
+constexpr ImU32 kTagDm = IM_COL32(242, 146, 250, 255);
+constexpr ImU32 kTagAll = IM_COL32(250, 250, 250, 255);
+constexpr ImU32 kTagPublic = IM_COL32(250, 206, 96, 255);
 ImU32 port_colour(int c) {
-  switch (c) {
-    case 0: return IM_COL32(255, 90, 78, 255);
-    case 1: return IM_COL32(107, 149, 255, 255);
+  switch (c) {   // red and blue as N1 draws them (hero#1, Peer)
+    case 0: return IM_COL32(250, 106, 106, 255);
+    case 1: return IM_COL32(122, 162, 250, 255);
     case 2: return IM_COL32(255, 210, 58, 255);
     case 3: return IM_COL32(79, 208, 103, 255);
     default: return IM_COL32(201, 207, 220, 255);
@@ -363,9 +372,24 @@ void draw_row(const std::vector<Piece>& row, float x, float y, float px, float a
   }
 }
 
-// One feed line's pieces: time, "(Team)", the name in its port colour, the text.
-std::vector<Piece> line_pieces(const chat::Line& l, float px, bool with_name = true) {
+// One feed line's pieces: time, "(Team)", the name in its port colour, the text. On the plate (`tags`, N1): "[All]
+// name: text", the channel's coloured tag first, the name in its port colour (a DM's in its purple), the text white.
+std::vector<Piece> line_pieces(const chat::Line& l, float px, bool with_name = true, bool tags = false) {
   std::vector<Piece> out;
+  if (tags && !l.system) {   // N1 draws no time and no stock icon: the tag, the name, the words
+    const std::string tag = "[" + (l.dm ? l.dm_with : l.pub ? std::string("Public") : l.party ? std::string("Party") : l.team ? std::string("Team") : std::string("All")) + "]";
+    const ImU32 tc = l.dm ? kTagDm : l.pub ? kTagPublic : l.party ? kTagParty : l.team ? kTagTeam : kTagAll;
+    pieces_of(tag, tc, px, out);
+    out.push_back({Kind::Space, " ", kGrey, -1, px * 0.4f});
+    pieces_of(l.name + ":", l.dm && l.colour < 0 ? kTagDm : port_colour(l.colour), px, out);
+    out.push_back({Kind::Space, " ", kGrey, -1, px * 0.45f});
+    pieces_of(l.text, kWhite, px, out);
+    if (!l.original.empty()) {   // owner 12-06: a translated line says so (its own words show under the mouse)
+      out.push_back({Kind::Space, " ", kGrey, -1, px * 0.3f});
+      pieces_of("(tr)", kGrey, px, out);
+    }
+    return out;
+  }
   if (!l.time.empty()) { pieces_of(l.time, kGrey, px, out); out.push_back({Kind::Space, " ", kGrey, -1, px * 0.6f}); }
   if (l.system) { pieces_of(l.text, kNote, px, out); return out; }
   const ImU32 body = l.team ? team_tint(l.team_colour) : kWhite;
@@ -387,11 +411,14 @@ void name_plate(float x0, float y0, float x1, float y1, float u) {
                                 IM_COL32(4, 3, 3, 224), IM_COL32(4, 3, 3, 224));
   dl()->AddRect(ImVec2(x0, y0), ImVec2(x1, y1), IM_COL32(200, 204, 214, 72), r, 0, std::max(1.0f, u));
 }
-// The beta's one chat plate (owner's picks N1 / NK4 / PB3): Melee's white-edged black plate.
+// The one chat plate (owner's picks N1 / NK4 / PB3): Melee's help plate, measured on N1 at 1080 lines: a 4 px white
+// rim (235,238,240 at 88%), a 2 px gap, a 1 px faint inner line, the field 18,18,29 at 88%, corners 10 round.
 void melee_plate(float x0, float y0, float x1, float y1, float u, float a = 1.0f) {
-  const float r = 8 * u;
-  dl()->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y1), alpha(IM_COL32(6, 6, 10, 236), a), r);
-  dl()->AddRect(ImVec2(x0, y0), ImVec2(x1, y1), alpha(IM_COL32(236, 238, 244, 255), a), r, 0, 2.5f * u);
+  const float r = 10 * u, rim = 4 * u;
+  dl()->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y1), alpha(IM_COL32(18, 18, 29, 225), a), r);
+  dl()->AddRect(ImVec2(x0 + rim * 0.5f, y0 + rim * 0.5f), ImVec2(x1 - rim * 0.5f, y1 - rim * 0.5f), alpha(IM_COL32(235, 238, 240, 223), a), r - rim * 0.5f, 0, rim);
+  const float in = rim + 2.5f * u;
+  dl()->AddRect(ImVec2(x0 + in, y0 + in), ImVec2(x1 - in, y1 - in), alpha(IM_COL32(240, 240, 255, 125), a), std::max(1.0f, r - in), 0, std::max(1.0f, u));
 }
 // The select's navy frame: a silver rim around a deep navy field.
 void navy_plate(float x0, float y0, float x1, float y1, float u, float a = 1.0f) {
@@ -417,7 +444,7 @@ void input_line(float x0, float y0, float x1, float y1, float u, float px, const
   float x = x0 + pad;
   if (g_input_plain) {   // N1 / N2: "[All] name: text", the channel first, as the lines read
     const char* tag = t->team ? "[Team]" : "[All]";
-    practice_menu::text(dl(), x, ty, px, t->team ? IM_COL32(90, 170, 255, 255) : IM_COL32(214, 218, 226, 255), tag, 0.0f, true);
+    practice_menu::text(dl(), x, ty, px, t->team ? kTagTeam : kTagAll, tag, 0.0f, true);
     x += practice_menu::text_width(px, tag) + px * 0.35f;
     if (!t->name.empty()) {
       const std::string n = t->name + ":";
@@ -433,9 +460,9 @@ void input_line(float x0, float y0, float x1, float y1, float u, float px, const
   practice_menu::text(dl(), x, ty, px, t->team ? kGold : IM_COL32(214, 218, 226, 255), who, 0.0f, true);
   x += practice_menu::text_width(px, who) + px * 0.45f;
   }
-  // The emoji button at the end (the picker opens on it).
+  // The emoji button at the end (the picker opens on it); N1's plate has none (Ctrl+E and the controller's D open it).
   const float eb = px * 1.1f, ex = x1 - pad - eb;
-  if (ImTextureData* e = emoji_texture("\xF0\x9F\x99\x82")) dl()->AddImage(e->GetTexRef(), ImVec2(ex, cy - eb * 0.5f), ImVec2(ex + eb, cy + eb * 0.5f),
+  if (ImTextureData* e = g_input_plain ? nullptr : emoji_texture("\xF0\x9F\x99\x82")) dl()->AddImage(e->GetTexRef(), ImVec2(ex, cy - eb * 0.5f), ImVec2(ex + eb, cy + eb * 0.5f),
                                                                            ImVec2(0, 0), ImVec2(1, 1), alpha(kWhite, t->picker ? 1.0f : 0.8f));
   // The text, its tail when it is longer than the field, then the caret.
   const float room = ex - px * 0.4f - x;
@@ -448,7 +475,10 @@ void input_line(float x0, float y0, float x1, float y1, float u, float px, const
   std::vector<Piece> tail(ps.begin() + (long)first, ps.end());
   dl()->PushClipRect(ImVec2(x, y0), ImVec2(ex, y1), true);
   draw_row(tail, x, ty, px, 1.0f);
-  if (std::fmod(time, 1.0) < 0.6) {
+  if (g_input_plain) {   // N1: an underline caret after the text (18 x 3 at 1080 lines), always on
+    const float cx = x + total + px * 0.2f;
+    dl()->AddRectFilled(ImVec2(cx, cy + px * 0.5f), ImVec2(cx + 18 * u, cy + px * 0.5f + 3 * u), kWhite);
+  } else if (std::fmod(time, 1.0) < 0.6) {
     const float cx = x + total + px * 0.08f;
     dl()->AddRectFilled(ImVec2(cx, cy - px * 0.52f), ImVec2(cx + std::max(2.0f, 3 * u), cy + px * 0.52f), kWhite);
   }
@@ -463,7 +493,7 @@ std::vector<Shown> shown_lines(const chat::View& v, bool open, size_t most) {
     float a = 1.0f;
     if (!open) {
       // owner 12-04: a direct message stays 20 to 30 s; the beta (N3): the others fainter, gone after 6 s
-      const bool beta = host::lobby_beta();
+      const bool beta = picks();   // N3: the others fainter, gone after 6 s
       const float life = l.dm ? 30.0f : beta ? 6.0f : 10.0f;
       if (l.age >= life) continue;
       if (l.age > life - 2.0f) a = (life - l.age) / 2.0f;
@@ -477,7 +507,7 @@ std::vector<Shown> shown_lines(const chat::View& v, bool open, size_t most) {
 
 // Lines stacked up from `bottom`, inside x0..x1 (`right`: each row ends at x1). Returns the top used.
 float feed_up(const std::vector<Shown>& lines, float x0, float x1, float bottom, float top_limit, float px, bool right, bool two_row = false,
-              float* used_x0 = nullptr, float* used_x1 = nullptr) {
+              float* used_x0 = nullptr, float* used_x1 = nullptr, bool tags = false) {
   const float lh = px * 1.32f, gap = two_row ? px * 0.5f : px * 0.12f;
   float y = bottom;
   for (size_t k = lines.size(); k-- > 0;) {
@@ -494,11 +524,19 @@ float feed_up(const std::vector<Shown>& lines, float x0, float x1, float bottom,
       rows.push_back(head);
       for (auto& r : br) rows.push_back(std::move(r));
     } else {
-      rows = wrap(line_pieces(l, px), px, x1 - x0);
+      rows = wrap(line_pieces(l, px, true, tags), px, x1 - x0);
     }
     const float h = (float)rows.size() * lh;
     if (y - h < top_limit) break;
     y -= h;
+    if (!l.original.empty()) {   // a translated line under the mouse: the sender's own words above it
+      const ImVec2 m = ImGui::GetIO().MousePos;
+      if (m.x >= x0 && m.x <= x1 && m.y >= y && m.y <= y + h) {
+        const float tw = practice_menu::text_width(px * 0.9f, l.original.c_str()) + px;
+        dl()->AddRectFilled(ImVec2(x0, y - px * 1.4f), ImVec2(x0 + tw, y - px * 0.1f), IM_COL32(18, 18, 29, 235), 4.0f);
+        practice_menu::text(dl(), x0 + px * 0.5f, y - px * 1.25f, px * 0.9f, kHint, l.original.c_str(), 0.0f, true);
+      }
+    }
     float ry = y;
     for (const auto& r : rows) {
       const float w = row_width(r);
@@ -573,7 +611,7 @@ float chips(const std::vector<std::string>& words, float x, float y, float x1, f
   for (size_t k = 0; k < words.size() && k < 4; ++k) {
     const float w = practice_menu::text_width(px, words[k].c_str()) + px * 1.6f;
     if (cx + w > x1) break;
-    if (host::lobby_beta()) {   // NK4: gold-edged chips, the first orange (its D-pad direction still picks it)
+    if (picks()) {   // NK4: gold-edged chips, the first orange (its D-pad direction still picks it)
       const bool first = k == 0;
       dl()->AddRectFilled(ImVec2(cx, y), ImVec2(cx + w, y + px * 1.3f), first ? IM_COL32(255, 144, 0, 255) : IM_COL32(12, 12, 16, 255), 4 * u);
       dl()->AddRect(ImVec2(cx, y), ImVec2(cx + w, y + px * 1.3f), IM_COL32(230, 180, 40, 255), 4 * u, 0, 1.5f * u);
@@ -600,7 +638,7 @@ void keys_grid(const chat::pad::Keyboard& k, float x0, float x1, float y, float 
     for (int c = 0; c < cols && row[c]; ++c) {
       const float cx = x0 + c * (cell + gap), cy = y + r * (cell + gap);
       const bool on = r == k.grid_row_at() && c == k.grid_col_at();
-      if (host::lobby_beta()) {   // NK4: dark keys with gold edges and gold letters; the key under the cursor orange
+      if (picks()) {   // NK4: dark keys with gold edges and gold letters; the key under the cursor orange
         dl()->AddRectFilled(ImVec2(cx, cy), ImVec2(cx + cell, cy + cell), on ? IM_COL32(255, 144, 0, 255) : IM_COL32(12, 12, 16, 255), 4 * u);
         dl()->AddRect(ImVec2(cx, cy), ImVec2(cx + cell, cy + cell), IM_COL32(230, 180, 40, 255), 4 * u, 0, 1.5f * u);
         char s[2] = {row[c], 0};
@@ -672,7 +710,7 @@ float pad_keyboard(const chat::View& v, const chat::Typer& t, float x0, float x1
   const float legend_h = px * 1.25f, chips_h = cpx * 1.3f;
   const float h = pad * 2 + chips_h + 6 * u + body_h + 6 * u + legend_h;
   const float y0 = bottom - h;
-  if (host::lobby_beta()) melee_plate(x0, y0, x1, bottom, u, 0.97f); else navy_plate(x0, y0, x1, bottom, u, 0.97f);
+  if (picks()) melee_plate(x0, y0, x1, bottom, u, 0.97f); else navy_plate(x0, y0, x1, bottom, u, 0.97f);
   float y = chips(chat::pad::word_bar(t.text), x0 + pad, y0 + pad, x1 - pad, u, cpx) + 6 * u;
   if (grid) keys_grid(k, x0 + pad, x1 - pad, y, u, px);
   else {
@@ -700,6 +738,7 @@ struct Block {
   bool panel = false;          // a soft dark panel under the lines (a match, chat_feed_bg 1)
   float rest_drop = 0;          // nobody typing: the lines this much lower (the select: their bottom on the card's)
   float input_dx = 0;           // the input line this much right of the lines (the select: clear of YouGame's party box)
+  bool quiet_plate = false;     // N3: nobody typing, the lines still on the plate (fainter, no rule), gone with them
 };
 
 // Where the lines were drawn last frame (the panel's box): the mouse grabs the chat there.
@@ -710,31 +749,40 @@ void draw_block(const chat::View& v, const Block& b, float u, float px, double t
   const chat::Typer* t = v.typers.empty() ? nullptr : &v.typers.front();
   const bool open = t != nullptr;
   float bottom = b.bottom + (open || b.always_plate ? 0.0f : b.rest_drop);
-  // The beta (owner's pick N1): while typing, the lines and the input line share one white-edged plate, a rule
-  // between them; drawn under them (channel 0) once the lines' top is known.
-  const bool one_plate = open && host::lobby_beta() && !(t && (t->picker || t->mute_list));
-  if (one_plate) { dl()->ChannelsSplit(2); dl()->ChannelsSetCurrent(1); }
-  g_input_plain = one_plate;
+  // The owner's pick N1 (and N2, N3, NK4), measured on its 1920 x 1150 picture (the game 1314 x 1080 from x 303): one
+  // white-edged plate 14 wider than the lines each side; typing, your line in the plate's foot (42 tall) under a 2 px
+  // rule, the lines above it, the plate's top 10 over them; nobody typing (N3), the lines alone, fainter, 8 in from
+  // the foot, and no plate once they are gone. Drawn under them (channel 0) once their top is known.
+  if (picks() && !(t && (t->picker || t->mute_list)) && (open || b.quiet_plate)) {
+    const float in = 14 * u, px0 = b.x0 + b.input_dx - in, px1 = b.x1 + b.input_dx + in, pb = b.bottom;
+    const auto lines = shown_lines(v, open, open && t->pad ? std::min<size_t>(b.most, 3) : b.most);
+    if (!open && lines.empty()) return;
+    float a = open ? 1.0f : 0.0f;
+    for (const auto& s : lines) if (!open) a = std::max(a, s.a);
+    dl()->ChannelsSplit(2); dl()->ChannelsSetCurrent(1);
+    const float row = 42 * u;
+    float lines_bottom = pb - 8 * u;
+    if (open) {
+      g_input_plain = true;
+      input_line(px0 - 2 * u, pb - row, px1, pb - 4 * u, u, px, t, time, t->pad);
+      g_input_plain = false;
+      lines_bottom = pb - row - 4 * u;
+    }
+    float lx0 = px1, lx1 = px0;
+    const float top = lines.empty() ? lines_bottom + 4 * u : feed_up(lines, px0 + in, px1 - in, lines_bottom, b.top, px, false, false, &lx0, &lx1, true);
+    const float plate_top = top - 6 * u;
+    dl()->ChannelsSetCurrent(0);
+    melee_plate(px0, plate_top, px1, pb, u, open ? 1.0f : 0.78f * a);
+    if (open && !lines.empty())
+      dl()->AddRectFilled(ImVec2(px0 + in, pb - row), ImVec2(px1 - 18 * u, pb - row + 2 * u), IM_COL32(200, 200, 210, 255));
+    dl()->ChannelsMerge();
+    g_drawn = {px0, plate_top, px1, pb, true};
+    if (open && t->pad) pad_keyboard(v, *t, std::max(px0, px1 - 416 * u), px1, plate_top - 10 * u, u, px);
+    return;
+  }
   if (open || b.always_plate) {
     input_line(b.x0 + b.input_dx, b.bottom - b.plate_h, b.x1 + b.input_dx, b.bottom, u, px, t, time, t && t->pad);
     bottom = b.bottom - b.plate_h - 8 * u;
-  }
-  g_input_plain = false;
-  if (one_plate) {
-    // The lines sit in the plate over the input; a controller's keyboard (NK4) docks on the plate's top edge, so with
-    // it out the plate keeps three lines and the keyboard has the room above.
-    const auto lines = shown_lines(v, true, t->pad ? std::min<size_t>(b.most, 3) : b.most);
-    float lx0 = b.x1, lx1 = b.x0;
-    const float top = lines.empty() ? bottom : feed_up(lines, b.x0 + 10 * u, b.x1 - 10 * u, bottom, b.top, px, b.right, b.two_row, &lx0, &lx1);
-    const float plate_top = top - 8 * u;
-    dl()->ChannelsSetCurrent(0);
-    melee_plate(b.x0 + b.input_dx - 6 * u, plate_top, b.x1 + b.input_dx + 6 * u, b.bottom + 4 * u, u);
-    if (!lines.empty())
-      dl()->AddLine(ImVec2(b.x0 + 6 * u, b.bottom - b.plate_h - 4 * u), ImVec2(b.x1 - 6 * u, b.bottom - b.plate_h - 4 * u),
-                    IM_COL32(200, 204, 214, 150), 1.5f * u);
-    dl()->ChannelsMerge();
-    if (t->pad) pad_keyboard(v, *t, b.x0 + b.input_dx - 6 * u, b.x1 + b.input_dx + 6 * u, plate_top - 8 * u, u, px);
-    return;
   }
   // Other controllers typing at the same time: their own input lines above.
   for (size_t i = 1; i < v.typers.size(); ++i) {
@@ -829,7 +877,7 @@ void bubbles(const chat::View& v, const Frame& f, float u, float px) {
     pieces_of(l.text, kWhite, px, ps);
     bool icons_only = true;
     for (const auto& p : ps) if (p.kind != Kind::Emoji && p.kind != Kind::Icon && p.kind != Kind::Space) icons_only = false;
-    const bool pb3 = host::lobby_beta();
+    const bool pb3 = picks();
     if (!icons_only && (v.settings.bubbles < 2 || wire::char_count(l.text) > (pb3 ? 60 : 24))) continue;
     if (pb3) {   // the owner's pick PB3: Melee's white-edged plate, a white point, up to two rows
       done |= 1 << l.port;
@@ -1264,24 +1312,27 @@ void frame(const Frame& f) {
       b.most = 2;
       break;
     }
-    case 3: {   // the very bottom-right corner, the input level with the name tags
-      b.x0 = X(820); b.x1 = X(1340); b.top = Y(560); b.bottom = Y(1046);
+    case 3: {   // the very bottom-right corner (N1: the plate x 846..1350 here, its foot at y 1048)
+      b.x0 = X(860); b.x1 = X(1336); b.top = Y(560); b.bottom = Y(1048);
       b.right = true;
-      b.most = 5;
+      b.most = 4;
+      b.quiet_plate = true;
       break;
     }
     case 5: {   // where the player dragged it: its bottom right corner there, the corner block's size
-      const float w = X(1340) - X(820), h = Y(1046) - Y(560);
+      const float w = X(1336) - X(860), h = Y(1048) - Y(560);
       b.x1 = f.game_x0 + v.settings.feed_x * gw; b.x0 = b.x1 - w;
       b.bottom = f.game_y0 + v.settings.feed_y * gh; b.top = b.bottom - h;
       b.right = true;
-      b.most = 5;
+      b.most = 4;
+      b.quiet_plate = true;
       break;
     }
     default: {   // top right under the timer row
       b.x0 = X(880); b.x1 = X(1340); b.top = Y(190); b.bottom = Y(470);
       b.right = true;
       b.most = 4;
+      b.quiet_plate = true;
       // The input line goes under the lines here: drawn by the block at its bottom.
       break;
     }

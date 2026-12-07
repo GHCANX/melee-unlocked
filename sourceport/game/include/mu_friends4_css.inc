@@ -2868,6 +2868,20 @@ static void mu_friends4_css_frame(void)
     if (v) mu_f4.view = *v;
     mu_lobby_curtain_frame(v);
     if (mu_f4_reshape()) return;
+    {   /* Owner 12-06 (and Joyastick's report, 1161 x 953): each door's fighter name in the middle of its name plate.
+         * Melee places it 0.5 right of the plate's joint and 0.4 high (mncharsel.c), which drew its letters 2.5 px
+         * right and 1.7 px high of the plate's inside at 1080 lines, 4 px at 1440 (tools/f4_centring_check.py). Once
+         * per text: the screen makes them anew on each visit. */
+        static HSD_Text* name_placed[MU_F4_DOORS];
+        int d;
+        for (d = 0; d < 4 && d < MU_F4_DOORS; ++d) {
+            CSSTagData* tag = mnCharSel_803F0E8C[d].data;
+            if (tag == NULL || tag->text == NULL || tag->text == name_placed[d]) continue;
+            tag->text->pos_x -= 0.125f;   /* 20 px a unit across at 1080 lines (measured) */
+            tag->text->pos_y += 0.09f;    /* 17 px a unit down */
+            name_placed[d] = tag->text;
+        }
+    }
     if (!mu_f4.curtain_made) {
         /* Here, not in the build: the build runs before the screen's text camera exists. Moved to the end of the
          * last list that camera draws, so it covers the coins, hands and every text. */

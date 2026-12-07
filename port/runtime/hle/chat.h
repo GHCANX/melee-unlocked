@@ -52,8 +52,10 @@ struct Settings {
   bool room_seats = false;    // NR4 (owner's option): room cards show the seats as faces and open circles
   int panel_skin = 1;        // the lobby page's style: 0 Melee's (dark, gold; the owner's NF3), 1 the launcher's purple (NF4),
                              // 2 YouGame's (one screen: Join bar, lobbies, chat; OJ1F)
-  int translate = 0;         // Perfect Pivot (Mods/Plugins/PerfectPivot): other players' lines in 0 their own words,
-                             // 1 English, 2 Spanish (translated offline on this PC)
+  int translate = 3;         // Perfect Pivot (Mods/Plugins/PerfectPivot): other players' lines in 0 their own words,
+                             // 1 English, 2 Spanish, 3 Automatic: this PC's language (Spanish Windows: Spanish, else
+                             // English), the default (owner 12-06); translated offline on this PC
+
   std::vector<Muted> muted;
 };
 // Perfect Pivot's folder holds its DLL: then the translate setting is offered.
@@ -136,8 +138,11 @@ void neutralize_pads(PadView pads[4], unsigned keyboard_ports);
 unsigned typing_ports();         // a bit per controller socket whose keyboard is open
 
 // ---- the overlay's view ----
+// The language Perfect Pivot translates into for a translate setting (3 Automatic: this PC's): 0 none, 1 English, 2 Spanish.
+int translate_target(int setting);
 struct Line {
   std::string time;          // as the setting shows it, empty when off
+  std::string original;      // a translated line's own words (shown on hover), empty when not translated
   std::string name;
   int colour = -1;           // the name's colour 0-3 (red, blue, yellow, green), -1 grey: the team's in a teams match
   int fighter = -1;          // the sender's fighter when they sent it (its stock icon before the name), -1 none
@@ -149,6 +154,10 @@ struct Line {
   int port = -1;             // the sender's port in the match (-1: the room, a note)
   float age = 0;             // seconds since it arrived
   bool dm = false;           // a YouGame direct message to this player (the beta): 30 s on screen, always its time
+  // The channel tag the plate shows first (owner's picks N1 / N2): [All] white, [Team] blue, [Party] green (a room's
+  // line), [<name>] purple for a DM (dm_with: the other player), [Public] for YouGame's public chat.
+  bool pub = false, party = false;
+  std::string dm_with;
 };
 struct Typer {
   bool open = false;

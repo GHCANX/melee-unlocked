@@ -62,7 +62,7 @@ std::vector<yg_panel::ChatLine> chat_lines(std::string* key) {
   const chat::View v = chat::view();
   for (const auto& l : v.lines) {
     yg_panel::ChatLine c;
-    c.tag = l.system ? "Note" : l.team ? "Team" : "All";
+    c.tag = l.system ? "Note" : l.dm ? l.dm_with : l.pub ? "Public" : l.party ? "Party" : l.team ? "Team" : "All";
     c.channel = l.system ? 0 : l.team ? 1 : 0;
     c.name = l.system ? std::string() : l.name;
     c.text = l.text;
