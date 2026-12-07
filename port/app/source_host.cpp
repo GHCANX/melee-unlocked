@@ -5395,7 +5395,18 @@ int32_t h_player_voice(int32_t slot) {
 }
 int32_t h_player_badge(int32_t slot) {
   if (slot < 0 || slot > 3) return 0;
-  if (const char* t = host::test_env::getenv("MELEE_TEST_DEV_TAG"); t && *t) return std::atoi(t) == slot ? 1 : 0;
+  // Tests: "<slot>" (his look) or "<slot>:<1|2>", several split by ",": MELEE_TEST_DEV_TAG=0:1,1:2.
+  if (const char* t = host::test_env::getenv("MELEE_TEST_DEV_TAG"); t && *t) {
+    for (const char* q = t; *q;) {
+      const int s = std::atoi(q);
+      while (*q && *q != ':' && *q != ',') ++q;
+      const int look = *q == ':' ? std::atoi(++q) : 1;
+      if (s == slot) return look == 2 ? 2 : 1;
+      while (*q && *q != ',') ++q;
+      if (*q == ',') ++q;
+    }
+    return 0;
+  }
   if (!slippi::online::is_online_match()) return 0;
   static uint64_t asked = 0;
   static std::array<std::string, 4> codes;
@@ -5404,7 +5415,7 @@ int32_t h_player_badge(int32_t slot) {
   std::string c = codes[(size_t)slot];
   for (auto& ch : c) ch = (char)std::toupper((unsigned char)ch);
   // Seimi (owner 11-29: DEV for her too; 12-06 "Seimi tag not showing"): her YouGame code.
-  return c == "HERO#984" || c == "HERO#461" || c == "SEIM#706" ? 1 : 0;
+  return c == "HERO#984" || c == "HERO#461" ? 1 : c == "SEIM#706" ? 2 : 0;   // 1 his tag's look, 2 hers (launcher_yglobby.cpp kTags)
 }
 
 int32_t h_player_tag(int32_t slot, char* out, int32_t cap) {
