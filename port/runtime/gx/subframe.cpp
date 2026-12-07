@@ -40,6 +40,7 @@ EndpointStats& subframe_endpoint_stats() { static EndpointStats e; return e; }
 StageSplitAudit& subframe_stage_split_audit() { static StageSplitAudit a; return a; }
 PhaseFlipStats& subframe_phase_flips() { static PhaseFlipStats p; return p; }
 PredictGlideStats& subframe_predict_glide() { static PredictGlideStats p; return p; }
+uint64_t& subframe_fighter_joined() { static uint64_t n = 0; return n; }
 static std::atomic<bool> g_predict_owners{false};
 void set_predict_owners(bool on) { g_predict_owners.store(on, std::memory_order_relaxed); }
 bool predict_owners() { return g_predict_owners.load(std::memory_order_relaxed); }
@@ -1602,6 +1603,56 @@ bool SubFrameSolver::build(double t, bool interpolate, std::vector<DrawMatrices>
     for (uint32_t c : skinned_poses) stats->posed_skinned += c;
     for (uint32_t c : menu_holds) stats->menu_held += c;
     for (uint32_t c : menu_advances) stats->menu_advanced += c;
+    // Predict: one fighter on one timeline. A draw of a fighter whose pose could not be sampled this
+    // present (a bone chain whose animation was swapped, a reconstruction that did not match) used to
+    // stay at the game's pose while the fighter's other draws were shown ahead of it by the phase:
+    // Mario's face sliding off his head, Falcon's shoulder pad jumping off his arm, the parts of one
+    // model a fraction of a frame apart (owner 12-06). Those draws now move by the fighter's own
+    // predicted motion (the median of its sampled draws' displacement), so the whole fighter is drawn
+    // at one time. MELEE_SUBFRAME_DIAG bit 512 turns this off for an A/B comparison.
+    if (!interpolate && !menus && !(diag & 512)) {
+      std::array<std::array<std::vector<float>, 3>, 6> shift;
+      for (size_t i = 0; i < n; ++i) {
+        const uint32_t owner = cur_->draws[i].owner_player;
+        if (owner >= 6 || routes_[i] != 1) continue;
+        for (uint64_t r = glide_rows(i); r; ) {
+          unsigned long bit = 0; _BitScanForward64(&bit, r); r &= r - 1;
+          for (int c = 0; c < 3; ++c) {
+            const size_t at = (size_t)bit * 4 + (size_t)c * 4 + 3;
+            const float v = out[i].pos[at] - cur_->draws[i].posMatrices[at];
+            if (std::isfinite(v) && std::abs(v) <= kGlideMax) shift[owner][c].push_back(v);
+          }
+        }
+      }
+      float median[6][3] = {};
+      bool have[6] = {};
+      for (int o = 0; o < 6; ++o) {
+        if (shift[o][0].empty() || shift[o][0].size() != shift[o][1].size() || shift[o][1].size() != shift[o][2].size()) continue;
+        for (int c = 0; c < 3; ++c) {
+          auto& v = shift[o][c];
+          std::nth_element(v.begin(), v.begin() + v.size() / 2, v.end());
+          median[o][c] = v[v.size() / 2];
+        }
+        have[o] = true;
+      }
+      uint32_t joined = 0;
+      for (size_t i = 0; i < n; ++i) {
+        const uint32_t owner = cur_->draws[i].owner_player;
+        if (owner >= 6 || !have[owner] || (routes_[i] != 0 && routes_[i] != 3)) continue;
+        const uint64_t rows = glide_rows(i);
+        if (!rows) continue;
+        for (uint64_t r = rows; r; ) {
+          unsigned long bit = 0; _BitScanForward64(&bit, r); r &= r - 1;
+          for (int c = 0; c < 3; ++c) {
+            const size_t at = (size_t)bit * 4 + (size_t)c * 4 + 3;
+            out[i].pos[at] = cur_->draws[i].posMatrices[at] + median[owner][c];
+          }
+        }
+        routes_[i] = 8;
+        ++joined;
+      }
+      subframe_fighter_joined() += joined;
+    }
     // Two presented frames of the same simulation frame differ only in phase. A draw that takes one
     // route at one phase and another at the next is being drawn on two timelines inside a single
     // tick, which on screen is that object flashing several times per tick.
