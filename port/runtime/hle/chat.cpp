@@ -42,6 +42,7 @@ struct Entry {
   bool team = false, system = false, self = false, blocked = false, dm = false, pub = false;
   uint32_t id = 0;            // for a translation that comes back later
   std::string original;       // the sender's own words, once translated
+  mutable int feed_noted = -1;  // tests: the in-match feed decision last logged for this line (-1 none, 0 hidden, 1 shown)
 };
 
 std::mutex g_mu;
@@ -916,7 +917,12 @@ View view() {
     const Entry& e = g_lines[i];
     if (!e.self && !e.system && !e.key.empty() && ((e.dm || e.pub) ? muted_yg(e.key, e.name) : muted(e.key))) continue;   // a mute hides their lines at once, old ones too
     // owner 12-06: what a match's feed shows (Settings > Online > In-match feed); the menus show everything
-    if (g_in_match && ((e.pub && g_settings.feed_scope < 2) || (e.dm && g_settings.feed_scope < 1))) continue;
+    const bool feed_hides = g_in_match && ((e.pub && g_settings.feed_scope < 2) || (e.dm && g_settings.feed_scope < 1));
+    if (g_in_match && (e.dm || e.pub) && !e.self && e.feed_noted != (feed_hides ? 0 : 1)) {   // the proof of what a match shows
+      e.feed_noted = feed_hides ? 0 : 1;
+      host::log("chat: in-match feed %d %s %s %s: %s", g_settings.feed_scope, feed_hides ? "hides" : "shows", e.dm ? "[Friend]" : "[Public]", e.name.c_str(), e.text.c_str());
+    }
+    if (feed_hides) continue;
     if (e.pub && g_settings.mode != kEveryone) continue;
     Line l;
     l.time = time_text(e.wall, e.dm && !g_settings.timestamps ? 1 : g_settings.timestamps);   // a DM always says when
@@ -996,6 +1002,14 @@ void test_tick() {
         const int32_t cp = wire::next_code_point(s.text, i);
         if (cp > 0) char_in((uint32_t)cp);
       }
+      g_mu.lock();
+    } else if (s.what == "dm" || s.what == "pub") {
+      // tests: a line as the launcher hands it over (muDmInbox): "dm:Name:text" a direct message, "pub:Name:text" public
+      const size_t colon = s.text.find(':');
+      const std::string who = colon == std::string::npos ? std::string("Tester") : s.text.substr(0, colon);
+      const std::string text = colon == std::string::npos ? s.text : s.text.substr(colon + 1);
+      g_mu.unlock();
+      if (s.what == "dm") receive_dm_from(who, who, text); else receive_public(who, who, text);
       g_mu.lock();
     } else if (s.what == "keys") {
       // The keyboard path itself: the opening key, each character, Enter.

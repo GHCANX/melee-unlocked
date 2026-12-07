@@ -507,8 +507,10 @@ class TwoDoorsOnTheLeft(unittest.TestCase):
                      'MU_F4_CENTRE_', 'label_put', 'HSD_JObjSetTranslateX'):
             self.assertNotIn(gone, code, gone)
         # Texts move in one place only: the beta's door lines (owner's pick IV2; its four doors, 12-05, and its
-        # six), never a door. Both moves sit in that one block.
-        self.assertEqual(self.inc.count('HSD_SisLib_803A746C'), 2)
+        # six), never a door. Both moves sit in that one block; the title line (1924) and the beta's four-door line
+        # per door (20653459: "CPU Lv 9" kept in its box) are the other two.
+        self.assertEqual(self.inc.count('HSD_SisLib_803A746C'), 4)
+        self.assertIn("if (mu_f4.text != NULL && v && (v->flags & MU_LOBBY_F_BETA) && mu_f4_doors_built() == 4)", self.inc)
         start = self.inc.index('The beta, six doors')
         end = self.inc.index('for (i = 0; i < mu_f4_doors_built(); ++i) {', start)
         block = self.inc[start:end]

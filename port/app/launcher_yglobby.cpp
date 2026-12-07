@@ -2778,6 +2778,7 @@ std::mutex g_mx;
 std::vector<DmChat> g_chats;
 std::vector<GameInboxLine> g_inbox;   // for the game (muDmInbox): new messages while it runs
 std::set<std::string> g_forwarded;                          // message ids already given to the game
+std::set<std::string> g_shown_in_game;                      // users whose DMs the game took: read them on YouGame (owner 12-06)
 std::string g_since;                                        // only messages newer than this (ISO time) go to the game
 std::atomic<int> g_style{0};
 std::atomic<bool> g_started{false};
@@ -2865,6 +2866,27 @@ void worker() {
       for (const auto& [user, expanded] : open) if (expanded) load(user, true);   // the open windows read (and mark read)
       dm::paint();
     }
+    // The game showed these players' DMs: the same read the open window does (no peek) clears YouGame's unread count,
+    // so the launcher's tab and the YouGame page stop counting them (owner 12-06: unread counts in sync). A line that
+    // came in between is still given to the game first (the read below would hide it from the next unread poll).
+    std::set<std::string> shown;
+    { std::lock_guard<std::mutex> lock(g_mx); shown.swap(g_shown_in_game); }
+    for (const auto& user : shown) {
+      int st = 0; std::string body, why;
+      if (!launcher::yougame::site_call("GET", path_of(user) + "?limit=5", "", &st, &body, &why) || st != 200) continue;
+      const json a = json::parse(body, nullptr, false);
+      std::lock_guard<std::mutex> lock(g_mx);
+      if (a.is_array()) for (const auto& m : a) {
+        if (!m.is_object()) continue;
+        const std::string id = str(m, "id"), who = str(m, "from"), at = str(m, "at");
+        if (id.empty() || _stricmp(who.c_str(), user.c_str()) != 0 || g_forwarded.count(id)) continue;
+        g_forwarded.insert(id);
+        if (g_game_running.load() && !g_since.empty() && at >= g_since) g_inbox.push_back({false, who, to_utf8(dm_display_name(who)), str(m, "text")});
+      }
+      for (auto& c : g_chats) if (_stricmp(c.user.c_str(), user.c_str()) == 0) c.unread = 0;
+      trace("dm: a player's lines read on YouGame after the game showed them (%d)", (int)shown.size());
+    }
+    if (!shown.empty()) dm::paint();
     std::this_thread::sleep_for(std::chrono::seconds(1));
     ++since;
   }
@@ -3081,6 +3103,11 @@ std::vector<GameInboxLine> dm_take_inbox() {
     std::snprintf(b, sizeof b, "%04d-%02d-%02dT%02d:%02d:%02d", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
     dm::g_since = b;
   }
+  for (const auto& l : dm::g_inbox) if (!l.pub && !l.user.empty()) {
+    dm::g_shown_in_game.insert(l.user);
+    for (auto& c : dm::g_chats) if (_stricmp(c.user.c_str(), l.user.c_str()) == 0) c.unread = 0;
+  }
+  if (!dm::g_shown_in_game.empty()) dm::paint();
   return std::exchange(dm::g_inbox, {});
 }
 int dm_style() { return dm::g_style.load(); }
