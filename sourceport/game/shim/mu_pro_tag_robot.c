@@ -48,6 +48,7 @@ static void tag_arrow_show(int slot, int show)
 int mu_nametag_position(int slot, float* x, float* y);        /* if/ifnametag.c: the tag, 640x480 units */
 int mu_pro_tag_icon(int slot, float* dx, float* width);       /* if/ifnametag.c: the room left for the robot */
 int mu_player_badge(int slot);                                /* shim/mu_entry.c: 1 the developer's tag, 2 Seimi's, 0 none */
+const char* mu_test_getenv(const char* name);                 /* tests only: the host's test variables */
 int mu_player_voice(int slot);                                /* shim/mu_entry.c: 1 that player is heard now */
 
 #define ROBOT_SIZE 64            /* texels a side */
@@ -196,7 +197,7 @@ static int gear_at(float x, float y)
 }
 static int heart_at(float x, float y)
 {
-    const float u = x / 4.6f, v = -(y + 0.6f) / 4.6f;      /* the classic heart curve, point down */
+    const float u = x / 4.2f, v = -(y - 0.6f) / 4.2f;      /* the classic heart curve, point down, its box centred */
     const float s = u * u + v * v - 1.0f;
     return s * s * s - u * u * v * v * v <= 0.0f;
 }
@@ -288,6 +289,10 @@ static void dev_tag_draw(HSD_Text* text, float x, float y, float dx, float width
     float h, lead, pad, w, left, cy = y + DEV_DY;
     unsigned cols[8];
     float shine = -1.0f;
+    /* Without the plate (owner 12-06: "try a version without the background"): the plate's colours go on the letters
+     * and the icon. MELEE_TEST_DEV_PLATE=1 draws the plate. */
+    static int plate = -1;
+    if (plate < 0) { const char* v = mu_test_getenv("MELEE_TEST_DEV_PLATE"); plate = v != NULL && v[0] == '1'; }
     int letter, i;
     if (side > ROBOT_HEIGHT * 1.25f * 0.78f) side = ROBOT_HEIGHT * 1.25f * 0.78f;
     if (!dev_built) dev_build();
@@ -312,6 +317,7 @@ static void dev_tag_draw(HSD_Text* text, float x, float y, float dx, float width
         for (i = 0; i < 8; i++) cols[i] = mix(base[i], alt[i], k);
         if (in_win >= 20.0f && in_win < 21.2f && (hsh >> 8) % 6 == 0) shine = (in_win - 20.0f) / 1.2f;
     }
+    if (plate) {
     /* The plate: 32 strips, each its colour of the band (the band is twice the plate wide and drifts across it, as the
      * launcher's), its ends rounded (radius 0.29 of the height). */
     {
@@ -337,6 +343,7 @@ static void dev_tag_draw(HSD_Text* text, float x, float y, float dx, float width
             GXEnd();
         }
     }
+    }
     /* The icon in the lead: the gear turning, or the heart beating. */
     {
         const float icx = left + (h * 0.30f + h * 0.18f) * ws;
@@ -345,16 +352,18 @@ static void dev_tag_draw(HSD_Text* text, float x, float y, float dx, float width
             const float k = ph < 0.15f ? 1 + 0.25f * ph / 0.15f : ph < 0.30f ? 1.25f - 0.25f * (ph - 0.15f) / 0.15f
                           : ph < 0.45f ? 1 + 0.15f * (ph - 0.30f) / 0.15f : ph < 0.60f ? 1.15f - 0.15f * (ph - 0.45f) / 0.15f : 1.0f;
             set_picture(heart_image, rgb(0xFF8FD0));
-            picture_quad(text, icx, cy + h * 0.03f, h * 0.42f * k * 0.95f, ws, 0.0f);
+            picture_quad(text, icx, cy, h * 0.42f * k * 0.95f, ws, 0.0f);
         } else {
-            set_picture(gear_image, rgb(0x1B1424));
+            set_picture(gear_image, rgb(plate ? 0x1B1424 : band_at(cols, 0.05f - t / 4.0f)));
             picture_quad(text, icx, cy, h * 0.78f * 0.5f, ws, t / 2.4f * 6.2831853f);
         }
     }
     /* DEV, after the icon: dark on his, light on hers. */
     for (letter = 0; letter < 3; letter++) {
         const float cx = left + (lead + pad + side * 0.43f + (float) letter * side * 0.86f) * ws;
-        set_picture(dev_image[letter], rgb(style == 2 ? 0xFFE3F6 : 0x1B1424));
+        const float lu = (lead + pad + side * 0.43f + (float) letter * side * 0.86f) / w;   /* the letter's place on the plate */
+        set_picture(dev_image[letter], rgb(plate ? (style == 2 ? 0xFFE3F6 : 0x1B1424)
+                                                 : style == 2 ? mix(0xB98AFF, 0xD9A8FF, lu) : band_at(cols, lu * 0.5f - t / 4.0f)));
         picture_quad(text, cx, cy, side * 0.5f, ws, 0.0f);
     }
 }
