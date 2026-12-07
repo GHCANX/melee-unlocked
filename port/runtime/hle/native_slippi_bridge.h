@@ -124,7 +124,8 @@ inline bool command_payload_valid(uint8_t cmd, const uint8_t* payload, uint32_t 
                                   (payload && payload_len == 2 && payload[0] == 0x69) ||   // a lobby's short code (owner 12-01)
                                   (payload && payload_len == 2 && payload[0] >= 0x71 && payload[0] <= 0x73) ||   // the lobby beta's page (yg_page.h)
                                   (payload && payload_len == 5 && payload[0] == 0x77) ||
-                                  (payload && payload_len == 1 && payload[0] == 0x78) ||   // IN2's friends count   // everyone's hand on a room's select (beta)
+                                  (payload && payload_len == 1 && payload[0] == 0x78) ||
+                                  (payload && payload[0] == 0x79 && payload_len >= 3 && payload_len <= 65) ||   // a code typed on the Friends room's 4-door select (12-07)   // IN2's friends count   // everyone's hand on a room's select (beta)
                                   (payload && payload_len == 2 && payload[0] == 0x6C && payload[1] >= 1 && payload[1] <= 2);   // the Lobby select's presses
     default: return true;
   }

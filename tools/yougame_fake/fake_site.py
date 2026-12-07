@@ -238,6 +238,11 @@ class Handler(socketserver.BaseRequestHandler):
 
     def websocket(self, sock, path, query, headers):
         s = STATE
+        if path.rsplit('/', 1)[-1] in getattr(s, 'stale_homes', ()):   # a room set up for another key (12-07)
+            body = json.dumps({'error': 'This room uses a different lobby protocol or configuration', 'code': 'lobby_mismatch'}).encode()
+            sock.sendall(b'HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\nContent-Length: ' + str(len(body)).encode() + b'\r\nConnection: close\r\n\r\n' + body)
+            s.log(route='room-refused', room=path.rsplit('/', 1)[-1], why='lobby_mismatch')
+            return
         key = headers.get('sec-websocket-key', '')
         accept = base64.b64encode(hashlib.sha1((key + GUID).encode()).digest()).decode()
         sock.sendall(('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n'
@@ -468,9 +473,12 @@ def main():
     ap.add_argument('--allowed', nargs='*', help='VERSION:EXE_SHA256:GAME_SHA256 entries for /api/native/builds')
     ap.add_argument('--lobby-seats', choices=['six', 'four', 'refuse'], default='four',
                     help='a Friends room ticket asking for six seats: grant six, keep four, or refuse the ticket')
+    ap.add_argument('--stale-homes', default='',
+                    help='comma list of room codes YouGame keeps set up for another lobby key: opening one answers 403 lobby_mismatch')
     a = ap.parse_args()
     STATE = State(a.log)
     STATE.lobby_seats = a.lobby_seats
+    STATE.stale_homes = set(x for x in a.stale_homes.split(',') if x)
     if a.allowed is not None:
         STATE.allowed = [dict(zip(('version', 'exe_sha256', 'game_sha256'), x.split(':'))) for x in a.allowed]
     srv = Server(('127.0.0.1', a.port), Handler)

@@ -225,8 +225,8 @@ class Screen(unittest.TestCase):
 
     def test_open_doors_invite_and_links_show_once_up(self):
         texts = body(self.inc, 'static void mu_f4_texts(int mine)')
-        # The beta draws its IV2 Invite bars on the host (an empty line there); every other room says "Invite".
-        self.assertIn('"Inviting..." : (v->flags & MU_LOBBY_F_BETA) ? "" : "Invite"', texts)
+        # The beta draws its IV2 Invite bars on the host (an empty line there); every other room says "Join by code" (A opens the code entry, 12-07).
+        self.assertIn('"Inviting..." : (v->flags & MU_LOBBY_F_BETA) ? "" : "Join by code"', texts)
         self.assertIn('"CPU Lv %u"', texts)
         # The beta (owner's pick KP2, 12-04): a person's door says Message (X opens its menu); else 1.0.59's link.
         self.assertIn('else if (s->kind == MU_LOBBY_KIND_HUMAN && (v->flags & MU_LOBBY_F_BETA))', texts)
@@ -239,9 +239,9 @@ class Screen(unittest.TestCase):
         self.assertIn('else if (mu_f4.view.flags & MU_LOBBY_F_STARTED) why = "a match is being set up";', invite)
         self.assertIn('else if (mu_f4.view.flags & MU_LOBBY_F_INVITING) why = "the invite picker is already open";', invite)
         self.assertIn('for (i = 0; why == NULL && i < mu_f4_doors_open(); ++i) {', invite)
-        # Only the door whose card opened the picker says "Inviting..."; the other open doors keep "Invite".
+        # Only the door whose card opened the picker says "Inviting..."; the other open doors keep "Join by code".
         self.assertIn('mu_f4.invite_door = (unsigned char) (i + 1);', invite)
-        self.assertIn('i == mu_f4_inviting_door(v, mine) ? "Inviting..." : (v->flags & MU_LOBBY_F_BETA) ? "" : "Invite"', texts)
+        self.assertIn('i == mu_f4_inviting_door(v, mine) ? "Inviting..." : (v->flags & MU_LOBBY_F_BETA) ? "" : "Join by code"', texts)
         door = body(self.inc, 'static int mu_f4_inviting_door(const MuLobbyView* v, int mine)')
         self.assertIn('if (!v || !(v->flags & MU_LOBBY_F_INVITING)) return -1;', door)
         self.assertIn("if (d >= 0 && d < mu_f4_doors_open() && d != mine && v->seats[d].kind == MU_LOBBY_KIND_OPEN) return d;", door)
@@ -545,7 +545,7 @@ class VerifyFixes(unittest.TestCase):
         self.assertIn('return fail(g_bridge_update_text.empty() ? std::string(update::kMessage) : g_bridge_update_text, false, true);', catch)
         # A friend's room that refuses the socket after a good ticket: kind tries stay bounded by mismatch_next, then
         # one plain line; a bare refusal (no kind) shows it at once. Neither searches again.
-        refused = fm[fm.index('if (!adopted && !room->socket->open_session(url, pass, room_code, &error, 10000, cancelled)) {'):
+        refused = fm[fm.index('  if (!opened) {\n    // A full Friends lobby'):   # 12-07: after the keyed-home try (b582cc1b)
                      fm.index('  if (cancelled()) {\n    if (adopted && room->lobby_session) {')]
         self.assertIn('if (next >= 0) return reroute(next, false, "the room refused this kind");', refused)
         self.assertEqual(refused.count('return fail(friends::kJoinRefused);'), 2)
@@ -636,7 +636,7 @@ class SecondVerifyFixes(unittest.TestCase):
         self.assertIn('return !code.empty() && !room_kinds_.count(code) && !blocked_locked(kind_refusal);', reroutes)
         self.assertIn('join_hinted_ = std::exchange(pending_hinted_, false);', body(friends, 'std::string take_join(bool safe)'))
         fm = self.find_match()
-        site = fm[fm.index('if (!adopted && !room->socket->open_session('):]
+        site = fm[fm.index('  if (!opened) {\n    // A full Friends lobby'):]   # 12-07: after the keyed-home try
         site = site[:site.index('if (cancelled()) {')]
         # Otherwise the original error, as before.
         self.assertLess(site.index('mismatch_reroutes(room_code, kind_refusal)'),
@@ -931,7 +931,7 @@ class OtherScreensUnchanged(unittest.TestCase):
     def test_friends_lobby_keeps_four_doors_and_its_labels(self):
         # Build 91 hides doors 3 and 4 in Doubles only (build 95: doors 1 and 2 never move, in any select); the
         # Friends lobby (4 doors) and every other select get them back through mu_f4_restore, and the
-        # Friends open door still reads "Invite".
+        # Friends open door reads "Join by code" (12-07).
         inc = read('sourceport/game/include/mu_friends4_css.inc')
         frame = body(inc, 'static void mu_friends4_css_frame(void)')
         self.assertIn('if (mu_f4.view_ok ? mu_f4_doubles() : mu_f4.shut) mu_f4_shut();\n    else mu_f4_unshut();', frame)
@@ -943,7 +943,7 @@ class OtherScreensUnchanged(unittest.TestCase):
         texts = body(inc, 'static void mu_f4_texts(int mine)')
         # Build 95: the hint, rules and door labels stay outside Doubles; build 96: the panel is blank there.
         self.assertIn('const int doubles = v ? (v->mode & MU_LOBBY_M_DOUBLES) != 0 : mu_f4.shut;', texts)
-        friends_open = texts.index('"Inviting..." : (v->flags & MU_LOBBY_F_BETA) ? "" : "Invite"')
+        friends_open = texts.index('"Inviting..." : (v->flags & MU_LOBBY_F_BETA) ? "" : "Join by code"')
         self.assertLess(texts.index('&& !doubles) {'), friends_open)
         self.assertIn('if (!doubles) mu_f4_panel(v, 0, hint, noted, "", mine);', texts)
         self.assertIn('} else mu_f4_line(0, hint == MU_LOBBY_HINT_PRESS_START ? "" : mu_lobby_hint_text(hint));', texts)

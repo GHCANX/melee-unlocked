@@ -5311,7 +5311,7 @@ static void draw_chat(RenderOptions& options) {
     for (const auto& m : slippi::online::friends_room_view().members)
       if (m.picked && m.seat >= 0 && m.seat < 6 && m.local_index == 0) f.door_ready |= (unsigned char)(1u << m.seat);
   }
-  if (f.many_doors) {   // LS2
+  if (f.many_doors || friends_lobby) {   // LS2, and VR3's tabs on the Rules screen (the select's doors are gone there)
     std::vector<uint8_t> panel;
     if (slippi::online::lobby_settings_panel(&panel)) {
       f.settings_open = true;

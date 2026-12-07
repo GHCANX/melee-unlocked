@@ -1827,6 +1827,9 @@ static struct {
     int menu_kind;        /* 0 a person's door (KP2), 1 own (PC1), 2 an open door's invite (IN1), 3 its friends (IN2) */
     int menu_count;       /* IN2: the host's friends shown (asked when the page opens) */
     int ls_open, ls_cell, ls_change;   /* LS2: the Lobby settings panel, its cell, a change asked (-1, +1) */
+    int ls_from_rules;    /* VR3: L / R on the Rules screen asked for the Room tab: the panel opens on the select */
+    int ls_rules_sent;    /* VR3: the host was told the Rules screen's tabs are up (told again when they go) */
+    int ls_to_rules;      /* VR3: L / R on the panel asked for the Rules tab (the select opens its Rules screen) */
     u16 ls_held;
     int ls_stick;
     u16 menu_held;        /* the buttons down when it opened or last read (a press is a new one) */
@@ -1984,6 +1987,7 @@ int mu_lobby_watch_pads(PADStatus* status)
  * so the press that cancelled the search never also takes back this player's pick. */
 static void mu_lobby_menu_think(PADStatus* mine);   /* below: the door menu (KP2) */
 static void mu_lobby_settings_think(PADStatus* mine);   /* below: the Lobby settings panel (LS2) */
+int mu_lobby_rules_tabs(void);   /* below: VR3 */
 void mu_lobby_pads(PADStatus* status)
 {
     PADStatus mine, partner;
@@ -2110,13 +2114,27 @@ static void mu_lobby_settings_think(PADStatus* mine)
     const int stick_x = mine->stickX > 40 ? 1 : mine->stickX < -40 ? -1 : 0;
     const int stick = stick_y * 2 + stick_x;
     lobby.ls_held = now;
+    if (lobby.ls_rules_sent) {   /* back from the Rules screen: its tabs go (VR3) */
+        unsigned char m[10] = { MU_LOBBY_OP_SETTINGS, 0 };
+        if (mu_lobby_send(m, sizeof m)) lobby.ls_rules_sent = 0;
+    }
     if (!lobby.view_ok || !(lobby.view.flags & MU_LOBBY_F_BETA) || (lobby.view.flags & MU_LOBBY_F_STARTED) ||
-        (lobby.view.mode & MU_LOBBY_M_DOUBLES)) { lobby.ls_open = 0; return; }
+        (lobby.view.mode & MU_LOBBY_M_DOUBLES)) { lobby.ls_open = 0; lobby.ls_from_rules = 0; return; }
+    if (lobby.ls_from_rules) {   /* VR3: L / R on the Rules screen: the Room tab, this panel (the press is spent) */
+        lobby.ls_from_rules = 0;
+        lobby.ls_open = 1; lobby.ls_cell = 0; lobby.ls_stick = stick;
+        memset(mine, 0, sizeof *mine);
+        return;
+    }
     if (!lobby.ls_open) {
         if (press & PAD_TRIGGER_R) { lobby.ls_open = 1; lobby.ls_cell = 0; lobby.ls_stick = stick; sfxForward(); }
         if (!lobby.ls_open) return;
         memset(mine, 0, sizeof *mine);
         return;
+    }
+    /* VR3: the host's L / R is the Rules tab (Melee's Rules screen, opened by the select); a guest's R closes, as B */
+    if ((press & (PAD_TRIGGER_L | PAD_TRIGGER_R)) && mu_lobby_rules_tabs()) {
+        lobby.ls_open = 0; lobby.ls_to_rules = 1; sfxForward(); memset(mine, 0, sizeof *mine); return;
     }
     if (press & (PAD_BUTTON_B | PAD_TRIGGER_R)) { lobby.ls_open = 0; sfxBack(); lobby.menu_eat = (u16) (now & (PAD_BUTTON_A | PAD_BUTTON_B)); memset(mine, 0, sizeof *mine); return; }
     {
@@ -2135,6 +2153,25 @@ static void mu_lobby_settings_think(PADStatus* mine)
     memset(mine, 0, sizeof *mine);   /* the hand stays where it is */
 }
 int mu_lobby_settings_open(int* cell) { if (cell) *cell = lobby.ls_cell; return lobby.ls_open; }
+/* The owner's pick VR3: Melee's Rules screen opened from a room's select shows Rules | Room tabs for the host, whose rules
+ * the room plays; L / R there goes to the Room tab (the Lobby settings panel, LS2), L / R on that panel back to Rules. */
+int mu_lobby_rules_tabs(void)
+{
+    return lobby.major && lobby.view_ok && (lobby.view.flags & MU_LOBBY_F_BETA) && (lobby.view.flags & MU_LOBBY_F_HOST) &&
+           !(lobby.view.flags & MU_LOBBY_F_STARTED) &&
+           !(lobby.view.mode & (MU_LOBBY_M_DOUBLES | MU_LOBBY_M_SQUAD | MU_LOBBY_M_MELEEVS));
+}
+/* The Rules screen, each frame (mnmainrule.c): the host draws the tabs while it is told so. */
+void mu_lobby_rules_frame(void)
+{
+    if (!mu_lobby_rules_tabs()) return;
+    if (!lobby.ls_rules_sent) {
+        unsigned char m[10] = { MU_LOBBY_OP_SETTINGS, 2 };
+        if (mu_lobby_send(m, sizeof m)) { lobby.ls_rules_sent = 1; OSReport("friends lobby: Rules screen: Rules | Room tabs\n"); }
+    }
+}
+void mu_lobby_rules_to_room(void) { lobby.ls_from_rules = 1; OSReport("friends lobby: Rules screen: L / R, the Room tab\n"); }
+int mu_lobby_rules_take(void) { const int r = lobby.ls_to_rules; lobby.ls_to_rules = 0; return r; }
 int mu_lobby_settings_take(void) { const int c = lobby.ls_change; lobby.ls_change = 0; return c; }
 
 /* The owner's pick KP2: a menu on another person's door (X on it): Message, and for the host Promote and Kick. */

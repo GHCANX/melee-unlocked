@@ -186,6 +186,8 @@ static void mu_friends4_css_build(void)
 /* The doors this build of the select has: Melee's four, or six in a six-seat room (mncharsel.c mu_css6). */
 static int mu_f4_doors_built(void) { return MU_CSS_SIX_DOORS ? 6 : 4; }
 
+static int mu_f4_alone(void);           /* 12-07: the code entry (below, by mu_f4_invite) */
+static void mu_f4_code_entry(int port);
 static int mu_f4_mine(void)
 {
     return mu_f4.view_ok && mu_f4.view.my_seat < mu_f4_doors_built() ? mu_f4.view.my_seat : (gm_801677F0() & 3);
@@ -509,6 +511,7 @@ static u32 mu_friends4_css_start(u32 trigger, int ready)
         }
         return 0;
     }
+    if (mu_f4_alone()) return 0;   /* 12-07: alone, START opens the code entry (the select's frame), no error sound */
     if (mu_f4.mode_pending || mu_f4.mode_seen != ((mu_f4.view.mode & (MU_LOBBY_M_SQUAD | MU_LOBBY_M_MELEEVS)) | (mu_f4.view.rules.teams ? 1 : 0))) {
         lbAudioAx_80024030(3);
         mu_f4_note(MU_LOBBY_HINT_CHANGED);
@@ -1517,6 +1520,48 @@ static void mu_f4_log_a(int mine)
  * accept. A coin in the hand doesn't stop it (nothing takes a coin down there); a level slider does (A
  * lets go of it). Not in Doubles: there the partner tab's Invite does it. */
 void mu_lobby_menu_open(int door, u16 held);
+/* 12-07 (a player's 1.0.63 log): the 4-door select had no place to type a friend's code. Slippi's connect code
+ * entry (name entry in its code mode, keyboard or controller) opens from here: START while nobody else is in the
+ * room, or A on an open door without the beta's invite choices; what is typed joins that friend's room
+ * (MU_SLP_CB_LOBBY_JOIN, shim/mu_slippi_sss.c). */
+static int mu_f4_alone(void)
+{
+    int i, humans = 0;
+    if (!mu_f4.view_ok || !(mu_f4.view.flags & MU_LOBBY_F_KNOWN)) return 0;
+    for (i = 0; i < mu_f4.view.seat_count && i < MU_LOBBY_SEATS; ++i)
+        if (mu_f4.view.seats[i].kind == MU_LOBBY_KIND_HUMAN) ++humans;
+    return humans <= 1;
+}
+static void mu_f4_code_entry(int port)
+{
+    MuSlippiMenuState* st = mu_slippi_state();
+    if (mu_f4.leaving || mnCharSel_804D6CF6 != 0) return;
+    st->callback = MU_SLP_CB_LOBBY_JOIN;
+    {   /* Tests only (MELEE_TEST_SELECT_CODE=<code or name>): typed and confirmed in the entry at once, as a player does */
+        extern const char* mu_test_getenv(const char* name);
+        extern char mnNameNew_CurrentNameText[];
+        extern void mu_slippi_sss_run_callback(int stage_behavior);
+        const char* t = mu_test_getenv("MELEE_TEST_SELECT_CODE");
+        if (t != NULL && *t) {
+            int k;
+            memset(mnNameNew_CurrentNameText, 0, 32 * 3);
+            for (k = 0; k < 31 && t[k]; k++) {
+                const char c = t[k] >= 'a' && t[k] <= 'z' ? (char) (t[k] - 32) : t[k];
+                const unsigned w = c == '#' ? 0x8194u : c == '-' ? 0x817Cu : c >= 'A' && c <= 'Z' ? 0x8260u + (unsigned) (c - 'A')
+                                 : c >= '0' && c <= '9' ? 0x824Fu + (unsigned) (c - '0') : 0x8140u;
+                mnNameNew_CurrentNameText[k * 3] = (char) (w >> 8);
+                mnNameNew_CurrentNameText[k * 3 + 1] = (char) w;
+            }
+            OSReport("friends lobby: test: the select's code entry typed %s and confirmed\n", t);
+            mu_slippi_sss_run_callback(-2);
+            return;
+        }
+    }
+    st->code_entry = 1;
+    mnCharSel_804D6CF9 = (u8) port;
+    mnCharSel_804D6CF6 = 4;
+    OSReport("friends lobby: code entry opened (port %d) to join a friend's room\n", port + 1);
+}
 static void mu_f4_invite(int mine)
 {
     struct CSSCursorData* hand = mnCharSel_804A0BC0[mine];
@@ -1536,6 +1581,8 @@ static void mu_f4_invite(int mine)
             sfxForward();
             return;
         }
+        mu_f4_code_entry(mine);   /* 12-07: type a friend's code (the invite picker never opened here) */
+        return;
         if (mu_f4_send(&req, 1)) {
             mu_f4.invite_door = (unsigned char) (i + 1);
             OSReport("friends lobby: invite picker for door %d\n", i + 1);
@@ -1638,6 +1685,7 @@ void mu_lobby_menu_open(int door, u16 held);
 int mu_lobby_menu_door(void);
 int mu_lobby_settings_open(int* cell);
 int mu_lobby_settings_take(void);
+int mu_lobby_rules_take(void);   /* VR3 (shim/mu_slippi_menu.c) */
 /* LS2: the host's change to the mode, stocks (or time) or items, as its own Rules screens would make it (mu_f4_rules and
  * mu_f4_rules_x send it on), and what the panel shows, to the host to draw. */
 static void mu_f4_settings(CSSData* css)
@@ -2449,6 +2497,8 @@ static void mu_f4_texts(int mine)
         } else if (v && (v->flags & MU_LOBBY_F_BETA) && hint == MU_LOBBY_HINT_PRESS_START) {
             /* The owner's picks R3-E3 / HL1: the buttons on the grey strip, centred (Sit out waits for YouGame). */
             mu_f4_line(0, "Z: Controls     R: Room     X: Player menu     Y: Chat");
+        } else if (mu_f4_alone() && !(v && (v->flags & MU_LOBBY_F_BETA))) {
+            mu_f4_line(0, "Press START to join a friend by code or name");   /* 12-07: where to type a code */
         } else mu_f4_line(0, hint == MU_LOBBY_HINT_PRESS_START ? "" : mu_lobby_hint_text(hint));
     }
     {   /* Tests only (MELEE_TEST_F4_HINTS=<frames>): every hint in turn, that many frames each (textcheck captures). */
@@ -2548,7 +2598,7 @@ static void mu_f4_texts(int mine)
         }
         if (s && i != mine && (v->flags & MU_LOBBY_F_KNOWN) && !doubles) {
             if (s->kind == MU_LOBBY_KIND_OPEN)
-                sprintf(buf, "%s", i == mu_f4_inviting_door(v, mine) ? "Inviting..." : (v->flags & MU_LOBBY_F_BETA) ? "" : "Invite");   /* the beta: IV2 drawn by the host */
+                sprintf(buf, "%s", i == mu_f4_inviting_door(v, mine) ? "Inviting..." : (v->flags & MU_LOBBY_F_BETA) ? "" : "Join by code");   /* the beta: IV2 by the host; else A opens the code entry (12-07) */
             else if (s->kind == MU_LOBBY_KIND_CPU)
                 sprintf(buf, "CPU Lv %u", (unsigned) s->level);
             else if (s->kind == MU_LOBBY_KIND_HUMAN && (v->flags & MU_LOBBY_F_BETA))   /* the beta (KP2): Message, X opens its menu */
@@ -2952,9 +3002,23 @@ static void mu_friends4_css_frame(void)
         squad_lobby_heading();
 #endif
         mu_f4_invite(mine);
+        if (!mu_f4_doubles() && mu_f4_alone() && (HSD_PadCopyStatus[mine].trigger & HSD_PAD_START))
+            mu_f4_code_entry(mine);   /* 12-07: alone in the room, START types a friend's code */
         mu_f4_hands(mine);
         if (!mu_f4_controls(mine)) mu_f4_door_menu(mine);   /* the question's X / Y never open a door's menu */
         mu_f4_settings(css);
+        if (mu_lobby_rules_take() && mnCharSel_804D6CF6 == 0) {
+            /* VR3: L / R on the Lobby settings panel, the Rules tab: Melee's Rules screen, as A on the Rules button
+             * opens it (mncharsel.c), a held coin first dropped back onto its fighter */
+            int k;
+            OSReport("friends lobby: Lobby settings: L / R, the Rules tab\n");
+            mnCharSel_804D6CF6 = 3;
+            for (k = 0; k < (int) mnCharSel_804D6CF5; ++k)
+                if (mnCharSel_804A0BC0[k]->x5 == 1 && mnCharSel_8025FDEC((u8) k) == 0) {
+                    mnCharSel_8025DB34((u8) k);
+                    mnCharSel_804A0BC0[k]->x5 = 2;
+                }
+        }
         mu_f4_lock_in(mine);
         mu_f4_art_frame(mine);
     } else {

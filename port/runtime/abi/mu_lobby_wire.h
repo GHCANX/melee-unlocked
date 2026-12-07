@@ -373,7 +373,7 @@ static inline int mu_lobby_request_ok(const unsigned char* p, size_t n)
     case MU_LOBBY_OP_DOOR_MENU: return (p[1] < MU_LOBBY_SEATS || p[1] == MU_LOBBY_NONE) && (p[2] & 15) <= 7 && (p[2] >> 4) <= 3;
     case MU_LOBBY_OP_INVITE_FRIEND: return p[1] < 8;
     case MU_LOBBY_OP_CONTROLS: return p[1] <= 4;
-    case MU_LOBBY_OP_SETTINGS: return p[1] <= 1 && p[2] <= 4;
+    case MU_LOBBY_OP_SETTINGS: return p[1] <= 2 && p[2] <= 4;   /* 2: VR3, the Rules screen's tabs */
     case MU_LOBBY_OP_COSTUMES: return mu_lobby_costumes_ok(p + 1);
     default: return 1;
     }

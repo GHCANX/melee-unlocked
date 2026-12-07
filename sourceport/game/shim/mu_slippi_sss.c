@@ -179,6 +179,26 @@ void mu_slippi_sss_run_callback(int stage_behavior)
     case MU_SLP_CB_SSS_LOCK_IN:
         mu_slippi_sss_lock_in(stage_behavior);
         break;
+    case MU_SLP_CB_LOBBY_JOIN: {
+        /* 12-07 (a player's 1.0.63 log: on the Friends room's 4-door select START did nothing and A on an open door
+         * only said "share your code"): the code or name typed there goes to the host, which joins that friend's
+         * room (slippi_online.cpp 0x79: join_friends_typed). No lock-in, no Direct search. */
+        unsigned char req[65] = { 0x79 };
+        int i, n = 0;
+        const int slots = mu_slippi_code_capacity() > 8 ? 32 : 9;
+        for (i = 0; i < slots && n + 2 < (int) sizeof req; i++) {
+            const unsigned char a = (unsigned char) mnNameNew_CurrentNameText[i * 3];
+            const unsigned char b = (unsigned char) mnNameNew_CurrentNameText[i * 3 + 1];
+            if (a == 0 && b == 0) break;
+            req[1 + n++] = a; req[1 + n++] = b;
+        }
+        mu_slippi_state()->callback = MU_SLP_CB_NONE;
+        if (n > 0) {
+            mu_slippi_cmd(0xEF, req, (unsigned) (n + 1), NULL, 0, NULL);
+            OSReport("friends lobby: a code typed on the select (%d letters) goes to the host\n", n / 2);
+        }
+        break;
+    }
     default:
         break;
     }

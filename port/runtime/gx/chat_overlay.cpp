@@ -1193,7 +1193,31 @@ void door_ready(const Frame& f) {
   }
 }
 
+// The owner's pick VR3 (1440 x 1080 of its mockup, the picture 1314 wide from x 63): two tabs in the Rules screen's
+// header, Rules (x 968-1084) and Room (x 1090-1209), y 169-210, white words; the one L / R goes to is red (200,60,40),
+// the other a dark wine (60,30,40). On the Lobby settings panel the same pair, Rules the red one there.
+static void rules_tabs(const Frame& f, float x0, float y0, float k, bool to_room) {
+  const char* const names[2] = {"Rules", "Room"};
+  const float w[2] = {116, 119}, gap = 6, h = 41;
+  float x = x0;
+  for (int i = 0; i < 2; ++i) {
+    const bool red = (i == 1) == to_room;
+    dl()->AddRectFilled(ImVec2(x, y0), ImVec2(x + w[i] * k, y0 + h * k), red ? IM_COL32(200, 60, 40, 255) : IM_COL32(60, 30, 40, 255), 6 * k);
+    const float px = 27 * k, tw = practice_menu::text_width(px, names[i]);
+    practice_menu::text(dl(), x + (w[i] * k - tw) / 2, y0 + (h * k - px) / 2, px, IM_COL32(255, 255, 255, 255), names[i], 0.0f, true);
+    x += (w[i] + gap) * k;
+  }
+}
+
 void settings_panel(const Frame& f) {
+  if (f.settings_open && f.settings[0] == 2) {   // VR3: the host's Rules screen in a room
+    const float gw = f.game_x1 - f.game_x0, gh = f.game_y1 - f.game_y0;
+    if (gw < 100 || gh < 100) return;
+    practice_menu::font_ensure();
+    const float k = gh / 1080.0f;
+    rules_tabs(f, f.game_x0 + (968 - 63) * k, f.game_y0 + 169 * k, k, true);
+    return;
+  }
   if (!f.css || !f.many_doors || !f.settings_open) return;
   const float gw = f.game_x1 - f.game_x0, gh = f.game_y1 - f.game_y0;
   if (gw < 100 || gh < 100) return;
@@ -1248,7 +1272,10 @@ void settings_panel(const Frame& f) {
     practice_menu::text(dl(), x1 - 12 * k - vw, cy - px / 2, px, vc, v, 0.0f, true);
   }
   {
-    const char* foot = f.settings_host ? "Left  Right  change        B  close" : "The host sets these        B  close";
+    const bool tabs = f.settings_host && !(mode & 0x90);   // VR3: the host's Rules tab, L / R
+    if (tabs) rules_tabs(f, X(812), Y(212), k * 960.0f / 1080.0f, false);
+    const char* foot = tabs ? "Left  Right  change     L / R  Rules     B  close"
+                     : f.settings_host ? "Left  Right  change        B  close" : "The host sets these        B  close";
     const float px = 18 * k, tw = practice_menu::text_width(px, foot);
     practice_menu::text(dl(), (X(215) + X(1065)) / 2 - tw / 2, Y(316 + 2 * 42 + 32 + 38), px, IM_COL32(170, 170, 178, 255), foot, 0.0f, true);
   }

@@ -912,6 +912,12 @@ void filter_pads(PadView pads[4], unsigned keyboard_ports, uint32_t frame) {
         open_pad(s, in);
         t.capture = true; t.text = g_kb.text; t.name = "Join a friend";
         host::log("chat: controller %d keyboard opened on the Join box", s + 1);
+        // tests only (hidden runs): MELEE_TEST_JOIN_PAD=<code> stands for the letters picked on this keyboard; the
+        // script's own START then joins through the same path a player's does
+        if (const char* tj = host::test_env::getenv("MELEE_TEST_JOIN_PAD"); tj && *tj) {
+          t.text = tj;
+          host::log("chat: test: controller %d typed \"%s\" on the Join box", s + 1, tj);
+        }
       } else if (!t.open) {
         if ((in.buttons & pad::kZ) && (in.buttons & pad::kDown) && !(g_prev[s].buttons & pad::kDown) && can_fold_locked()) fold_locked();
         else if (can && (keyboard_ports & (1u << s)) == 0) {
@@ -1070,6 +1076,12 @@ void test_tick() {
         if (cp > 0) char_in((uint32_t)cp);
       }
       g_mu.lock();
+    } else if (s.what == "pad") {
+      // tests: controller 1's keyboard open on the grid (NK4) with this text typed, as Z + D-pad Up opens it (captures)
+      open_pad(0, pad::In{});
+      g_pads[0].keys.set_layout(pad::Layout::Grid);
+      g_pads[0].text = s.text;
+      host::log("chat: test controller 1 keyboard open (grid) with \"%s\"", s.text.c_str());
     } else if (s.what == "tab" || s.what == "enter") {
       // tests: Tab on the open line (the next channel, N2) or Enter (sends it to that channel)
       g_mu.unlock();

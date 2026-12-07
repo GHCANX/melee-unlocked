@@ -307,7 +307,7 @@ class TwoPortraits(unittest.TestCase):
 
     def test_door_labels_outside_doubles_only(self):
         texts = body(self.inc, 'static void mu_f4_texts(int mine)')
-        order = ['&& !doubles) {', '"Inviting..." : (v->flags & MU_LOBBY_F_BETA) ? "" : "Invite"', 'sprintf(buf, "CPU Lv %u", (unsigned) s->level);',
+        order = ['&& !doubles) {', '"Inviting..." : (v->flags & MU_LOBBY_F_BETA) ? "" : "Join by code"', 'sprintf(buf, "CPU Lv %u", (unsigned) s->level);',
                  'else if (s->kind == MU_LOBBY_KIND_HUMAN && (v->flags & MU_LOBBY_F_BETA))', 'else if (s->route != MU_LOBBY_ROUTE_NONE)']
         at = [texts.index(x) for x in order]
         self.assertEqual(at, sorted(at))
