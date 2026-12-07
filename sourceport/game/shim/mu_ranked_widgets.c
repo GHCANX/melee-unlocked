@@ -499,7 +499,7 @@ static void header_text(MuRankedWidgets* w, const MuRankedSetupModel* m, const M
          * (level with the timer) and the code 12 under it put the pair in the bar's middle, the code inside it */
         /* 12-06, measured hidden at 1440x1080 and 1920x1080 (MELEE_TEST_RANKED_SETUP, bugwatch/runs/ranked-setup):
          * at 35.5 the pair's middle sat 25 px under the bar's middle; NAME_Y centres it. */
-        w->names[i]=text_create(w,widen_x(i ? 550.5f : 89.5f),NAME_Y,NAME_SCALE);
+        w->names[i]=text_create(w,widen_x(i ? 564.5f : 75.5f),NAME_Y,NAME_SCALE);
         if (w->names[i]) {
             unsigned player=i ? !m->local_player : m->local_player;
             char name[31], code[10];
@@ -530,7 +530,11 @@ static void header_score(MuRankedWidgets* w, const MuRankedSetupModel* m)
     if (!m->set) return;
     /* Practice (agent runs only) says so on this row: a fifth row under the stage panel
      * touched the strip's top border (build 29). */
-    sprintf(line,"%sGame %u - %u:%u",mu_ranked_practice() ? "Practice  " : "",(unsigned)m->set->cur_game,
+    /* Slippi's GameSetup.dat makes only the timer, the names and the codes as text (disassembled 12-06: five subtexts);
+     * the set's score is its pips. No "Game N - x:y" line, as there (owner 12-06: match Slippi's screen). Practice
+     * (agent runs only) still says so here. */
+    if (!mu_ranked_practice()) { text_set(w->text,5,""); return; }
+    sprintf(line,"Practice  Game %u - %u:%u",(unsigned)m->set->cur_game,
         (unsigned)m->set->score[m->local_player],(unsigned)m->set->score[!m->local_player]);
     text_set(w->text,5,line);
 }
@@ -546,9 +550,10 @@ static void header_ranks(MuRankedWidgets* w, const MuRankedSetupModel* m)
         unsigned side=seat == m->local_player ? 0 : 1;
         /* Slippi's rank icon spot (x +-27.5, y 17.85 world: pixel 320 -+ 275, 54.5), art only as its icons. */
         if (!w->badges[seat]) {
-            /* The badge's x is its art's left edge (24 units a scale wide): the right one ends at 595, mirroring the left one
-             * from 45, so both sit the same way inside the bar (owner 12-06: the right badge stuck out of the bar). */
-            w->badges[seat]=mu_rank_badge_create(NULL,widen_x(side ? 595.f-24.f*1.4f : 45.f),40.f,1.4f,r[seat]);   /* level with the name pair */
+            /* Slippi's GameSetup.dat (disassembled 12-06) centres each icon at x 320 -+ 275. The badge's x is its art's left
+             * edge (24 units a scale wide), so both start 12*1.4 left of those centres: the right one used to start at
+             * Slippi's centre and stuck out of the bar (owner 12-06). */
+            w->badges[seat]=mu_rank_badge_create(NULL,widen_x((side ? 595.f : 45.f)-12.f*1.4f),40.f,1.4f,r[seat]);   /* level with the name pair */
             mu_rank_badge_art_only(w->badges[seat]);
         } else mu_rank_badge_set(w->badges[seat],r[seat]);
     }
