@@ -2352,8 +2352,10 @@ void draw_tag(HDC dc, RECT r, const NameTag& nt, HFONT f, COLORREF bgc) {
       break;
     }
     case TAG_HEART_PURPLE: {   // violet to electric purple, a pink heart that beats (1.4 s), light letters
-      LinearGradientBrush br(PointF(x, 0), PointF(x + w, 0), argb(0x7C3AED), argb(0xA855FF));
-      g.FillPath(&br, &outer);
+      // Owner 12-06: a slow violet to pink shimmer drifting through (5 s), the same band as her in-game tag.
+      static const uint32_t hers[8] = {0x8B5CF6, 0xA855FF, 0xD27BFF, 0xFF8FD0, 0xD27BFF, 0xA855FF, 0x8B5CF6, 0x8B5CF6};
+      auto br = band(hers, 8, x, w * 2, (float)std::fmod(t / 5.0, 1.0) * w * 2);
+      g.FillPath(br.get(), &outer);
       const double ph = std::fmod(t / 1.4, 1.0);
       const double k = ph < 0.15 ? 1 + 0.25 * ph / 0.15 : ph < 0.30 ? 1.25 - 0.25 * (ph - 0.15) / 0.15
                      : ph < 0.45 ? 1 + 0.15 * (ph - 0.30) / 0.15 : ph < 0.60 ? 1.15 - 0.15 * (ph - 0.45) / 0.15 : 1.0;
