@@ -518,7 +518,9 @@ static void header_ranks(MuRankedWidgets* w, const MuRankedSetupModel* m)
         unsigned side=seat == m->local_player ? 0 : 1;
         /* Slippi's rank icon spot (x +-27.5, y 17.85 world: pixel 320 -+ 275, 54.5), art only as its icons. */
         if (!w->badges[seat]) {
-            w->badges[seat]=mu_rank_badge_create(NULL,widen_x(side ? 595.f : 45.f),40.f,1.4f,r[seat]);   /* level with the name pair */
+            /* The badge's x is its art's left edge (24 units a scale wide): the right one ends at 595, mirroring the left one
+             * from 45, so both sit the same way inside the bar (owner 12-06: the right badge stuck out of the bar). */
+            w->badges[seat]=mu_rank_badge_create(NULL,widen_x(side ? 595.f-24.f*1.4f : 45.f),40.f,1.4f,r[seat]);   /* level with the name pair */
             mu_rank_badge_art_only(w->badges[seat]);
         } else mu_rank_badge_set(w->badges[seat],r[seat]);
     }
