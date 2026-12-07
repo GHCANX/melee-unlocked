@@ -4,6 +4,8 @@
  * the way a picture drawn over the window from a reported position did. Display only. */
 #include "mu_native.h"
 #include <dolphin/gx.h>
+#include <dolphin/os.h>
+#include <dolphin/vi.h>
 #include <melee/gm/gmvs.h>
 #include <melee/pl/player.h>
 #include <sysdolphin/baselib/gobj.h>
@@ -128,6 +130,8 @@ static void robot_build(void)
 static unsigned char dev_image[3][ROBOT_SIZE * ROBOT_SIZE * 4];
 static int dev_built;
 static unsigned dev_frame;
+static void* gear_text;   /* the tags' text object the gear roll was made for */
+static int gear_on;
 
 static float seg_dist2(float x, float y, float ax, float ay, float bx, float by)
 {
@@ -298,12 +302,13 @@ static void dev_tag_draw(HSD_Text* text, float x, float y, float dx, float width
     if (!dev_built) dev_build();
     if (!icons_built) { icon_build(gear_image, gear_at); icon_build(heart_image, heart_at); icons_built = 1; }
     h = side * 1.18f;                               /* the plate's height (480 units) */
-    lead = h * 0.72f;                               /* the icon's room on the left, as the launcher's tag_lead */
+    lead = style == 2 || gear_on ? h * 0.72f : 0.0f;   /* the icon's room on the left, as the launcher's tag_lead */
     pad = h * 0.22f;
     w = lead + 3.0f * side * 0.86f + pad * 2.0f;    /* unwidened width */
     left = x - w * 0.5f * ws;
-    if (style == 2) {
-        for (i = 0; i < 8; i++) cols[i] = mix(0x7C3AED, 0xA855FF, (float) i / 7.0f);
+    if (style == 2) {   /* hers (owner 12-06): a slow violet to pink shimmer drifting through, as her launcher tag */
+        static const unsigned hers[8] = { 0x8B5CF6, 0xA855FF, 0xD27BFF, 0xFF8FD0, 0xD27BFF, 0xA855FF, 0x8B5CF6, 0x8B5CF6 };
+        for (i = 0; i < 8; i++) cols[i] = hers[i];
     } else {
         const unsigned win = (unsigned) (t / 45.0f);
         unsigned long long hsh = (unsigned long long) win * 0x9E3779B97F4A7C15ull;
@@ -322,14 +327,14 @@ static void dev_tag_draw(HSD_Text* text, float x, float y, float dx, float width
      * launcher's), its ends rounded (radius 0.29 of the height). */
     {
         const int strips = 32;
-        const float r = h * 0.29f, top = cy - h * 0.5f, phase = style == 2 ? 0.0f : t / 4.0f;
+        const float r = h * 0.29f, top = cy - h * 0.5f, phase = style == 2 ? t / 5.0f : t / 4.0f;
         for (i = 0; i < strips; i++) {
             const float u0 = (float) i / strips, u1 = (float) (i + 1) / strips, um = (u0 + u1) * 0.5f;
             const float from_edge = (um < 0.5f ? um : 1.0f - um) * w;   /* unwidened */
             float inset = 0.0f;
             unsigned c;
             if (from_edge < r) { const float q = r - from_edge; inset = r - __builtin_sqrtf(r * r - q * q); }
-            c = style == 2 ? mix(0x7C3AED, 0xA855FF, um) : band_at(cols, um * 0.5f - phase);
+            c = band_at(cols, um * 0.5f - phase);
             if (shine >= 0.0f) {   /* the white sweep: 0.4 of the plate wide, from off the left to off the right */
                 const float bx = -0.6f + shine * 1.9f, d = (um - (bx + 0.2f)) / 0.2f;
                 if (d > -1.0f && d < 1.0f) c = mix(c, 0xFFFFFF, (1.0f - (d < 0 ? -d : d)) * 150.0f / 255.0f);
@@ -353,7 +358,7 @@ static void dev_tag_draw(HSD_Text* text, float x, float y, float dx, float width
                           : ph < 0.45f ? 1 + 0.15f * (ph - 0.30f) / 0.15f : ph < 0.60f ? 1.15f - 0.15f * (ph - 0.45f) / 0.15f : 1.0f;
             set_picture(heart_image, rgb(0xFF8FD0));
             picture_quad(text, icx, cy, h * 0.42f * k * 0.95f, ws, 0.0f);
-        } else {
+        } else if (gear_on) {
             set_picture(gear_image, rgb(plate ? 0x1B1424 : band_at(cols, 0.05f - t / 4.0f)));
             picture_quad(text, icx, cy, h * 0.78f * 0.5f, ws, t / 2.4f * 6.2831853f);
         }
@@ -363,7 +368,7 @@ static void dev_tag_draw(HSD_Text* text, float x, float y, float dx, float width
         const float cx = left + (lead + pad + side * 0.43f + (float) letter * side * 0.86f) * ws;
         const float lu = (lead + pad + side * 0.43f + (float) letter * side * 0.86f) / w;   /* the letter's place on the plate */
         set_picture(dev_image[letter], rgb(plate ? (style == 2 ? 0xFFE3F6 : 0x1B1424)
-                                                 : style == 2 ? mix(0xB98AFF, 0xD9A8FF, lu) : band_at(cols, lu * 0.5f - t / 4.0f)));
+                                                 : band_at(cols, lu * 0.5f - t / (style == 2 ? 5.0f : 4.0f))));
         picture_quad(text, cx, cy, side * 0.5f, ws, 0.0f);
     }
 }
@@ -461,7 +466,20 @@ void mu_pro_tag_robot_draw(void* object)
     const GXColor white = { 255, 255, 255, 255 };
     int slot, i, state_set = 0;
     if (text == NULL) return;
-    dev_frame++;   /* display only: the rainbow's step */
+    int new_match = 0;
+    {   /* display only: one step a frame (the callback runs once per tag text, so counting calls ran the looks fast) */
+        static u32 last_retrace;
+        const u32 now = VIGetRetraceCount();
+        if (now - last_retrace > 60u) new_match = 1;   /* no tags for a second: a new match */
+        if (now != last_retrace) { last_retrace = now; dev_frame++; }
+    }
+    /* His gear shows in about one match in ten (owner 12-06), rolled when a new match's tags appear. */
+    if (text != gear_text || new_match) {
+        u32 h = (u32) OSGetTick() * 2654435761u;
+        h ^= h >> 15;
+        gear_text = text;
+        gear_on = h % 10 == 0 || (mu_test_getenv("MELEE_TEST_DEV_GEAR") != NULL);
+    }
     for (slot = 0; slot < 4; slot++) {
         float x = 0.0f, y = 0.0f, dx = 0.0f, width = 0.0f, u, half, cx, cy;
         float ws;
@@ -527,4 +545,5 @@ MU_EXCLUSIONS(pro_tag_robot,
               MU_EXCLUDE(speaker_built),
               MU_EXCLUDE(dev_image),
               MU_EXCLUDE(dev_built),
-              MU_EXCLUDE(dev_frame))
+              MU_EXCLUDE(dev_frame), MU_EXCLUDE(gear_text), MU_EXCLUDE(gear_on),
+              MU_EXCLUDE(gear_image), MU_EXCLUDE(heart_image), MU_EXCLUDE(icons_built))
