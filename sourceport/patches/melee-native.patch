@@ -227682,7 +227682,7 @@ index 6210fbc4f..a67e29605 100644
      int base = hsd_SynthSFXBankHead[hsd_SynthSFXBankNum];
  
 +#ifdef MU_NATIVE
-+    if (hsd_SynthSFXBankNum == 1 && (mu_mod_flags() & MU_MOD_ASSETS_PRESENT)) {
++    if (hsd_SynthSFXBankNum <= 1 && (mu_mod_flags() & MU_MOD_ASSETS_PRESENT)) {
 +        size += NATIVE_SFX_BANK1_EXTRA;
 +    }
 +    if (hsd_SynthSFXBankNum == 2) {
@@ -228489,7 +228489,7 @@ index 6210fbc4f..a67e29605 100644
 +#ifdef MU_NATIVE
 +    bank_size += NATIVE_SFX_BANK2_EXTRA;
 +    if (mu_mod_flags() & MU_MOD_ASSETS_PRESENT) {
-+        bank_size += NATIVE_SFX_BANK1_EXTRA;
++        bank_size += 2 * NATIVE_SFX_BANK1_EXTRA;   /* banks 0 and 1: a mod disc's larger main and fighter sounds (Terminal) */
 +    }
 +#endif
      AXInit();
