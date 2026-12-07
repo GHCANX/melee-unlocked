@@ -792,8 +792,8 @@ void rail(HDC dc, const launcher::yglobby::Data& d, int W, int H) {
     }
     const int t = launcher::yglobby::tier_of_rating(pl.rating);
     double sx = x0 + 42; const double sy = ty + 16.26;
-    sx += tx(dc, !pl.party.empty() ? L"In a party" : pl.in_match ? L"In match" : !pl.searching.empty() ? L"Searching " + pl.searching : L"Online", sx, sy, g_f12,
-             !pl.party.empty() ? kOk : pl.in_match ? kAmber : !pl.searching.empty() ? kOk : P.dim) * 96.0 / dpi();
+    sx += tx(dc, pl.hidden ? L"Hidden from others" : !pl.party.empty() ? L"In a party" : pl.in_match ? L"In match" : !pl.searching.empty() ? L"Searching " + pl.searching : L"Online", sx, sy, g_f12,
+             pl.hidden ? P.dim : !pl.party.empty() ? kOk : pl.in_match ? kAmber : !pl.searching.empty() ? kOk : P.dim) * 96.0 / dpi();
     if (!g_elo || t < 0) { sx += tx(dc, kDot, sx, sy, g_f12, P.dim) * 96.0 / dpi(); tx(dc, t >= 0 ? kTierName[t] : L"No rank yet", sx, sy, g_f12, t >= 0 ? kTier[t] : P.dim); }   // no rating: "No rank yet" (owner 11-27: "Unranked" beside "In match" read as the queue), Elo on or off
     if (build) tx(dc, kBuild[pl.build], x0 + 42, sy + 16, g_f12, kBuildCol[pl.build], 135);
     if (!pl.party.empty() && !pl.you) {   // their party: ask to join (it opens their lobby in the game)

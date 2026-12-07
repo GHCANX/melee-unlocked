@@ -701,6 +701,27 @@ void parse_players(const json& players, Data& d) {
   }
   d.known = true; d.players_known = true;
 }
+// YouGame's friends list (social?part=friends: { friends: [{ username, name, online, here, playing }] }). The players
+// list has only people with the game open, so a friend with just the launcher (or YouGame) open was missing and the
+// Friends tab said 0 (runs yg1206_launch inv4/inv5). Friends on YouGame now are added (marked friends) so Invite
+// reaches them; a friend already listed is marked a friend. Offline friends stay out.
+void merge_friends(const json& j, Data& d) {
+  if (!j.is_object() || !j.count("friends") || !j["friends"].is_array()) return;
+  int added = 0, marked = 0;
+  for (const auto& f : j["friends"]) {
+    if (!f.is_object()) continue;
+    const std::wstring user = wide(str(f, "username"));
+    if (user.empty()) continue;
+    bool found = false;
+    for (auto& p : d.players) if (_wcsicmp(p.code.c_str(), user.c_str()) == 0) { p.friend_ = true; p.link = 1; found = true; ++marked; }
+    const bool on = f.value("online", false) || f.value("here", false);
+    if (found || !on) continue;
+    Player x; x.code = user; x.name = wide(str(f, "name")); if (x.name.empty()) x.name = user;
+    x.friend_ = true; x.link = 1; x.main = -1;
+    d.players.push_back(x); ++added;
+  }
+  trace("friends: %d added from YouGame, %d marked in the list", added, marked);
+}
 void parse_live(const json& live, Data& d) {
   if (!live.is_array()) return;
   d.live.clear();
@@ -1050,6 +1071,16 @@ void work(std::string version) {
           const json j = st == 200 ? json::parse(body, nullptr, false) : json();
           if (j.is_object() && j.count("players")) { parse_players(j["players"], l.data); l.friends = SRC_OK; }
           else { l.friends = SRC_NOT_YET; next_friends = now + kBackoff; }
+          if (l.friends == SRC_OK) {   // and your friends who are on YouGame but not in the game (the Friends tab, Invite)
+            std::string fb; const int fs = launcher::yougame::site_get(std::string("/api/games/") + kSlug + "/social?part=friends", &fb);
+            trace("round: friends list status %d", fs);
+            if (std::getenv("MELEE_PROBE_ME")) for (const char* path : {"/api/me", "/api/auth/me", "/api/account", "/api/settings", "/api/user/settings", "/api/privacy", "/api/session", "/api/auth/session", "/api/profile"}) {
+              std::string pb; const int ps = launcher::yougame::site_get(path, &pb);
+              std::string s = pb.rfind("<!", 0) == 0 ? std::string("html") : pb.substr(0, 600); for (char& c : s) if (c == '%') c = '_';
+              trace((std::string("probe ") + path + " %d: " + s).c_str(), ps);
+            }
+            if (fs == 200) merge_friends(json::parse(fb, nullptr, false), l.data);
+          }
         }
       }
     } else l.data.me_known = false;
@@ -1062,6 +1093,10 @@ void work(std::string version) {
         const json j = st == 200 ? json::parse(body, nullptr, false) : json();
         if (j.is_object() && j.count("players")) { parse_players(j["players"], l.data); l.friends = SRC_OK; }
         if (st == 401) device::expire();
+        if (l.friends == SRC_OK) {
+          std::string fb; const int fs = https_req(L"GET", device::host(), L"/api/games/" + wide(kSlug) + L"/social?part=friends", std::string(), bearer, &fb, nullptr);
+          if (fs == 200) merge_friends(json::parse(fb, nullptr, false), l.data);
+        }
         if (rank_wanted) {
           std::string rb; const int rs = https_req(L"GET", device::host(), L"/api/multiplayer/rank?slug=" + wide(kSlug) + L"&mode=singles", std::string(), bearer, &rb, nullptr);
           const json r = rs == 200 ? json::parse(rb, nullptr, false) : json();
@@ -1175,14 +1210,16 @@ Data data() {
   std::stable_sort(d.live.begin(), d.live.end(), [](const Live& a, const Live& b) { return a.viewers > b.viewers; });
   // You, first in the Online list while signed in, with the launcher open whether or not the game is (YouGame lists
   // players only while their game is open, owner 11-27: "I want to see myself here").
+  // When YouGame's own list leaves you out (your game closed, or "show others when I'm online" off in YouGame's
+  // Settings, Privacy), your row says "Hidden from others" and is not counted: nobody else sees you (Report #1655).
   if (d.me_known && !d.me.name.empty() && !g_preview) {
     Player you = d.me;
-    you.you = true; you.friend_ = false; you.link = 0;
+    you.you = true; you.friend_ = false; you.link = 0; you.hidden = d.players_known && !d.me_listed;
     d.players.insert(d.players.begin(), you);
   }
   // The signed-in player list includes people in matches, while the public count can cover a different
   // population. The tab and section counts must describe the rows this page actually shows.
-  if (d.players_known && !g_preview) d.online = (int)d.players.size();
+  if (d.players_known && !g_preview) { d.online = 0; for (const auto& p : d.players) d.online += !p.hidden; }
   return d;
 }
 int lobby_state() { if (g_preview) return SRC_OK; std::lock_guard<std::mutex> lock(g_live_mx); return g_live_state.lobby; }
@@ -1445,7 +1482,7 @@ void online_list(HDC dc, const Data& d, RECT p) {
       draw_tag(dc, rc(px, ny + S(2), tagW, S(14)), *tag, g_f.tiny, C_BG_BOT);
     }
     const int t = tier_of(q.rating);
-    runs(dc, {{!q.party.empty() ? L"In a party" : q.in_match ? L"In match" : !q.searching.empty() ? L"Searching " + q.searching : L"Online", g_f.sm, !q.party.empty() ? C_OK : q.in_match ? C_AMBER : C_OK}, {L" \u00B7 ", g_f.sm, C_DIM},
+    runs(dc, {{q.hidden ? L"Hidden from others" : !q.party.empty() ? L"In a party" : q.in_match ? L"In match" : !q.searching.empty() ? L"Searching " + q.searching : L"Online", g_f.sm, q.hidden ? C_DIM : !q.party.empty() ? C_OK : q.in_match ? C_AMBER : C_OK}, {L" \u00B7 ", g_f.sm, C_DIM},
               {t >= 0 ? kTierName[t] : L"No rank yet", g_f.sm, t >= 0 ? kTierColor[t] : RGB(0xAE, 0xB8, 0xC8)}}, x0 + S(38), ny + S(18), S(16), nameR);
     if (q.build) text(dc, kBuildName[q.build], RECT{x0 + S(38), ny + S(34), nameR, ny + S(50)}, g_f.sm, kBuildColor[q.build]);
     if (false && q.in_match && !q.you) {   // owner 12-05: no Watch eye until YouGame's watch list exists
@@ -2692,7 +2729,12 @@ std::string to_utf8(const std::wstring& w) {
   return s;
 }
 std::wstring dm_display_name(const std::string& user) {
-  for (const auto& p : current().players) if (!p.name.empty() && _wcsicmp(p.code.c_str(), wide(user).c_str()) == 0) return p.name;
+  for (const auto& p : current().players)
+    if (!p.name.empty() && _wcsicmp(p.code.c_str(), wide(user).c_str()) == 0) {
+      std::wstring n = p.name;   // the name, not YouGame's #tag ("RetroKoala#6530 invited you to their..." ran out of its card)
+      if (const size_t hash = n.find(L'#'); hash != std::wstring::npos && hash > 0) n.resize(hash);
+      return n;
+    }
   std::string u = user;
   const size_t dash = u.find_last_of('-');
   if (dash != std::string::npos && dash > 0 && dash + 1 < u.size() && u.find_first_not_of("0123456789", dash + 1) == std::string::npos) u.resize(dash);
@@ -2763,7 +2805,10 @@ void worker() {
             const std::string from = e.value("from", std::string());
             const int n = e.value("unread", 0);
             bool known = false;
-            for (auto& c : g_chats) if (_stricmp(c.user.c_str(), from.c_str()) == 0) { known = true; if (!c.expanded) c.unread = n; }
+            for (auto& c : g_chats) if (_stricmp(c.user.c_str(), from.c_str()) == 0) {
+              known = true; if (!c.expanded) c.unread = n;
+              if (const std::wstring now_name = dm_display_name(from); now_name != wide(from)) c.name = now_name;   // their name once the list knows them ("retrokoala" stayed)
+            }
             if (g_game_running.load() && !from.empty() && n > 0) {   // the game shows it in its chat (owner 12-04)
               int st2 = 0; std::string b2, w2;
               if (launcher::yougame::site_call("GET", path_of(from) + "?limit=5&peek=1", "", &st2, &b2, &w2) && st2 == 200) {

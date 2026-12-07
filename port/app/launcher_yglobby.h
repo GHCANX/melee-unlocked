@@ -22,6 +22,7 @@ namespace launcher::yglobby {
 struct Player { std::wstring name, code; int main = -1; bool in_match = false, friend_ = false; int rating = -1; int build = 0; std::string avatar;
                 int link = 0;      // 0 not friends, 1 friends, 2 you asked them, 3 they asked you
                 bool you = false;
+                bool hidden = false;     // you, and YouGame does not list you (game closed, or "show others when I'm online" off)
                 std::wstring party;      // the host code of the public lobby they host (the board), or empty
                 std::wstring searching; };   // "Ranked" etc. while they search (search:<user>), empty otherwise
 struct Room { std::wstring name, host, rules; std::vector<int> members; int mode = 0; int players = 1, size = 2;

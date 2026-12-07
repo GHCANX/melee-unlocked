@@ -6,6 +6,7 @@
 #include <atomic>
 #include <cctype>
 #include <cstdio>
+#include <cstdlib>
 #include <condition_variable>
 #include <deque>
 #include <filesystem>
@@ -79,7 +80,12 @@ std::wstring wide(const std::string& s) {
   return result;
 }
 void notify() { if (callbacks.changed) callbacks.changed(); }
+void rtrace(const std::string& s) {   // test runs only: the party room, next to the launcher
+  if (!std::getenv("MELEE_LAUNCHER_TEST")) return;
+  if (FILE* f = std::fopen("room-trace.log", "a")) { std::fprintf(f, "%llu %s\n", (unsigned long long)GetTickCount64(), s.c_str()); std::fclose(f); }
+}
 void failure(const std::string& reason) {
+  rtrace("failure: " + reason);
   { std::lock_guard<std::mutex> lock(mutex); state.error = reason; state.connected = false; }
   notify();
 }
@@ -178,13 +184,14 @@ void run(bool public_room, bool creating) {
       json frame;
       if (!reader.next(frame)) continue;
       bool configuration = false;
+      if (frame.value("t", std::string()) != "probe") rtrace("frame " + frame.dump().substr(0, 300));
       { std::lock_guard<std::mutex> lock(mutex); configuration = state.receive(frame); }
       if (configuration) {
         const std::string reason = callbacks.available(current().variant);
         std::lock_guard<std::mutex> lock(mutex); state.ready(reason.empty(), reason);
         if (!reason.empty()) state.error = reason;
       }
-      if (!current().connected) break;
+      if (!current().connected) { rtrace("not connected: " + current().error); break; }
       notify();
     }
   } catch (const std::exception& error) { if (!stopping) failure(error.what()); }
@@ -217,6 +224,7 @@ void open(const std::string& code, int variant, bool public_room) {
     state.name = yougame::account().name + "'s room";
     state.arena = yougame::new_room_code();
   }
+  rtrace("open " + selected + (creating ? " creating" : " joining"));
   stopping = false;
   worker = std::thread(run, public_room, creating);
   notify();

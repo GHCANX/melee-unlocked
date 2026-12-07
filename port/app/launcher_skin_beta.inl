@@ -213,6 +213,8 @@ void beta_play_page(HDC dc, const launcher::yglobby::Data& d, double bottom) {
 // ---------------------------------------------------------------- the party (owner 12-04: Invite never opens the game)
 // The party is the game's room while the game holds one, else the launcher's own YouGame room (launcher_room.cpp),
 // which the launcher opens with no game running. Invites wait in Your party as "Invited" until that player is in.
+// The player's name without YouGame's #tag ("ShadowMango#3001" ran out of the party slot, the toast and the Join card)
+std::wstring bare_name(const std::wstring& n) { const size_t h = n.find(L'#'); return h != std::wstring::npos && h > 0 ? n.substr(0, h) : n; }
 struct PendingInvite { std::wstring name; std::string user; ULONGLONG at = 0; };
 std::vector<PendingInvite> g_invites;
 launcher::yglobby::GameLobby party_lobby() {
@@ -252,7 +254,7 @@ void invite_to_party(const std::string& user, const std::wstring& name) {
   for (auto& i : g_invites) if (i.user == user) { i.at = GetTickCount64(); listed = true; }
   if (!listed) g_invites.push_back({name, user, GetTickCount64()});
   launcher::yglobby::dm_send(user, invite_text(code));   // they get it in their chat, with a Join button
-  toast(fill(L"Invited {}: they get a Join button in their messages.", name));
+  toast(fill(L"Invited {}: they get a Join button in their messages.", bare_name(name)));
 }
 
 // ---------------------------------------------------------------- PF2: your party on top of the rail
@@ -280,7 +282,7 @@ double beta_party(HDC dc, const launcher::yglobby::Data& d, double x0, double y)
     else for (const auto& pl : d.players) if (same(pl.name) || same(pl.code)) { main = pl.main; pic = pl.avatar; break; }
     avatar(dc, main, mx + 12, my, 32, pic, name);
     if (!host.empty() && m.name == host) tx(dc, L"★", mx + 40, my - 6, g_f12, kTier[2]);
-    tx(dc, name, mx, my + 36, g_f12, P.text, 56, DT_CENTER);
+    tx(dc, bare_name(name), mx, my + 36, g_f12, P.text, 56, DT_CENTER);
     const bool leader = !host.empty() && m.name == host;
     tx(dc, leader ? L"Leader" : lobby.in_match ? L"In a match" : m.ready ? L"Ready" : L"Waiting", mx, my + 52, g_f11, leader || m.ready ? kOk : kAmber, 56, DT_CENTER);
     mx += 56; ++shown;
@@ -295,7 +297,7 @@ double beta_party(HDC dc, const launcher::yglobby::Data& d, double x0, double y)
   for (const auto& inv : g_invites) {
     if (shown == 4) break;
     int main = -1; std::string pic;
-    for (const auto& pl : d.players) if (_wcsicmp(pl.name.c_str(), inv.name.c_str()) == 0) { main = pl.main; pic = pl.avatar; break; }
+    for (const auto& pl : d.players) if (_wcsicmp(pl.name.c_str(), inv.name.c_str()) == 0 || _wcsicmp(pl.code.c_str(), std::wstring(inv.user.begin(), inv.user.end()).c_str()) == 0) { main = pl.main; pic = pl.avatar; break; }
     avatar(dc, main, mx + 12, my, 32, pic, inv.name);
     {
       static HDC tint = nullptr;
@@ -305,7 +307,7 @@ double beta_party(HDC dc, const launcher::yglobby::Data& d, double x0, double y)
       const BLENDFUNCTION bf{AC_SRC_OVER, 0, 150, 0};
       AlphaBlend(dc, r.left, r.top, r.right - r.left, r.bottom - r.top, tint, 0, 0, 1, 1, bf);
     }
-    tx(dc, inv.name, mx, my + 36, g_f12, P.dim, 56, DT_CENTER);
+    tx(dc, bare_name(inv.name), mx, my + 36, g_f12, P.dim, 56, DT_CENTER);
     const ULONGLONG left_ms = 600000 - std::min<ULONGLONG>(600000, GetTickCount64() - inv.at);
     wchar_t t[24]; std::swprintf(t, 24, L"Invited %d:%02d", (int)(left_ms / 60000), (int)(left_ms / 1000 % 60));
     tx(dc, t, mx - 4, my + 52, g_f11, kAmber, 64, DT_CENTER);   // 4 px inside the card at the fourth slot (56 apart)
@@ -679,7 +681,7 @@ void dm_bubbles(HDC dc, const launcher::yglobby::DmChat& c, double x, double top
       y -= ch + 6;
       if (y < top) break;
       box(dc, x + 8, y, cw, ch, 9, &P.raised, &P.accent);
-      tx(dc, m.mine ? L10(L"You invited them to your party") : fill(L"{} invited you to their party", c.name), x + 18, y + 8, g_f13b, RGB(255, 255, 255), cw - 20);
+      tx(dc, m.mine ? L10(L"You invited them to your party") : fill(L"{} invited you to their party", bare_name(c.name)), x + 18, y + 8, g_f13b, RGB(255, 255, 255), cw - 20);
       tx(dc, L10(L"Melee Unlocked") + L" \u00B7 " + std::wstring(1, L'#') + std::wstring(lobby_code::short_code(code).begin(), lobby_code::short_code(code).end()), x + 18, y + 30, g_f12, P.dim, cw - 100);
       if (!m.mine) {
         g_dm_join_codes.push_back(code);
