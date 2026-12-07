@@ -26,8 +26,9 @@ from warmup_pair_check import bot, parse   # noqa: E402  the same menus and log 
 # Slot 1's controller in game 1: Z, then Z + D-pad Up (the chord), then the wheel's up-right petal (efgh,
 # A is its bottom letter g) twice with the stick held, START sends "gg". Afterwards it runs off the stage
 # so the game ends.
-PAD_TYPING = ["200 Z", "203 Z DU", "206", "230 sx=60 sy=60", "232 sx=60 sy=60 A", "234 sx=60 sy=60",
-              "236 sx=60 sy=60 A", "238 sx=60 sy=60", "240", "250 START", "252", "420 sx=-127", "3600"]
+# In a match the chord is held half a second (1.0.51: taunt spam with Z opened it mid-fight), so it is held 40 frames.
+PAD_TYPING = ["200 Z", "203 Z DU", "243", "260 sx=60 sy=60", "262 sx=60 sy=60 A", "264 sx=60 sy=60",
+              "266 sx=60 sy=60 A", "268 sx=60 sy=60", "270", "280 START", "282", "450 sx=-127", "3600"]
 
 
 def bot_with_pad(index):
