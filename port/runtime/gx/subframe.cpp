@@ -1604,48 +1604,58 @@ bool SubFrameSolver::build(double t, bool interpolate, std::vector<DrawMatrices>
     for (uint32_t c : menu_holds) stats->menu_held += c;
     for (uint32_t c : menu_advances) stats->menu_advanced += c;
     // Predict: one fighter on one timeline. A draw of a fighter whose pose could not be sampled this
-    // present (a bone chain whose animation was swapped, a reconstruction that did not match) used to
-    // stay at the game's pose while the fighter's other draws were shown ahead of it by the phase:
-    // Mario's face sliding off his head, Falcon's shoulder pad jumping off his arm, the parts of one
-    // model a fraction of a frame apart (owner 12-06). Those draws now move by the fighter's own
-    // predicted motion (the median of its sampled draws' displacement), so the whole fighter is drawn
-    // at one time. MELEE_SUBFRAME_DIAG bit 512 turns this off for an A/B comparison.
+    // present (a bone chain whose animation was swapped, a part placed by the game's own matrix such as
+    // Jigglypuff's bow or headband, a reconstruction that did not match) used to stay at the game's pose
+    // while the fighter's other draws were shown ahead of it by the phase: Mario's face sliding, Falcon's
+    // shoulder pad and Puff's headband flickering against the body (owner 12-06). Each such matrix now
+    // takes the motion of the fighter's nearest sampled matrix (the rigid move from its game pose to its
+    // shown pose), so a part rides the bone it hangs on, turn included. MELEE_SUBFRAME_DIAG bit 512 turns
+    // this off for an A/B comparison.
     if (!interpolate && !menus && !(diag & 512)) {
-      std::array<std::array<std::vector<float>, 3>, 6> shift;
+      struct Ref { float at[3]; Affine move; };
+      std::array<std::vector<Ref>, 6> refs;
       for (size_t i = 0; i < n; ++i) {
         const uint32_t owner = cur_->draws[i].owner_player;
         if (owner >= 6 || routes_[i] != 1) continue;
         for (uint64_t r = glide_rows(i); r; ) {
           unsigned long bit = 0; _BitScanForward64(&bit, r); r &= r - 1;
-          for (int c = 0; c < 3; ++c) {
-            const size_t at = (size_t)bit * 4 + (size_t)c * 4 + 3;
-            const float v = out[i].pos[at] - cur_->draws[i].posMatrices[at];
-            if (std::isfinite(v) && std::abs(v) <= kGlideMax) shift[owner][c].push_back(v);
-          }
+          Affine g, sh, gi;
+          std::memcpy(g.m, &cur_->draws[i].posMatrices[(size_t)bit * 4], sizeof g.m);
+          std::memcpy(sh.m, &out[i].pos[(size_t)bit * 4], sizeof sh.m);
+          if (!invert(g, gi)) continue;
+          Ref ref{{g.m[3], g.m[7], g.m[11]}, mul(sh, gi)};
+          bool ok = true;
+          for (float v : ref.move.m) if (!std::isfinite(v)) { ok = false; break; }
+          for (int c = 0; c < 3 && ok; ++c) if (std::abs(ref.move.m[c * 4 + 3]) > kGlideMax * 4.0f) ok = false;
+          if (ok) refs[owner].push_back(ref);
         }
-      }
-      float median[6][3] = {};
-      bool have[6] = {};
-      for (int o = 0; o < 6; ++o) {
-        if (shift[o][0].empty() || shift[o][0].size() != shift[o][1].size() || shift[o][1].size() != shift[o][2].size()) continue;
-        for (int c = 0; c < 3; ++c) {
-          auto& v = shift[o][c];
-          std::nth_element(v.begin(), v.begin() + v.size() / 2, v.end());
-          median[o][c] = v[v.size() / 2];
-        }
-        have[o] = true;
       }
       uint32_t joined = 0;
       for (size_t i = 0; i < n; ++i) {
         const uint32_t owner = cur_->draws[i].owner_player;
-        if (owner >= 6 || !have[owner] || (routes_[i] != 0 && routes_[i] != 3)) continue;
+        if (owner >= 6 || refs[owner].empty() || (routes_[i] != 0 && routes_[i] != 3)) continue;
         const uint64_t rows = glide_rows(i);
         if (!rows) continue;
         for (uint64_t r = rows; r; ) {
           unsigned long bit = 0; _BitScanForward64(&bit, r); r &= r - 1;
-          for (int c = 0; c < 3; ++c) {
-            const size_t at = (size_t)bit * 4 + (size_t)c * 4 + 3;
-            out[i].pos[at] = cur_->draws[i].posMatrices[at] + median[owner][c];
+          Affine h;
+          std::memcpy(h.m, &cur_->draws[i].posMatrices[(size_t)bit * 4], sizeof h.m);
+          const Ref* best = nullptr;
+          float best_d = 0.0f;
+          for (const Ref& ref : refs[owner]) {
+            const float dx = ref.at[0] - h.m[3], dy = ref.at[1] - h.m[7], dz = ref.at[2] - h.m[11];
+            const float dd = dx * dx + dy * dy + dz * dz;
+            if (!best || dd < best_d) { best = &ref; best_d = dd; }
+          }
+          const Affine moved = mul(best->move, h);
+          std::memcpy(&out[i].pos[(size_t)bit * 4], moved.m, sizeof moved.m);
+          if (bit + 3 <= 32) {   // its normal matrix turns with it
+            const float* nn = &cur_->draws[i].normalMatrices[(size_t)bit * 3];
+            float turned[9];
+            for (int a = 0; a < 3; ++a)
+              for (int b = 0; b < 3; ++b)
+                turned[a * 3 + b] = best->move.m[a * 4 + 0] * nn[0 * 3 + b] + best->move.m[a * 4 + 1] * nn[1 * 3 + b] + best->move.m[a * 4 + 2] * nn[2 * 3 + b];
+            std::memcpy(&out[i].nrm[(size_t)bit * 3], turned, sizeof turned);
           }
         }
         routes_[i] = 8;
