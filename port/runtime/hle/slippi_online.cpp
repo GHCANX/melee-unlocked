@@ -5554,6 +5554,16 @@ bool handle_command(uint8_t cmd, const uint8_t* payload, uint32_t payload_len, s
       // 0x77 x y (s16 each, tenths of the select's units): this player's hand on a room's select (beta). Reply: six
       // seats of {1 known, x, y}; a seat whose hand was not heard in 30 s is 0.
       // 0x78: IN2's friends (the cached list, refreshed now): reply [count].
+      // 0x79 <Shift-JIS letters>: a friend's code or name typed in the code entry the Friends room's 4-door select opens
+      // (12-07, a player's 1.0.63 log: no place there to type one). It goes the typed route: that friend's room.
+      if (payload_len >= 3 && payload[0] == 0x79) {
+        const std::string sj((const char*)payload + 1, payload_len - 1);
+        const std::string text = shiftjis_to_utf8(sj);
+        const bool ok = join_friends_typed(text);
+        host::log("friends lobby: the select's code entry typed \"%s\" (%s)", text.c_str(), ok ? "joining" : "not taken");
+        q.assign(1, ok ? 1 : 0);
+        return true;
+      }
       if (payload_len == 1 && payload[0] == 0x78) {
         invite_friends::refresh();
         q.assign(1, (uint8_t)invite_friends::list().size());
