@@ -562,6 +562,14 @@ void capture_open(const std::string& initial) {
   std::lock_guard<std::mutex> lk(g_mu);
   g_kb = Typer{}; g_kb.open = true; g_kb.text = initial; g_capture = true; g_capture_event = 0; g_skip_char = false;
 }
+void capture_open_pad(const std::string& initial, int socket) {
+  std::lock_guard<std::mutex> lk(g_mu);
+  g_kb = Typer{}; g_kb.open = true; g_kb.text = initial; g_capture = true; g_capture_event = 0; g_skip_char = false;
+  if (socket < 0 || socket > 3) socket = 0;
+  open_pad(socket, g_prev[socket]);
+  g_pads[socket].capture = true; g_pads[socket].text = initial; g_pads[socket].name = "Note";
+  host::log("chat: controller %d keyboard opened on a typed line", socket + 1);
+}
 void capture_close() { std::lock_guard<std::mutex> lk(g_mu); if (g_capture) { g_capture = false; g_kb.open = false; } }
 bool capture_active() { std::lock_guard<std::mutex> lk(g_mu); return g_capture && g_kb.open; }
 std::string capture_text() { std::lock_guard<std::mutex> lk(g_mu); return g_capture ? g_kb.text : g_capture_done; }
@@ -728,7 +736,7 @@ void filter_pads(PadView pads[4], unsigned keyboard_ports, uint32_t frame) {
     }
     if (step) {
       Typer& t = g_pads[s];
-      if (t.open && !can) { t.open = false; g_guard[s] = 1; }
+      if (t.open && !can && !t.capture) { t.open = false; g_guard[s] = 1; }
       // Beta (owner 12-04, "like Slippi's quick chat"): in a match, D-pad Left, Right and Down send a reaction that pops
       // up over this player's fighter for everyone (the bubbles); Up stays Melee's taunt, Z + Down the chat fold.
       if (!t.open && g_in_match && can && host::lobby_beta() && !(in.buttons & pad::kZ)) {
@@ -740,7 +748,13 @@ void filter_pads(PadView pads[4], unsigned keyboard_ports, uint32_t frame) {
                           : nullptr;
         if (react && frame - last[s] >= 120) { last[s] = frame; send_locked(react, false, s); }
       }
-      if (!t.open) {
+      // The Join box with a controller only (owner 12-06: a player could not find how to type a code): A while the box
+      // is focused opens this controller's keyboard on the box's line; START joins, B on an empty line backs out.
+      if (!t.open && g_capture && g_kb.open && g_kb.text.empty() && (in.buttons & pad::kA) && !(g_prev[s].buttons & pad::kA)) {
+        open_pad(s, in);
+        t.capture = true; t.text = g_kb.text; t.name = "Join a friend";
+        host::log("chat: controller %d keyboard opened on the Join box", s + 1);
+      } else if (!t.open) {
         if ((in.buttons & pad::kZ) && (in.buttons & pad::kDown) && !(g_prev[s].buttons & pad::kDown) && can_fold_locked()) fold_locked();
         else if (can && (keyboard_ports & (1u << s)) == 0) {
           // In a match the keyboard needs Z + D-pad Up held together for half a second (1.0.51, a player: spamming
@@ -760,12 +774,22 @@ void filter_pads(PadView pads[4], unsigned keyboard_ports, uint32_t frame) {
           g_settings_changed = true;
         }
         if (r.mute_pick >= 0) mute_toggle_row(r.mute_pick);
-        if (r.send) {
+        if (t.capture) {   // the Join box: its line is this keyboard's line
+          if (!g_capture) t.open = false;   // the box closed (mouse, Escape): so does this keyboard
+          else {
+            g_kb.text = t.text;
+            if (r.send || r.close) {
+              g_capture_done = t.text; g_capture_event = r.send && !t.text.empty() ? 1 : 2;
+              g_capture = false; g_kb.open = false; t.open = false;
+              host::log("chat: controller %d Join box %s", s + 1, g_capture_event == 1 ? "entered" : "closed");
+            }
+          }
+        } else if (r.send) {
           const std::string text = t.text;
           t.open = false;
           send_locked(text, t.team, s);
         }
-        if (r.close) { t.open = false; host::log("chat: controller %d keyboard closed", s + 1); }
+        if (r.close && !t.capture) { t.open = false; host::log("chat: controller %d keyboard closed", s + 1); }
         if (!t.open) g_guard[s] = 1;
       }
       if (g_guard[s] && !t.open && (in.buttons & 0x1F7F) == 0) g_guard[s] = 0;

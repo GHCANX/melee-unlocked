@@ -214,13 +214,13 @@ static const char* yg_beta_line(int row)
 {
     if (!yg_active || slippi_submenu || !yg_img[0].ok) return NULL;   /* the rows' own words without the panel */
     if (yg_layout == 1) {   /* the owner's OJ1F / OJ2F lines; the brackets and the plus are the font's own glyphs */
-        if (yg_area == 5) return "A: join   \x81\x69" "pasted links work too\x81\x6A";
+        if (yg_area == 5) return "A: type, START: join\x81\x69" "pasted links work too\x81\x6A";
         if (yg_area == 2) return "Up: Join.  Type a name or code, or paste a link \x81\x69" "Ctrl\x81\x7B" "V\x81\x6A.";
         if (yg_area == 3) return "Up " YG_SL " Down: players, A: join, B: close";
         if (yg_area == 4) return "A: everyone online, B: back";
         return "X: lobbies and Join, Y: chat";
     }
-    if (yg_area == 5) return "Type a name or code, A: join, Down: friends";   /* the Join box (owner 12-04) */
+    if (yg_area == 5) return "A: type a code, START: join, Down: friends";   /* the Join box (owner 12-04) */
     if (yg_area == 3) return "Up " YG_SL " Down: players, A: invite, B: close";
     if (yg_area == 4) return "A: everyone online, Down: Join, B: back";
     if (yg_area == 1) return yg_img[3].ok ? "Left " YG_SL " Right: friends, Up: Join, A: join" : "Up: Join, A: join, B: back";

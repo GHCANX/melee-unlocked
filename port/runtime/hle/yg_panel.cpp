@@ -737,7 +737,7 @@ Image join_strip(const Model& m) {
   fill_box(c, 0, 0, 492, 112, 10, kTop, kBottom);
   line_box(c, 0, 0, 492, 112, 10, 2.5f, on ? kGold : kEdge);
   text(c, "Join a friend", 16, 9, 25, kGold);
-  text(c, on ? "Enter: join   B: back" : "Up / click: type", 476, 13, 17, kSoft, 220, true);
+  text(c, on ? "A: type   START: join" : "Up / click: type", 476, 13, 17, kSoft, 220, true);
   const float tx = 26, w = 492 - tx - 26;
   fill_box(c, 14, 46, 464, 54, 9, rgb(0x0A0814, 0.85f));
   if (on) line_box(c, 14, 46, 464, 54, 9, 2.0f, kPill);

@@ -119,6 +119,8 @@ bool keyboard_open();
 // the caller. capture_event: 0 none, 1 Enter, 2 Escape, 3 Down (the line is closed then; its text in *text).
 void capture_open(const std::string& initial);
 void capture_close();
+// The same line typed with controller `socket`'s keyboard at once (Send logs' note): START done, B on empty closes.
+void capture_open_pad(const std::string& initial, int socket);
 bool capture_active();
 std::string capture_text();
 int capture_event(std::string* text);
@@ -149,6 +151,7 @@ struct Line {
 struct Typer {
   bool open = false;
   bool pad = false;          // a controller's keyboard (else the PC keyboard)
+  bool capture = false;      // typing the Join box's line (capture_open), not a chat line: START joins, B on empty backs out
   int socket = -1;
   std::string name;
   int colour = -1;
