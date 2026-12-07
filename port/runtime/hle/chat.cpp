@@ -350,6 +350,42 @@ void send_locked(std::string text, bool team, int socket) {
   add_line(std::move(e), via == Via::Room ? "room" : "match");
 }
 
+// The channels a line can go to now, the first the default (owner's pick N2: "Tab: All, Team, Party, last DM"). In a room
+// every line is the room's people (the party); in the menus with no room, YouGame's public chat; else the match.
+std::vector<int> channels_locked() {
+  std::vector<int> c;
+  c.push_back(g_room ? kChParty : public_target_locked() ? kChPublic : kChAll);
+  if (!g_room && g_session_on && g_session.teams && g_session.local_team != 0xFF) c.push_back(kChTeam);
+  if (!g_last_dm_user.empty() && g_settings.mode != kOff) c.push_back(kChDm);
+  return c;
+}
+void set_channel_locked(Typer& t, int ch) {
+  t.channel = ch;
+  t.team = ch == kChTeam;
+  t.channel_name = ch == kChDm ? g_last_dm_name : std::string();
+}
+// Opening: the default, or Team when asked (U) and there is one.
+void open_channel_locked(Typer& t, bool want_team) {
+  const auto c = channels_locked();
+  set_channel_locked(t, want_team && std::find(c.begin(), c.end(), (int)kChTeam) != c.end() ? (int)kChTeam : c.front());
+}
+// Tab (or the controller's D-pad Up): the next channel there is.
+void next_channel_locked(Typer& t) {
+  const auto c = channels_locked();
+  auto it = std::find(c.begin(), c.end(), t.channel);
+  set_channel_locked(t, it == c.end() || ++it == c.end() ? c.front() : *it);
+  host::log("chat: channel %s", t.channel == kChTeam ? "team" : t.channel == kChParty ? "party" : t.channel == kChDm ? "dm"
+                                                                   : t.channel == kChPublic ? "public" : "all");
+}
+// A typed line to its channel (a command, "/r" or "/mute", is one whatever the channel).
+void send_channel_locked(const std::string& text, const Typer& t, int socket) {
+  const std::string s = wire::sanitize(text);
+  if (s.empty()) return;
+  if (s[0] != '/' && t.channel == kChDm) { dm_reply_locked(s); return; }
+  if (s[0] != '/' && t.channel == kChPublic) { public_say_locked(s); return; }
+  send_locked(s, t.channel == kChTeam, socket);
+}
+
 void neutral(PadView& p) {
   p.button = 0;
   p.stick_x = p.stick_y = p.sub_x = p.sub_y = 0;
@@ -368,6 +404,7 @@ void open_pad(int s, const pad::In& in) {
   uint8_t port = 0xFF;
   sender_of(s, &port, &t.name);
   t.colour = port_colour(port);
+  open_channel_locked(t, false);
   host::log("chat: controller %d keyboard opened (%s)", s + 1, t.keys.layout() == pad::Layout::Grid ? "grid" : "wheel");
 }
 
@@ -681,7 +718,7 @@ bool key_down(int vk, bool shift, bool ctrl, bool alt, bool bound_live) {
     if (vk != 'Y' && vk != 'U' && vk != kVkReturn) return false;
     g_kb = Typer{};
     g_kb.open = true;
-    g_kb.team = vk == 'U';
+    open_channel_locked(g_kb, vk == 'U');
     uint8_t port = 0xFF;
     sender_of(-1, &port, &g_kb.name);
     g_kb.colour = port_colour(port);
@@ -722,13 +759,13 @@ bool key_down(int vk, bool shift, bool ctrl, bool alt, bool bound_live) {
   if (vk == kVkEscape) { g_kb.open = false; host::log("chat: keyboard line closed"); return true; }
   if (vk == kVkReturn) {
     const std::string text = g_kb.text;
-    const bool team = g_kb.team;
+    const Typer was = g_kb;
     g_kb.open = false;
-    send_locked(text, team, -1);
+    send_channel_locked(text, was, -1);
     return true;
   }
   if (vk == kVkBack) { wire::pop_char(g_kb.text); return true; }
-  if (vk == kVkTab) { g_kb.team = !g_kb.team; return true; }
+  if (vk == kVkTab) { next_channel_locked(g_kb); return true; }
   if (ctrl && vk == 'E') { g_kb.picker = true; g_kb.picker_index = 0; return true; }
   if (ctrl && vk == 'M') { g_kb.mute_list = true; g_kb.mute_row = 0; return true; }
   return true;   // every other key types (WM_CHAR) or does nothing, and never reaches the game
@@ -890,6 +927,7 @@ void filter_pads(PadView pads[4], unsigned keyboard_ports, uint32_t frame) {
         }
       } else {
         const pad::Result r = t.keys.step(in, t.text, t.team, (int)g_recent.size());
+        if (r.team_toggled) next_channel_locked(t);   // D-pad Up: the next channel (N2), as Tab
         if (r.layout_changed) {
           g_settings.pad_layout = t.keys.layout() == pad::Layout::Grid ? 1 : 0;
           g_settings_changed = true;
@@ -908,7 +946,7 @@ void filter_pads(PadView pads[4], unsigned keyboard_ports, uint32_t frame) {
         } else if (r.send) {
           const std::string text = t.text;
           t.open = false;
-          send_locked(text, t.team, s);
+          send_channel_locked(text, t, s);
         }
         if (r.close && !t.capture) { t.open = false; host::log("chat: controller %d keyboard closed", s + 1); }
         if (!t.open) g_guard[s] = 1;
@@ -1031,6 +1069,11 @@ void test_tick() {
         const int32_t cp = wire::next_code_point(s.text, i);
         if (cp > 0) char_in((uint32_t)cp);
       }
+      g_mu.lock();
+    } else if (s.what == "tab" || s.what == "enter") {
+      // tests: Tab on the open line (the next channel, N2) or Enter (sends it to that channel)
+      g_mu.unlock();
+      key_down(s.what == "tab" ? kVkTab : kVkReturn, false, false, false, false);
       g_mu.lock();
     } else if (s.what == "dm" || s.what == "pub") {
       // tests: a line as the launcher hands it over (muDmInbox): "dm:Name:text" a direct message, "pub:Name:text" public

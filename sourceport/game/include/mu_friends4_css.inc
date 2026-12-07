@@ -1894,7 +1894,7 @@ static void mu_f4_art_frame(int mine)
 #define MU_F4_TITLE_X 38.0f    /* the banner's middle in this text's units (0.1 world); owner 12-05: 40 sat 3.5 px right at 0.56 (measured) */
 #endif
 #define MU_F4_HINT_MID 1056.0f
-#define MU_F4_HINT_SIZE 0.52f
+#define MU_F4_HINT_SIZE 0.41f   /* owner's picks HL1 / R3-E3: letters 22 px tall at 1080 lines (0.52 drew 28) */
 #define MU_F4_HINT_WIDTH 1220.0f
 #define MU_F4_TITLE_MID 122.5f
 #define MU_F4_TITLE_SIZE 0.56f
@@ -1936,10 +1936,12 @@ static void mu_f4_line(int line, const char* s)
         size_t o = 0;
         for (i = 0; o + 3 < sizeof out && s[i]; ++i) {
             if (s[i] == '#') { out[o++] = (char) 0x81; out[o++] = (char) 0x94; continue; }
+            /* the help line's "Z: Controls" (owner's picks HL1 / R3-E3): the font's own colon, Shift-JIS 81 46 */
+            if (s[i] == ':') { out[o++] = (char) 0x81; out[o++] = (char) 0x46; continue; }
             out[o++] = s[i];
         }
         out[o] = 0;
-        if (strchr(s, '#')) goto filtered;
+        if (strchr(s, '#') || strchr(s, ':')) goto filtered;
     }
     for (i = 0; i + 1 < sizeof out && s[i]; ++i) {
         const char c = s[i];
@@ -2446,7 +2448,7 @@ static void mu_f4_texts(int mine)
             mu_f4_line(0, buf);
         } else if (v && (v->flags & MU_LOBBY_F_BETA) && hint == MU_LOBBY_HINT_PRESS_START) {
             /* The owner's picks R3-E3 / HL1: the buttons on the grey strip, centred (Sit out waits for YouGame). */
-            mu_f4_line(0, "Z  Controls     R  Room     X  Player menu     Y  Chat");
+            mu_f4_line(0, "Z: Controls     R: Room     X: Player menu     Y: Chat");
         } else mu_f4_line(0, hint == MU_LOBBY_HINT_PRESS_START ? "" : mu_lobby_hint_text(hint));
     }
     {   /* Tests only (MELEE_TEST_F4_HINTS=<frames>): every hint in turn, that many frames each (textcheck captures). */
@@ -2454,7 +2456,7 @@ static void mu_f4_texts(int mine)
         extern u32 VIGetRetraceCount(void);
         const char* t = mu_test_getenv("MELEE_TEST_F4_HINTS");
         if (t != NULL && *t) {
-            static const char* const extra[3] = { "Z  Controls     R  Room     X  Player menu     Y  Chat",
+            static const char* const extra[3] = { "Z: Controls     R: Room     X: Player menu     Y: Chat",
                                                   "Squads too big to load together: pick a lighter fighter.",
                                                   "Pick 4 fighters first (4/4)." };
             int every = 0, k;
@@ -2880,6 +2882,14 @@ static void mu_friends4_css_frame(void)
             tag->text->pos_x -= 0.125f;   /* 20 px a unit across at 1080 lines (measured) */
             tag->text->pos_y += 0.09f;    /* 17 px a unit down */
             name_placed[d] = tag->text;
+        }
+        /* The owner's picks (R3-E3, HL1, IV2, PZ2): every door's fighter name in gold, measured 248,212,0 on them. */
+        for (d = 0; d < MU_F4_DOORS && d < mu_f4_doors_built(); ++d) {
+            static const GXColor name_gold = { 0xF8, 0xD4, 0x00, 0xFF };
+            CSSTagData* tag = mnCharSel_803F0E8C[d].data;
+            /* entry 0 is the name (mncharsel.c makes it with 803A6B98, which writes a colour mark the letters use);
+             * set in place each frame, as the name is written anew on each pick */
+            if (tag != NULL && tag->text != NULL) HSD_SisLib_803A74F0(tag->text, 0, (GXColor*) &name_gold);
         }
     }
     if (!mu_f4.curtain_made) {

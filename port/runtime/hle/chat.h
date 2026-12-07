@@ -159,6 +159,7 @@ struct Line {
   bool pub = false, party = false;
   std::string dm_with;
 };
+enum Channel : int { kChAll = 0, kChTeam = 1, kChParty = 2, kChDm = 3, kChPublic = 4 };
 struct Typer {
   bool open = false;
   bool pad = false;          // a controller's keyboard (else the PC keyboard)
@@ -167,6 +168,11 @@ struct Typer {
   std::string name;
   int colour = -1;
   bool team = false;
+  // Where the line goes (owner's pick N2, "Tab: All, Team, Party, last DM"; the controller's D-pad Up steps it too):
+  // kChAll the match, kChTeam the team, kChParty a room's people (an arena room or a lobby), kChDm the last direct
+  // message's YouGame thread (channel_name: its sender), kChPublic YouGame's public chat (menus, no room).
+  int channel = 0;
+  std::string channel_name;
   std::string text;
   pad::Keyboard keys;        // a controller's keyboard state
   bool picker = false;       // the PC keyboard's emoji / fighter picker (Ctrl+E)

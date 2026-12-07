@@ -413,12 +413,18 @@ void name_plate(float x0, float y0, float x1, float y1, float u) {
 }
 // The one chat plate (owner's picks N1 / NK4 / PB3): Melee's help plate, measured on N1 at 1080 lines: a 4 px white
 // rim (235,238,240 at 88%), a 2 px gap, a 1 px faint inner line, the field 18,18,29 at 88%, corners 10 round.
+// Owner 12-07 (N1_pair): the rim on whole pixels, 4 solid at 1080 lines (an anti-aliased stroke spreads a 4 px rim over
+// 5 soft ones, which read thinner and greyer than the mockup's), its white at 91%; the inner line on a whole pixel too.
 void melee_plate(float x0, float y0, float x1, float y1, float u, float a = 1.0f) {
-  const float r = 10 * u, rim = 4 * u;
+  x0 = std::floor(x0); y0 = std::floor(y0); x1 = std::floor(x1); y1 = std::floor(y1);
+  const float rim = std::max(2.0f, std::round(4 * u)), r = std::round(10 * u), gap = std::max(1.0f, std::round(2 * u));
   dl()->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y1), alpha(IM_COL32(18, 18, 29, 225), a), r);
-  dl()->AddRect(ImVec2(x0 + rim * 0.5f, y0 + rim * 0.5f), ImVec2(x1 - rim * 0.5f, y1 - rim * 0.5f), alpha(IM_COL32(235, 238, 240, 223), a), r - rim * 0.5f, 0, rim);
-  const float in = rim + 2.5f * u;
-  dl()->AddRect(ImVec2(x0 + in, y0 + in), ImVec2(x1 - in, y1 - in), alpha(IM_COL32(240, 240, 255, 125), a), std::max(1.0f, r - in), 0, std::max(1.0f, u));
+  // ImGui's stroke is solid over (thickness - 1) with a 1 px fade each side: rim + 0.5 drew 4 solid pixels and no soft
+  // edge at 1080 lines (rim alone 3 and a soft one, rim + 1 five; measured on chatlook5 captures).
+  dl()->AddRect(ImVec2(x0 + rim * 0.5f, y0 + rim * 0.5f), ImVec2(x1 - rim * 0.5f, y1 - rim * 0.5f), alpha(IM_COL32(240, 240, 244, 232), a),
+                r - rim * 0.5f, 0, rim + 0.5f);
+  const float in = rim + gap + 0.5f;   // the middle of the pixel after the gap
+  dl()->AddRect(ImVec2(x0 + in, y0 + in), ImVec2(x1 - in, y1 - in), alpha(IM_COL32(240, 240, 255, 125), a), std::max(1.0f, r - in), 0, 1.0f);
 }
 // The select's navy frame: a silver rim around a deep navy field.
 void navy_plate(float x0, float y0, float x1, float y1, float u, float a = 1.0f) {
@@ -443,9 +449,15 @@ void input_line(float x0, float y0, float x1, float y1, float u, float px, const
   }
   float x = x0 + pad;
   if (g_input_plain) {   // N1 / N2: "[All] name: text", the channel first, as the lines read
-    const char* tag = t->team ? "[Team]" : "[All]";
-    practice_menu::text(dl(), x, ty, px, t->team ? kTagTeam : kTagAll, tag, 0.0f, true);
-    x += practice_menu::text_width(px, tag) + px * 0.35f;
+    // N2: the channel the line goes to, in the colour the lines' tags use (Tab / D-pad Up steps it)
+    const int ch = t->channel;
+    const std::string tag = ch == chat::kChTeam ? std::string("[Team]") : ch == chat::kChParty ? std::string("[Party]")
+                          : ch == chat::kChDm ? "[" + t->channel_name + "]" : ch == chat::kChPublic ? std::string("[Public]")
+                          : std::string("[All]");
+    const ImU32 tc = ch == chat::kChTeam ? kTagTeam : ch == chat::kChParty ? kTagParty : ch == chat::kChDm ? kTagDm
+                   : ch == chat::kChPublic ? kTagPublic : kTagAll;
+    practice_menu::text(dl(), x, ty, px, tc, tag.c_str(), 0.0f, true);
+    x += practice_menu::text_width(px, tag.c_str()) + px * 0.35f;
     if (!t->name.empty()) {
       const std::string n = t->name + ":";
       practice_menu::text(dl(), x, ty, px, port_colour(t->colour), n.c_str(), 0.0f, true);
