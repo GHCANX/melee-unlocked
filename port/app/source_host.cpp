@@ -5410,7 +5410,8 @@ int32_t h_player_badge(int32_t slot) {
   if (now - asked > 1000) { asked = now; codes = slippi::online::player_codes_from_server(); }   // once a second
   std::string c = codes[(size_t)slot];
   for (auto& ch : c) ch = (char)std::toupper((unsigned char)ch);
-  return c == "HERO#984" || c == "HERO#461" ? 1 : 0;
+  // Seimi (owner 11-29: DEV for her too; 12-06 "Seimi tag not showing"): her YouGame code.
+  return c == "HERO#984" || c == "HERO#461" || c == "SEIM#706" ? 1 : 0;
 }
 
 int32_t h_player_tag(int32_t slot, char* out, int32_t cap) {

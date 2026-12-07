@@ -37,6 +37,9 @@ enum class TrueAspect { Wide16_9 = 0, Wide16_10 = 1, Custom = 2, FitWindow = 3 }
 constexpr float kTrueAspectMax = 64.0f / 27.0f;
 constexpr float kTrueAspectMin = 4.0f / 3.0f;
 
+// Automatic internal resolution's ceiling on Intel integrated graphics (a chosen resolution is kept as chosen).
+constexpr int kIntelAutoScaleMax = 2;
+
 struct RenderOptions {
   bool prewarm_only = false;   // device and startup caches only; never present or start the game
   // The decompiled Source Port shares the host UI and renderers with Legacy, but it does not run

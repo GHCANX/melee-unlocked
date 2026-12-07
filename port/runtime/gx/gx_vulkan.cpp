@@ -1060,7 +1060,8 @@ class VulkanBackend final : public Backend {
         VkBool32 present = VK_FALSE; vkGetPhysicalDeviceSurfaceSupportKHR(d, q, surface_, &present);
         if (!(qs[q].queueFlags & VK_QUEUE_GRAPHICS_BIT) || !present) continue;
         const int score = p.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ? 3 : p.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? 2 : 1;
-        if (score > best) { best = score; physical_ = d; queue_family_ = q; device_name_ = p.deviceName; limits_ = p.limits; timestamp_bits_ = qs[q].timestampValidBits; }
+        if (score > best) { best = score; physical_ = d; queue_family_ = q; device_name_ = p.deviceName; limits_ = p.limits; timestamp_bits_ = qs[q].timestampValidBits;
+                           intel_integrated_ = p.vendorID == 0x8086 && p.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU; }
         break;
       }
     }
@@ -1542,7 +1543,10 @@ class VulkanBackend final : public Backend {
     const float aspect = 73.0f / 60.0f;
     float vw = (float)client_w_, vh = vw / aspect;
     if (vh > client_h_) { vh = (float)client_h_; vw = vh * aspect; }
-    const int s = std::max((int)std::ceil(vw / (480.0f * aspect)), (int)std::ceil(vh / 480.0f));
+    int s = std::max((int)std::ceil(vw / (480.0f * aspect)), (int)std::ceil(vh / 480.0f));
+    // Intel integrated graphics: automatic resolution x3 at 1080p took 20 ms a frame on a UHD 630 (Seimi 12-06,
+    // "every time I open the game my FPS drops"); x1 took 5. Automatic stays at x2 there; a chosen scale is kept.
+    if (intel_integrated_) s = std::min(s, kIntelAutoScaleMax);
     return std::clamp(s * ssaa, 1, max_scale);
   }
 
@@ -3486,6 +3490,7 @@ class VulkanBackend final : public Backend {
   VkInstance instance_ = VK_NULL_HANDLE;
   VkSurfaceKHR surface_ = VK_NULL_HANDLE;
   VkPhysicalDevice physical_ = VK_NULL_HANDLE;
+  bool intel_integrated_ = false;   // Intel integrated graphics (UHD, Iris Xe): automatic internal resolution stays at x2 or under
   VkPhysicalDeviceLimits limits_{};
   std::string device_name_;
   uint32_t queue_family_ = 0;

@@ -432,6 +432,7 @@ struct PipelineRecipe {
 };
 static std::atomic<uint64_t> next_backend_id{1};
 class D3D12Backend : public Backend {
+  bool intel_integrated_ = false;   // Intel integrated graphics (UHD, Iris Xe): automatic internal resolution stays at x2 or under
  public:
   D3D12Backend(HWND hwnd, int w, int h, const D3D12Options& o) : hwnd_(hwnd), opts_(o), client_w_(w), client_h_(h) { recipes_unsaved_ = o.prewarm_only; init(); start_pso_workers(); start_cache_saver(); prewarm_pipelines();
     // The recipe list is whole now (a list saved halfway through the prewarm would drop recipes):
@@ -1302,6 +1303,7 @@ void D3D12Backend::init() {
     DXGI_ADAPTER_DESC1 desc; adapter->GetDesc1(&desc);
     if (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) continue;
     if (SUCCEEDED(streamline::d3d12_create_device(adapter.Get(), D3D_FEATURE_LEVEL_11_0, &IID_PPV_ARGS_Helper_IID<ID3D12Device>(), (void**)device_.GetAddressOf()))) {
+      intel_integrated_ = desc.VendorId == 0x8086 && desc.DedicatedVideoMemory < (SIZE_T)1024 * 1024 * 1024;
       char name[128]; WideCharToMultiByte(CP_UTF8, 0, desc.Description, -1, name, sizeof name, nullptr, nullptr);
       host::log("d3d12: using %s", name);
       // A quarter of the adapter, floor 256 MB, ceiling 2 GB: enough for a stage plus a full
@@ -1735,6 +1737,8 @@ int D3D12Backend::pick_scale(bool with_ssaa) const {
   float vw = ww, vh = ww / aspect;
   if (vh > wh) { vh = wh; vw = wh * aspect; }
   int s = std::max((int)std::ceil(vw / (480.0f * aspect)), (int)std::ceil(vh / 480.0f));
+  // Intel integrated graphics: automatic resolution stays at x2 or under (see gx_vulkan.cpp pick_scale).
+  if (intel_integrated_) s = std::min(s, kIntelAutoScaleMax);
   return std::clamp(s * ssaa, 1, max_scale);
 }
 
