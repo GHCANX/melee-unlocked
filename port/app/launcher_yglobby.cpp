@@ -2827,7 +2827,7 @@ void worker() {
   while (!g_worker_quit.load()) {
     std::vector<std::pair<std::string, bool>> open;
     { std::lock_guard<std::mutex> lock(g_mx); for (const auto& c : g_chats) open.push_back({c.user, c.expanded}); }
-    const int every = open.empty() && !g_game_running.load() ? 60 : open.empty() ? 15 : 20;   // sdk.md: 15 to 30 s while a chat is open
+    const int every = open.empty() ? 15 : 20;   // sdk.md: 15 to 30 s while a chat is open; an invite's bar shows within 15 s (owner 12-07)
     if (!g_game_running.load()) g_since.clear();
     if (since >= every) {
       since = 0;
@@ -2866,6 +2866,13 @@ void worker() {
         }
       }
       for (const auto& [user, expanded] : open) if (expanded) load(user, true);   // the open windows read (and mark read)
+      // A folded chat with new lines: read them without marking them read, so a party invite in them shows as the
+      // invite bar at the top of the page (owner 12-07) before the player opens the chat.
+      {
+        std::vector<std::string> folded;
+        { std::lock_guard<std::mutex> lock(g_mx); for (const auto& c : g_chats) if (!c.expanded && c.unread > 0) folded.push_back(c.user); }
+        for (const auto& user : folded) load(user, false);
+      }
       dm::paint();
     }
     // The game showed these players' DMs: the same read the open window does (no peek) clears YouGame's unread count,

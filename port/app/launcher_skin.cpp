@@ -22,6 +22,8 @@
 #include <dwrite.h>
 #include <map>
 #include <set>
+#include <cstdio>
+#include <ctime>
 #pragma comment(lib, "d2d1.lib")
 #pragma comment(lib, "dwrite.lib")
 #include <shlwapi.h>
@@ -69,7 +71,7 @@ enum Act { A_BUILD_MENU, A_PLAYER_MENU, A_ADD_TYPED, A_SIGN_IN, A_STATUS, A_RAIL
            A_CHAT_TIMES, A_PMENU_CLOSE, A_PMENU_KEEP, A_PMENU_ITEM,
            A_DM_TAB, A_DM_FOCUS, A_DM_CLOSE, A_DM_STYLE, A_DM_ADD, A_DM_SEND, A_DM_JOIN,
            A_DM_PICK, A_DM_PICK_ITEM, A_DM_PICK_KEEP, A_DM_DRAG, A_SPLIT,
-           A_CR_KEEP, A_CR_STEP, A_CR_CANCEL, A_CR_GO };   // A_CR_*: the Create room dialog (launcher_skin_beta.inl)   // the last four: the lobby beta (launcher_skin_beta.inl)
+           A_CR_KEEP, A_CR_STEP, A_CR_CANCEL, A_CR_GO, A_INV_ACCEPT, A_INV_DECLINE };   // A_CR_*: the Create room dialog (launcher_skin_beta.inl)   // the last four: the lobby beta (launcher_skin_beta.inl)
 // The lobby beta (set_beta, launcher_beta.h): the RS7 Play page and the PF2 rail. Off: this look exactly as before.
 bool g_beta = false;
 bool g_chat_times = true;                              // the beta chat's Times switch
@@ -914,6 +916,7 @@ void paint(HDC target) {
   if (g_beta) beta_dms(dc, d, W, H);          // the chat windows (owner 12-04), over the page, under the menu
   if (g_beta) beta_player_menu(dc, d, W, H);   // over everything, under the toast
   if (g_beta) beta_create_dialog(dc, W, H);
+  if (g_beta) beta_invite_banner(dc, d, W);   // owner 12-07: a friend's invite as the old lobby's match request bar
   if (!g_toast.empty() && GetTickCount64() < g_toast_until) {
     const double tw = text_w(dc, g_f13, g_toast) * 96.0 / dpi() + 28, tl = 216 + (W * 96.0 / dpi() - 488 - tw) / 2, tt = 12;   // owner 12-05: at the top, never over the chats docked on the bottom edge
     box(dc, tl, tt, tw, 34, 8, &P.raised, &P.line_strong); tx(dc, g_toast, tl, tt + 8.5, g_f13, P.text, tw, DT_CENTER);
@@ -1016,6 +1019,7 @@ void act(int a, int arg) {
     case A_PMENU_CLOSE: g_pmenu = -1; break;
     case A_PMENU_KEEP: return;
     case A_PMENU_ITEM: beta_player_action(arg); break;
+    case A_INV_ACCEPT: case A_INV_DECLINE: beta_invite_action(a); InvalidateRect(g_window, nullptr, FALSE); return;
     case A_DM_TAB: case A_DM_FOCUS: case A_DM_CLOSE: case A_DM_STYLE: case A_DM_ADD: case A_DM_SEND: case A_DM_JOIN:
     case A_DM_PICK: case A_DM_PICK_ITEM: case A_DM_PICK_KEEP: case A_DM_DRAG: case A_SPLIT:
     case A_CR_KEEP: case A_CR_STEP: case A_CR_CANCEL: case A_CR_GO:

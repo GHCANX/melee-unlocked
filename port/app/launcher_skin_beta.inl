@@ -278,6 +278,74 @@ void invite_to_party(const std::string& user, const std::wstring& name) {
   toast(fill(L"Invited {}: they get a Join button in their messages.", bare_name(name)));
 }
 
+// ---------------------------------------------------------------- the invite bar (owner 12-07)
+// The old lobby's "Match request from X" bar, for the new launcher's invites: a friend's newest party invite in an
+// open chat, from the last ten minutes, not answered here and not the party this player is in already, shows across
+// the top of the page with Accept (joins their party, as the chat's Join card does) and Decline (hides it). What the
+// online list knows of them goes on its second line: their main, rank and build. Their place and ping are not known
+// here (nobody is connected before the match).
+struct InviteBar { std::string user, code; std::wstring name; int main = -1, rating = -1, build = 0; std::string avatar; };
+std::set<std::string> g_invite_answered;   // party codes accepted or declined here
+InviteBar g_invite_bar;                    // the one on screen (empty code: none)
+long long iso_utc_seconds(const std::string& at) {   // "2026-12-07T08:12:33.123Z" -> Unix seconds, 0 when unreadable
+  std::tm t{};
+  if (at.size() < 19 || std::sscanf(at.c_str(), "%d-%d-%dT%d:%d:%d", &t.tm_year, &t.tm_mon, &t.tm_mday, &t.tm_hour, &t.tm_min, &t.tm_sec) != 6) return 0;
+  t.tm_year -= 1900; t.tm_mon -= 1;
+  return (long long)_mkgmtime(&t);
+}
+InviteBar find_invite(const launcher::yglobby::Data& d) {
+  const launcher::room::State in_room = launcher::room::current();
+  const long long now = (long long)std::time(nullptr);
+  for (const auto& c : launcher::yglobby::dm_chats()) {
+    for (size_t k = c.messages.size(); k-- > 0;) {
+      const auto& m = c.messages[k];
+      const std::string code = invite_code_in(m.text);
+      if (code.empty()) continue;
+      if (m.mine || g_invite_answered.count(code) || (in_room.connected && in_room.code == code)) break;
+      const long long at = iso_utc_seconds(m.at);
+      if (at && now - at > 600) break;
+      InviteBar out; out.user = c.user; out.code = code; out.name = bare_name(c.name); out.main = c.main; out.avatar = c.avatar;
+      for (const auto& pl : d.players)
+        if (_wcsicmp(bare_name(pl.name).c_str(), out.name.c_str()) == 0 || _wcsicmp(pl.code.c_str(), c.code.c_str()) == 0) {
+          if (pl.main >= 0) out.main = pl.main;
+          out.rating = pl.rating; out.build = pl.build;
+          if (out.avatar.empty()) out.avatar = pl.avatar;
+          break;
+        }
+      return out;
+    }
+  }
+  return {};
+}
+void beta_invite_banner(HDC dc, const launcher::yglobby::Data& d, int W) {
+  g_invite_bar = find_invite(d);
+  if (g_invite_bar.code.empty()) return;
+  const InviteBar& b = g_invite_bar;
+  const double l = 216 + 14, w = W * 96.0 / dpi() - 216 - 272 - 28, t = 10, h = 62;
+  const COLORREF edge = RGB(0x8B, 0x5C, 0xF6);
+  box(dc, l, t, w, h, 9, &P.raised, &edge);
+  fill_box(dc, l + 1, t + 6, 4, h - 12, 2, edge);   // the bar's purple left edge, as the old one
+  double x = l + 16;
+  if (b.main >= 0 || !b.avatar.empty()) { avatar(dc, b.main, x, t + 13, 36, b.avatar, b.name); x += 46; }
+  tx(dc, fill(L"Invite from {}", b.name), x, t + 11, g_f13b, RGB(255, 255, 255), w - (x - l) - 200);
+  std::wstring detail = L10(L"Join their party");
+  if (b.rating >= 0) {
+    const int tier = launcher::yglobby::tier_of_rating(b.rating);
+    if (tier >= 0 && tier < 6) detail += L" | " + std::wstring(kTierName[tier]);
+  }
+  detail += L" | " + std::wstring(b.build > 0 && b.build < 4 ? kBuild[b.build] : L"Melee Unlocked");
+  tx(dc, detail, x, t + 34, g_f12, P.dim, w - (x - l) - 200);
+  outline_button(dc, l + w - 170, t + 17, 74, 28, L"Accept", true, false, A_INV_ACCEPT, 0);
+  outline_button(dc, l + w - 88, t + 17, 74, 28, L"Decline", false, false, A_INV_DECLINE, 0);
+}
+void beta_invite_action(int a) {
+  const InviteBar b = g_invite_bar;
+  if (b.code.empty()) return;
+  g_invite_answered.insert(b.code);
+  if (a == A_INV_ACCEPT) { launcher::room::open(b.code, 0, false); toast(fill(L"Joining {}'s party.", b.name)); }
+  else toast(fill(L"Declined {}'s invite.", b.name));
+}
+
 // A party slot's name, whole: it steps down a size (12, 11.5, 10, 9) before it would cut, and may use the gaps either
 // side of its slot (owner 12-06, fix3 joined.png and the Invited slot read "ShadowMan...").
 void party_name(HDC dc, const std::wstring& nm, double mx, double y, double sw, int slot, COLORREF colour) {
