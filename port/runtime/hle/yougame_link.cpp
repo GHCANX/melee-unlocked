@@ -3914,6 +3914,34 @@ bool dm_inbox(std::vector<std::pair<std::string, std::string>>* out) {
     return true;
   } catch (const std::exception&) { return false; }
 }
+bool chat_inbox(std::vector<InboxLine>* out) {
+  if (!(g_launcher || g_match_bridge) || g_bridge_url.empty() || g_bridge_token.empty()) return false;
+  try {
+    const json answer = bridge_http(json{{"type", "muDmInbox"}}, 4000);
+    const json r = answer.is_object() && answer.count("result") ? answer["result"] : json();
+    if (r.is_object() && r.count("messages") && r["messages"].is_array())
+      for (const auto& m : r["messages"]) {
+        if (!m.is_object()) continue;
+        InboxLine l;
+        l.pub = m.value("public", false);
+        l.user = m.count("user") && m["user"].is_string() ? m["user"].get<std::string>() : std::string();
+        l.name = m.count("from") && m["from"].is_string() ? m["from"].get<std::string>() : std::string();
+        l.text = m.count("text") && m["text"].is_string() ? m["text"].get<std::string>() : std::string();
+        out->push_back(std::move(l));
+      }
+    return true;
+  } catch (const std::exception&) { return false; }
+}
+bool public_send(const std::string& text) {
+  if (!(g_launcher || g_match_bridge) || g_bridge_url.empty() || g_bridge_token.empty() || text.empty()) return false;
+  try {
+    const json answer = bridge_http(json{{"type", "muPublicSend"}, {"text", text}}, 5000);
+    return answer.is_object() && answer.value("ok", false);
+  } catch (const std::exception& e) {
+    host::log("yougame: public chat line: no answer (%s)", channel::log_text(e.what()).c_str());
+    return false;
+  }
+}
 bool dm_send(const std::string& user, const std::string& text) {
   if (!(g_launcher || g_match_bridge) || g_bridge_url.empty() || g_bridge_token.empty() || user.empty() || text.empty()) return false;
   try {

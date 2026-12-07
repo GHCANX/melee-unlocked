@@ -39,6 +39,8 @@ struct Settings {
   int pad_layout = 0;        // the controller keyboard that opens first: 0 wheel, 1 grid
   int pad_open = 0;          // what opens a controller's keyboard: 0 Z + D-pad Up, 1 L + Z + D-pad Up, 2 off
                              // (1.0.51, a player: taunt spam with Z opened it mid-fight)
+  int feed_scope = 1;        // owner 12-06, what a match's feed shows: 0 the match only, 1 the match and friends' direct
+                             // messages (party, DMs), 2 everything, YouGame's public chat too. The menus show everything.
   int feed_bg = 1;           // in a match, behind the lines: 0 none, 1 a soft dark panel (owner 11-29: easier to read)
   int bubbles = 2;           // in a match, over the sender's fighter for 3 s: 0 off, 1 emoji and fighter
                              // icons only, 2 short lines (24 characters at most) and emoji
@@ -189,6 +191,10 @@ bool offered();                  // this game says it takes chat (MELEE_TEST_CHA
 
 // The lobby beta: a YouGame direct message to this player (through the launcher), shown with its sender and time.
 void receive_dm(const std::string& from, const std::string& text);
+// The same with the sender's YouGame user (the thread /r answers in; their mute key).
+void receive_dm_from(const std::string& user, const std::string& from, const std::string& text);
+// Owner 12-06: someone's line in YouGame's public chat for the game (the launcher, the game's YouGame page).
+void receive_public(const std::string& user, const std::string& name, const std::string& text);
 // A game line in the chat (no sender), e.g. what a room match's control options came to.
 void system_note(const std::string& text);
 }  // namespace chat

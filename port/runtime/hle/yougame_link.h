@@ -159,6 +159,13 @@ bool dm_inbox(std::vector<std::pair<std::string, std::string>>* out);
 // The lobby beta: a direct message to a player (their YouGame code) through the launcher's chats. Blocking (up to
 // 5 s): never on the game's thread. False when the launcher did not take it.
 bool dm_send(const std::string& user, const std::string& text);
+// Owner 12-06, one chat: the launcher's new lines for the game's chat, taken. pub: someone's line in YouGame's public
+// chat for the game (user = their id in the game); else a direct message (user = the sender, the thread a reply goes
+// to). False when there is no launcher to ask. Blocking (up to 4 s): never on the game's thread.
+struct InboxLine { bool pub = false; std::string user, name, text; };
+bool chat_inbox(std::vector<InboxLine>* out);
+// A line in YouGame's public chat for the game, as this player, through the launcher. Blocking (up to 5 s).
+bool public_send(const std::string& text);
 // --online-mode ranked|direct: the launcher started this game for that YouGame mode. 1 ranked,
 // 2 direct, 0 none; answered once.
 void set_online_mode_arg(int mode);

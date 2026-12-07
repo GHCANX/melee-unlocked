@@ -11333,6 +11333,16 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
                             "and arena rooms or Lobbies. Off: no chat at all, nothing shown or sent.\n"
                             "Y or Enter: chat to everyone. U: to your team. Esc closes, Tab switches All / Team,\n"
                             "Ctrl+E emoji and fighter icons, Ctrl+M the mute list. Controllers: Z + D-pad Up.");
+        {   // owner 12-06: one chat with the launcher; what a match's feed shows (works mid-match, Settings is open there too)
+          static const char* const scopes[] = {"Match only", "Match + friends", "Everything (public too)"};
+          ImGui::SetNextItemWidth(220.0f);
+          chat_changed |= settings_combo("In-match feed", &cs.feed_scope, scopes, 3);
+          if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("What the chat shows during a match. Match only: the players in it. Match + friends: also your\n"
+                              "YouGame direct messages and party. Everything: also YouGame's public chat for the game.\n"
+                              "Outside matches the chat shows everything (public chat when you are in no room).\n"
+                              "/r <text> answers the last direct message in its YouGame chat; /p <text> says it in public.");
+        }
         ImGui::SetNextItemWidth(220.0f);
         chat_changed |= settings_combo("Chat timestamps", &cs.timestamps, stamps, 3);
         chat_changed |= settings_toggle("Censor chat", &cs.hide_words);

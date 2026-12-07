@@ -278,6 +278,18 @@ void invite_to_party(const std::string& user, const std::wstring& name) {
   toast(fill(L"Invited {}: they get a Join button in their messages.", bare_name(name)));
 }
 
+// A party slot's name, whole: it steps down a size (12, 11.5, 10, 9) before it would cut, and may use the gaps either
+// side of its slot (owner 12-06, fix3 joined.png and the Invited slot read "ShadowMan...").
+void party_name(HDC dc, const std::wstring& nm, double mx, double y, double sw, int slot, COLORREF colour) {
+  const double room = sw + (slot == 0 ? 4 : 8);
+  HFONT f = g_f12, made = nullptr;
+  if (text_w(dc, f, nm) * 96.0 / dpi() > room - 2) f = g_f11;
+  for (double px : {10.0, 9.0})
+    if (text_w(dc, f, nm) * 96.0 / dpi() > room - 2) { if (made) DeleteObject(made); made = font(px, FW_NORMAL); f = made; }
+  tx(dc, nm, mx - (room - sw) / 2, y, f, colour, room, DT_CENTER);
+  if (made) DeleteObject(made);
+}
+
 // ---------------------------------------------------------------- PF2: your party on top of the rail
 // The party is your room in the game until YouGame's parties are live: the same members the room shows.
 double beta_party(HDC dc, const launcher::yglobby::Data& d, double x0, double y) {
@@ -306,8 +318,7 @@ double beta_party(HDC dc, const launcher::yglobby::Data& d, double x0, double y)
     else for (const auto& pl : d.players) if (same(pl.name) || same(pl.code)) { main = pl.main; pic = pl.avatar; break; }
     avatar(dc, main, mx + (sw - 32) / 2, my, 32, pic, name);
     if (!host.empty() && m.name == host) tx(dc, L"★", mx + (sw + 32) / 2 - 4, my - 6, g_f12, kTier[2]);
-    { const std::wstring nm = bare_name(name);   // a long name steps down a size before it would cut
-      tx(dc, nm, mx, my + 36, text_w(dc, g_f12, nm) * 96.0 / dpi() > sw - 2 ? g_f11 : g_f12, P.text, sw, DT_CENTER); }
+    party_name(dc, bare_name(name), mx, my + 36, sw, shown, P.text);
     const bool leader = !host.empty() && m.name == host;
     tx(dc, leader ? L"Leader" : lobby.in_match ? L"In a match" : m.ready ? L"Ready" : L"Waiting", mx, my + 52, g_f11, leader || m.ready ? kOk : kAmber, sw, DT_CENTER);
     mx += sw; ++shown;
@@ -332,7 +343,7 @@ double beta_party(HDC dc, const launcher::yglobby::Data& d, double x0, double y)
       const BLENDFUNCTION bf{AC_SRC_OVER, 0, 150, 0};
       AlphaBlend(dc, r.left, r.top, r.right - r.left, r.bottom - r.top, tint, 0, 0, 1, 1, bf);
     }
-    tx(dc, bare_name(inv.name), mx, my + 36, g_f12, P.dim, sw, DT_CENTER);
+    party_name(dc, bare_name(inv.name), mx, my + 36, sw, shown, P.dim);
     const ULONGLONG left_ms = 600000 - std::min<ULONGLONG>(600000, GetTickCount64() - inv.at);
     wchar_t t[24]; std::swprintf(t, 24, L"Invited %d:%02d", (int)(left_ms / 60000), (int)(left_ms / 1000 % 60));
     tx(dc, t, mx - 4, my + 52, g_f11, kAmber, sw + 8, DT_CENTER);   // 4 px inside the card at the fourth slot (56 apart)
@@ -696,19 +707,30 @@ void dm_bubbles(HDC dc, const launcher::yglobby::DmChat& c, double x, double top
     DrawTextW(dc, s.c_str(), -1, &r, DT_CENTER | DT_WORDBREAK | DT_NOPREFIX);
     if (!c.note.empty() && c.messages.empty()) { SelectObject(dc, old); return; }
   }
+  // Owner 12-06 (fix3 joined.png): the same invite sent again shows once (the newest); the party this player is in
+  // reads Joined, an older invite (a party since left or replaced) reads Expired; only the newest one offers Join.
+  std::set<std::string> cards_seen;
+  bool newest_card = true;
+  const launcher::room::State in_room = launcher::room::current();
   for (size_t k = c.messages.size(); k-- > 0;) {
     const auto& m = c.messages[k];
     std::wstring t;
     { const int n = MultiByteToWideChar(CP_UTF8, 0, m.text.data(), (int)m.text.size(), nullptr, 0);
       if (n > 0) { t.resize(n); MultiByteToWideChar(CP_UTF8, 0, m.text.data(), (int)m.text.size(), t.data(), n); } }
     if (const std::string code = invite_code_in(m.text); !code.empty()) {   // a party invite: a card with Join
+      if (!cards_seen.insert(code).second) continue;   // a duplicate of a newer card
+      const bool joined = in_room.connected && in_room.code == code;
+      const bool expired = !joined && !newest_card;
+      newest_card = false;
       const double ch = 58, cw = w - 16;
       y -= ch + 6;
       if (y < top) break;
       box(dc, x + 8, y, cw, ch, 9, &P.raised, &P.accent);
       tx(dc, m.mine ? L10(L"You invited them to your party") : fill(L"{} invited you to their party", bare_name(c.name)), x + 18, y + 8, g_f13b, RGB(255, 255, 255), cw - 20);
-      tx(dc, L10(L"Melee Unlocked") + L" \u00B7 " + std::wstring(1, L'#') + std::wstring(lobby_code::short_code(code).begin(), lobby_code::short_code(code).end()), x + 18, y + 30, g_f12, P.dim, cw - 100);
-      if (!m.mine) {
+      tx(dc, L10(L"Melee Unlocked") + L" \u00B7 " + std::wstring(1, L'#') + [&] { const std::string sc = lobby_code::short_code(code); return std::wstring(sc.begin(), sc.end()); }(), x + 18, y + 30, g_f12, P.dim, cw - 100);
+      if (!m.mine && (joined || expired)) {
+        tx(dc, joined ? L10(L"Joined") : L10(L"Expired"), x + 8 + cw - 76, y + 30, g_f12, joined ? P.accent : P.dim, 64);
+      } else if (!m.mine) {
         g_dm_join_codes.push_back(code);
         outline_button(dc, x + 8 + cw - 76, y + 26, 64, 24, L"Join", true, false, A_DM_JOIN, (int)g_dm_join_codes.size() - 1);
       }

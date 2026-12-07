@@ -3204,12 +3204,19 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       launcher::yougame::set_lobby_view(lobby_view_json);   // the lobby beta's YouGame page in the game
       launcher::yougame::set_dm_inbox([] {
         nlohmann::json msgs = nlohmann::json::array();
-        if (g_lobby_beta) for (const auto& [from, text] : launcher::yglobby::dm_take_inbox()) msgs.push_back({{"from", from}, {"text", text}});
+        if (g_lobby_beta)
+          for (const auto& l : launcher::yglobby::dm_take_inbox())
+            msgs.push_back({{"from", l.name}, {"user", l.user}, {"text", l.text}, {"public", l.pub}});
         return nlohmann::json{{"messages", msgs}}.dump();
       });
       launcher::yougame::set_party_invite([](const std::string& user, const std::string& name) {
         if (!g_lobby_beta) return false;
         launcher::skin::invite_from_game(user, name);
+        return true;
+      });
+      launcher::yougame::set_public_send([](const std::string& text) {   // owner 12-06: the game's public lines
+        if (!g_lobby_beta) return false;
+        launcher::yglobby::public_chat_send(widen(text));
         return true;
       });
       launcher::yougame::set_dm_send([](const std::string& user, const std::string& text) {

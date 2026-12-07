@@ -2748,7 +2748,7 @@ std::wstring dm_display_name(const std::string& user) {
 namespace dm {
 std::mutex g_mx;
 std::vector<DmChat> g_chats;
-std::vector<std::pair<std::string, std::string>> g_inbox;   // for the game (muDmInbox): new messages while it runs
+std::vector<GameInboxLine> g_inbox;   // for the game (muDmInbox): new messages while it runs
 std::set<std::string> g_forwarded;                          // message ids already given to the game
 std::string g_since;                                        // only messages newer than this (ISO time) go to the game
 std::atomic<int> g_style{0};
@@ -2780,7 +2780,7 @@ void load(const std::string& user, bool mark_read) {
   if (a.is_array())
     for (const auto& m : a) {
       if (!m.is_object()) continue;
-      DmMessage x; x.from = m.value("from", std::string()); x.text = m.value("text", std::string()); x.at = m.value("at", std::string());
+      DmMessage x; x.from = str(m, "from"); x.text = str(m, "text"); x.at = str(m, "at");   // null or a number never throws (12-06)
       x.mine = _stricmp(x.from.c_str(), user.c_str()) != 0;
       got.push_back(std::move(x));
     }
@@ -2807,8 +2807,8 @@ void worker() {
           std::lock_guard<std::mutex> lock(g_mx);
           for (const auto& e : u["chats"]) {
             if (!e.is_object()) continue;
-            const std::string from = e.value("from", std::string());
-            const int n = e.value("unread", 0);
+            const std::string from = str(e, "from");
+            const int n = e.count("unread") && e["unread"].is_number() ? e["unread"].get<int>() : 0;
             bool known = false;
             for (auto& c : g_chats) if (_stricmp(c.user.c_str(), from.c_str()) == 0) {
               known = true; if (!c.expanded) c.unread = n;
@@ -2820,10 +2820,10 @@ void worker() {
                 const json a = json::parse(b2, nullptr, false);
                 if (a.is_array()) for (const auto& m : a) {
                   if (!m.is_object()) continue;
-                  const std::string id = m.value("id", std::string()), who = m.value("from", std::string()), at = m.value("at", std::string());
+                  const std::string id = str(m, "id"), who = str(m, "from"), at = str(m, "at");
                   if (id.empty() || _stricmp(who.c_str(), from.c_str()) != 0 || g_forwarded.count(id)) continue;
                   g_forwarded.insert(id);
-                  if (g_since.empty() || at >= g_since) g_inbox.push_back({to_utf8(dm_display_name(who)), m.value("text", std::string())});   // the game shows "[Friend] Name"
+                  if (g_since.empty() || at >= g_since) g_inbox.push_back({false, who, to_utf8(dm_display_name(who)), str(m, "text")});   // the game shows "[Friend] Name"
                 }
               }
             }
@@ -2942,6 +2942,7 @@ std::mutex g_mx;
 PublicChat g_chat;
 std::set<std::string> g_ids;
 std::string g_newer;
+long long g_game_from = 0;   // public lines at or after this time (ms) go to the game; 0 the game has not asked yet
 std::atomic<bool> g_started{false};
 std::wstring refusal(int status, const std::string& body) {
   const json a = json::parse(body, nullptr, false);
@@ -2970,6 +2971,11 @@ void take(const json& j) {
     if (const size_t h = n.find(L'#'); h != std::wstring::npos && h > 0) n.resize(h);
     l.name = n.empty() ? L"Player" : n;
     l.at = m.count("at") && m["at"].is_number() ? m["at"].get<long long>() : 0;
+    // owner 12-06, one chat: what others say in public reaches the game while it runs (its own lines are already there)
+    if (!l.mine && g_game_from && g_game_running.load() && (l.at == 0 || l.at >= g_game_from)) {
+      std::lock_guard<std::mutex> dl(dm::g_mx);
+      if (dm::g_inbox.size() < 200) dm::g_inbox.push_back({true, str(m, "from"), to_utf8(l.name), str(m, "body")});
+    }
     g_chat.lines.push_back(std::move(l));
   }
   if (g_chat.lines.size() > 200) g_chat.lines.erase(g_chat.lines.begin(), g_chat.lines.end() - 200);
@@ -3012,8 +3018,10 @@ void public_chat_send(const std::wstring& text) {
     publish_view();
   }).detach();
 }
-std::vector<std::pair<std::string, std::string>> dm_take_inbox() {
+std::vector<GameInboxLine> dm_take_inbox() {
   dm::start();
+  pubchat::start();
+  { std::lock_guard<std::mutex> lock(pubchat::g_mx); if (!pubchat::g_game_from) pubchat::g_game_from = (long long)std::time(nullptr) * 1000 - 2000; }
   std::lock_guard<std::mutex> lock(dm::g_mx);
   if (dm::g_since.empty()) {   // the game's first ask: only what comes from now on
     SYSTEMTIME t; GetSystemTime(&t); char b[32];

@@ -39,7 +39,7 @@ struct Entry {
   std::time_t wall = 0;
   std::string name, key, text;
   int colour = -1, team_colour = -1, port = -1, fighter = -1;
-  bool team = false, system = false, self = false, blocked = false, dm = false;
+  bool team = false, system = false, self = false, blocked = false, dm = false, pub = false;
   uint32_t id = 0;            // for a translation that comes back later
   std::string original;       // the sender's own words, once translated
 };
@@ -69,6 +69,10 @@ bool g_words_loaded = false;
 std::vector<std::pair<std::string, std::string>> g_recent;   // key, name: the newest first
 uint64_t g_available_since = 0;
 bool g_offer_off = false;             // MELEE_TEST_CHAT_OFF: this game acts as a build without chat
+// Owner 12-06, one chat with the launcher: the launcher answered (its DMs and YouGame's public chat for the game reach
+// this chat), and who the last direct message came from (/r answers in that YouGame thread).
+bool g_launcher_chat = false;
+std::string g_last_dm_user, g_last_dm_name;
 
 uint64_t now_ms() {
   return (uint64_t)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -97,6 +101,14 @@ bool muted(const std::string& key) {
   for (const auto& m : g_settings.muted) if (m.key == key) return true;
   return false;
 }
+// A YouGame sender (a DM "yg:" or a public line "ygp:"): muting them by either way mutes both, matched by their name
+// too (chat5: a mute picked from a DM left their public lines showing).
+bool muted_yg(const std::string& key, const std::string& name) {
+  if (muted(key)) return true;
+  for (const auto& m : g_settings.muted)
+    if ((m.key.rfind("yg:", 0) == 0 || m.key.rfind("ygp:", 0) == 0) && m.name == name) return true;
+  return false;
+}
 
 const Player* player_at(uint8_t port) {
   for (const auto& p : g_session.players) if (p.port == port) return &p;
@@ -107,9 +119,17 @@ bool available_locked() {
   if (g_settings.mode == kOff || g_offer_off) return false;
   if (!g_in_match && !g_settings.css_show) return false;   // hidden on the select (Settings > Online)
   if (g_room) return true;
-  if (!g_session_on || !g_session.match) return false;
-  for (const auto& p : g_session.players) if (!p.local && p.takes_chat) return true;
-  return false;
+  if (g_session_on && g_session.match)
+    for (const auto& p : g_session.players) if (!p.local && p.takes_chat) return true;
+  // the menus outside a match: YouGame's public chat and DMs through the launcher (Friends and Lobby: DMs only)
+  return g_launcher_chat && !g_in_match;
+}
+// What a line typed now goes to: the match or room, else (the menus, the launcher there) YouGame's public chat.
+bool public_target_locked() {
+  if (g_room) return false;
+  if (g_session_on && g_session.match)
+    for (const auto& p : g_session.players) if (!p.local && p.takes_chat) return false;
+  return g_launcher_chat && !g_in_match;
 }
 
 void note_sender(const std::string& key, const std::string& name) {
@@ -203,7 +223,17 @@ void set_mute(const std::string& key, const std::string& name, bool on) {
 }
 
 // "/mute name" and "/unmute name": by the name as the mute list shows it, any case.
+void dm_reply_locked(const std::string& text);
+void public_say_locked(const std::string& text);
 bool command(const std::string& text) {
+  if (text.rfind("/r ", 0) == 0 || text.rfind("/reply ", 0) == 0) {   // owner 12-06: answer the last DM in its YouGame thread
+    dm_reply_locked(text.substr(text[2] == ' ' ? 3 : 7));
+    return true;
+  }
+  if (text.rfind("/p ", 0) == 0 || text.rfind("/public ", 0) == 0) {   // YouGame's public chat from anywhere
+    public_say_locked(text.substr(text[2] == ' ' ? 3 : 8));
+    return true;
+  }
   const bool mute = text.rfind("/mute ", 0) == 0, unmute = text.rfind("/unmute ", 0) == 0;
   if (!mute && !unmute) return false;
   std::string who = text.substr(mute ? 6 : 8);
@@ -226,11 +256,43 @@ void sender_of(int socket, uint8_t* port, std::string* name) {
       if (p.local) { *port = p.port; *name = p.name; break; }
 }
 
+void dm_reply_locked(const std::string& text_in) {
+  const std::string text = wire::sanitize(text_in, 200);
+  if (text.empty()) return;
+  if (g_settings.mode == kOff) return;
+  if (g_last_dm_user.empty()) { note("No message to answer yet"); return; }
+  if (!g_send_limit.allow(now_ms())) { note("Slow down"); return; }
+  Entry e;
+  e.self = true; e.dm = true;
+  e.name = "To " + g_last_dm_name;
+  e.text = text;
+  add_line(std::move(e), "dm");
+  std::thread([user = g_last_dm_user, text] {
+    if (!yougame::dm_send(user, text)) chat::system_note("The launcher did not take that message");
+  }).detach();
+}
+void public_say_locked(const std::string& text_in) {
+  const std::string text = wire::sanitize(text_in, 200);
+  if (text.empty()) return;
+  if (g_settings.mode != kEveryone) { note(g_settings.mode == kOff ? "Chat is off" : "Public chat is off (Settings > Online > Chat)"); return; }
+  if (!g_launcher_chat) { note("Public chat needs the launcher open"); return; }
+  if (!g_send_limit.allow(now_ms())) { note("Slow down"); return; }
+  Entry e;
+  e.self = true; e.pub = true;
+  e.name = g_room_name.empty() ? (g_session.local_name.empty() ? std::string("You") : g_session.local_name) : g_room_name;
+  e.text = text;
+  add_line(std::move(e), "public");
+  std::thread([text] {
+    if (!yougame::public_send(text)) chat::system_note("The launcher did not take that line");
+  }).detach();
+}
+
 void send_locked(std::string text, bool team, int socket) {
   text = wire::sanitize(text);
   if (text.empty()) return;
   if (command(text)) return;
   if (!available_locked()) { note("Nobody here can read chat"); return; }
+  if (public_target_locked()) { public_say_locked(text); return; }
   const uint64_t now = now_ms();
   if (!g_send_limit.allow(now)) {
     const uint64_t wait = (g_send_limit.wait_ms(now) + 999) / 1000;
@@ -388,6 +450,7 @@ bool settings_read(const std::string& key, const std::string& value) {
   else if (key == "chat_feed_x") g_settings.feed_x = std::clamp((float)std::atof(value.c_str()), 0.05f, 1.0f);
   else if (key == "chat_feed_y") g_settings.feed_y = std::clamp((float)std::atof(value.c_str()), 0.05f, 1.0f);
   else if (key == "chat_feed_bg") g_settings.feed_bg = std::clamp(n, 0, 1);
+  else if (key == "chat_feed_scope") g_settings.feed_scope = std::clamp(n, 0, 2);
   else if (key == "chat_css_place") g_settings.css_place = std::clamp(n, 0, 2);
   else if (key == "chat_css_show") g_settings.css_show = n != 0;
   else if (key == "chat_bubbles") g_settings.bubbles = std::clamp(n, 0, 2);
@@ -417,7 +480,7 @@ std::string settings_lines() {
                     std::to_string(g_settings.feed_size) + "\nchat_feed_pos " + std::to_string(g_settings.feed_position) +
                     "\nchat_pad_layout " + std::to_string(g_settings.pad_layout) + "\nchat_css_place " +
                     std::to_string(g_settings.css_place) + "\nchat_css_show " + std::to_string(g_settings.css_show ? 1 : 0) +
-                    "\nchat_bubbles " + std::to_string(g_settings.bubbles) + "\nchat_feed_bg " + std::to_string(g_settings.feed_bg) + "\nchat_feed_x " + std::to_string(g_settings.feed_x) +
+                    "\nchat_bubbles " + std::to_string(g_settings.bubbles) + "\nchat_feed_bg " + std::to_string(g_settings.feed_bg) + "\nchat_feed_scope " + std::to_string(g_settings.feed_scope) + "\nchat_feed_x " + std::to_string(g_settings.feed_x) +
                     "\nchat_feed_y " + std::to_string(g_settings.feed_y) + "\nchat_translate " + std::to_string(g_settings.translate) +
                     "\nchat_pad_open " + std::to_string(g_settings.pad_open) + "\n";
   // the online HUD: only what differs from shown, so a file from before reads the same
@@ -692,14 +755,34 @@ void system_note(const std::string& text) {
   std::lock_guard<std::mutex> lk(g_mu);
   note(text);
 }
-void receive_dm(const std::string& from, const std::string& text) {
+void receive_dm(const std::string& from, const std::string& text) { receive_dm_from("", from, text); }
+void receive_dm_from(const std::string& user, const std::string& from, const std::string& text) {
   std::lock_guard<std::mutex> lk(g_mu);
+  if (g_settings.mode == kOff) { host::log("chat: chat is Off, a direct message was not shown"); return; }   // the launcher still has it
   Entry e;
   e.name = clean_name(from);
+  e.key = "yg:" + (user.empty() ? e.name : user);
   e.text = wire::sanitize(text, 200);
   e.dm = true;
   if (e.text.empty()) return;
+  if (muted_yg(e.key, e.name)) { host::log("chat: a muted player's message was not shown"); return; }
+  note_sender(e.key, e.name);
+  if (!user.empty()) { g_last_dm_user = user; g_last_dm_name = e.name; }
   add_line(std::move(e), "dm");
+}
+void receive_public(const std::string& user, const std::string& name, const std::string& text) {
+  std::lock_guard<std::mutex> lk(g_mu);
+  if (g_settings.mode != kEveryone) { host::log("chat: a public line was not shown (chat mode %d)", g_settings.mode); return; }   // Friends and Lobby, Off
+  Entry e;
+  e.name = clean_name(name);
+  e.key = "ygp:" + (user.empty() ? e.name : user);
+  e.text = wire::sanitize(text, 200);
+  e.pub = true;
+  if (e.text.empty()) return;
+  if (muted_yg(e.key, e.name)) { host::log("chat: a muted player's line was not shown"); return; }
+  if (!g_recv_limit.try_emplace(e.key, 5, 5000).first->second.allow(now_ms())) return;
+  note_sender(e.key, e.name);
+  add_line(std::move(e), "public");
 }
 
 void filter_pads(PadView pads[4], unsigned keyboard_ports, uint32_t frame) {
@@ -709,11 +792,23 @@ void filter_pads(PadView pads[4], unsigned keyboard_ports, uint32_t frame) {
       started = true;
       std::thread([] {
         // tests only: MELEE_TEST_DM=<text> arrives once from "Grizzly" after 3 s (hidden captures, no launcher)
-        if (const char* t = host::test_env::getenv("MELEE_TEST_DM"); t && *t) { std::this_thread::sleep_for(std::chrono::seconds(3)); receive_dm("Grizzly", t); }
+        if (const char* t = host::test_env::getenv("MELEE_TEST_DM"); t && *t) { std::this_thread::sleep_for(std::chrono::seconds(3)); receive_dm_from("grizzly", "Grizzly", t); }
+        if (const char* t = host::test_env::getenv("MELEE_TEST_PUBLIC"); t && *t) {   // tests: a public line, as the launcher gives it
+          { std::lock_guard<std::mutex> lk(g_mu); g_launcher_chat = true; }
+          std::this_thread::sleep_for(std::chrono::seconds(4)); receive_public("u-test", "Koala", t);
+        }
         for (;;) {
-          std::this_thread::sleep_for(std::chrono::seconds(5));
-          std::vector<std::pair<std::string, std::string>> got;
-          if (yougame::dm_inbox(&got)) for (const auto& [from, text] : got) receive_dm(from, text);
+          std::this_thread::sleep_for(std::chrono::seconds(3));
+          std::vector<yougame::InboxLine> got;
+          const bool ok = yougame::chat_inbox(&got);
+          {
+            std::lock_guard<std::mutex> lk(g_mu);
+            if (ok != g_launcher_chat && !host::test_env::getenv("MELEE_TEST_PUBLIC")) {
+              host::log("chat: the launcher's chat %s", ok ? "joined (DMs and public chat)" : "is gone");
+              g_launcher_chat = ok;
+            }
+          }
+          for (const auto& l : got) { if (l.pub) receive_public(l.user, l.name, l.text); else receive_dm_from(l.user, l.name, l.text); }
         }
       }).detach();
     }
@@ -819,10 +914,13 @@ View view() {
   const size_t first = g_lines.size() > 40 ? g_lines.size() - 40 : 0;
   for (size_t i = first; i < g_lines.size(); ++i) {
     const Entry& e = g_lines[i];
-    if (!e.self && !e.system && !e.key.empty() && muted(e.key)) continue;   // a mute hides their lines at once, old ones too
+    if (!e.self && !e.system && !e.key.empty() && ((e.dm || e.pub) ? muted_yg(e.key, e.name) : muted(e.key))) continue;   // a mute hides their lines at once, old ones too
+    // owner 12-06: what a match's feed shows (Settings > Online > In-match feed); the menus show everything
+    if (g_in_match && ((e.pub && g_settings.feed_scope < 2) || (e.dm && g_settings.feed_scope < 1))) continue;
+    if (e.pub && g_settings.mode != kEveryone) continue;
     Line l;
     l.time = time_text(e.wall, e.dm && !g_settings.timestamps ? 1 : g_settings.timestamps);   // a DM always says when
-    l.name = e.dm ? "[Friend] " + e.name : e.name;   // owner 12-05: a launcher DM reads [Friend] Hero88go in the game
+    l.name = e.dm && !e.self ? "[Friend] " + e.name : e.pub ? "[Public] " + e.name : e.name;   // owner 12-05: a launcher DM reads [Friend] Hero88go in the game
     l.dm = e.dm;
     l.colour = e.colour;
     l.text = g_settings.hide_words && !e.system ? wire::mask_words(e.text, words()) : e.text;
@@ -883,6 +981,12 @@ void test_tick() {
       if (!found) for (const auto& p : g_session.players)
         if (p.name == s.text) { set_mute(p.key.empty() ? "name:" + p.name : p.key, p.name, true); found = true; break; }
       if (!found) host::log("chat: test mute: nobody called %s", s.text.c_str());
+    } else if (s.what == "chatmode") {   // tests: Settings > Online > Chat (0 Everyone, 1 Friends and Lobby, 2 Off)
+      g_settings.mode = std::clamp(std::atoi(s.text.c_str()), 0, 2);
+      host::log("chat: test chat mode %d", g_settings.mode);
+    } else if (s.what == "scope") {      // tests: Settings > Online > In-match feed
+      g_settings.feed_scope = std::clamp(std::atoi(s.text.c_str()), 0, 2);
+      host::log("chat: test in-match feed %d", g_settings.feed_scope);
     } else if (s.what == "open") {
       // The input line left open with this text typed (no Enter): the plate while typing, for captures.
       g_mu.unlock();

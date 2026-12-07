@@ -83,6 +83,7 @@ std::function<std::string()> g_lobby_view;   // muLobbyView (set_lobby_view)
 std::function<bool(const std::string&, const std::string&)> g_party_invite;   // muPartyInvite (set_party_invite)
 std::function<std::string()> g_dm_inbox;   // muDmInbox (set_dm_inbox)
 std::function<bool(const std::string&, const std::string&)> g_dm_send;   // muDmSend (set_dm_send)
+std::function<bool(const std::string&)> g_public_send;   // muPublicSend (set_public_send)
 std::string g_search_label;   // searching_now(): the queue of the last search ticket
 ULONGLONG g_search_at = 0;
 std::deque<std::string> g_tokens;   // newest first; a few, so a game still running keeps its own
@@ -1418,6 +1419,7 @@ void set_resolve(std::function<std::string(const std::string&, bool*)> handler) 
 }
 void set_dm_inbox(std::function<std::string()> handler) { std::lock_guard<std::mutex> lock(g_mutex); g_dm_inbox = std::move(handler); }
 void set_dm_send(std::function<bool(const std::string&, const std::string&)> handler) { std::lock_guard<std::mutex> lock(g_mutex); g_dm_send = std::move(handler); }
+void set_public_send(std::function<bool(const std::string&)> handler) { std::lock_guard<std::mutex> lock(g_mutex); g_public_send = std::move(handler); }
 void set_party_invite(std::function<bool(const std::string&, const std::string&)> handler) {
   std::lock_guard<std::mutex> lock(g_mutex);
   g_party_invite = std::move(handler);
@@ -1554,6 +1556,13 @@ BridgeReply handle(const HttpRequest& request, const std::vector<std::string>& t
       { std::lock_guard<std::mutex> lock(g_mutex); handler = g_dm_send; }
       const std::string user = q.value("user", std::string()), text = q.value("text", std::string());
       const bool ok = handler && !user.empty() && user.size() <= 64 && !text.empty() && text.size() <= 300 && handler(user, text);
+      return reply(200, {{"ok", ok}});
+    }
+    if (type == "muPublicSend") {   // owner 12-06: a line the game says in YouGame's public chat for the game
+      std::function<bool(const std::string&)> handler;
+      { std::lock_guard<std::mutex> lock(g_mutex); handler = g_public_send; }
+      const std::string text = q.value("text", std::string());
+      const bool ok = handler && !text.empty() && text.size() <= 300 && handler(text);
       return reply(200, {{"ok", ok}});
     }
     if (type == "muPartyInvite") {   // the lobby beta: the game's players list invited someone to this player's party
