@@ -559,6 +559,22 @@ void reader_thread() {
       const double seconds = std::chrono::duration<double>(received - poll_window_start).count();
       g_poll_rate_hz.store(seconds > 0.0 ? 50.0 / seconds : 0.0, std::memory_order_relaxed);
       poll_window_start = received;
+      // The adapter's own rate, in the log when it settles and whenever it moves to another band, with the sockets
+      // that have a controller (Firebolt 12-06: a Lossless adapter at 125 Hz with one controller, 500 with three).
+      {
+        static int logged_band = -1;
+        static auto last_log = received - std::chrono::hours(1);
+        const double hz = seconds > 0.0 ? 50.0 / seconds : 0.0;
+        const int band = hz >= 900 ? 1000 : hz >= 450 ? 500 : hz >= 220 ? 250 : hz >= 110 ? 125 : 60;
+        if (band != logged_band && received - last_log >= std::chrono::seconds(2)) {
+          int plugged = 0;
+          for (int port = 0; port < 4; ++port) if (buf[1 + port * 9] & 0x30) plugged |= 1 << port;
+          log("gc adapter: %.0f reports a second (about %d Hz), controllers in sockets %s%s%s%s", hz, band,
+              (plugged & 1) ? "1" : "", (plugged & 2) ? "2" : "", (plugged & 4) ? "3" : "", (plugged & 8) ? "4" : "");
+          logged_band = band;
+          last_log = received;
+        }
+      }
       reports_in_window = 0;
     }
     std::lock_guard<std::mutex> lk(g_mutex);
