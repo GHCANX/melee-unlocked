@@ -701,6 +701,26 @@ void parse_players(const json& players, Data& d) {
   }
   d.known = true; d.players_known = true;
 }
+// YouGame's friends list (social?part=friends: { friends: [{ username, name, online, here, playing }] }). The players
+// list has only people with the game open, so a friend with just the launcher open was missing (owner 12-06: "me and
+// Grizzly don't see each other online"). Friends on YouGame now are added (marked friends); offline friends stay out.
+void merge_friends(const json& j, Data& d) {
+  if (!j.is_object() || !j.count("friends") || !j["friends"].is_array()) return;
+  int added = 0, marked = 0;
+  for (const auto& f : j["friends"]) {
+    if (!f.is_object()) continue;
+    const std::wstring user = wide(str(f, "username"));
+    if (user.empty()) continue;
+    bool found = false;
+    for (auto& p : d.players) if (_wcsicmp(p.code.c_str(), user.c_str()) == 0) { p.friend_ = true; p.link = 1; found = true; ++marked; }
+    const bool on = f.value("online", false) || f.value("here", false);
+    if (found || !on) continue;
+    Player x; x.code = user; x.name = wide(str(f, "name")); if (x.name.empty()) x.name = user;
+    x.friend_ = true; x.link = 1; x.main = -1;
+    d.players.push_back(x); ++added;
+  }
+  trace("friends: %d added from YouGame, %d marked in the list", added, marked);
+}
 void parse_live(const json& live, Data& d) {
   if (!live.is_array()) return;
   d.live.clear();
@@ -1050,6 +1070,10 @@ void work(std::string version) {
           const json j = st == 200 ? json::parse(body, nullptr, false) : json();
           if (j.is_object() && j.count("players")) { parse_players(j["players"], l.data); l.friends = SRC_OK; }
           else { l.friends = SRC_NOT_YET; next_friends = now + kBackoff; }
+          if (l.friends == SRC_OK) {   // and your friends who are on YouGame but not in the game
+            std::string fb; const int fs = launcher::yougame::site_get(std::string("/api/games/") + kSlug + "/social?part=friends", &fb);
+            if (fs == 200) merge_friends(json::parse(fb, nullptr, false), l.data);
+          }
         }
       }
     } else l.data.me_known = false;
@@ -1062,6 +1086,10 @@ void work(std::string version) {
         const json j = st == 200 ? json::parse(body, nullptr, false) : json();
         if (j.is_object() && j.count("players")) { parse_players(j["players"], l.data); l.friends = SRC_OK; }
         if (st == 401) device::expire();
+        if (l.friends == SRC_OK) {
+          std::string fb; const int fs = https_req(L"GET", device::host(), L"/api/games/" + wide(kSlug) + L"/social?part=friends", std::string(), bearer, &fb, nullptr);
+          if (fs == 200) merge_friends(json::parse(fb, nullptr, false), l.data);
+        }
         if (rank_wanted) {
           std::string rb; const int rs = https_req(L"GET", device::host(), L"/api/multiplayer/rank?slug=" + wide(kSlug) + L"&mode=singles", std::string(), bearer, &rb, nullptr);
           const json r = rs == 200 ? json::parse(rb, nullptr, false) : json();
