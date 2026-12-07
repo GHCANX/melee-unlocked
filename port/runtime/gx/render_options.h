@@ -527,6 +527,12 @@ struct RenderOptions {
 // header existed. It is the same object type, not a second settings layout.
 using D3D12Options = RenderOptions;
 
+// Intel integrated graphics start the default Direct3D 12 on Vulkan (Capri, bug 40), never a backend the player
+// picked in the settings (api_chosen, bug 50) and never with MELEE_KEEP_D3D12 set.
+inline bool intel_vulkan_switch_applies(const RenderOptions& o, bool intel_integrated_first, bool keep_d3d12) {
+  return o.api == RenderApi::D3D12 && !o.prewarm_only && !o.api_chosen && !keep_d3d12 && intel_integrated_first;
+}
+
 // Sub-frame animation only means anything when the display shows more frames than the simulation
 // produces. At a cap of 60 or below there is one presented frame per 60 Hz tick either way, so
 // re-posing buys no smoothness at all and costs three things: the solver's time, a frame of display
