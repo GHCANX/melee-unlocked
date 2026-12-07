@@ -57,15 +57,15 @@ std::vector<CatalogMod> plugin_catalog() {
       "license": "GPL-2.0-or-later",
       "page": "https://github.com/Hero88go/melee-unlocked-shffl",
       "repo": "Hero88go/melee-unlocked-shffl",
-      "tag": "v1.0.4",
+      "tag": "v1.0.5",
       "asset_pattern": "SHFFL.zip",
       "kind": "plugin",
       "folder": "SHFFL",
       "one_click": true,
       "policy": "licensed",
-      "version": "1.0.3",
-      "url": "https://github.com/Hero88go/melee-unlocked-shffl/releases/download/v1.0.4/SHFFL.zip",
-      "sha256": "5729b5247612583e58485c92eaf3bc4f61956cc9f38ba3d3a5d8d512db3207c8"
+      "version": "1.0.5",
+      "url": "https://github.com/Hero88go/melee-unlocked-shffl/releases/download/v1.0.5/SHFFL.zip",
+      "sha256": "f2ae9252eb098f8628a253a747345fb853e31f8e2a08c5f1b7fa84cd524d3543"
     },
     {
       "id": "perfect-pivot",
