@@ -646,6 +646,33 @@ void merge_board(Data& d, const std::string& version) {
     for (const Room& b : g_board)
       if (!b.host.empty() && (low(b.host) == low(p.name) || low(b.host) == low(p.code))) { p.party = b.code; break; }
 }
+// Owner 12-06 (asked of YouGame 12-03, live in the 12-06 SDK): the open lobbies a friend sits in, someone
+// else's room included (GET /api/friends/lobbies, at most every 20 s): "Join their party" walks into it.
+std::mutex g_flob_mx;
+std::vector<std::pair<std::string, std::string>> g_flob;   // friend username, room code
+ULONGLONG g_flob_next = 0;
+void merge_friend_lobbies(Data& d, bool signed_in) {
+  const ULONGLONG now = GetTickCount64();
+  if (signed_in && now >= g_flob_next) {
+    g_flob_next = now + 20000;
+    std::string body;
+    const int st = launcher::yougame::site_get(std::string("/api/friends/lobbies?slug=") + kSlug, &body);
+    std::vector<std::pair<std::string, std::string>> got;
+    const json j = st == 200 ? json::parse(body, nullptr, false) : json();
+    if (j.is_object() && j.count("lobbies") && j["lobbies"].is_array())
+      for (const auto& l : j["lobbies"]) {
+        const std::string room = str(l, "room");
+        if (room.empty() || !l.count("friends") || !l["friends"].is_array()) continue;
+        for (const auto& f : l["friends"]) if (!str(f, "username").empty()) got.push_back({str(f, "username"), room});
+      }
+    trace("friend lobbies: status %d, %d friends in lobbies", st, (int)got.size());
+    std::lock_guard<std::mutex> lk(g_flob_mx); g_flob = std::move(got);
+  }
+  std::lock_guard<std::mutex> lk(g_flob_mx);
+  for (Player& p : d.players)
+    for (const auto& [user, room] : g_flob)
+      if (p.party.empty() && (_wcsicmp(p.code.c_str(), wide(user).c_str()) == 0 || _wcsicmp(p.name.c_str(), wide(user).c_str()) == 0)) { p.party = wide(room); break; }
+}
 void publish_view();
 // From the worker, every round: a visit when due (first open, every 5 minutes, or your mains changed), never blocking it.
 void maybe_visit_mains(bool staging, const std::string& version) {
@@ -1148,6 +1175,7 @@ void work(std::string version) {
       if (!any && retry_s) next_round = std::min(next_round, next_app);
     }
     merge_board(l.data, version);
+    merge_friend_lobbies(l.data, acc.signed_in);
     trace("round: publish lobby %d", l.lobby);
     maybe_visit_mains(staging, version);
     add_shared_room_members(l.data);
@@ -2844,6 +2872,31 @@ void worker() {
 void start() {
   bool no = false;
   if (!g_started.compare_exchange_strong(no, true)) return;
+  // Test runs only (MELEE_LAUNCHER_TEST_API_PROBE="GET /path;POST /path {json};..."): which YouGame calls answer on
+  // production (the YouGame asks table, 12-06): each call's status and the answer's top-level keys (array sizes), never
+  // values (a pass's url stays out of the trace).
+  if (const char* list = std::getenv("MELEE_LAUNCHER_TEST") ? std::getenv("MELEE_LAUNCHER_TEST_API_PROBE") : nullptr; list && *list)
+    std::thread([calls = std::string(list)] {
+      std::this_thread::sleep_for(std::chrono::seconds(8));
+      size_t at = 0;
+      while (at < calls.size()) {
+        size_t end = calls.find(';', at); if (end == std::string::npos) end = calls.size();
+        const std::string one = calls.substr(at, end - at); at = end + 1;
+        const size_t sp = one.find(' '); if (sp == std::string::npos) continue;
+        const std::string method = one.substr(0, sp), rest = one.substr(sp + 1);
+        const size_t sp2 = rest.find(' ');
+        const std::string path = rest.substr(0, sp2), body = sp2 == std::string::npos ? std::string() : rest.substr(sp2 + 1);
+        int st = 0; std::string out, why;
+        launcher::yougame::site_call(method, path, body, &st, &out, &why);
+        std::string keys;
+        const json j = json::parse(out, nullptr, false);
+        if (j.is_object()) for (auto it = j.begin(); it != j.end(); ++it)
+          keys += it.key() + (it->is_array() ? "[" + std::to_string(it->size()) + "]" : it->is_string() && (it.key() == "error" || it.key() == "code") ? "=" + it->get<std::string>() : std::string()) + " ";
+        else if (j.is_array()) keys = "array[" + std::to_string(j.size()) + "]";
+        const std::string line = "api probe: " + method + " " + path + " -> " + std::to_string(st) + " " + keys + (why.empty() ? std::string() : " (" + why + ")");
+        if (FILE* f = std::fopen("yglobby-trace.log", "a")) { std::fputs(line.c_str(), f); std::fputc(10, f); std::fclose(f); }
+      }
+    }).detach();
   // Test runs only (MELEE_LAUNCHER_TEST_DM_PROBE=<user>): the chat calls' status codes and counts in the trace,
   // never a message's text, and nothing sent.
   if (const char* who = std::getenv("MELEE_LAUNCHER_TEST") ? std::getenv("MELEE_LAUNCHER_TEST_DM_PROBE") : nullptr; who && *who)
