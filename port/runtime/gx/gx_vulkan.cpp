@@ -3342,6 +3342,14 @@ class VulkanBackend final : public Backend {
   // ---- Captures (--capture-frame and friends, for hidden checks) ----
   bool wants_capture() {
     const RenderOptions& o = opts_;
+    // F2 and Send logs' picture (gx_capture_request): the next presented frames, as D3D12 and D3D11 do.
+    if (const unsigned want = gx_capture_request()) {
+      gx_capture_request_set(want - 1);
+      std::error_code ec; std::filesystem::create_directories("capture", ec);
+      char req[64]; std::snprintf(req, sizeof req, "capture/blink_%05u.ppm", presented_ + 1);
+      capture_file_ = req;
+      return true;
+    }
     if (o.capture_path.empty()) return false;
     const uint32_t n = presented_ + 1;
     if (o.capture_sim_frame && !capture_frame_ && sequence_ >= o.capture_sim_frame) capture_frame_ = n;

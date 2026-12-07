@@ -74,6 +74,7 @@
 #include "launcher_lang.h"
 #include "disc_rvz.h"
 #include "replay_slpz.h"
+#include "crash_relay_post.h"   // the relay POST, shared with the game's Send logs
 #include "launcher_crash_text.h"   // with launcher_crash_zip.h; launcher_crash.inl sits inside the namespace below
 #ifndef MELEE_NO_SLIPPI
 #include "slippi_account.h"

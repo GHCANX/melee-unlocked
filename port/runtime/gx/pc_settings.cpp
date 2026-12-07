@@ -113,6 +113,7 @@ static constexpr bool kShowFasterSoundEffects = true;
 #include "replay_coach.h"
 #include "replay_hud.h"
 #include "chat.h"           // chat: its settings lines
+#include "../host/send_logs.h"   // Send logs from the game (Game > Help, F12)
 #ifndef MELEE_NO_SLIPPI
 #include "arena_panel.h"
 #include "chat_overlay.h"   // chat on screen
@@ -2334,6 +2335,7 @@ static struct {
 
 static void apply_practice_tools(RenderOptions& options);   // below, with the Practice page
 void load_pc_settings(RenderOptions& options, int& volume) {
+  host::send_logs::set_settings_path(options.settings_path);
   host::ds4_bindings_defaults();    // before the defaults are captured and the saved buttons read
   capture_default_bindings();   // the built-in buttons, before the saved ones replace them
   for (host::Deadzone& dz : host::g_deadzones) dz.click_l = dz.click_r = host::kDefaultTriggerClick;
@@ -6653,6 +6655,76 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
       state.open = true;
       state.practice_open = false;
       reset_settings_home("F11 legacy menu");
+    }
+  }
+  // Send logs from the game (host/send_logs.h): F12, the controller chord or Game > Help. The snapshot is frozen
+  // first and the settings panel steps aside for a frame or two so the picture is the game; then the dialog opens.
+  {
+    static int phase = 0;              // 0 closed, 1 taking the picture, 2 open
+    static bool reopen_settings = false;
+    static char note_buf[600] = {};
+    static bool pad_typing = false;
+    if (host::send_logs::take_request() && phase == 0) {
+      reopen_settings = state.open;
+      state.open = false;
+      note_buf[0] = 0; pad_typing = false;
+      host::send_logs::freeze();
+      phase = 1;
+    }
+    if (phase == 1) {
+      state.open = false;
+      if (host::send_logs::picture_ready()) { phase = 2; state.open = true; state.practice_open = false; }
+    }
+    if (phase == 2) {
+      state.open = true;   // under the dialog, so the controller drives menus, not the game
+      const ImVec2 screen = ImGui::GetIO().DisplaySize;
+      ImGui::SetNextWindowPos(ImVec2(screen.x * 0.5f, screen.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+      ImGui::SetNextWindowSize(ImVec2(std::min(screen.x - 40.0f, 620.0f), 0), ImGuiCond_Always);
+      ImGui::SetNextWindowFocus();
+      if (ImGui::Begin("Send logs##game", nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_AlwaysAutoResize)) {
+        const int st = host::send_logs::state();
+        {   // hidden runs only: MELEE_TEST_SEND_LOGS_NOTE sends once with that note, as pressing Send would
+          static bool test_sent = false;
+          if (const char* t = host::test_env::getenv("MELEE_TEST_SEND_LOGS_NOTE"); t && *t && !test_sent && st == 0) { test_sent = true; host::send_logs::send(t); }
+        }
+        ImGui::TextWrapped("Everything up to the moment this opened is kept for the report: the game log, the last 90 seconds "
+                           "of what happened and your controller presses, the online state, your settings and a picture of the screen.");
+        ImGui::Spacing();
+        if (st == 2 || st == 3) {
+          ImGui::TextWrapped("%s", host::send_logs::result().c_str());
+          if (settings_widgets::Button(st == 2 ? "Close" : "Try again later: Close", ImVec2(220, 0))) {
+            if (st == 3) host::send_logs::discard();
+            phase = 0; state.open = reopen_settings;
+          }
+        } else {
+          ImGui::TextUnformatted("What happened? (optional)");
+          if (pad_typing) {
+            const std::string typed = chat::capture_text();
+            std::snprintf(note_buf, sizeof note_buf, "%s", typed.c_str());
+            std::string done;
+            const int ev = chat::capture_event(&done);
+            if (ev == 1 || ev == 2) { if (ev == 1) std::snprintf(note_buf, sizeof note_buf, "%s", done.c_str()); pad_typing = false; }
+            ImGui::TextWrapped("%s_", note_buf);
+            ImGui::TextDisabled("Typing with the controller: START when done.");
+          } else {
+            ImGui::InputTextMultiline("##note", note_buf, sizeof note_buf, ImVec2(-1, 70));
+            if (settings_widgets::Button("Type the note with the controller", ImVec2(-1, 0))) {
+              chat::capture_open_pad(note_buf, host::send_logs::last_a_port());
+              pad_typing = true;
+            }
+          }
+          ImGui::Spacing();
+          ImGui::BeginDisabled(st == 1 || pad_typing);
+          if (settings_widgets::Button(st == 1 ? "Sending..." : "Send", ImVec2(200, 0))) host::send_logs::send(note_buf);
+          ImGui::SameLine();
+          if (settings_widgets::Button("Cancel", ImVec2(200, 0))) {
+            host::send_logs::discard(); phase = 0; state.open = reopen_settings;
+          }
+          ImGui::EndDisabled();
+          ImGui::TextDisabled("F12 or L + R + Z + D-pad Left (hold) opens this from anywhere.");
+        }
+      }
+      ImGui::End();
     }
   }
   // Style 6 is an in-memory-only presentation: a simple header, flat category
@@ -11975,6 +12047,10 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
                             "Gecko code itself).", c.tip);
       }
     }
+    settings_section("Help");
+    if (settings_widgets::Button("Send logs", ImVec2(220, 0))) host::send_logs::request();
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("Send us what just happened: the game log, the last 90 seconds, your settings and a\npicture of the screen, with a note. F12 or L + R + Z + D-pad Left (hold) opens it anywhere.");
 
       }
       if (settings_page_shown(state.active_tab, 3)) {

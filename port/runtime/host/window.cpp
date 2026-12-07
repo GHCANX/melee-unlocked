@@ -58,6 +58,7 @@
 #include "sim_work.h"
 #include "early_input.h"
 #include "window.h"
+#include "send_logs.h"
 #include "mouse_menu.h"
 #include "cursor_idle.h"   // window_sdl.inl (Linux) hides the pointer after a rest
 #include "walter_egg.h"
@@ -734,6 +735,7 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (w == VK_F1 && !(l & (1 << 30))) g_escape_press.store(true);
       } else {
         if (w == VK_F1 && !(l & (1 << 30))) g_settings_toggle.store(true);
+        if (w == VK_F12 && !(l & (1 << 30))) send_logs::request();   // Send logs (send_logs.h)
         if (w == VK_F11 && !(l & (1 << 30))) g_legacy_settings_toggle.store(true);
         if (w == VK_ESCAPE && !(l & (1 << 30))) g_escape_press.store(true);   // the in-game menu, same rules as F1
       }
@@ -2697,7 +2699,14 @@ struct UiSnapshot {
     bool toggle_settings = false;
     uint32_t scene_major = 0, scene_minor = 0, scene_frame = 0;
     current_scene(&scene_major, &scene_minor, &scene_frame);
-    const bool training = scene_major == 0x1C;   // Training, where a lone Start opens its pause menu
+    const bool training = scene_major == 0x1C;
+    {   // scene changes go into Send logs' last minute
+      static uint32_t seen_major = 0xFFFFFFFF, seen_minor = 0xFFFFFFFF;
+      if (scene_major != seen_major || scene_minor != seen_minor) {
+        char t[64]; std::snprintf(t, sizeof t, "scene 0x%X.%X", scene_major, scene_minor);
+        send_logs::note(t); seen_major = scene_major; seen_minor = scene_minor;
+      }
+    }   // Training, where a lone Start opens its pause menu
     const bool home_input = g_background_input || (g_hwnd && window_focused(g_hwnd));
     if (settings_shortcut::recording_active()) {
       // Settings is recording the Practice menu's buttons: it gets them, nothing else does.
@@ -2714,6 +2723,13 @@ struct UiSnapshot {
       const bool opened_here =
           settings_shortcut::poll_z_start(pads[i].err == 0, pads[i].button,
                                           g_ui_settings_chord_held[i]);
+      send_logs::note_pad(i, raw_buttons, pads[i].err == 0);
+      {   // Send logs with a controller: L + R + Z + D-pad Left held for one second (send_logs.h)
+        static int held[4] = {};
+        const uint16_t chord = 0x0040 | 0x0020 | 0x0010 | 0x0001;
+        held[i] = pads[i].err == 0 && (raw_buttons & chord) == chord ? held[i] + 1 : 0;
+        if (held[i] == 60) send_logs::request();
+      }
       uint16_t menu_buttons = raw_buttons;
       if (pads[i].err == 0 && raw_buttons && !keyboard_ports[i]) yougame::input_kind("pad");
       yougame::parity::signals.emit(g_overlay_pad.poll(yougame::stdio_bridge(), i,
