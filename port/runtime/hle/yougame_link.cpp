@@ -32,6 +32,7 @@
 #include "yougame_room.h"
 #include "../../app/launcher_room_state.h"
 #include "yougame_room_relay.h"
+#include "yougame_live_stream.h"
 #include "yougame_lobby.h"
 #include "yougame_lobby_search.h"
 #include "yougame_console_link.h"
@@ -1041,6 +1042,18 @@ void relay_forget(Socket* socket);
 class Socket {
  public:
   ~Socket() { relay_forget(this); arena_forget(this); close(); }
+  // A room's watch socket (sdk.md "Watch a live match"): the watch ticket alone opens /watch/<code>.
+  bool open_watch(const std::string& url, const std::string& path, const std::string& ticket, std::string* error, int timeout,
+                  const std::function<bool()>& cancelled) {
+    if (cancelled && cancelled()) return false;
+    if (!g_broker) return open(url + path + "?ticket=" + url_encode(ticket), error, timeout, cancelled);
+    if (!broker_) broker_ = std::make_unique<transport::Stream>(g_net_events, [](const json& q, int ms) { return bridge(q, ms); });
+    try { if (broker_->open(ticket, std::string(), timeout, std::string(), cancelled)) return true; }
+    catch (const update::Required&) { throw; }
+    catch (...) {}
+    *error = "Could not open the match to watch";
+    return false;
+  }
   bool open_session(const std::string& url, const std::string& ticket, const std::string& room, std::string* error, int timeout = 10000, const std::function<bool()>& cancelled = {}, const std::string& session = {}) {
     if (cancelled && cancelled()) return false;
     cancel_open_ = cancelled;
@@ -1806,11 +1819,24 @@ std::array<lobby::LinkInfo, lobby::kSeatsMax> lobby_link_info(const lobby::Sessi
   return out;
 }
 
+// ---- a Friends room's match for friends who watch it (yougame_live_stream.h) ----
+// The game's host (source_host) turns the match's recording into feed messages and hands them here while
+// live_publish_wanted(); the room's pump sends them as rs on the room socket. Every player of the match sends:
+// the room keeps its slot-0 player's stream and ignores the rest without a word (sdk.md).
+std::mutex g_live_mutex;
+live_stream::Publisher g_live_pub;   // g_live_mutex
+std::atomic<bool> g_live_logged{false};
+
 transport::RoomIO room_io(Room& r) {
   transport::RoomIO io;
   // A Friends lobby room keeps its lobby through the match and while parked between matches.
   io.message = [&r](const json& m) {
     if (!r.lobby_session) return;
+    if (ranked::str(m, "t") == "rs_header") {   // the room has no header from this player: header and backlog again
+      std::lock_guard<std::mutex> lock(g_live_mutex);
+      if (g_live_pub.on()) { g_live_pub.restart(); host::log("friends lobby: watch stream: the room asked for the header; sent again"); }
+      return;
+    }
     r.lobby_session->receive(m);
     if (const char* bad = r.lobby_session->take_bad_frame()) host::log("friends lobby: unusable room frame (%s)", bad);
     // sessionEnded (host_ended: the host called off a match that never began) ends only that match: the
@@ -1826,6 +1852,11 @@ transport::RoomIO room_io(Room& r) {
   };
   io.tick = [&r](std::vector<json>& out) {
     if (!r.lobby_session) return;
+    {
+      std::lock_guard<std::mutex> lock(g_live_mutex);
+      for (const auto& unit : g_live_pub.due(now_ms()))
+        out.push_back({{"t", "rs"}, {"b", room_relay::b64(unit.data(), unit.size())}});
+    }
     if (r.lobby_control) r.lobby_control->run(*r.lobby_session, lobby_link_info(*r.lobby_session, r.participants, r.lobby_links), r.code);
     for (auto& f : r.lobby_session->due(now_ms())) out.push_back(std::move(f));
   };
@@ -7491,6 +7522,114 @@ void end_session(Leave why) {
   close_room(why);
   { std::lock_guard<std::mutex> lock(g_mutex); g_own_udp_match = false; g_relay_own = false; select_match_transport(false); }
   set_status("offline");
+}
+
+// ---- watching a Friends room's match (yougame_live_stream.h) ----
+bool live_publish_wanted() {
+  std::lock_guard<std::mutex> lock(g_mutex);
+  return g_room && g_room->lobby_session && !g_room->arena && g_room->socket && !g_room->socket->closed();
+}
+void live_publish_begin() {
+  std::lock_guard<std::mutex> lock(g_live_mutex);
+  g_live_pub.begin();
+  host::log("friends lobby: watch stream: this game's match goes out for friends who watch");
+}
+void live_publish_message(const uint8_t* data, uint32_t size) {
+  std::lock_guard<std::mutex> lock(g_live_mutex);
+  const bool was_over = g_live_pub.over_limit();
+  g_live_pub.message(data, size);
+  if (!was_over && g_live_pub.over_limit()) host::log("friends lobby: watch stream: 8 MiB reached; the rest of this game is not sent");
+}
+void live_publish_stop() {
+  std::lock_guard<std::mutex> lock(g_live_mutex);
+  g_live_pub.stop();
+}
+
+namespace {
+// One watch at a time. Each has its own stop flag: a stopped watch's thread ends on its own (never joined: the
+// simulation thread stops a watch as its own match starts) and never speaks for a newer one.
+std::mutex g_watch_mutex;
+std::shared_ptr<std::atomic<bool>> g_watch_token;   // g_watch_mutex: the current watch's stop flag
+LiveWatchView g_watch_view;                          // g_watch_mutex
+
+void watch_say(const std::shared_ptr<std::atomic<bool>>& token, const std::string& status, bool live = false, bool over = false) {
+  std::lock_guard<std::mutex> lock(g_watch_mutex);
+  if (token != g_watch_token) return;
+  g_watch_view.status = status;
+  g_watch_view.live = live;
+  if (over) g_watch_view.running = false;
+}
+
+void watch_loop(std::shared_ptr<std::atomic<bool>> stop, std::string room, LiveFeedSink sink, std::function<void()> reset) {
+  const auto cancelled = [stop] { return stop->load(); };
+  bool any = false;
+  try {
+    watch_say(stop, "Asking YouGame for the match");
+    const json answer = bridge({{"type", "liveWatch"}, {"room", room}}, 15000, cancelled);
+    const json t = answer.count("result") && answer["result"].is_object() ? answer["result"] : answer;
+    const std::string url = ranked::str(t, "url"), path = ranked::str(t, "watch"), ticket = ranked::str(t, "ticket");
+    if (ticket.empty() || (!g_broker && (url.empty() || path.empty()))) throw std::runtime_error("YouGame did not hand out a watch ticket");
+    Socket socket;
+    std::string error;
+    if (!socket.open_watch(url, path, ticket, &error, 10000, cancelled)) throw std::runtime_error(error.empty() ? "Could not open the match" : error);
+    host::log("friends lobby: watching room %s", room.c_str());
+    watch_say(stop, "Waiting for the match to start");
+    live_stream::Reader reader;
+    uint64_t ping_at = now_ms() + 20000;
+    while (!stop->load()) {
+      json m;
+      if (!socket.next(m, 250)) {
+        if (socket.closed()) { host::log("friends lobby: watch socket closed (%d)", socket.close_code()); break; }
+        if (now_ms() >= ping_at) { socket.send({{"t", "ping"}, {"at", (double)now_ms()}}); ping_at = now_ms() + 20000; }
+        continue;
+      }
+      const std::string type = ranked::str(m, "t");
+      if (type == "reset") { reader.reset(); if (reset) reset(); continue; }
+      if (type == "end") { host::log("friends lobby: the watched stream ended"); break; }
+      if (type == "error" || type == "refused")
+        throw std::runtime_error(m.value("error", m.value("message", std::string("YouGame refused watching this match"))));
+      if (type != "rs" || !m.count("b") || !m["b"].is_string()) continue;
+      std::string bytes;
+      if (!room_relay::unb64(m["b"].get<std::string>(), bytes, 48 * 1024)) { host::log("friends lobby: watch: unreadable bytes"); continue; }
+      for (const auto& msg : reader.bytes((const uint8_t*)bytes.data(), bytes.size())) {
+        if (!any) { any = true; watch_say(stop, "Watching", true); host::log("friends lobby: watch: the match is coming in"); }
+        if (sink && !stop->load()) sink(msg.data(), msg.size());
+      }
+      if (reader.bad()) { host::log("friends lobby: watch: the stream is unreadable (%s)", reader.bad()); break; }
+      if (reader.header() && !reader.ours()) { watch_say(stop, "That match is from another version of the game", false, true); return; }
+    }
+    socket.send({{"t", "leave"}});
+    watch_say(stop, any ? "The match is over" : "No match to watch right now", false, true);
+  } catch (const std::exception& e) {
+    host::log("friends lobby: watch failed: %.160s", e.what());
+    watch_say(stop, std::string("Can't watch: ") + e.what(), false, true);
+  }
+}
+}  // namespace
+
+bool live_watch(const std::string& room, LiveFeedSink sink, std::function<void()> reset) {
+  if (room.empty() || room.size() > 32) return false;
+  auto token = std::make_shared<std::atomic<bool>>(false);
+  std::lock_guard<std::mutex> lock(g_watch_mutex);
+  if (g_watch_token) g_watch_token->store(true);
+  g_watch_token = token;
+  g_watch_view = LiveWatchView{};
+  g_watch_view.on = true;
+  g_watch_view.running = true;
+  g_watch_view.room = room;
+  std::thread(watch_loop, token, room, std::move(sink), std::move(reset)).detach();
+  return true;
+}
+// Never waits (see above).
+void live_watch_stop() {
+  std::lock_guard<std::mutex> lock(g_watch_mutex);
+  if (g_watch_token) g_watch_token->store(true);
+  g_watch_token.reset();
+  g_watch_view = LiveWatchView{};
+}
+LiveWatchView live_watch_view() {
+  std::lock_guard<std::mutex> lock(g_watch_mutex);
+  return g_watch_view;
 }
 
 }  // namespace yougame

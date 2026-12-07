@@ -1037,6 +1037,7 @@ const MuMatchState* mu_slippi_css_msrb(void);   /* the CSS data table's MSRB (la
 void* mu_slippi_css_slpcss(void);            /* slpCSS symbol of this CSS load, or NULL */
 void mu_slippi_css_set_chat_open(int open);  /* CSS data table chat-window byte */
 int mu_slippi_css_scene_request(void);       /* mnCharSel_804D6CF6 */
+void mu_slippi_css_request_back(void);       /* leave the select as B held does */
 int mu_slippi_css_port(void);                /* mnCharSel_804D6CF0 as a byte */
 int mu_slippi_css_zelda_icon_reset(void);    /* OnEnter: 1 = apply the OnLoad/OnUnload icon kind */
 unsigned mu_slippi_online_load_count(void);  /* online major OnLoad count (mu_slippi_menu.c) */

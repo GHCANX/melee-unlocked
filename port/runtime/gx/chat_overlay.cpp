@@ -1038,26 +1038,39 @@ void door_menu(const Frame& f) {
     // from y 566, 138 wide, 40 apart, 34 tall, radius 6, fill (26,22,34) with a 2 px (70,66,90) edge; the selected row
     // (255,144,0) with a (165,108,25) edge and dark letters; the name size 14 at +14, the value in gold right at -14.
     // Four doors (240 wide) take the same numbers scaled by the door's width.
-    const char* const labels[5] = {"Profile", "Tap jump", "C-stick", "Shield", "Rumble"};
+    // Sixth row (owner 12-07): the eye, sit out and watch the room's match (picture in picture and warm up from its
+    // window). Six rows fit the same panel at 36 apart, 30 tall.
+    const char* const labels[6] = {"Profile", "Tap jump", "C-stick", "Shield", "Rumble", "Sit out & watch"};
     const std::string name = f.user_name.empty() ? std::string("You") : f.user_name;
-    const char* const values[5] = {name.c_str(), f.own_tap_off ? "Off" : "On", f.own_tilt ? "Tilt" : "Smash", "R", f.own_rumble ? "On" : "Off"};
+    const char* const values[6] = {name.c_str(), f.own_tap_off ? "Off" : "On", f.own_tilt ? "Tilt" : "Smash", "R", f.own_rumble ? "On" : "Off", ""};
     const float sx = w / 158.0f;   // the mockup's door is 158 wide
     dl()->AddRectFilled(ImVec2(X(left + 6 * sx), Y(556)), ImVec2(X(left + 152 * sx), Y(780)), IM_COL32(0, 0, 0, 191));
-    for (int r = 0; r < 5; ++r) {
+    for (int r = 0; r < 6; ++r) {
       const float x0 = X(left + 10 * sx), x1 = X(left + (10 + 138) * sx);
-      const float y0 = Y(566 + r * 40), y1 = Y(566 + r * 40 + 34);
-      const bool on = r == row, dim = f.own_locked && (r == 1 || r == 2);
-      dl()->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y1), on ? IM_COL32(255, 144, 0, 255) : IM_COL32(26, 22, 34, 255), 6 * k);
-      dl()->AddRect(ImVec2(x0, y0), ImVec2(x1, y1), on ? IM_COL32(165, 108, 25, 255) : IM_COL32(70, 66, 90, 255), 6 * k, 0, 2 * k);
-      float px = 14 * k;
-      const float need = practice_menu::text_width(px, labels[r]) + practice_menu::text_width(px, values[r]) + 34 * k;
-      if (need > x1 - x0) px *= (x1 - x0) / need;
+      const float y0 = Y(564 + r * 36), y1 = Y(564 + r * 36 + 30);
+      const bool on = r == row, dim = f.own_locked && (r == 1 || r == 2), eye = r == 5;
+      dl()->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y1), on ? IM_COL32(255, 144, 0, 255) : eye ? IM_COL32(40, 30, 64, 255) : IM_COL32(26, 22, 34, 255), 6 * k);
+      dl()->AddRect(ImVec2(x0, y0), ImVec2(x1, y1), on ? IM_COL32(165, 108, 25, 255) : eye ? IM_COL32(139, 92, 246, 255) : IM_COL32(70, 66, 90, 255), 6 * k, 0, 2 * k);
       const float cy = (y0 + y1) / 2;
       const ImU32 dark = IM_COL32(20, 12, 6, 255);
-      practice_menu::text(dl(), x0 + 14 * k, cy - px * 0.55f, px, on ? dark : dim ? IM_COL32(168, 175, 192, 255) : IM_COL32(255, 255, 255, 255),
+      float lx = x0 + 14 * k;
+      if (eye) {   // the eye: an almond outline and its pupil, Rivals 2's sit-out sign
+        const ImU32 c = on ? dark : IM_COL32(205, 184, 255, 255);
+        const float ex = x0 + 20 * k, ew = 9 * k, eh = 5.5f * k;
+        dl()->PathClear();
+        for (int i = 0; i <= 12; ++i) { const float t = 3.14159265f * i / 12; dl()->PathLineTo(ImVec2(ex - ew * std::cos(t), cy - eh * std::sin(t))); }
+        for (int i = 1; i < 12; ++i) { const float t = 3.14159265f * i / 12; dl()->PathLineTo(ImVec2(ex + ew * std::cos(t), cy + eh * std::sin(t))); }
+        dl()->PathStroke(c, ImDrawFlags_Closed, 1.6f * k);
+        dl()->AddCircleFilled(ImVec2(ex, cy), 2.6f * k, c, 12);
+        lx = ex + ew + 7 * k;
+      }
+      float px = 13 * k;
+      const float need = (lx - x0) + practice_menu::text_width(px, labels[r]) + practice_menu::text_width(px, values[r]) + 20 * k;
+      if (need > x1 - x0) px *= (x1 - x0) / need;
+      practice_menu::text(dl(), lx, cy - px * 0.55f, px, on ? dark : dim ? IM_COL32(168, 175, 192, 255) : IM_COL32(255, 255, 255, 255),
                           labels[r], 0.0f, true);
       const float vw = practice_menu::text_width(px, values[r]);
-      practice_menu::text(dl(), x1 - 14 * k - vw, cy - px * 0.55f, px, on ? dark : IM_COL32(248, 216, 28, 255), values[r], 0.0f, true);
+      if (*values[r]) practice_menu::text(dl(), x1 - 14 * k - vw, cy - px * 0.55f, px, on ? dark : IM_COL32(248, 216, 28, 255), values[r], 0.0f, true);
     }
     return;
   }

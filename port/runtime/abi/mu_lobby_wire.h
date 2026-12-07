@@ -100,7 +100,11 @@
 #define MU_LOBBY_OP_INVITE_LINK 27
 /* IN2: invite the host's cached YouGame friend at that index to this room (a launcher notice + sound). {op, index} */
 #define MU_LOBBY_OP_INVITE_FRIEND 28
-#define MU_LOBBY_OP_COUNT 29
+/* The eye on this player's own door (sit out and watch): the seat is given up, the room's next match opens in its own
+ * window (yougame live_watch; picture in picture and warm up from it), and Friends takes this player back into the
+ * same room. {op} */
+#define MU_LOBBY_OP_SIT_OUT 29
+#define MU_LOBBY_OP_COUNT 30
 #define MU_LOBBY_RULES_X_SIZE 11
 
 #define MU_LOBBY_SEATS 6            /* the most a Friends room seats (Triples); a v1 room has 4 */
@@ -301,7 +305,7 @@ static inline size_t mu_lobby_request_size(unsigned op)
     case MU_LOBBY_OP_LOCAL_SEAT: case MU_LOBBY_OP_START: case MU_LOBBY_OP_STAGE_SELECT: case MU_LOBBY_OP_KICK:
     case MU_LOBBY_OP_CONTROLS: return 2;
     case MU_LOBBY_OP_SETTINGS: return 10;
-    case MU_LOBBY_OP_INVITE_LINK: return 1;
+    case MU_LOBBY_OP_INVITE_LINK: case MU_LOBBY_OP_SIT_OUT: return 1;
     case MU_LOBBY_OP_INVITE_FRIEND: return 2;
     case MU_LOBBY_OP_DOOR_MENU: return 3;
     case MU_LOBBY_OP_COSTUMES: return 1 + MU_LOBBY_CHARS;

@@ -135,7 +135,7 @@ bool hello_player(const nlohmann::json& result);
 // asked first every time.
 inline bool to_launcher_bridge(const std::string& type, bool channel_up, bool app_sign_in = false) {
   if (!channel_up || type == "hello" || type == "muRestartOlder" || type == "muResolve" || type == "muLobbyView" || type == "muPartyInvite" || type == "muDmInbox" || type == "muDmSend" || type == "muPublicSend") return true;   // the launcher's names and lobby
-  static const char* const kMatch[] = {"mpCode", "mpTicket", "mpRank", "mpFriend", "mpRoom"};
+  static const char* const kMatch[] = {"mpCode", "mpTicket", "mpRank", "mpFriend", "mpRoom", "liveWatch"};
   for (const char* t : kMatch)
     if (type == t) return !app_sign_in;
   return false;

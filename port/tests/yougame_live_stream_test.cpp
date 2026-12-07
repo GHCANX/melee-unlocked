@@ -1,0 +1,117 @@
+// yougame_live_stream.h: the rs stream a Friends room's match goes out in, and a watcher reading it back.
+#include "yougame_live_stream.h"
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+
+using namespace yougame::live_stream;
+
+static int g_failed = 0;
+#define CHECK(c) do { if (!(c)) { std::printf("FAIL line %d: %s\n", __LINE__, #c); ++g_failed; } } while (0)
+
+static std::vector<uint8_t> msg(uint8_t fill, size_t n) { return std::vector<uint8_t>(n, fill); }
+
+static std::vector<std::vector<uint8_t>> read_all(Reader& r, const std::vector<std::vector<uint8_t>>& units, size_t cut) {
+  std::vector<uint8_t> all;
+  for (const auto& u : units) all.insert(all.end(), u.begin(), u.end());
+  std::vector<std::vector<uint8_t>> got;
+  for (size_t at = 0; at < all.size(); at += cut) {
+    auto part = r.bytes(all.data() + at, std::min(cut, all.size() - at));
+    got.insert(got.end(), part.begin(), part.end());
+  }
+  return got;
+}
+
+int main() {
+  {  // header layout as sdk.md gives it
+    const auto h = header_unit();
+    CHECK(h.size() > 12 && !std::memcmp(h.data(), "YGRS", 4) && get32(h.data() + 4) == 1);
+    const std::string json((const char*)h.data() + 12, get32(h.data() + 8));
+    CHECK(json == "{\"format\":\"file\",\"name\":\"match.mufeed2\",\"first_frame\":0}");
+  }
+  {  // nothing before begin; header first, then numbered chunks; a reader cut at any byte gets every message back
+    Publisher p;
+    p.message(msg(1, 10).data(), 10);
+    CHECK(p.due(0, true).empty());
+    p.begin();
+    std::vector<std::vector<uint8_t>> sent;
+    for (int i = 0; i < 300; ++i) { auto m = msg((uint8_t)i, 50 + i % 70); p.message(m.data(), (uint32_t)m.size()); sent.push_back(m); }
+    auto units = p.due(1000);
+    CHECK(units.size() >= 3);
+    CHECK(!std::memcmp(units[0].data(), "YGRS", 4));
+    for (size_t i = 1; i < units.size(); ++i) {
+      CHECK(!std::memcmp(units[i].data(), "YGRC", 4));
+      CHECK(get32(units[i].data() + 4) == i - 1);
+      CHECK(get32(units[i].data() + 24) <= kChunkPayloadMax);
+    }
+    for (size_t cut : {1, 7, 4096, 1u << 20}) {
+      Reader r;
+      auto got = read_all(r, units, cut);
+      CHECK(!r.bad() && r.ours());
+      CHECK(got == sent);
+    }
+    // flushes wait kFlushMs, then go on numbering
+    auto m = msg(9, 5); p.message(m.data(), 5);
+    CHECK(p.due(1000 + kFlushMs - 1).empty());
+    auto more = p.due(1000 + kFlushMs);
+    CHECK(more.size() == 1 && get32(more[0].data() + 4) == units.size() - 1);
+  }
+  {  // rs_header: the header and the whole backlog again from piece 0
+    Publisher p;
+    p.begin();
+    for (int i = 0; i < 5; ++i) { auto m = msg((uint8_t)i, 20); p.message(m.data(), 20); }
+    auto first = p.due(0);
+    p.restart();
+    auto again = p.due(1);
+    CHECK(again.size() == first.size());
+    CHECK(again == first);
+    Reader r;
+    auto got = read_all(r, again, 3);
+    CHECK(got.size() == 5);
+  }
+  {  // a reset watcher (the room's {"t":"reset"}) reads a new segment from its header
+    Publisher p;
+    p.begin();
+    auto a = msg(1, 30); p.message(a.data(), 30);
+    auto u1 = p.due(0);
+    Reader r;
+    CHECK(read_all(r, u1, 5).size() == 1);
+    p.begin();
+    auto b = msg(2, 40); p.message(b.data(), 40);
+    auto u2 = p.due(0);
+    r.reset();
+    auto got = read_all(r, u2, 5);
+    CHECK(got.size() == 1 && got[0] == b);
+  }
+  {  // another format's header: its chunks are read past, nothing handed on
+    std::vector<uint8_t> u = header_unit("match.rep");
+    std::vector<uint8_t> payload = {4, 0, 0, 0, 1, 2, 3, 4};
+    append_chunk(u, 0, payload.data(), payload.size());
+    Reader r;
+    auto got = r.bytes(u.data(), u.size());
+    CHECK(got.empty() && !r.bad() && !r.ours() && r.header());
+  }
+  {  // out-of-order pieces and junk are refused
+    std::vector<uint8_t> u = header_unit();
+    std::vector<uint8_t> payload = {1, 0, 0, 0, 7};
+    append_chunk(u, 1, payload.data(), payload.size());
+    Reader r;
+    r.bytes(u.data(), u.size());
+    CHECK(r.bad() != nullptr);
+    Reader j;
+    std::vector<uint8_t> junk(40, 'x');
+    j.bytes(junk.data(), junk.size());
+    CHECK(j.bad() != nullptr);
+  }
+  {  // a stream near the room's 8 MiB stops taking messages instead of ending the room's stream
+    Publisher p;
+    p.begin();
+    auto big = msg(3, 512 * 1024);
+    for (int i = 0; i < 20; ++i) p.message(big.data(), (uint32_t)big.size());
+    CHECK(p.over_limit());
+    CHECK(p.backlog_bytes() < kStreamMax);
+  }
+  if (g_failed) { std::printf("%d failed\n", g_failed); return 1; }
+  std::printf("yougame_live_stream_test: ok\n");
+  return 0;
+}

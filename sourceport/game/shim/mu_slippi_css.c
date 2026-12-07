@@ -2313,6 +2313,12 @@ void mu_slippi_css_set_chat_open(int open)
     dt.chat_window_opened = (u8) (open != 0);
 }
 
+/* Leave the select as B held does (back to the menus). The Friends select's eye (sit out and watch). */
+void mu_slippi_css_request_back(void)
+{
+    if (scene_request != NULL && *scene_request == 0) *scene_request = 2;
+}
+
 /* mnCharSel_804D6CF6: nonzero while the CSS leaves or hands over to name entry. */
 int mu_slippi_css_scene_request(void)
 {

@@ -235,6 +235,10 @@ bool lobby_settings_panel(std::vector<uint8_t>* out);
 // Under YouGame's launcher sign-in: a typed code, name or room code joins that person's Friends room (their own
 // room when they are in none). False when this is not that route (Slippi, or the YouGame app's own flow).
 bool join_friends_typed(const std::string& typed);
+// Watching a Friends room's match from outside it (the eye on this player's own door; slippi_online.cpp).
+bool start_watching_room(const std::string& room, const char* why);
+void stop_watching_room(const char* why);
+std::string watching_room();   // empty: not watching
 bool static_yougame_friends();   // Static Recomp, YouGame launcher sign-in, no Slippi account: Direct is Friends
 void typed_join_tick();
 bool friends_lobby_between_matches();   // armed, on its select: no match running or being set up   // native_practice, every tick: two friends who typed each other's code meet

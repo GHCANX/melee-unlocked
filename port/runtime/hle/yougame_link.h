@@ -262,7 +262,21 @@ std::string pick_friend_room(const std::function<bool()>& cancelled, const std::
 // The Friends lobby's invite (the empty door's A): the app's multi-invite picker for the lobby's room,
 // up to three friends, who take seats in the order they accept. Off the simulation thread; throws on
 // cancellation, a page error (RoomFull: the site's own words) or an invalid room.
-void lobby_invite(const std::string& room, const std::function<bool()>& cancelled, int seats = 6);   // seats: the room's (4 or 6)
+void lobby_invite(const std::string& room, const std::function<bool()>& cancelled, int seats = 6);
+// Watching a Friends room's match (yougame_live_stream.h, sdk.md "Watch a live match"). Publishing: while
+// live_publish_wanted() (this game plays in a Friends room's match) the host hands the match's feed messages
+// (arena_feed::Sender's) to live_publish_message after live_publish_begin at each game's start; the room's pump
+// sends them. Watching: live_watch asks YouGame for a watch ticket for `room` and hands every feed message to
+// `sink` on its own thread (`reset`: the publisher started over, drop what you have).
+bool live_publish_wanted();
+void live_publish_begin();
+void live_publish_message(const uint8_t* data, uint32_t size);
+void live_publish_stop();
+using LiveFeedSink = std::function<void(const uint8_t* data, size_t size)>;
+bool live_watch(const std::string& room, LiveFeedSink sink, std::function<void()> reset = {});
+void live_watch_stop();
+struct LiveWatchView { bool on = false, running = false, live = false; std::string room, status; };
+LiveWatchView live_watch_view();   // seats: the room's (4 or 6)
 std::string slippi_link_status(const std::string& status);
 void blend_slippi_stopped(uint64_t epoch, const std::string& reason);
 // Blended Unranked ended with no match on either side (not left by the player): an out-of-date refusal its

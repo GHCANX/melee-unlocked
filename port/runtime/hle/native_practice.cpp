@@ -982,7 +982,13 @@ bool warmup_offer(bool* arena, std::string* why) {
 bool warmup_enter(int port) {
   bool arena = false;
   std::string why;
-  if (!warmup_offer(&arena, &why)) {
+  // Watching a friend's Friends room match from outside the room (slippi::arena::outside_watching): WARM UP and
+  // PICTURE IN PICTURE + WARM UP on its window take the player to Training from wherever they are, as an arena
+  // room's warm-up does (nothing to park: this player holds no seat while they watch).
+  const bool watching = slippi::arena::outside_watching() && !slippi::arena::in_room() && !g_warmup.active() &&
+                        g_lifecycle.phase() == Phase::Idle && !slippi::playback::enabled() && !slippi::online::is_online_match();
+  if (watching) arena = true;
+  else if (!warmup_offer(&arena, &why)) {
     if (!why.empty()) host::log("native practice: warm-up not now: %s", why.c_str());
     return false;
   }

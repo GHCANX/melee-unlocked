@@ -601,7 +601,7 @@ if(NOT WIN32)
   target_compile_features(port_yougame_friends_test PRIVATE cxx_std_17)
   add_test(NAME port_yougame_friends_test COMMAND port_yougame_friends_test)
     foreach(friends4_test yougame_lobby_search_test yougame_lobby_wire_test yougame_lobby_test yougame_lobby_screen_test friends4_setup_test
-            yougame_added_fighters_test)
+            yougame_added_fighters_test yougame_live_stream_test)
     add_executable(port_${friends4_test} port/tests/${friends4_test}.cpp)
     target_include_directories(port_${friends4_test} PRIVATE port/runtime/hle port/runtime/abi port/third_party)
     target_compile_features(port_${friends4_test} PRIVATE cxx_std_17)

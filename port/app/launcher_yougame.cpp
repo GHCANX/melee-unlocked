@@ -1569,7 +1569,7 @@ BridgeReply handle(const HttpRequest& request, const std::vector<std::string>& t
       const json view = json::parse(backend.lobby_view ? backend.lobby_view() : std::string(), nullptr, false);
       return reply(200, {{"ok", true}, {"result", view.is_object() ? view : json::object()}});
     }
-    if (!a.signed_in && (type == "mpCode" || type == "mpTicket" || type == "mpRank"))
+    if (!a.signed_in && (type == "mpCode" || type == "mpTicket" || type == "mpRank" || type == "liveWatch"))
       return reply(200, {{"ok", false}, {"error", "Connect YouGame in the launcher to play YouGame modes."}, {"code", "signed_out"}});
     if (type == "mpCode") return reply(200, {{"ok", true}, {"result", parse_or_empty(backend.code())}});
     if (type == "mpRank") {
@@ -1584,6 +1584,17 @@ BridgeReply handle(const HttpRequest& request, const std::vector<std::string>& t
         if (answer.is_object() && answer.count(key)) result[key] = answer[key];
       return result;
     };
+    // Watching a friend's Friends room match (sdk.md "Watch a live match"): the site's watch ticket for that room.
+    if (type == "liveWatch") {
+      const std::string room = q.count("room") && q["room"].is_string() ? q["room"].get<std::string>() : std::string();
+      if (room.empty() || room.size() > 32) return reply(200, {{"ok", false}, {"error", "Bad request"}, {"code", "bad_watch"}});
+      const json answer = parse_or_empty(backend.ticket(json{{"slug", kSlug}, {"watch", room}}.dump()));
+      json result = json::object();
+      for (const char* key : {"url", "ticket", "room", "watch", "player"})
+        if (answer.is_object() && answer.count(key)) result[key] = answer[key];
+      if (!result.count("ticket")) return reply(200, {{"ok", false}, {"error", "YouGame did not hand out a watch ticket"}, {"code", "no_ticket"}});
+      return reply(200, {{"ok", true}, {"result", result}});
+    }
     // The game's room report is for the YouGame app's own page (who is in the room); nothing shows it here.
     if (type == "mpRoom") return reply(200, {{"ok", true}, {"result", json::object()}});
     // Hold a room of the player's own: as the YouGame

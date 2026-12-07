@@ -3991,6 +3991,35 @@ bool static_room_test_setup(const yougame::lobby::Control::View& v) {
   }
   return false;
 }
+// ---- watching a Friends room's match from outside it ----
+// The eye on this player's own door (MU_LOBBY_OP_SIT_OUT), or a friend's room picked to watch: YouGame's watch
+// socket for that room (yougame::live_watch) feeds the arena's live recording and viewer window
+// (slippi::arena::outside_feed), with its picture in picture and warm-up buttons. Friends brings the player back
+// into the same room (slippi_arena friends_home_tick), and the watch ends when this game plays a match itself.
+namespace { std::mutex g_watch_room_mutex; std::string g_watch_room; }
+bool start_watching_room(const std::string& room, const char* why) {
+  if (room.empty()) return false;
+  slippi::arena::outside_watch(true);
+  if (!yougame::live_watch(room, [](const uint8_t* d, size_t n) { slippi::arena::outside_feed(d, n); })) {
+    slippi::arena::outside_watch(false);
+    return false;
+  }
+  { std::lock_guard<std::mutex> lock(g_watch_room_mutex); g_watch_room = room; }
+  host::log("friends lobby: watching room %s (%s)", room.c_str(), why);
+  return true;
+}
+void stop_watching_room(const char* why) {
+  {
+    std::lock_guard<std::mutex> lock(g_watch_room_mutex);
+    if (g_watch_room.empty()) return;
+    g_watch_room.clear();
+  }
+  yougame::live_watch_stop();
+  slippi::arena::outside_watch(false);
+  host::log("friends lobby: stopped watching (%s)", why);
+}
+std::string watching_room() { std::lock_guard<std::mutex> lock(g_watch_room_mutex); return g_watch_room; }
+
 bool join_friends_typed(const std::string& input) {
   const std::string typed = lobby_code::typed_text(input);
   if (typed.empty() || !(yougame::session() || static_yougame_friends()) || yougame::friends_flow()) return false;
@@ -5038,6 +5067,13 @@ static bool lobby_command(const uint8_t* p, uint32_t n, std::vector<uint8_t>& q)
                   : p[1] == 4 ? (host::g_rumble_enabled.load() ? "on" : "off") : (controls::settings().tilt_stick ? "tilt" : "smash"));
         g_lobby_controls_saved.store(true, std::memory_order_relaxed);
         ok = true;
+        break;
+      }
+      case MU_LOBBY_OP_SIT_OUT: {   // the eye on this player's own door: watch the room's match instead of playing it
+        const std::string room = lobby.control->view().room;
+        if (room.empty()) break;
+        ok = start_watching_room(room, "sat out on the Friends select");
+        if (ok) chat::system_note("You're watching this room. Its next match opens in its own window. Friends brings you back in.");
         break;
       }
       case MU_LOBBY_OP_INVITE_LINK: {   // IN1: what friends type in Join, on the clipboard

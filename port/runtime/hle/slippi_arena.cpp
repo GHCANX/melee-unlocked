@@ -1284,6 +1284,45 @@ void watch_feed(const uint8_t* data, size_t size) {
   }
 }
 
+// ---- watching a Friends room's match (no arena room: yougame live_watch hands the feed in) ----
+namespace {
+std::mutex g_outside_mx;
+std::deque<std::vector<uint8_t>> g_outside_q;   // g_outside_mx
+std::atomic<bool> g_outside_on{false};
+bool g_outside_was = false;   // arena thread
+}  // namespace
+void outside_watch(bool on) {
+  g_outside_on.store(on);
+  if (!on) { std::lock_guard<std::mutex> lock(g_outside_mx); g_outside_q.clear(); }
+}
+bool outside_watching() { return g_outside_on.load(); }
+void outside_feed(const uint8_t* data, size_t size) {
+  if (!g_outside_on.load() || !data || size < 5) return;
+  std::lock_guard<std::mutex> lock(g_outside_mx);
+  if (g_outside_q.size() < 8192) g_outside_q.emplace_back(data, data + size);
+}
+// Arena thread, each frame: the queued feed into the live recording and its viewer, and the viewer's buttons
+// and picture in picture. An arena room of this game's own owns the viewer instead.
+void outside_tick() {
+  if (g_active) return;
+  if (g_outside_on.load()) {
+    std::deque<std::vector<uint8_t>> q;
+    { std::lock_guard<std::mutex> lock(g_outside_mx); q.swap(g_outside_q); }
+    if (!g_outside_was) { g_outside_was = true; event("watching a Friends room's match"); }
+    for (const auto& m : q) watch_feed(m.data(), m.size());
+    pip_tick();
+  } else if (g_outside_was) {
+    g_outside_was = false;
+    pip_restore("stopped watching the Friends room's match");
+    close_viewer();
+    g_receiver.close();
+    g_receiver_tag = 0;
+    g_viewer_open_for_tag = false;
+    g_watch_layout.store(-1);
+    event("stopped watching the Friends room's match");
+  }
+}
+
 namespace {
 
 void member_message(const std::vector<uint8_t>& m) {
@@ -2190,6 +2229,11 @@ void friends_home_tick() {
       online::friends_lobby_armed() || online::arena_match_status().active || online::session_mode() >= 0) return;
   if (!yg_identity() || yougame::identity().code.empty()) return;
   asked = true;
+  // Sat out to watch (the eye on the door): Friends takes this player back into that room, not their own.
+  if (const std::string watched = online::watching_room(); !watched.empty()) {
+    event("the YouGame Friends select goes back into the watched room %s", watched.c_str());
+    if (online::join_friends_typed(watched)) return;
+  }
   event("the YouGame Friends select opens this player's own Friends room");
   slippi::native_practice::submit_launcher_friends_create(false);
 }
@@ -3972,6 +4016,7 @@ void send_chat(const std::vector<uint8_t>& payload) {
 }
 
 void tick() {
+  outside_tick();
   // The launcher snapshot covers the native Friends room too. Keep it outside lobby_mode(), which is
   // deliberately limited to the older no-app Arena bridge and returns early for launcher Friends.
   lobby_now_tick();

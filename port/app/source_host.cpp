@@ -133,6 +133,34 @@
 #include "slippi_net.h"
 #include "native_recording_codes.h"
 #include "slippilib/SlippiGame.h"
+#include "arena_feed.h"
+namespace {
+// A Friends room's match for friends who watch it (yougame_link live_publish_*, yougame_live_stream.h): the
+// recording as the arena's live feed (only frames that can no longer change), handed to the room's pump.
+// Simulation thread only.
+slippi::arena_feed::Sender g_friends_feed;
+std::vector<uint8_t> g_friends_feed_table;
+bool g_friends_feeding = false;
+void friends_feed_event(const uint8_t* data, uint32_t size) {
+  if (!data || !size) return;
+  if (data[0] == 0x35) { g_friends_feed_table.assign(data, data + size); return; }
+  if (data[0] == 0x36) {
+    // This game plays an online match of its own now (sat back in): the room it watched has had its turn.
+    if (slippi::online::is_online_match() && !slippi::online::watching_room().empty())
+      slippi::online::stop_watching_room("this game plays an online match");
+    g_friends_feeding = yougame::live_publish_wanted();
+    if (g_friends_feeding) {
+      g_friends_feed = slippi::arena_feed::Sender{};
+      g_friends_feed.set_out([](const uint8_t* d, uint32_t n) { yougame::live_publish_message(d, n); });
+      yougame::live_publish_begin();
+      if (!g_friends_feed_table.empty()) g_friends_feed.event(g_friends_feed_table.data(), (uint32_t)g_friends_feed_table.size());
+    }
+  }
+  if (!g_friends_feeding) return;
+  g_friends_feed.event(data, size);
+  if (data[0] == 0x39) g_friends_feeding = false;   // Game End: the feed's end went out with it
+}
+}  // namespace
 #endif
 #include "replay_bar.h"     // both builds: the on-screen labels
 #include "card_backup.h"    // both builds: save backups
@@ -5982,6 +6010,7 @@ void h_replay_event(uint8_t command, const uint8_t* payload, uint32_t size) {
     g_replay_stream.set_event_sink([](const uint8_t* data, uint32_t size) {
       slippi::spectate::write(data, size);
       slippi::arena::recording_event(data, size);   // an arena room's live feed and game reports
+      friends_feed_event(data, size);                // a Friends room's match for friends who watch
     });
 #if MU_SQUAD
     // Based on Squad Strike by Chris (x9x9x9x9x9), https://github.com/x9x9x9x9x9/squad-strike v1.0.0, used with the author's permission (11-03-2026)
