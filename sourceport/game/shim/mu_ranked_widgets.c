@@ -476,7 +476,9 @@ static void header_text(MuRankedWidgets* w, const MuRankedSetupModel* m, const M
         HSD_SisLib_803A6B98(w->text,0,295+T,"%s","");
         for (i=1; i<5; ++i) HSD_SisLib_803A7548(w->text,i,.5f/mu_picture_widen(),.5f);
         /* Pips are at pixel y 25.5, turn arrows at y 61; score sits below. */
-        HSD_SisLib_803A6B98(w->text,0,92.0f-45.0f+T,"%s","");
+        /* "Game 1 - 0:0" in the gap between the top bar and the stage panel (owner 12-06: at y 92 it sat across the
+         * panel's top edge and its inner box's border; its glyphs land about 25 under the row, so 76 centres them in the gap). */
+        HSD_SisLib_803A6B98(w->text,0,76.0f-45.0f+T,"%s","");
         HSD_SisLib_803A7548(w->text,5,.45f/mu_picture_widen(),.45f);
         /* 6-8: the winner's lines in DISCONNECTED's place when the opponent left (CTO 11-01).
          * Glyph tops at about y 165, 195 and 218, above "Press A" at about y 262 (build 31). */
