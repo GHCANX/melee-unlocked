@@ -793,8 +793,17 @@ void rail(HDC dc, const launcher::yglobby::Data& d, int W, int H) {
     }
     const int t = launcher::yglobby::tier_of_rating(pl.rating);
     double sx = x0 + 42; const double sy = ty + 16.26;
-    sx += tx(dc, pl.hidden ? L"Hidden from others" : !pl.party.empty() ? L"In a party" : pl.in_match ? L"In match" : !pl.searching.empty() ? L"Searching " + pl.searching : L"Online", sx, sy, g_f12,
-             pl.hidden ? P.dim : !pl.party.empty() ? kOk : pl.in_match ? kAmber : !pl.searching.empty() ? kOk : P.dim) * 96.0 / dpi();
+    // owner 12-06: YouGame counts the launcher's party room as a match; a player who is in your party and no game is
+    // "In your party", not "In match"
+    bool party_mate = false;
+    if (pl.in_match && !pl.you && !launcher::yglobby::game_lobby().active) {
+      for (const auto& [id, m] : launcher::room::current().members) {
+        std::wstring n(m.name.begin(), m.name.end()); if (const size_t h = n.find(L'#'); h != std::wstring::npos && h > 0) n.resize(h);
+        if (_wcsicmp(n.c_str(), pl.name.c_str()) == 0) party_mate = true;
+      }
+    }
+    sx += tx(dc, pl.hidden ? L"Hidden from others" : party_mate ? L"In your party" : !pl.party.empty() ? L"In a party" : pl.in_match ? L"In match" : !pl.searching.empty() ? L"Searching " + pl.searching : L"Online", sx, sy, g_f12,
+             pl.hidden ? P.dim : party_mate || !pl.party.empty() ? kOk : pl.in_match ? kAmber : !pl.searching.empty() ? kOk : P.dim) * 96.0 / dpi();
     if (!g_elo || t < 0) { sx += tx(dc, kDot, sx, sy, g_f12, P.dim) * 96.0 / dpi(); tx(dc, t >= 0 ? kTierName[t] : L"No rank yet", sx, sy, g_f12, t >= 0 ? kTier[t] : P.dim); }   // no rating: "No rank yet" (owner 11-27: "Unranked" beside "In match" read as the queue), Elo on or off
     if (build) tx(dc, kBuild[pl.build], x0 + 42, sy + 16, g_f12, kBuildCol[pl.build], 135);
     if (!pl.party.empty() && !pl.you) {   // their party: ask to join (it opens their lobby in the game)

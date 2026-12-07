@@ -306,7 +306,8 @@ double beta_party(HDC dc, const launcher::yglobby::Data& d, double x0, double y)
     else for (const auto& pl : d.players) if (same(pl.name) || same(pl.code)) { main = pl.main; pic = pl.avatar; break; }
     avatar(dc, main, mx + (sw - 32) / 2, my, 32, pic, name);
     if (!host.empty() && m.name == host) tx(dc, L"★", mx + (sw + 32) / 2 - 4, my - 6, g_f12, kTier[2]);
-    tx(dc, bare_name(name), mx, my + 36, g_f12, P.text, sw, DT_CENTER);
+    { const std::wstring nm = bare_name(name);   // a long name steps down a size before it would cut
+      tx(dc, nm, mx, my + 36, text_w(dc, g_f12, nm) * 96.0 / dpi() > sw - 2 ? g_f11 : g_f12, P.text, sw, DT_CENTER); }
     const bool leader = !host.empty() && m.name == host;
     tx(dc, leader ? L"Leader" : lobby.in_match ? L"In a match" : m.ready ? L"Ready" : L"Waiting", mx, my + 52, g_f11, leader || m.ready ? kOk : kAmber, sw, DT_CENTER);
     mx += sw; ++shown;
@@ -314,7 +315,7 @@ double beta_party(HDC dc, const launcher::yglobby::Data& d, double x0, double y)
   // Invited and not in yet (ten minutes at most): a dim slot each, "Invited" under the name
   g_invites.erase(std::remove_if(g_invites.begin(), g_invites.end(), [&](const PendingInvite& i) {
     if (GetTickCount64() - i.at > 600000) return true;
-    for (const auto& m : lobby.members) if (_wcsicmp(w(m.name).c_str(), i.name.c_str()) == 0) return true;
+    for (const auto& m : lobby.members) if (_wcsicmp(bare_name(w(m.name)).c_str(), bare_name(i.name).c_str()) == 0) return true;   // in now (names with or without #tag)
     return false; }), g_invites.end());
   // 12-06 (owner's pick: a greyed "Invited" slot with the friend's stock icon and a timer): their icon, greyed by the
   // card's own colour over it, and the minutes left under the name
@@ -752,6 +753,7 @@ const launcher::yglobby::Player* dm_player(const launcher::yglobby::Data& d, con
 bool beta_dm_span(double* left, double* right) {
   const auto chats = launcher::yglobby::dm_chats();
   if (chats.empty() || launcher::yglobby::dm_style() != 0) return false;
+  if (std::none_of(chats.begin(), chats.end(), [](const auto& c) { return c.expanded; })) return false;   // folded tabs sit above the bar
   double right_edge = kChatL - 10, l = right_edge;
   for (const auto& c : chats) {
     double w = c.expanded ? 300 : 220;
@@ -795,7 +797,8 @@ void beta_dms(HDC dc, const launcher::yglobby::Data& d, int W, int H) {
       double x = right_edge - w;
       right_edge = x - gap;
       if (!c.expanded) {
-        const double ty = bottom - tab_h;   // owner 12-05: folded chats dock on the launcher's bottom edge (Messenger)
+        // owner 12-06: folded chats sit just above the status bar, never over it (it cut "YouGame RETR#.." and the box)
+        const double ty = bottom - tab_h - (g_cb.status ? 48 : 0);
         const double tw = w, name_room = std::min(100.0, tw - 22 - (c.unread > 0 ? 54 : 32));
         box(dc, x, ty, tw, tab_h, 7, &kDmWin, &P.line_strong);
         dot(dc, x + 12, ty + 15, 7, pl ? kOk : P.dim);
