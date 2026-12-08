@@ -53,6 +53,28 @@ index 97ded94..7174aa0 100644
  }
  
  static void grLast_OnLoad(void) {}
+diff --git a/src/melee/gr/ground.c b/src/melee/gr/ground.c
+index 7bd89cc..1883f4d 100644
+--- a/src/melee/gr/ground.c
++++ b/src/melee/gr/ground.c
+@@ -218,9 +218,17 @@ static StageData* stage_datas[] = {
+  * is on both discs. */
+ static StageData* mu_stage_data(int grkind)
+ {
++    StageData* sb_row;
+     if (grkind >= MU_MEX_STAGE_RETAIL && mu_mex_active()) {
+         return mu_mex_stage_data(grkind);
+     }
++    /* Stage Builder fork: a Stage Builder file in another slot plays with its host's row, offline
++     * (mexstages/stagebuilder_fork/sb_slots.c). */
++    if (grkind >= 0 && grkind < MU_MEX_STAGE_RETAIL &&
++        (sb_row = sb_slot_stage_data(grkind, stage_datas[grkind])) != NULL)
++    {
++        return sb_row;
++    }
+     return stage_datas[grkind];
+ }
+ #define GR_STAGE(grkind) mu_stage_data(grkind)
 diff --git a/src/melee/mn/forward.h b/src/melee/mn/forward.h
 index ef91db0..19f224a 100644
 --- a/src/melee/mn/forward.h
@@ -73,7 +95,7 @@ index ef91db0..19f224a 100644
  
  typedef enum SpecialVsMenuSelection {
 diff --git a/src/melee/mn/mnmain.c b/src/melee/mn/mnmain.c
-index 0c03baa..434aef9 100644
+index 0c03baa..f50b9f6 100644
 --- a/src/melee/mn/mnmain.c
 +++ b/src/melee/mn/mnmain.c
 @@ -330,6 +330,9 @@ static AnimLoopSettings mn_803EB48C[] = {
@@ -114,7 +136,7 @@ index 0c03baa..434aef9 100644
  #if MU_MELEEVS
          mu_meleevs_vs_describe(text, menu_kind, selection);   /* meleevs/mu_meleevs_menu.c */
  #endif
-+        sb_menu_vs_describe(text, menu_kind, selection);   /* mexstages/stagebuilder_menu/sb_menu.c */
++        sb_menu_vs_describe(text, menu_kind, selection);   /* mexstages/stagebuilder_fork/sb_menu.c */
  #endif
      }
  }
@@ -148,7 +170,7 @@ index 0c03baa..434aef9 100644
  #if MU_MELEEVS
              mu_meleevs_vs_label(jobj.value, menu_kind, i);   /* meleevs/mu_meleevs_menu.c */
  #endif
-+            sb_menu_vs_label(jobj.value, menu_kind, i);   /* mexstages/stagebuilder_menu/sb_menu.c */
++            sb_menu_vs_label(jobj.value, menu_kind, i);   /* mexstages/stagebuilder_fork/sb_menu.c */
  #endif
              if (i == hovered_selection) {
                  HSD_JObjReqAnimAll(

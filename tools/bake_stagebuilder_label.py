@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bake the "Stage Builder" row label for the VS Mode menu (sourceport/game/mexstages/stagebuilder_menu/
+"""Bake the "Stage Builder" row label for the VS Mode menu (sourceport/game/mexstages/stagebuilder_fork/
 sb_menu_label_art.h). Same geometry and IA4 layout as tools/bake_meleevs_label.ps1 (176x30, 16x supersampling,
 cap 19, baseline 24, fill expanded .125, outline 1.625, alpha in the high nibble and intensity in the low one, GX
 8x4 tiles), drawn with Liberation Sans Bold (Arial's metrics). No game pixels are baked.
@@ -12,7 +12,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 W, H, S = 176, 30, 16
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT = os.path.join(ROOT, "sourceport", "game", "mexstages", "stagebuilder_menu", "sb_menu_label_art.h")
+OUT = os.path.join(ROOT, "sourceport", "game", "mexstages", "stagebuilder_fork", "sb_menu_label_art.h")
 FONTS = ("/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
          "/usr/share/fonts/truetype/liberation2/LiberationSans-Bold.ttf",
          "C:/Windows/Fonts/arialbd.ttf")
