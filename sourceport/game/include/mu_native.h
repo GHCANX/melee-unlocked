@@ -455,6 +455,14 @@ void mu_mex_games_describe(struct HSD_Text* text, int menu_kind, int selection);
 void mu_meleevs_menu_pick(void);
 void mu_meleevs_vs_label(struct HSD_JObj* label, int menu_kind, int selection);
 void mu_meleevs_vs_describe(struct HSD_Text* text, int menu_kind, int selection);
+/* Stage Builder fork (mexstages/stagebuilder, mexstages/stagebuilder_menu): VS Mode's Stage Builder row starts a
+ * session: character select, then straight into an editing match on the session stage (no stage select). */
+void sb_menu_vs_label(struct HSD_JObj* label, int menu_kind, int selection);
+void sb_menu_vs_describe(struct HSD_Text* text, int menu_kind, int selection);
+void sb_session_begin(void);
+void sb_session_end(void);
+int sb_session_active(void);
+int sb_session_stage(void);   /* the external stage id the session plays on (31 Battlefield by default) */
 int mu_meleevs_lobby_chosen(void);                  /* the Friends room's mode is MeleeVS (its select screen) */
 const unsigned char* mu_meleevs_label_art(void);    /* the baked "Melee VS" label, MU_LABEL_W x MU_LABEL_H IA4 */
 #endif
