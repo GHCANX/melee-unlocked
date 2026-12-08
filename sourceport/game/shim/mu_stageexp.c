@@ -5,15 +5,12 @@
  * file once it is loaded (mu_stageexp_tables.h), plus hazards switched off in each stage's code (the grStageExp_On()
  * checks in gr*.c, sourceport/patches/melee-native.patch).
  *
- * As in his standalone it is a Squad Strike feature, on by default: here it plays in Squad Strike matches only (every
- * machine of an online Squad Strike match plays the same squads, so all of them take it), never in Ranked, Unranked or
- * any other mode. MELEE_STAGE_EXPANSION=0 turns it off. Rainbow Cruise stays as Melee has it (its layout crashes). */
+ * Stage Expansion defaults to on in Squad Strike only. Online the host publishes the agreed rule,
+ * not the live setting. Rainbow Cruise stays as Melee has it (its expanded layout crashes). */
 #include "mu_stageexp.h"
 #include "mu_native.h"
 #include "mu_disc.h"
 #include "mu_squad.h"
-
-#include <stdlib.h>
 
 #include <melee/gr/grdatfiles.h>
 #include <melee/gr/types.h>
@@ -23,32 +20,42 @@
 
 /* The setting as the stage in play was loaded with: taken once per stage load (grStageExp_Latch), so nothing can
  * leave a stage half expanded. */
-static int s_on = -1;
+static bool s_on;
+static bool s_next_frozen, s_frozen;
 
-static int setting_on(void)
+void grStageExp_SetFrozenPick(bool picked) { s_next_frozen = picked; }
+bool grStageExp_PendingFrozenPick(void) { return s_next_frozen; }
+bool grStageExp_FrozenPick(void)
 {
-    static int env = -2;
-    if (env == -2) {
-        const char* v = getenv("MELEE_STAGE_EXPANSION");
-        env = v == NULL || *v == '\0' ? -1 : *v != '0';
-    }
-    return env != 0;
+#if MU_SQUAD
+    return s_frozen && gmSquad_Live();
+#else
+    return false;
+#endif
 }
 
 void grStageExp_Latch(void)
 {
+    s_frozen = s_next_frozen;
+    s_next_frozen = false;
 #if MU_SQUAD
-    s_on = setting_on() && (gmSquad_Live() || gmSquad_Any()) ? 1 : 0;
+    /* A retained CSS lineup is not proof that this match accepted Squad rules. */
+    if (!gmSquad_ReplayStageRule(&s_on))
+        s_on = gmSquad_Live() && (mu_game_options2() & MU_TE2_SQUAD_STAGE_EXP) != 0;
 #else
     s_on = 0;
 #endif
     if (s_on) OSReport("stage expansion: on for this Squad Strike stage\n");
+    if (grStageExp_FrozenPick()) OSReport("squad stage select: Frozen Stadium rule applied\n");
 }
 
 bool grStageExp_On(void)
 {
-    if (s_on < 0) grStageExp_Latch();
-    return s_on != 0;
+#if MU_SQUAD
+    return s_on && gmSquad_Live();
+#else
+    return false;
+#endif
 }
 
 /* Rainbow Cruise's layout crashes (on Dolphin with the Gecko code too): his standalone keeps it out unless a test
@@ -64,6 +71,25 @@ static void store_be32(u8* p, u32 v)
     p[3] = (u8) v;
 }
 
+/* Offsets are relative to the file header. Validate the whole table before
+ * changing anything in a replacement or truncated stage archive. */
+static bool stage_table_fits(const u32* e, u32 data_size)
+{
+    while (*e != 0xFFFFFFFFu) {
+        const u32 tag = e[0] >> 24;
+        const u32 off = e[0] & 0x00FFFFFFu;
+        const u32 len = tag == 0xCD ? e[1] : 4;
+        if ((tag != 0 && tag != 0xCC && tag != 0xCD) || off < 0x20 ||
+            (off & 3) != 0 || len == 0 || (len & 3) != 0 ||
+            off - 0x20 > data_size || len > data_size - (off - 0x20) ||
+            (tag == 0xCC && e[1] >= data_size)) {
+            return false;
+        }
+        e += tag == 0xCD ? 3 : 2;
+    }
+    return true;
+}
+
 void grStageExp_PatchStageFile(StKind stkind)
 {
     const u32* e;
@@ -73,11 +99,17 @@ void grStageExp_PatchStageFile(StKind stkind)
     if (!grStageExp_On() || (unsigned) stkind > 32 || (e = grSe_Lists[stkind]) == NULL) return;
     if (stkind == St_Kind_RCruise && !grStageExp_RCruiseOn()) return;
     arc = grDatFiles_GetArchive();
-    if (arc == NULL || arc->unk0 == NULL || arc->unk0->data == NULL) return;
+    if (arc == NULL || arc->unk0 == NULL || arc->unk0 == (void*) -1 ||
+        arc->unk0->data == NULL ||
+        !stage_table_fits(e, arc->unk0->header.data_size)) {
+        s_on = false;
+        OSReport("stage expansion: stage %d archive does not fit its layout; using its original rules\n",
+                 (int) stkind);
+        return;
+    }
     file = (u8*) arc->unk0->data - 0x20;
 
-    /* As the Gecko code: a word whose low byte is 0xFF ends the list. */
-    while ((e[0] & 0xFF) != 0xFF) {
+    while (*e != 0xFFFFFFFFu) {
         u32 tag = e[0] >> 24;
         u32 off = e[0] & 0x00FFFFFF;
         if (tag == 0xCD) {

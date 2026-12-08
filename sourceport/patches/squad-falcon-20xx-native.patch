@@ -1,0 +1,149 @@
+diff --git a/src/melee/gm/gmvs.c b/src/melee/gm/gmvs.c
+--- a/src/melee/gm/gmvs.c
++++ b/src/melee/gm/gmvs.c
+@@ -2,6 +2,7 @@
+ /* Based on Squad Strike by Chris (x9x9x9x9x9), https://github.com/x9x9x9x9x9/squad-strike v1.0.0, used with the author's permission (11-03-2026) */
+ #include <mu_squad.h>
+ #include <mu_stageexp.h>
++#include <mu_squad_falcon.h>
+ #endif
+ #include "gmvs.h"
+ #if MU_ROGUE  /* rogueMelee */
+@@ -2467,6 +2468,9 @@
+      * once, before the replay or the online match is set up, so a recording carries what was played. */
+     mu_controls_match_start();
+     mu_assist_match_start();
++#if MU_SQUAD
++    mu_squad_falcon_match_start(); /* local VS only; no pending network or replay */
++#endif
+     /* Slippi playback, RestoreGameInfo: the replay's match data, seed and per-frame seed process. */
+     mu_replay_start_melee(arg0);
+     /* Slippi online, InitOnlinePlay: the negotiated match, its seed, delay and pad exchange. */
+diff --git a/src/melee/ft/ftdata.c b/src/melee/ft/ftdata.c
+--- a/src/melee/ft/ftdata.c
++++ b/src/melee/ft/ftdata.c
+@@ -1579,6 +1579,7 @@
+ #if MU_SQUAD
+ /* Based on Squad Strike by Chris (x9x9x9x9x9), https://github.com/x9x9x9x9x9/squad-strike v1.0.0, used with the author's permission (11-03-2026) */
+ #include <mu_squad.h>
++#include <mu_squad_falcon.h>
+ void mu_squad_fighter_files(int kind, u8 color, void* ctx, GmSquadFileVisitor visit)
+ {
+     if (kind < 0) return;
+@@ -1779,6 +1780,9 @@
+     fp->x5A8 = 0;
+     fp->x58C = ftData_Table_Unk0[kind].count;
+     ftData_80085A14(kind);
++#if MU_SQUAD
++    mu_squad_falcon_apply(fp);
++#endif
+ }
+ 
+ void ftData_80085B98(Fighter* fp, int arg1, int arg2)
+@@ -1828,7 +1832,13 @@
+     u8* now;
+     u32 i;
+ 
+-    if (fp->ft_data == NULL || fp->x24 != DP(fp->ft_data->xC)) {
++    const bool variant =
++#if MU_SQUAD
++        mu_squad_falcon_is_variant(fp);
++#else
++        false;
++#endif
++    if (fp->ft_data == NULL || (!variant && fp->x24 != DP(fp->ft_data->xC))) {
+         return;   /* a demo fighter's table (its own demo file) */
+     }
+     if (anim != &fp->x24[msid]) {
+@@ -1843,7 +1853,12 @@
+         return;
+     }
+     now = lbDvd_FollowPreloadedFile(ftData_803C23E4[kind], was);
+-    if (now == was || now == NULL) {
++    if (now == NULL) return;
++    /* A private Falcon table follows the same archive. Refresh even when another
++     * Falcon already updated the global base, and use the copied row's offset. */
++    if (variant && anim->x8 != 0)
++        anim->x14 = (uintptr_t)(now + anim->x4);
++    if (now == was) {
+         return;
+     }
+     for (i = 0; i < (u32) ftData_Table_Unk0[kind].count; i++) {
+@@ -1879,7 +1894,11 @@
+     const char* file =
+         kind >= 0 && kind < FT_KIND_TABLE_MAX ? ftData_803C23E4[kind] : NULL;
+     const bool own =
+-        fp->ft_data != NULL && anim == &DP(fp->ft_data->xC)[msid];
++        fp->ft_data != NULL && (anim == &DP(fp->ft_data->xC)[msid]
++#if MU_SQUAD
++                               || mu_squad_falcon_is_variant(fp)
++#endif
++                              );
+     const u32 header = ((u32) buf->x0[0] << 24) | ((u32) buf->x0[1] << 16) |
+                        ((u32) buf->x0[2] << 8) | buf->x0[3];
+     const bool reread =
+@@ -2046,6 +2065,10 @@
+         return (struct ftData_80085FD4_ret*) &DP(gFtDataList[Ft_Kind_Popo]
+             ->xC)[msid];
+     }
++#if MU_SQUAD
++    if (mu_squad_falcon_is_variant(fp))
++        ftData_FollowAnimFile(fp, &fp->x24[msid], msid);
++#endif
+     return (struct ftData_80085FD4_ret*) &fp->x24[msid];
+ }
+ 
+diff --git a/src/melee/ft/kinds/ftCaptain/ftcaptain.c b/src/melee/ft/kinds/ftCaptain/ftcaptain.c
+--- a/src/melee/ft/kinds/ftCaptain/ftcaptain.c
++++ b/src/melee/ft/kinds/ftCaptain/ftcaptain.c
+@@ -5,6 +5,9 @@
+ #include "forward.h"
+ #include "ftcaptainspecialhi.h"
+ #include "ftcaptainspeciallw.h"
++#if MU_SQUAD
++#include <mu_squad_falcon.h>
++#endif
+ #include "ftcaptainspecialn.h"
+ #include "ftcaptainspecials.h"
+ #include "types.h"
+@@ -201,7 +204,11 @@
+         ftCa_MF_SpecialLw,
+         FtMoveId_SpecialLw << 24,
+         ftCa_SpecialLw_Anim,
+-        NULL,
++#if MU_SQUAD
++        mu_squad_falcon_interrupt,
++#else
++        NULL,
++#endif
+         ftCa_SpecialLw_Phys,
+         ftCa_SpecialLw_Coll,
+         ftCamera_UpdateCameraBox,
+diff --git a/src/melee/ft/kinds/ftCaptain/ftcaptainspeciallw.c b/src/melee/ft/kinds/ftCaptain/ftcaptainspeciallw.c
+--- a/src/melee/ft/kinds/ftCaptain/ftcaptainspeciallw.c
++++ b/src/melee/ft/kinds/ftCaptain/ftcaptainspeciallw.c
+@@ -1,5 +1,8 @@
+ 
+ #include "ftcaptainspeciallw.h"
++#if MU_SQUAD
++#include <mu_squad_falcon.h>
++#endif
+ 
+ #include <Runtime/platform.h>
+ 
+@@ -148,6 +151,15 @@
+     Fighter* fp = GET_FIGHTER(gobj);
+     PAD_STACK(16);
+     if (!ftAnim_IsFramesRemaining(gobj)) {
++#if MU_SQUAD
++        /* x9: leaving a ledge ends the shine in fall, not the kick's flip. */
++        if (fp->ground_or_air != GA_Ground && mu_squad_falcon_is_variant(fp)) {
++            fp->cmd_vars[2] = fp->cmd_vars[1] = fp->cmd_vars[0] = 0;
++            fp->throw_flags = 0;
++            ftCommon_8007D92C(gobj);
++            return;
++        }
++#endif
+         if (fp->ground_or_air == GA_Ground) {
+             ftCa_SpecialLw_Anim_inline(gobj, 0);
+         } else {

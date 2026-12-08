@@ -10,7 +10,11 @@
 bool grStageExp_On(void);
 /// Take the setting for the stage about to load (gmvs.c, before Stage_802251E8).
 void grStageExp_Latch(void);
-/// grStageExp_On() for Rainbow Cruise: also needs MELEE_STAGE_EXPANSION_RCRUISE=1.
+/// Queue a dedicated offline Stadium tile's rule for the next match only.
+void grStageExp_SetFrozenPick(bool picked);
+bool grStageExp_PendingFrozenPick(void);
+bool grStageExp_FrozenPick(void);
+/// Rainbow Cruise stays unexpanded because the upstream layout crashes.
 bool grStageExp_RCruiseOn(void);
 /// Patch the loaded stage file for this stage (gmvs.c, right after Stage_802251E8 loads it).
 void grStageExp_PatchStageFile(StKind stkind);
