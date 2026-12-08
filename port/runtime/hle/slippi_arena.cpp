@@ -2246,6 +2246,17 @@ void friends_home_tick() {
       online::friends_lobby_armed() || online::arena_match_status().active || online::session_mode() >= 0) return;
   if (!yg_identity() || yougame::identity().code.empty()) return;
   asked = true;
+  {   // A room that will not open (the service down, a refusal) brought the game back here every 2 s for good (agent test
+      // 12-08): after two tries in 30 s it stops, says so, and waits for the player's own press.
+    static uint64_t tries[2] = {0, 0};
+    const uint64_t t = now_ms();
+    if (tries[0] && t - tries[0] < 30000 && tries[1] && t - tries[1] < 30000) {
+      event("the Friends room did not open twice in 30 s; not trying again on its own");
+      chat::system_note("Your Friends room could not open. Press Friends again in a moment.");
+      return;
+    }
+    tries[0] = tries[1]; tries[1] = t;
+  }
   // Sat out to watch (the eye on the door): Friends takes this player back into that room, not their own.
   if (const std::string watched = online::watching_room(); !watched.empty()) {
     event("the YouGame Friends select goes back into the watched room %s", watched.c_str());

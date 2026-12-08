@@ -303,6 +303,10 @@ const launcher::yglobby::Player* public_chat_player(const launcher::yglobby::Pub
   }
   return ambiguous ? nullptr : match;
 }
+// A public line's body as the DMs draw theirs (agent test 12-08: :walter:, :fox: and emoji showed as plain text): icons
+// for the codes, colour emoji; on the name's line when it fits, else wrapped under it. Defined after ctext.
+double public_body_height(const std::wstring& body, double x, double body_x, double right, bool* inline_body);
+void public_body_draw(HDC dc, const std::wstring& body, double x, double body_x, double right, double y, bool inline_body);
 void beta_chat(HDC dc, const launcher::yglobby::Data& d, double rt, double rb) {
   line_box(dc, kChatL, rt, kChatW, rb - rt, 10, P.line_strong);
   mt(dc, L"Chat", kChatL + 16, rt + 21, 23, RGB(255, 255, 255));   // follows the divider (M8 / M10)
@@ -389,13 +393,8 @@ void beta_chat(HDC dc, const launcher::yglobby::Data& d, double rt, double rb) {
     const double name_x = icon_x + 21;
     const double name_w = std::min(104.0, text_w(dc, g_chat_name, it->name) * 96.0 / dpi());
     const double body_x = name_x + name_w + 6;
-    const bool inline_body = body_x + text_w(dc, g_f13, it->body) * 96.0 / dpi() <= right;
-    RECT measured = R(x, 0, right - x, 0);
-    constexpr UINT wrap = DT_LEFT | DT_WORDBREAK | DT_EDITCONTROL | DT_NOPREFIX;
-    const auto old = SelectObject(dc, g_f13);
-    if (!inline_body) DrawTextW(dc, it->body.c_str(), -1, &measured, wrap | DT_CALCRECT);
-    SelectObject(dc, old);
-    const double h = inline_body ? 21 : 22 + (measured.bottom - measured.top) * 96.0 / dpi();
+    bool inline_body = true;
+    const double h = public_body_height(it->body, x, body_x, right, &inline_body);
     if (y - h < top) break;
     y -= h;
     const int saved = SaveDC(dc);
@@ -403,14 +402,7 @@ void beta_chat(HDC dc, const launcher::yglobby::Data& d, double rt, double rb) {
     if (*label) tx(dc, label, x, y + time_offset, g_f11, P.dim, time_w, DT_RIGHT);
     avatar(dc, main, icon_x, y + (21 - 16) / 2, 16, sender ? sender->avatar : std::string(), it->name);
     tx(dc, it->name, name_x, y + name_offset, g_chat_name, it->mine ? kOk : P.accent, name_w + 2);
-    if (inline_body) tx(dc, it->body, body_x, y, g_f13, P.text, right - body_x);
-    else {
-      RECT r = R(x, y + 17, right - x, h - 17);
-      const auto font = SelectObject(dc, g_f13);
-      SetBkMode(dc, TRANSPARENT); SetTextColor(dc, P.text);
-      DrawTextW(dc, it->body.c_str(), -1, &r, wrap);
-      SelectObject(dc, font);
-    }
+    public_body_draw(dc, it->body, x, body_x, right, y, inline_body);
     if (saved) RestoreDC(dc, saved);
   }
   if (!quiet) draw_newer_rooms(0);
@@ -550,7 +542,7 @@ void beta_invite_banner(HDC dc, const launcher::yglobby::Data& d, int W) {
 }
 void beta_invite_action(int a) {
   const InviteBar b = g_invite_bar;
-  if (b.code.empty()) return;
+  if (b.code.empty() || beta_create_showing()) return;   // the Create room dialog owns the clicks while it is open
   g_invite_answered.emplace(b.user, b.code, b.stamp);
   if (a == A_INV_ACCEPT) { g_party_error_shown = {}; launcher::room::open(b.code, 0, false); toast(fill(L"Joining {}'s party.", b.name)); }
   else toast(fill(L"Declined {}'s invite.", b.name));
@@ -975,6 +967,24 @@ const wchar_t* const kPickEmoji[] = {L"\U0001F602", L"\U0001F923", L"\U0001F62D"
 bool g_pick_open = false;
 double g_pick_x = 0, g_pick_y = 0;   // the button the panel opens over (mockup units)
 bool g_pick_pub = false;   // the picker was opened from the public chat's box (owner 12-08), else a direct message's
+std::string public_body8(const std::wstring& w) {
+  std::string s;
+  const int n = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), nullptr, 0, nullptr, nullptr);
+  if (n > 0) { s.resize(n); WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), s.data(), n, nullptr, nullptr); }
+  return s;
+}
+double public_body_height(const std::wstring& body, double x, double body_x, double right, bool* inline_body) {
+  const float px = (float)X(13);
+  const ctext::Laid one = ctext::lay(public_body8(body), px, (float)X(right - body_x));
+  *inline_body = one.h <= px * 1.6f;
+  if (*inline_body) return 21;
+  return 22 + ctext::lay(public_body8(body), px, (float)X(right - x)).h * 96.0 / dpi();
+}
+void public_body_draw(HDC dc, const std::wstring& body, double x, double body_x, double right, double y, bool inline_body) {
+  const float px = (float)X(13);
+  const ctext::Laid laid = ctext::lay(public_body8(body), px, (float)X(right - (inline_body ? body_x : x)));
+  ctext::draw_laid(dc, laid, (float)X(inline_body ? body_x : x), (float)X(inline_body ? y + 1 : y + 18), px, P.text);
+}
 void picker_button(HDC dc, double x, double y, bool pub) {
   const bool hot = is_hot(A_DM_PICK, pub ? 1 : 0) || (g_pick_open && g_pick_pub == pub);
   if (hot) fill_box(dc, x, y, 24, 24, 12, P.raised);
@@ -1125,8 +1135,8 @@ void dm_bubbles(HDC dc, const launcher::yglobby::DmChat& c, double x, double top
     SetTextColor(dc, P.dim);
     const std::wstring s = !c.note.empty() ? c.note : c.loading ? L10(L"Loading messages...") : fill(L"Say hi to {}.", c.name);
     DrawTextW(dc, s.c_str(), -1, &r, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
-    r.right = X(x + w - 10);
-    DrawTextW(dc, s.c_str(), -1, &r, DT_CENTER | DT_WORDBREAK | DT_NOPREFIX);
+    r.right = X(x + w - 10);   // a long name is cut with "..." inside the window (agent test 12-08: it ran out both sides)
+    DrawTextW(dc, s.c_str(), -1, &r, DT_CENTER | DT_WORDBREAK | DT_WORD_ELLIPSIS | DT_EDITCONTROL | DT_NOPREFIX);
     if (!c.note.empty() && c.messages.empty()) { SelectObject(dc, old); return; }
     if (!c.note.empty()) top = r.bottom * 96.0 / dpi() + 6;
   }

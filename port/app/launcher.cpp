@@ -2625,7 +2625,13 @@ void start_game() {
   // A press while a start is under way (the cache warm-up runs 15 to 30 s first, or the processor's build is still
   // coming) starts nothing more: each press used to start one more warm-up and each warm-up one more game (11-29
   // report: "I keep pressing it thinking nothing is happening and then I have like 4 games booted").
-  if (g_playing || g_building || g_launch_after_compat || g_iso.empty() || GetTickCount64() < g_start_pressed_until) { log_line("play: a start is already under way, press ignored"); return; }
+  // No disc yet (a new install): say so, never "Starting the game" over nothing (agent test 12-08: Create room, Join).
+  if (g_iso.empty()) {
+    log_line("play: no disc chosen; nothing started");
+    launcher::skin::toast_text(L"Choose your Melee USA 1.02 disc first (Build page).");
+    return;
+  }
+  if (g_playing || g_building || g_launch_after_compat || GetTickCount64() < g_start_pressed_until) { log_line("play: a start is already under way, press ignored"); return; }
   // Dark from the press itself (owner 11-30: "pressed down and darkened"), not only once the game process exists: a
   // YouGame start waits on its sign-in and ticket first. 20 s at most; a start that fails clears it at once.
   g_start_pressed_until = GetTickCount64() + 20000; launcher::skin::repaint();
