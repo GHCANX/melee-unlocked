@@ -5570,6 +5570,7 @@ static void draw_chat(RenderOptions& options) {
   }
   chat_overlay::door_voice_icons(f);   // owner 12-04: VM1 (VM2 an option) on the Friends lobby's doors
   chat_overlay::own_door_mark(f);     // owner's pick PZ2
+  if (host::lobby_beta()) chat_overlay::select_top_buttons(f);   // Rules / Lobby (owner 12-08)
   chat_overlay::open_door_bars(f);    // owner's pick IV2
   chat_overlay::door_ready(f);         // owner 12-05: "Ready" on a locked-in player's card
   chat_overlay::room_select_status(f); // waiting and consent live in the select's right column, behind modal panels

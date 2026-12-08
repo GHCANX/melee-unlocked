@@ -54,6 +54,7 @@ void door_voice_icons(const Frame& f);
 void door_menu(const Frame& f);
 void door_ready(const Frame& f);
 void own_door_mark(const Frame& f);
+void select_top_buttons(const Frame& f);   // Rules (L) and Lobby (R), Brawl's top bar (12-08)
 void open_door_bars(const Frame& f);   // IV2: Invite on the dark bar of each open door (beta)   // PZ2: the Z mark + Controls on this player's door (beta)   // the beta: "Ready" across a locked-in player's card (owner 12-05)
 void settings_panel(const Frame& f);   // LS2: the Lobby settings panel (R on the select)   // KP2: Message / Promote / Kick on another person's door
 void room_select_status(const Frame& f);

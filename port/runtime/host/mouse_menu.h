@@ -45,6 +45,10 @@ void apply(PadState out[4]);
 // moves the highlight there and presses A; a click off the card closes it (B) and then clicks (owner 12-08).
 struct CardRow { int row; float x0, y0, x1, y1; };
 void set_door_card(const std::vector<CardRow>& rows, int current);
+// The select's top-bar buttons (owner 12-08, Brawl's top bar): their boxes this frame, client pixels; a click on one
+// presses its controller button (Rules: L, Lobby: R).
+struct TopButton { float x0, y0, x1, y1; uint16_t press; };
+void set_top_buttons(const std::vector<TopButton>& buttons);
 // The hand for WM_SETCURSOR (pose 0 pointing, 1 grab while held, 2 open over something to click); null when the disc
 // has no hand (the arrow shows).
 void* cursor(int pose);

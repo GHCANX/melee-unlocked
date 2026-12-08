@@ -2161,6 +2161,10 @@ static void mu_lobby_settings_think(PADStatus* mine)
     }
     if (!lobby.ls_open) {
         if (press & PAD_TRIGGER_R) { lobby.ls_open = 1; lobby.ls_cell = 0; lobby.ls_stick = stick; sfxForward(); }
+        /* Owner 12-08 (Brawl's top bar: Rules and Lobby buttons): L opens Melee's Rules screen straight away. */
+        else if ((press & PAD_TRIGGER_L) && mu_lobby_rules_tabs()) {
+            lobby.ls_to_rules = 1; sfxForward(); memset(mine, 0, sizeof *mine); return;
+        }
         if (!lobby.ls_open) return;
         memset(mine, 0, sizeof *mine);
         return;

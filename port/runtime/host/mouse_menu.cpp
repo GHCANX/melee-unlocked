@@ -31,6 +31,8 @@ uint32_t g_css_back_at = 0;            // one direct click on the CSS Back sign
 std::vector<CardRow> g_card;          // set_door_card: the open card's rows, this frame
 int g_card_row = 0;
 uint32_t g_card_at = 0;
+std::vector<TopButton> g_top;          // set_top_buttons: the select's Rules and Lobby buttons, this frame
+uint32_t g_top_at = 0;
 uint32_t g_css_at = 0;                 // the retrace the character select last asked for the pointer
 int g_press_port = 0;                  // the controller port the clicks press (the first plugged one)
 bool g_match = false;                   // a match is on: no hand, no presses
@@ -150,6 +152,11 @@ void set_door_card(const std::vector<CardRow>& rows, int current) {
   g_card = rows; g_card_row = current; g_card_at = host::retrace_count();
 }
 
+void set_top_buttons(const std::vector<TopButton>& buttons) {
+  std::lock_guard<std::mutex> lock(g_mx);
+  g_top = buttons; g_top_at = host::retrace_count();
+}
+
 void apply(PadState out[4]) {
   if (!on()) return;
   load_test();
@@ -194,6 +201,13 @@ void apply(PadState out[4]) {
       }
       // The door card open (drawn in the last few frames): a click on a row goes there and presses A; a click off
       // the card closes it first, so the click reaches what is under it (another door's N/A, the Back sign).
+      if (!g_top.empty() && now - g_top_at <= 4 && g_shown && !g_test_pointer && g_events.left > 0)
+        for (const auto& b : g_top)
+          if (g_x >= b.x0 && g_x < b.x1 && g_y >= b.y0 && g_y < b.y1) {
+            g_events.left = 0; g_queue.push_back(b.press);
+            host::log("mouse (beta): the select's %s button clicked", b.press == 0x0040 ? "Rules" : "Lobby");
+            break;
+          }
       const bool card = !g_card.empty() && now - g_card_at <= 4 && g_shown && !g_test_pointer;
       if (card && g_events.left > 0) {
         const CardRow* hit = nullptr;

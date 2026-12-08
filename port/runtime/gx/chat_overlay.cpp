@@ -1248,6 +1248,40 @@ static void draw_door_footer(const DoorFooter& b, float k) {
   dl()->AddRectFilled(ImVec2(b.x0, b.y0), ImVec2(b.x1, b.y1), IM_COL32(16, 16, 22, 255), 3 * k);
 }
 
+// Owner 12-08 (Brawl's top bar): Rules and Lobby, two tabs in the strip over MELEE vs and the room's name. L and R press
+// them; a click does too (mouse_menu set_top_buttons). The host's Rules; Lobby for everyone.
+void select_top_buttons(const Frame& f) {
+  if (!f.css || !f.many_doors) return;
+  const float gw = f.game_x1 - f.game_x0, gh = f.game_y1 - f.game_y0;
+  if (gw < 100 || gh < 100) return;
+  practice_menu::font_ensure();
+  const float k = gh / 960.0f;
+  auto X = [&](float x) { return f.game_x0 + (x - 64.0f * 1280.0f / 1440.0f) * k; };
+  auto Y = [&](float y) { return f.game_y0 + y * k; };
+  struct Tab { const char* key; const char* label; uint16_t press; bool on; };
+  const Tab tabs[2] = {{"L", "Rules", 0x0040, true}, {"R", "Lobby", 0x0020, true}};
+  std::vector<host::mouse_menu::TopButton> boxes;
+  float x = 150.0f;
+  const float y0 = 10.0f, h = 34.0f, px = 19.0f, kp = 15.0f;
+  for (const auto& t : tabs) {
+    const float tw = practice_menu::text_width(px * k, t.label) / k, w = 18 + 22 + 8 + tw + 18;
+    const ImVec2 a(X(x), Y(y0)), b(X(x + w), Y(y0 + h));
+    // Brawl's tab: a light top fading to its blue, a white rim, round ends
+    const float mid = (a.y + b.y) / 2;
+    dl()->AddRectFilled(a, ImVec2(b.x, mid), IM_COL32(214, 226, 255, 245), h * k / 2, ImDrawFlags_RoundCornersTop);
+    dl()->AddRectFilled(ImVec2(a.x, mid), b, IM_COL32(92, 120, 214, 245), h * k / 2, ImDrawFlags_RoundCornersBottom);
+    dl()->AddRect(a, b, IM_COL32(255, 255, 255, 255), h * k / 2, 0, 2.0f * k);
+    const float cx = a.x + 18 * k + 11 * k, cy = (a.y + b.y) / 2;
+    dl()->AddCircleFilled(ImVec2(cx, cy), 11 * k, IM_COL32(40, 44, 70, 255), 16);
+    const float kw = practice_menu::text_width(kp * k, t.key);
+    practice_menu::text(dl(), cx - kw / 2, cy - kp * k * 0.55f, kp * k, IM_COL32(255, 255, 255, 255), t.key, 0.0f, false);
+    practice_menu::text(dl(), a.x + (18 + 22 + 8) * k, cy - px * k * 0.55f, px * k, IM_COL32(24, 30, 64, 255), t.label, 0.0f, true);
+    boxes.push_back({a.x, a.y, b.x, b.y, t.press});
+    x += w + 10;
+  }
+  host::mouse_menu::set_top_buttons(boxes);
+}
+
 void own_door_mark(const Frame& f) {
   if (!f.css || !f.many_doors || f.own_door < 0 || f.own_door >= (f.six_doors ? 6 : 4) ||
       f.menu_door == f.own_door) return;
