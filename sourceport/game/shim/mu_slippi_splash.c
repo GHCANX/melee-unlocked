@@ -70,6 +70,7 @@ static int create_subtext(HSD_Text* t, const GXColor* color, float scale, float 
 
 /* Stage-name SIS ids by stage-select id (mnstagesw.c mnStageSw_stageIcons, static there;
  * the asm reads it at mnStageSw_803ED488 + 0x5C). */
+static const char* seat_name_plain(int seat);
 static const u8 stage_name_ids[0x1D] = {
     0x08, 0x09, 0x11, 0x0A, 0x0C, 0x06, 0x0B, 0x07, 0x0E, 0x0D,
     0x1D, 0x17, 0x0F, 0x10, 0x12, 0x13, 0x14, 0x15, 0x1A, 0x1B,
@@ -102,7 +103,7 @@ static void splash_player(HSD_Text* t, const MuMatchState* ms, int p, float x, f
     }
     {   /* The name fits the screen: about 10.5 units a letter at this size, ".." where it is cut (a long name in the
          * right column ran past the edge). */
-        const char* name = p < 4 ? ms->names[p] : mu_lobby_seat_name(p);
+        const char* name = p < 4 ? ms->names[p] : seat_name_plain(p);
         char fit[32];
         int room = (int) ((632.0f - (x + 36.0f)) / 10.5f), n = 0;
         if (room < 4) room = 4;
@@ -240,6 +241,21 @@ void mu_slippi_splash_text(void)
         sel = 0;
     }
     HSD_SisLib_803A6368(t, stage_name_ids[sel]);
+}
+
+/* A Friends room's P5/P6 seat name without YouGame's "#1234" tag (12-06; P1-P4 come plain in the match state). */
+static const char* seat_name_plain(int seat)
+{
+    static char buf[2][32];
+    const char* s = mu_lobby_seat_name(seat);
+    char* o = buf[seat & 1];
+    int n = 0;
+    while (s[n] != 0 && n < 31 && !(s[n] == '#' && n > 0)) {
+        o[n] = s[n];
+        n++;
+    }
+    o[n] = 0;
+    return o;
 }
 
 /* PlayOpponentCharAnnouncer: the announcer names the remote player's character. */
@@ -441,7 +457,7 @@ void mu_slippi_ingame_hud_init(void)
         t->box_size_x = 150.0f;
         t->box_size_y = 150.0f;
         /* P5 and P6 (Triples, chiakii 12-04: "P5 and P6 names are not visible"): the room's seat names */
-        HSD_SisLib_803A6B98(t, 0.0f, 0.0f, "%s", i < 4 ? ms->names[i] : mu_lobby_seat_name(i));
+        HSD_SisLib_803A6B98(t, 0.0f, 0.0f, "%s", i < 4 ? ms->names[i] : seat_name_plain(i));
         HSD_SisLib_803A7548(t, 0, 0.54f, 0.54f);
 
         if (tag_joint == NULL) {

@@ -9,6 +9,7 @@ struct ID3D12GraphicsCommandList;
 struct ID3D11Device;
 struct ID3D11DeviceContext;
 namespace gx {
+int offline_movement_assists();
 void load_pc_settings(RenderOptions& options, int& volume);
 // Same atomic writer used by the panel, for startup choices and settings validation.
 bool save_pc_settings(const RenderOptions& options, int volume);

@@ -21,6 +21,7 @@ struct Options {
   // --open-mode: start on that YouGame mode's select (ranked, unranked, doubles, ranked-doubles, friends), as its
   // online menu row opens it. Walter's "someone is searching" posts reach it through meleeunlocked://play/<mode>.
   std::string open_mode;
+  std::string watch_room;
   // --open-char: the character a Ranked or Unranked --open-mode searches with at once (owner 12-01: the Play
   // buttons must start searching, not stop on the select); -1 none, the select waits for a pick as before.
   int open_char = -1;
@@ -50,6 +51,7 @@ struct Options {
   bool spectate = false;
   int spectate_view = 0;
   uint64_t spectate_owner = 0;
+  int live_hold = 0;             // --live-hold N: a live recording's window keeps about N frames in hand (0: within a few)
   std::string card_dir = "User/GC/CardA";    // memory card slot A as a folder of .gci files
   std::string audio_dump;        // optional WAV file receiving everything the AI DMA plays
   std::string input_log;         // --input-log: CSV of every PADRead (retrace, port, buttons, sticks, triggers)
@@ -74,6 +76,7 @@ void log(const char* fmt, ...);
 // One log line on the processor and power: name, rated and current clock, AC or battery, power plan.
 std::string cpu_power_line(const char* when);
 void log_guest_text(const char* data, size_t len);  // OSReport output
+std::string log_path();   // the session log the game writes (empty before the first line)
 void log_flush();   // writes every queued log line now (log() hands lines to a writer thread)
 // Startup timing: ms since this process was created, and the same as " (+1234 ms)" for the end of
 // a startup-phase log line (startup_clock.h).
@@ -216,6 +219,7 @@ void request_exit(int code);
 constexpr int kViewerClosedExit = 4;
 void request_user_exit();
 void set_replay_viewing(bool on);
+bool replay_viewing();
 // Local launcher mailbox for an explicitly accepted lobby Direct match.
 // Only a normal completed game with one known winner contributes to W/L history.
 // Also YouGame's word that an online game ended (yougame::game_ended): `lras` is the port a No

@@ -44,6 +44,13 @@ void tick();                                                   // once a frame, 
 // Chat (chat.h): one of this game's chat_wire lines for everyone in the room (the host passes it on).
 void send_chat(const std::vector<uint8_t>& payload);
 void recording_event(const uint8_t* data, uint32_t size);     // the local recording, command byte first
+// Watching a Friends room's match from outside any arena room (yougame live_watch, any thread): its feed messages
+// go into the same live recording and viewer window (picture in picture, warm up) as an arena room's match.
+void outside_watch(bool on);
+bool outside_watching();
+void outside_reset();
+void outside_feed(const uint8_t* data, size_t size);
+void watch_feed(const uint8_t* data, size_t size);
 // A match of five or six online is not recorded: its start (the match's own tag, the rng offset) and its Game End
 // record alone (method, LRA-Start port, six placements) come from the match (slippi_online, source_host).
 void triples_started(uint32_t tag);
@@ -110,6 +117,13 @@ struct View {
   std::string public_line, public_code;   // the first public Lobby with room for this player (Y joins it), or empty
 };
 View view();
+// This is the single-player select's in-progress lobby card. Fighters and native Friends lobbies
+// have their own select, and a disconnected viewer must not be told who is playing now.
+inline bool waiting_select_card(const View& v) {
+  const Role me = role(v.room, v.self);
+  return v.active && v.lobby && (v.hosting || v.linked) && v.room.in_game && !v.room.members.empty() &&
+         (me == Role::InLine || me == Role::Watching);
+}
 // Tests only (MELEE_TEST_ARENA_FIXTURE=<state>[:long]): view() answers a made-up room so the panel can
 // be seen in every state on any character select, offline included. States: alone, n2, n3, n5, n8,
 // n12, n16, asking (this member asked to play), prompt (this fighter is asked), watching, doubles

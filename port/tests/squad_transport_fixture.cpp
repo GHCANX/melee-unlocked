@@ -10,6 +10,7 @@
 // Based on Squad Strike by Chris (x9x9x9x9x9), https://github.com/x9x9x9x9x9/squad-strike v1.0.0, used with the author's permission (11-03-2026)
 #include "yougame_net_test.h"
 #include "squad_costume_rule.h"
+#include "squad_stage_rules.h"
 #include "yougame_lobby_setup.h"
 #include <atomic>
 #include <cassert>
@@ -120,6 +121,7 @@ bool g_squad_friend_intent = false;
 std::string g_squad_friend_room;
 MuSquadSide g_squad_side{};
 std::string g_squad_budget;
+std::string g_squad_stage_budget[2];
 std::unique_ptr<source_port::mods::Sha256> g_squad_budget_hash;
 slippi::squad_costume::Budgets g_squad_costumes;
 slippi::squad_costume::Standard (*g_squad_standard)(const std::string&) = nullptr;
@@ -379,6 +381,18 @@ int main() {
     assert(g_squad_costumes.budget("/plfxgr.dat").bytes == 362982 && g_squad_costumes.budget("/plfxgr.usd").twin);
     assert(!g_squad_costumes.budget("/plfx.dat").bytes);
     assert(command(finish, sizeof finish, reply) && reply == std::vector<uint8_t>{1});
+    assert(g_squad_stage_budget[0] != g_squad_stage_budget[1]);
+    assert(squad_stage_rules::from_budget(g_squad_budget) == -1);
+    assert(squad_stage_rules::from_budget(g_squad_stage_budget[0]) == 0);
+    assert(squad_stage_rules::from_budget(g_squad_stage_budget[1]) == 1);
+    assert(squad_stage_rules::from_budget("e123") == -1);
+    squad_stage_rules::online_match.store(1);
+    squad_stage_rules::enabled.store(false);
+    assert(squad_stage_rules::effective());  // a live preference change cannot change the agreed stage
+    squad_stage_rules::online_match.store(0);
+    squad_stage_rules::enabled.store(true);
+    assert(!squad_stage_rules::effective());
+    squad_stage_rules::online_match.store(-1);
     over_path = "/plfxgr.usd";   // an English copy the disc has, over its size
     assert(command(finish, sizeof finish, reply) && reply == std::vector<uint8_t>{2});   // cached identity too
     assert(logged("squad: the disc's own /plfxgr.usd is over its budget, search refused"));

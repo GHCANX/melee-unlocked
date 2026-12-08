@@ -1,3 +1,4 @@
+#include "../abi/mu_movement_assists.h"
 // Slippi Online command handling (see slippi_online.h): port of the online half of Dolphin's
 // CEXISlippi plus SlippiSavestate. The game-side Slippi codes drive everything: they ask for
 // the match state each frame in the lobby, send local inputs and fetch remote ones each frame
@@ -13,6 +14,7 @@
 #include "yg_page.h"
 #include "slippi_online.h"
 #include "slippi_stage_pool.h"
+#include "squad_stage_rules.h"
 #include "gecko_session.h"
 #include "yougame_net_test.h"
 #include "yougame_link.h"
@@ -28,7 +30,7 @@
 #include "yougame_ranked.h"
 #include "yougame_friends.h"
 #include "yougame_friends_lobby.h"
-#include "yougame_doubles.h"
+#include "yougame_friends_room_contract.h"
 #include "yougame_slippi_link.h"
 #include <atomic>
 #include <future>
@@ -94,6 +96,14 @@ namespace slippi::online {
 void controls_pump();   // tap jump off and tilt stick: the exchange (below), also run while a match is set up
 bool static_friends_after_match();   // the Static Recomp back on its select after a YouGame Friends room match (below)
 namespace {
+
+// 12-06: a YouGame session shows the player's name, never YouGame's "#1234" tag ("ShadowMango#300" read on the
+// name tags, the HUD and the splash). The room title's rule (a47f7008). Display only: never in anything compared.
+std::string shown_name(std::string s) {
+  if (!yougame::session()) return s;   // Slippi connect-code names unchanged
+  if (const size_t hash = s.find('#'); hash != std::string::npos && hash > 0) s.resize(hash);
+  return s;
+}
 
 Config g_config;
 
@@ -162,6 +172,7 @@ bool g_squad_friend_intent = false;
 std::string g_squad_friend_room;
 MuSquadSide g_squad_side{};
 std::string g_squad_budget;
+std::string g_squad_stage_budget[2];  // same disc facts, one identity for each stage rule
 std::unique_ptr<source_port::mods::Sha256> g_squad_budget_hash;
 squad_costume::Budgets g_squad_costumes;   // from the identity facts; kept for the session
 squad_costume::Standard (*g_squad_standard)(const std::string&) = nullptr;   // the host's copy finder
@@ -366,7 +377,8 @@ bool g_arena_ffa_next = false;   // the next search is an arena free-for-all (ar
 // two drops in a row with the same reason both show.
 struct FriendsLobby {
   bool armed = false, guest = false, closed = false, dropped = false;
-  yougame::lobby::Profile profile = yougame::lobby::Profile::FriendsV2;   // Doubles: the 2-seat home (G2)
+  yougame::lobby::Profile profile = yougame::lobby::Profile::FriendsV2;
+  std::string mode = "ffa";   // Doubles: the 2-seat home (G2)
   std::string room, note;
   uint8_t note_seq = 0;
   std::shared_ptr<yougame::lobby::Control> control;
@@ -386,14 +398,6 @@ std::array<uint8_t, MU_LOBBY_CHARS> g_lobby_costumes = [] {
   for (unsigned i = 0; i < MU_LOBBY_CHARS; ++i) n[i] = (uint8_t)mu_lobby_costumes_melee(i);
   return n;
 }();
-#ifdef MELEE_DOUBLES
-// YouGame Doubles on the 4-peer Teams client: the Doubles home's match room is this Teams search's room
-// (yougame_doubles_teams.h). Games started in it, so later games mix their index into the stage.
-uint32_t g_doubles_games = 0;
-bool doubles_route() {
-  return yougame::doubles_teams::match_search((int)g_last_search.mode, !g_last_search.friend_room.empty());
-}
-#endif
 yougame::slippi_linking::Flow g_slippi_link(yougame::slippi_linking::presentation);
 uint32_t g_link_scene = 0;
 bool g_link_menu = false;
@@ -759,6 +763,7 @@ void cleanup_connection(yougame::Leave why = yougame::Leave::Lost) {
 #if MU_SQUAD
   g_squad_costume_match = false;   // the connection is gone: no squad match is set up
   g_squad_match_standards.clear();
+  squad_stage_rules::online_match.store(-1, std::memory_order_relaxed);
 #endif
   gecko_session::disconnected();
   controls::session_end();
@@ -1207,12 +1212,6 @@ void handle_online_inputs(const uint8_t* payload, uint32_t size, std::vector<uin
     // Repeated frame 1 polls are deduplicated by the host worker's atomic edge counter.
     if (!is_disconnected()) yougame::online_match_state(true);
     if (!g_summary.active && !is_disconnected()) {
-#ifdef MELEE_DOUBLES
-      if (doubles_route()) {
-        ++g_doubles_games;   // all four start each game together
-        yougame::doubles::ui.teams_game();   // the home's match has begun for this seat
-      }
-#endif
       g_summary.begin((int)g_last_search.mode, yougame::active() &&
           !g_last_search.friend_room.empty());
       yg_enet_mirror_active(1);
@@ -1458,6 +1457,14 @@ void start_find_match(const uint8_t* payload, const std::string& friend_room = {
   if (search.mode == Matchmaking::DIRECT && g_direct_entry.at && time_ms() - g_direct_entry.at < 5000)
     sj = std::move(g_direct_entry.sjis);
   g_direct_entry = {};
+  if (yougame::session() && search.mode == Matchmaking::TEAMS && !sj.empty() && friend_room.empty()) {
+    std::string folded, room;
+    if (!yougame::friends::direct_code_from_game(sj, &folded) || !yougame::friends::team_room_code(folded, &room)) {
+      g_forced_error = yougame::friends::kTeamCodeError; return;
+    }
+    arm_friends_lobby(room, yougame::lobby::Profile::FriendsV2, false, "teams"); return;
+  }
+
   const ArenaNext arena = std::move(g_arena_next);
   g_arena_next = ArenaNext{};
   search.arena_ffa = g_arena_ffa_next || arena.ffa;
@@ -1479,7 +1486,9 @@ void start_find_match(const uint8_t* payload, const std::string& friend_room = {
     if (search.mode == Matchmaking::DIRECT) g_direct_codes->AddOrUpdateCode(shiftjis_to_utf8(sj));
     // Standalone YouGame Friends code entry joins one room. That room starts the match search when
     // its host starts play; running Direct matchmaking here as well races it and can strand the room.
-    if (search.mode == Matchmaking::DIRECT && (yougame::session() || static_yougame_friends()) && !yougame::friends_flow() &&
+    if (search.mode == Matchmaking::DIRECT &&
+        yougame::mode_policy::arena_uses_yougame(yougame::menu_service(), yougame::session() || static_yougame_friends()) &&
+        !yougame::friends_flow() &&
         friend_room.empty())
       standalone_room_code = true;
     else if (search.mode == Matchmaking::TEAMS && friend_room.empty()) g_teams_codes->AddOrUpdateCode(shiftjis_to_utf8(sj));
@@ -1509,8 +1518,9 @@ void start_find_match(const uint8_t* payload, const std::string& friend_room = {
       return;
     }
     search.squad_side = g_squad_side;
-    search.squad_budget = g_squad_budget;
   }
+  // Direct may adopt the other peer's squad choice after opening the connection.
+  search.squad_budget = g_squad_stage_budget[squad_stage_rules::configured()];
 #endif
   g_last_search = search;
   // A new search: whoever answers may be on this build with the same mod, so the mod shows again.
@@ -1521,10 +1531,16 @@ void start_find_match(const uint8_t* payload, const std::string& friend_room = {
     g_local_selections.stage_id = random_stage(search.mode);
   if (Matchmaking::IsFixedRulesMode(search.mode)) {
     const bool extended = yougame_online_mod_content((int)search.mode);
+    bool local_squad_stage = false;
+#if MU_SQUAD
+    // Test peers may explicitly select a stage outside the public queue's stage list.
+    local_squad_stage = search.squad && Matchmaking::local_peer.enabled &&
+                        Matchmaking::local_peer.test_stage == g_local_selections.stage_id;
+#endif
     if ((!extended && g_local_selections.character_id >= 26) ||
         (use_ranked_rules(search.mode) && !g_ranked_rules.character_allowed(g_local_selections.character_id))) { g_forced_error = "The character you selected is not allowed in this mode"; return; }
     const auto& stages = allowed_stages(search.mode);
-    if ((!extended || search.mode == Matchmaking::RANKED) && g_local_selections.is_stage_selected && std::find(stages.begin(), stages.end(), g_local_selections.stage_id) == stages.end()) {
+    if (!local_squad_stage && (!extended || search.mode == Matchmaking::RANKED) && g_local_selections.is_stage_selected && std::find(stages.begin(), stages.end(), g_local_selections.stage_id) == stages.end()) {
       g_forced_error = "The stage being requested is not allowed in this mode"; return;
     }
   } else if (search.mode == Matchmaking::TEAMS && g_local_selections.character_id >= 26 &&
@@ -1670,12 +1686,9 @@ void handle_name_entry_load(const uint8_t* payload, std::vector<uint8_t>& q) {
 // The CSS toggle is left visible; room teams own both the outgoing selection and match.
 // Also used on first connection, since a character may have been locked before matchmaking.
 // Doubles keeps the toggle's value: there the room owns the pairs and team_id is the colour the player
-// chose (doubles_teams::team_colors), which the Teams select starts on the room team's.
+// chose (lobby::doubles_colors), which the Teams select starts on the room team's.
 bool lock_room_team_selection() {
   if (!yougame::session() || g_last_search.mode != Matchmaking::TEAMS || !g_matchmaking) return false;
-#ifdef MELEE_DOUBLES
-  if (doubles_route()) return false;
-#endif
   const int team = yougame::seat_team(g_matchmaking->LocalPlayerIndex());
   if (team < 0) return false;
   const bool changed = g_local_selections.team_id != team;
@@ -2169,8 +2182,13 @@ constexpr uint64_t kControlsSettleMs = 20000;   // longer than the answer window
 // lobby setup each person's machine plays its own port. With one, a person's seat plays its own
 // machine's offer and a partner seat on the same machine (Kind::Local) plays its owner's; CPUs and
 // Pro AI seats play the default controls. Every machine holds the same setup, so the same answer.
-void controls_freeze(const yougame::lobby::Plan* plan) {
-  int owner[PLAYER_COUNT_MAX] = {-1, -1, -1, -1, -1, -1};
+unsigned personal_room_modifiers(const yougame::lobby::Plan* p) {
+  if (!p || !p->ok || !p->rules_x_on || p->doubles || p->code_match || p->rules.squad || p->rules.meleevs) return 0;
+  const unsigned flags = p->rules_x[10];
+  return flags & MU_ROOM_PERSONAL ? flags : 0;
+}
+void controls_owners(const yougame::lobby::Plan* plan, int (&owner)[PLAYER_COUNT_MAX]) {
+  std::fill(std::begin(owner), std::end(owner), -1);
   if (plan) {
     for (int i = 0; i < plan->ports && i < PLAYER_COUNT_MAX; ++i) {
       const auto& seat = plan->port[i];
@@ -2188,6 +2206,10 @@ void controls_freeze(const yougame::lobby::Plan* plan) {
       if (rb.received && rb.port < PLAYER_COUNT_MAX) owner[rb.port] = rb.port;
     }
   }
+}
+void controls_freeze(const yougame::lobby::Plan* plan) {
+  int owner[PLAYER_COUNT_MAX];
+  controls_owners(plan, owner);
   controls::freeze(owner);
   // A room's players are locked in before they connect, so its select can't ask (owner 12-05: the control options
   // stay visible in YouGame Friends): the outcome goes to the chat as the match begins, once per match.
@@ -2196,6 +2218,13 @@ void controls_freeze(const yougame::lobby::Plan* plan) {
     const controls::View v = controls::view();
     if (!v.active) return;
     noted_for = g_netplay.get();
+    if (personal_room_modifiers(plan)) {
+      const int local = g_netplay ? g_netplay->LocalPlayerPort() : -1;
+      const auto bits = mu_controls_slot64(v.word, local);
+      if (v.mine & MU_CONTROL_20XX103)
+        chat::system_note(bits & MU_CONTROL_20XX103 ? "Everyone agreed to 20XX Melee 1.03." : "20XX wasn’t agreed for this match.");
+      return;  // personal controls do not need a lobby-wide announcement or consent
+    }
     for (const auto& p : v.peers) {
       if (!p.bits) continue;
       const bool yes = p.mine == controls::Answer::Yes || p.mine == controls::Answer::YesOwn;
@@ -2417,7 +2446,7 @@ void prepare_online_match_state(std::vector<uint8_t>& q) {
       chat_message_player_idx = g_local_player_index;
     }
     if (single || !g_matchmaking) chat_message_player_idx = sent_chat_message_id > 0 ? g_local_player_index : g_remote_player_index;
-    local_name = yougame::session() && yougame::launcher() ? yougame::identity().name : me.display_name;
+    local_name = shown_name(yougame::session() && yougame::launcher() ? yougame::identity().name : me.display_name);
   }
   const bool setup_built = local_ready && remote_ready;
   // The Friends lobby's frozen setup (yougame_lobby_setup.h): when there is one, it defines the match.
@@ -2519,17 +2548,6 @@ void prepare_online_match_state(std::vector<uint8_t>& q) {
       stage_id = static_cast<uint16_t>(Matchmaking::local_peer.test_stage);
       host::log("slippi: local regression match stage %u", stage_id);
     }
-#ifdef MELEE_DOUBLES
-    // Doubles v1 has no stage select: every seat locks in random, and the match's seed (its start's, else
-    // the room's) picks a legal doubles stage (no Fountain of Dreams), the same on all four.
-    const bool doubles = doubles_route();
-    yougame::DoublesRoom doubles_room;
-    if (doubles) {
-      doubles_room = yougame::doubles_room();
-      stage_id = yougame::doubles_teams::stage(doubles_room.seed, g_doubles_games);
-      alt_stage_mode = 0;
-    }
-#endif
     // A selection can arrive marked "stage picked" with stage 0, which is no stage (B-528: game 3 of a set; the stage
     // load found no music for it and stopped at ground.c). Both games then take the same legal stage, chosen by the
     // rng offset both sides already agree on, instead of starting a match on nothing.
@@ -2555,7 +2573,12 @@ void prepare_online_match_state(std::vector<uint8_t>& q) {
       if (!extended && !local_char_ok) { cleanup_connection(yougame::Leave::Quit); g_forced_error = "The character you selected is not allowed in this mode"; prepare_online_match_state(q); return; }
       if (!extended && !remote_char_ok) { cleanup_connection(); prepare_online_match_state(q); return; }
       const auto& stages = allowed_stages(g_last_search.mode);
-      if ((!extended || g_last_search.mode == Matchmaking::RANKED) &&
+      bool local_squad_stage = false;
+#if MU_SQUAD
+      local_squad_stage = g_last_search.squad && Matchmaking::local_peer.enabled &&
+                          Matchmaking::local_peer.test_stage == stage_id;
+#endif
+      if (!local_squad_stage && (!extended || g_last_search.mode == Matchmaking::RANKED) &&
           std::find(stages.begin(), stages.end(), stage_id) == stages.end()) { cleanup_connection(); prepare_online_match_state(q); return; }
     } else if (g_last_search.mode == Matchmaking::TEAMS && !(g_local_build.mod_view && g_local_build.extended_content)) {
       if (!local_char_ok) { cleanup_connection(); g_forced_error = "The character you selected is not allowed in this mode"; prepare_online_match_state(q); return; }
@@ -2609,35 +2632,6 @@ void prepare_online_match_state(std::vector<uint8_t>& q) {
     room_teams.fill(-1);
     std::array<int, 2> team_color{{0, 1}};   // Doubles: the colour each room team wears (team_colors)
     bool room_teams_known = teams && yougame::session();
-#ifdef MELEE_DOUBLES
-    if (doubles) {
-      // The room owns the teams (its start's, else its seats'). A room that named none, a peer whose 0x82
-      // says otherwise, or a roster whose seats sit in other slots is not this room's match: refuse to
-      // start, on screen.
-      std::array<int, 4> room_team{{-1, -1, -1, -1}}, sent{{-1, -1, -1, -1}};
-      unsigned present = 0;
-      for (auto* s : ordered) {
-        if (!s->is_character_selected || s->player_idx >= 4) continue;
-        present |= 1u << s->player_idx;
-        room_team[s->player_idx] = doubles_room.team[s->player_idx];
-        sent[s->player_idx] = s->team_id;
-      }
-      const char* refusal = !doubles_room.open ? yougame::doubles_teams::kTeamMismatch
-          : doubles_room.refusal ? doubles_room.refusal
-          : !doubles_room.consistent ? yougame::doubles_teams::kTeamMismatch
-          : yougame::doubles_teams::team_conflict(room_team, sent, present);
-      if (refusal) {
-        if (doubles_room.refusal) host::log("doubles: the room named no teams; not starting");
-        else host::log("doubles: teams disagree with the room (sent %d %d %d %d); not starting", sent[0], sent[1], sent[2], sent[3]);
-        cleanup_connection();
-        g_forced_error = refusal;
-        prepare_online_match_state(q); return;
-      }
-      for (int i = 0; i < 4; ++i) room_teams[i] = room_team[i];
-      room_teams_known = true;
-      team_color = yougame::doubles_teams::team_colors(room_team, sent, present);
-    } else
-#endif
     if (room_teams_known) for (auto* s : ordered) {
       if (!s->is_character_selected) continue;
       const int team = yougame::seat_team(s->player_idx);
@@ -2652,7 +2646,9 @@ void prepare_online_match_state(std::vector<uint8_t>& q) {
       if ((lobby_plan && yougame::lobby::squad_setup(*lobby_plan, &squad)) || (!lobby_plan && g_netplay->SquadSetup(&squad))) {
         const size_t size = mu_squad_encode(&squad, bytes, sizeof bytes);
         setup_squad.assign(bytes, bytes + size);
-        setup_budget = lobby_plan ? lobby_plan->squad_budget : g_squad_budget;
+        if (!lobby_plan && g_last_search.squad_budget.empty())
+          g_last_search.squad_budget = g_squad_stage_budget[squad_stage_rules::configured()];
+        setup_budget = lobby_plan ? lobby_plan->squad_budget : g_last_search.squad_budget;
       }
     }
 #endif
@@ -2674,9 +2670,6 @@ void prepare_online_match_state(std::vector<uint8_t>& q) {
       uint8_t team = teams ? s->team_id : 0;
       if (room_teams_known) team = (uint8_t)room_teams[s->player_idx];
       else if (teams && all_same_team) team = team_assign[s->player_idx];
-#ifdef MELEE_DOUBLES
-      if (doubles) team = (uint8_t)team_color[room_teams[s->player_idx]];   // checked 0 or 1 above
-#endif
       block[0x60 + s->player_idx * 0x24] = s->character_id;
       block[0x63 + s->player_idx * 0x24] = s->character_color;
       // Direct against Slippi Dolphin plays the retail game (build_verdict), but the select showed the
@@ -2735,10 +2728,6 @@ void prepare_online_match_state(std::vector<uint8_t>& q) {
       static std::string last_setup;
       if (last_setup != setup) { last_setup = setup; host::log("slippi: match setup %s", setup); }
       for (int i = 0; i < 4; ++i) g_game_facts.teams[i] = teams ? block[0x69 + i * 0x24] : -1;
-#ifdef MELEE_DOUBLES
-      // The result names the room's teams, not the colours they wore (room_team_outcome compares them).
-      if (doubles) for (int i = 0; i < 4; ++i) g_game_facts.teams[i] = room_teams[i];
-#endif
       g_game_facts.stage = stage_id;
       g_game_facts.rng = rng_offset;
       g_game_facts.characters[0] = block[0x60];
@@ -2879,14 +2868,21 @@ void prepare_online_match_state(std::vector<uint8_t>& q) {
   // A normal Friends room applies only the host's item-settings revision, acknowledged before Start. Wait for
   // every remote build capability before applying it; refuse a connected build that cannot use the snapshot.
   bool lobby_rules = setup_built && g_netplay && lobby_plan && lobby_plan->rules_x_on && !lobby_plan->doubles && !lobby_plan->code_match;
-  bool lobby_rules_pending = false, lobby_rules_unsupported = false;
+  const unsigned personal_rules = lobby_rules ? personal_room_modifiers(lobby_plan) : 0;
+  const unsigned assists = lobby_rules && !personal_rules && !lobby_plan->rules.squad && !lobby_plan->rules.meleevs
+      ? lobby_plan->rules_x[10] & MU_ASSIST_MASK : 0;
+  bool lobby_rules_pending = false;
+  bool lobby_rules_unsupported = (assists && !controls::engine_supported()) ||
+      (personal_rules && (!controls::advertise() || !controls_yougame()));
   for (int i = 0; lobby_rules && i < bounded_remote_machine_count(); ++i) {
     const auto rb = g_netplay->GetRemoteBuild(i);
     if (!rb.received) lobby_rules_pending = true;
-    else if (!rb.lobby_rules) lobby_rules_unsupported = true;
+    else if (!rb.lobby_rules || (assists && !rb.movement_assists) ||
+             (personal_rules && (!rb.personal_room || !rb.controls || !rb.setup_hash ||
+                 (lobby_plan->ports > 4 && !rb.controls6)))) lobby_rules_unsupported = true;
   }
   if (lobby_rules && lobby_rules_unsupported) {
-    host::log("slippi: a Friends peer cannot apply the frozen item-settings revision; match not started");
+    host::log("slippi: a Friends peer cannot apply the frozen room rules; match not started");
     g_netplay->ForceDisconnect();
     cleanup_connection();
     g_forced_error = "Every Friends player needs the current update. Match not started.";
@@ -2912,6 +2908,7 @@ void prepare_online_match_state(std::vector<uint8_t>& q) {
   if (lobby_rules_pending) { lobby_rules = false; q[2] = 0; }
   if (lobby_rules) {
     const auto& x = lobby_plan->rules_x;
+    if (assists) mu_assist_write_info(block.data(), assists);
     block[0xB] = x[0];   // item frequency, 0xFF none
     for (int i = 0; i < 8; ++i) block[0x20 + i] = x[1 + i];   // the item mask (StartMeleeRules x20)
     const float ratio = 0.1f * (float)x[9];
@@ -2936,13 +2933,34 @@ void prepare_online_match_state(std::vector<uint8_t>& q) {
   }
   // The block is final here. Both sides ready: hold "opponent ready" until every peer that sends a
   // setup hash has sent the same one; a different one refuses the match, before any frame runs.
-  if (setup_built && fighters_wait) {
+  if (setup_built && (fighters_wait || lobby_rules_pending)) {
     q[2] = 0;   // MSRB_REMOTE_READY: a game's added fighters are still on their way; no hash of a stand-in setup
   } else if (setup_built) {
+#if MU_SQUAD
+    if (!setup_squad.empty()) {
+      bool unavailable = squad_stage_rules::from_budget(setup_budget) < 0;
+      for (int i = 0; i < bounded_remote_machine_count(); ++i) {
+        const auto peer = g_netplay->GetRemoteBuild(i);
+        if (peer.received && !peer.setup_hash) unavailable = true;
+      }
+      if (unavailable) {
+        g_netplay->ForceDisconnect();
+        cleanup_connection();
+        g_forced_error = "Squad Strike stage rules could not be agreed. Everyone needs the latest update.";
+        prepare_online_match_state(q);
+        return;
+      }
+    }
+#endif
     std::string why;
     // The exchange moves here too, not only on character select frames: a match set up without the
     // select on screen still settles instead of waiting out its 10 seconds.
     controls_pump();
+    if (personal_rules) {
+      int owner[PLAYER_COUNT_MAX];
+      controls_owners(lobby_plan, owner);
+      mu_assist_write_port_info(block.data(), controls::movement_for_seats(owner));
+    }
     // Tap jump off and tilt stick (controls.h): the decision joins the inputs, so machines that decided
     // differently wait for each other's next message and never start one match on two decisions.
     setup_inputs = controls::fold_inputs(setup_inputs);
@@ -2952,6 +2970,10 @@ void prepare_online_match_state(std::vector<uint8_t>& q) {
     if (gate < 0) {
       g_netplay->ForceDisconnect();
       cleanup_connection();
+#if MU_SQUAD
+      if (!setup_squad.empty() && why == MU_SETUP_HASH_TEXT)
+        why = "Squad Strike setup differs. Check Stage Expansion and your Melee Unlocked version.";
+#endif
       g_forced_error = why;
       prepare_online_match_state(q);
       return;
@@ -2976,6 +2998,10 @@ void prepare_online_match_state(std::vector<uint8_t>& q) {
     } else {
       g_controls_wait_since = 0;
       controls_freeze(lobby_plan);   // every machine agreed: this match plays this decision
+#if MU_SQUAD
+      squad_stage_rules::online_match.store(setup_squad.empty() ? -1 : squad_stage_rules::from_budget(setup_budget),
+                                           std::memory_order_relaxed);
+#endif
     }
   } else if (g_setup_hash.have) {
     g_setup_hash = {};   // a new setup (a rematch, a changed pick) starts a new wait
@@ -2996,7 +3022,7 @@ void prepare_online_match_state(std::vector<uint8_t>& q) {
   q.push_back(ranks[1]);
   std::string ln = convert_string_for_game(local_name, 15);
   q.insert(q.end(), ln.begin(), ln.end());
-  for (int i = 0; i < 4; ++i) { std::string n = convert_string_for_game(g_matchmaking->GetPlayerName((uint8_t)i), 15); q.insert(q.end(), n.begin(), n.end()); }
+  for (int i = 0; i < 4; ++i) { std::string n = convert_string_for_game(shown_name(g_matchmaking->GetPlayerName((uint8_t)i)), 15); q.insert(q.end(), n.begin(), n.end()); }
   std::vector<std::string> opponent_names;
   auto players = g_matchmaking->GetPlayerInfo();
   int team_idx = block[0x69 + g_local_player_index * 0x24];
@@ -3005,7 +3031,7 @@ void prepare_online_match_state(std::vector<uint8_t>& q) {
     bool same_team = block[0x69 + i * 0x24] == team_idx;
     bool human = block[0x61 + i * 0x24] == 0;
     if (g_local_player_index == i || !human || (same_team && teams)) continue;
-    std::string n = g_matchmaking->GetPlayerName((uint8_t)i);
+    std::string n = shown_name(g_matchmaking->GetPlayerName((uint8_t)i));
     if (!n.empty()) opponent_names.push_back(n);
   }
   if (mm_state == Matchmaking::OPPONENT_CONNECTING) {
@@ -3014,7 +3040,7 @@ void prepare_online_match_state(std::vector<uint8_t>& q) {
     opponent_names.clear();
     const int local = g_matchmaking->LocalPlayerIndex();
     for (const auto& p : players)
-      if (p.port - 1 != local && !p.display_name.empty()) opponent_names.push_back(p.display_name);
+      if (p.port - 1 != local && !p.display_name.empty()) opponent_names.push_back(shown_name(p.display_name));
   }
   size_t num_opp = opponent_names.empty() ? 1 : opponent_names.size();
   int chars_per_name = (int)((15 - (num_opp - 1)) / num_opp);
@@ -3084,7 +3110,7 @@ void prepare_online_status(std::vector<uint8_t>& q) {
   // No Slippi account, signed in to YouGame through the launcher: the select shows YouGame's name and code (it was blank).
   const bool yg_shown = yougame::launcher() && (yougame::session() || !g_user->IsLoggedIn());
   const std::string yg_name = yg_shown ? yougame::identity().name : std::string();
-  std::string name = convert_string_for_game(yg_name.empty() ? me.display_name : yg_name, 15);
+  std::string name = convert_string_for_game(shown_name(yg_name.empty() ? me.display_name : yg_name), 15);
   q.insert(q.end(), name.begin(), name.end());
   // And the YouGame code under it: a YouGame Friends search finds people by that code, and the select showed the
   // Slippi account's code there, so players shared the wrong one (reports 11-29: "codes mismatched").
@@ -3296,26 +3322,31 @@ void set_squad_standard_copy(squad_costume::Standard (*copy)(const std::string& 
 // the mode allows it and every peer announced it with a setup hash (the decision rides in the hash).
 void controls_pump() {
   static const NetplayClient* started = nullptr;
+  static unsigned started_rules = 0;
   const bool up = g_netplay && g_netplay->GetSlippiConnectStatus() == NetplayClient::ConnectStatus::CONNECTED;
   if (!up) {
-    if (started) { controls::session_end(); started = nullptr; }
+    if (started) { controls::session_end(); started = nullptr; started_rules = 0; }
     g_controls_match_running = false;
     return;
   }
   if (g_controls_match_running) { g_controls_match_running = false; controls::match_ended(); }
-  if (started != g_netplay.get()) {
+  const auto room = yougame::friends_lobby();
+  const unsigned room_rules = room.open ? personal_room_modifiers(room.plan.get()) : 0;
+  if (started != g_netplay.get() || started_rules != room_rules) {
     const uint64_t since = g_netplay->ConnectedAtMs();
     const uint64_t now = (uint64_t)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
     const int remotes = bounded_remote_machine_count();   // the machines in the connection (RemoteCount() counts only those whose pads came)
     const bool six_port = triples_match();
     const int port_count = six_port ? PLAYER_COUNT_MAX : SLIPPI_PLAYER_MAX;
-    bool all = remotes > 0, capable = true;
+    bool all = remotes > 0, capable = true, variable_buffer = room_rules != 0;
     std::vector<controls::Player> others;
     const auto info = g_matchmaking ? g_matchmaking->GetPlayerInfo() : std::vector<UserInfo>{};
     for (int i = 0; i < remotes; ++i) {
       const auto rb = g_netplay->GetRemoteBuild(i);
       if (!rb.received) { all = false; continue; }
-      if (!rb.controls || !rb.setup_hash || rb.port >= port_count || (six_port && !rb.controls6)) { capable = false; continue; }
+      if (!rb.controls || !rb.setup_hash || rb.port >= port_count || (six_port && !rb.controls6) ||
+          (room_rules && !rb.personal_room)) { capable = false; continue; }
+      variable_buffer = variable_buffer && rb.buffer_depth;
       controls::Player player;
       player.port = rb.port;
       player.melee103 = rb.melee103;
@@ -3333,7 +3364,10 @@ void controls_pump() {
     if (all && capable && controls::advertise()) {
       controls::session_begin(g_netplay->LocalPlayerPort(), others, (int)g_last_search.mode, yougame,
                               g_local_selections.is_character_selected != 0,
-                              six_port ? controls::wire::kVersion6 : controls::wire::kVersion);
+                              room_rules ? (six_port ? controls::wire::kRoomVersion6 : controls::wire::kRoomVersion)
+                                         : (six_port ? controls::wire::kVersion6 : controls::wire::kVersion),
+                              room_rules, variable_buffer);
+      if (room_rules && !variable_buffer) host::log("controls: older client, input buffer limited to two frames");
       if (!controls::session_active())
         host::log("controls: no agreement in this match (mode %d, %s)", (int)g_last_search.mode,
                   yougame ? "YouGame" : "not a YouGame match");
@@ -3343,7 +3377,7 @@ void controls_pump() {
                                                             : !all ? "an opponent's build never came"
                                                                    : "an opponent's game does not take them");
     }
-    started = g_netplay.get();
+    started = g_netplay.get(); started_rules = room_rules;
   }
   std::vector<uint8_t> message;
   while (g_netplay->PopControls(message)) controls::receive(message.data(), message.size());
@@ -3359,7 +3393,7 @@ void controls_pump() {
 // posted intents, lines in are taken by one posted each frame, the seats come from its view.
 namespace select_room {
 std::mutex g_mx;
-struct In { int seat; std::string name; std::vector<uint8_t> bytes; };
+struct In { int seat; std::string name; std::vector<uint8_t> bytes; std::string scope; unsigned generation; };
 std::vector<In> g_in;
 bool seat(int* mine, std::string* name) {
   const auto& lobby = g_friends_lobby;
@@ -3379,9 +3413,17 @@ bool seat_name(int seat, std::string* name) {
 void send(const std::vector<uint8_t>& bytes) {
   if (g_friends_lobby.control) g_friends_lobby.control->post([bytes](yougame::lobby::Session& ss) { ss.send_chat(bytes); });
 }
-void pump() {   // each frame while on it: what came, with the sender's seat
+bool send_scoped(const std::string& room, const std::vector<uint8_t>& bytes) {
+  const auto control = g_friends_lobby.control;
+  if (!control || room.empty()) return false;
+  const auto view = control->view();
+  if (!view.known || view.room != room || view.my_seat < 0 || view.started) return false;
+  control->post([bytes](yougame::lobby::Session& ss) { ss.send_chat(bytes); });
+  return true;
+}
+void pump(const std::string& scope, unsigned generation) {   // each frame while on it: what came, with the sender's seat
   if (!g_friends_lobby.control) return;
-  g_friends_lobby.control->post([](yougame::lobby::Session& ss) {
+  g_friends_lobby.control->post([scope, generation](yougame::lobby::Session& ss) {
     auto lines = ss.take_chat_lines();
     if (lines.empty()) return;
     const auto& seats = ss.state().seats;
@@ -3389,7 +3431,7 @@ void pump() {   // each frame while on it: what came, with the sender's seat
     for (auto& l : lines) {
       int at = -1;
       for (const auto& st : seats) if (st.id == l.id) { at = st.seat; break; }
-      if (g_in.size() < 64) g_in.push_back({at, std::move(l.name), std::move(l.bytes)});
+      if (g_in.size() < 64) g_in.push_back({at, std::move(l.name), std::move(l.bytes), scope, generation});
     }
   });
 }
@@ -3472,11 +3514,25 @@ void chat_pump() {
       const auto mode = g_last_search.mode;
       cs.friendly = mode == Matchmaking::DIRECT || mode == Matchmaking::TEAMS || g_last_search.friends_lobby ||
                     !g_last_search.friend_room.empty() || slippi::arena::in_room();
-      cs.teams = mode == Matchmaking::TEAMS || !g_last_search.friend_room.empty() || g_last_search.friends_lobby;
+      const auto lobby = yougame::friends_lobby();
+      const auto* plan = lobby.open && lobby.plan && lobby.plan->ok ? lobby.plan.get() : nullptr;
+      cs.teams = plan ? plan->rules.teams : mode == Matchmaking::TEAMS;
       cs.local_port = g_netplay->LocalPlayerPort();
       cs.main_socket = std::clamp(native_practice::snapshot().controller_port, 0, 3);
       const MatchInfo mi = g_netplay->GetMatchInfo();
-      if (cs.teams && mi.local.is_character_selected) cs.local_team = mi.local.team_id;
+      const auto team_for = [&](int port) -> uint8_t {
+        if (!cs.teams || port < 0 || port >= chat::wire::kPorts) return 0xFF;
+        // The select's picks are cleared when gameplay starts. A negotiated room's frozen plan
+        // is authoritative for Team chat. Code matches instead use the final played team colours.
+        if (plan && port < plan->ports && !plan->code_match) return (uint8_t)plan->port[port].pick.team;
+        if (plan && port < plan->ports && g_in_online_match && g_match_teams6[port] >= 0)
+          return (uint8_t)g_match_teams6[port];
+        if (port == cs.local_port && mi.local.is_character_selected) return mi.local.team_id;
+        for (const auto& p : mi.remote)
+          if (p.player_idx == port && p.is_character_selected) return p.team_id;
+        return 0xFF;
+      };
+      cs.local_team = team_for(cs.local_port);
       if (mi.local.is_character_selected) cs.local_character = mi.local.character_id;
       const auto code_key = [](std::string c) {
         std::string k;
@@ -3485,12 +3541,8 @@ void chat_pump() {
       };
       const auto info = g_matchmaking ? g_matchmaking->GetPlayerInfo() : std::vector<UserInfo>{};
       int partner = -1;
-      {
-        const auto lobby = yougame::friends_lobby();
-        const auto* plan = lobby.open && lobby.plan && lobby.plan->ok ? lobby.plan.get() : nullptr;
-        if (plan && plan->second_local_port >= 0 && plan->second_local_port < plan->ports && plan->port[plan->second_local_port].pro < 0)
-          partner = plan->second_local_port;
-      }
+      if (plan && plan->second_local_port >= 0 && plan->second_local_port < plan->ports && plan->port[plan->second_local_port].pro < 0)
+        partner = plan->second_local_port;
       for (const auto& u : info) {
         const int port = u.port - 1;
         if (port < 0 || port >= 6) continue;
@@ -3501,16 +3553,16 @@ void chat_pump() {
         if (p.name.empty()) p.name = u.connect_code;
         p.key = !u.uid.empty() ? "id:" + u.uid : !u.connect_code.empty() ? "code:" + u.connect_code : std::string();
         p.local = port == partner;
+        p.team = team_for(port);
         for (int i = 0; i < REMOTE_PLAYER_MAX; ++i)
           if (mi.remote[i].player_idx == port && mi.remote[i].is_character_selected) {
-            if (cs.teams) p.team = mi.remote[i].team_id;
             p.character = mi.remote[i].character_id;   // the fighter picked now: each line keeps the one it was sent with
           }
         // On the Blocklist (a Friends lobby can still seat them): their lines read "Blocked player".
         if (!u.connect_code.empty())
           for (const auto& b : config().blocked_codes)
             if (!b.empty() && code_key(b) == code_key(u.connect_code)) p.blocked = true;
-        if (p.local && cs.teams) p.team = cs.local_team;
+        if (p.local && p.team == 0xFF) p.team = cs.local_team;
         if (p.local) p.blocked = false;
         cs.players.push_back(std::move(p));
       }
@@ -3540,14 +3592,24 @@ void chat_pump() {
   // A Friends lobby or Doubles home with no match link: its room carries chat (the select, waiting, searching).
   bool lobby_chat = false;
   {
-    std::string my_name;
-    const bool arena_room = slippi::arena::in_room(), room_seat = yougame::lobby_chat_room(&my_name);
+    std::string my_name, seated_room;
+    const bool arena_room = slippi::arena::in_room(), room_seat = yougame::lobby_chat_room(&my_name, &seated_room);
     // Before the room's first match its session is the select's (select_room): the same chat, through it.
     const bool on_select = !up && !arena_room && !room_seat && select_room::seat(nullptr, &my_name);
     lobby_chat = !up && !arena_room && (room_seat || on_select);
+    chat::set_lobby_room(lobby_chat, my_name);
+    std::string party_room;
+    if (host::lobby_beta() && lobby_chat && g_friends_lobby.armed && !g_friends_lobby.closed && g_friends_lobby.control) {
+      const auto view = g_friends_lobby.control->view();
+      if (view.known && !view.started && ((room_seat && view.room == seated_room) || (on_select && view.my_seat >= 0))) party_room = view.room;
+    }
+    chat::desktop_party_tick(party_room, g_lobby_arm, [&party_room, on_select](const std::vector<uint8_t>& bytes) {
+      return on_select ? select_room::send_scoped(party_room, bytes) : yougame::lobby_chat_send_scoped(party_room, bytes);
+    });
     if (on_select) {
-      select_room::pump();
+      select_room::pump(party_room, g_lobby_arm);
       for (const auto& l : select_room::take()) {
+        if (l.generation != g_lobby_arm || l.scope != party_room) continue;
         if (room_hands::is_hand(l.bytes)) { room_hands::heard(l.seat, l.bytes); continue; }
         if (l.bytes.size() == 5 && l.bytes[0] == 'M' && l.bytes[1] == 'U' && l.bytes[2] == 'E' && l.bytes[3] == 1) {
           walter_egg::remote_code(l.bytes[4], ("s" + std::to_string(l.seat)).c_str());
@@ -3558,7 +3620,7 @@ void chat_pump() {
             mu_plugin::room_message(3, (uint8_t)l.seat, l.bytes.data() + 4, l.bytes.size() - 4);
           continue;
         }
-        chat::receive_room(l.name, "yg:seat" + std::to_string(l.seat), l.bytes.data(), l.bytes.size());
+        chat::receive_room(l.name, "yg:seat" + std::to_string(l.seat), l.bytes.data(), l.bytes.size(), !party_room.empty());
       }
     }
     {   // why the room's chat is (not) on, once per change (tests read it)
@@ -3569,8 +3631,9 @@ void chat_pump() {
         host::log("chat: room chat %s (link %d, arena room %d, room seat %d)", lobby_chat ? "on" : "off", up ? 1 : 0, arena_room ? 1 : 0, room_seat ? 1 : 0);
       }
     }
-    chat::set_lobby_room(lobby_chat, my_name);
-    for (const auto& l : yougame::lobby_chat_take()) {
+    std::string received_room;
+    const auto room_lines = yougame::lobby_chat_take(&received_room);
+    for (const auto& l : room_lines) {
       if (room_hands::is_hand(l.bytes)) { room_hands::heard(l.seat, l.bytes); continue; }
       if (l.bytes.size() == 5 && l.bytes[0] == 'M' && l.bytes[1] == 'U' && l.bytes[2] == 'E' && l.bytes[3] == 1) {
         walter_egg::remote_code(l.bytes[4], ("r" + l.id).c_str());
@@ -3582,7 +3645,8 @@ void chat_pump() {
           mu_plugin::room_message(3, (uint8_t)l.seat, l.bytes.data() + 4, l.bytes.size() - 4);
         continue;
       }
-      if (lobby_chat) chat::receive_room(l.name, "yg:" + l.id, l.bytes.data(), l.bytes.size());
+      if (lobby_chat) chat::receive_room(l.name, "yg:" + l.id, l.bytes.data(), l.bytes.size(),
+                                         !party_room.empty() && received_room == party_room);
     }
   }
   chat::test_tick();
@@ -3648,10 +3712,10 @@ std::array<std::string, 4> player_names_for_overlay() {
   if (p2p_session_up()) return host::netplay::player_names();
   std::array<std::string, 4> names{};
   if (!g_in_online_match || !g_matchmaking) return names;
-  for (int i = 0; i < 4; ++i) names[i] = g_matchmaking->GetPlayerName((uint8_t)i);
+  for (int i = 0; i < 4; ++i) names[i] = shown_name(g_matchmaking->GetPlayerName((uint8_t)i));
   // HUD nicknames stay plain; provider labels belong to the CSS summary only.
   if (g_user && g_local_player_index < 4 && names[g_local_player_index].empty())
-    names[g_local_player_index] = g_user->GetUserInfo().display_name;
+    names[g_local_player_index] = shown_name(g_user->GetUserInfo().display_name);
   return names;
 }
 // Each port's connect code from the matchmaking server's ticket (Slippi or YouGame), empty where none: what a
@@ -3891,7 +3955,7 @@ bool doubles_lobby_ranked() { return g_doubles_lobby_ranked.load(); }
 void set_doubles_lobby_ranked(bool ranked) { g_doubles_lobby_ranked = ranked; }
 
 void arm_friends_lobby(const std::string& room) { arm_friends_lobby(room, yougame::lobby::Profile::FriendsV2); }
-void arm_friends_lobby(const std::string& room, yougame::lobby::Profile profile, bool ranked) {
+void arm_friends_lobby(const std::string& room, yougame::lobby::Profile profile, bool ranked, const std::string& mode) {
   auto& lobby = g_friends_lobby;
   if (lobby.invite_stop) lobby.invite_stop->store(true);
   lobby = FriendsLobby{};
@@ -3899,10 +3963,10 @@ void arm_friends_lobby(const std::string& room, yougame::lobby::Profile profile,
   lobby.armed = true;
   lobby.guest = !room.empty();
   lobby.room = room;
-  lobby.profile = profile;
+  lobby.profile = profile; lobby.mode = mode;
   // Only the player who opens a home chooses its queue; a guest takes the home's (Rooms' state says).
-  lobby.control = std::make_shared<yougame::lobby::Control>(profile, ranked && room.empty());
-  const bool doubles = profile == yougame::lobby::Profile::Doubles;
+  lobby.control = std::make_shared<yougame::lobby::Control>(profile, ranked && room.empty(), mode);
+  const bool doubles = mode == "doubles";
   host::log("%s: %s", doubles ? "doubles" : "friends lobby",
             lobby.guest ? (doubles ? "joining a friend's Doubles home" : "joining a friend's lobby")
                         : (doubles ? (lobby.control->ranked_choice() ? "opening a Ranked Doubles home" : "opening a Doubles home")
@@ -3928,6 +3992,9 @@ struct TypedJoin {
   uint64_t until = 0;      // the crossing check stops after this
   bool at_home = false;    // the lower code's turn back in its own room
   bool met = false;        // someone was with this player in that room
+  bool told = false;       // "<name> is in a match; you're waiting in their room" said (and the friend told)
+  bool hold = false;       // the friend is in a match: wait in their room, never hop home
+  std::string typed;       // what was typed or picked (a friend's username from the YouGame page)
 } g_typed;
 std::mutex g_typed_mutex;
 uint64_t typed_now() {
@@ -4036,6 +4103,47 @@ bool static_room_test_setup(const yougame::lobby::Control::View& v) {
   }
   return false;
 }
+// ---- watching a Friends room's match from outside it ----
+// The eye on this player's own door (MU_LOBBY_OP_SIT_OUT), or a friend's room picked to watch: YouGame's watch
+// socket for that room (yougame::live_watch) feeds the arena's live recording and viewer window
+// (slippi::arena::outside_feed), with its picture in picture and warm-up buttons. Friends brings the player back
+// into the same room (slippi_arena friends_home_tick), and the watch ends when this game plays a match itself.
+namespace { std::mutex g_watch_room_mutex; std::string g_watch_room; uint64_t g_watch_generation = 0; }
+bool start_watching_room(const std::string& room, const char* why) {
+  if (!::yougame::friends_room_contract::valid_code(room)) return false;
+  std::lock_guard<std::mutex> lock(g_watch_room_mutex);
+  if (g_watch_room == room && yougame::live_watch_view().running) return true;
+  const auto generation = ++g_watch_generation;
+  slippi::arena::outside_watch(true);
+  slippi::arena::outside_reset();
+  if (!yougame::live_watch(room, [generation](const uint8_t* d, size_t n) {
+        std::lock_guard<std::mutex> lock(g_watch_room_mutex);
+        if (generation == g_watch_generation) slippi::arena::outside_feed(d, n);
+      }, [generation] {
+        std::lock_guard<std::mutex> lock(g_watch_room_mutex);
+        if (generation == g_watch_generation) slippi::arena::outside_reset();
+      })) {
+    slippi::arena::outside_watch(false);
+    g_watch_room.clear();
+    return false;
+  }
+  g_watch_room = room;
+  host::log("friends lobby: watching room %s (%s)", room.c_str(), why);
+  return true;
+}
+void stop_watching_room(const char* why) {
+  {
+    std::lock_guard<std::mutex> lock(g_watch_room_mutex);
+    if (g_watch_room.empty()) return;
+    g_watch_room.clear();
+    ++g_watch_generation;
+    yougame::live_watch_stop();
+    slippi::arena::outside_watch(false);
+  }
+  host::log("friends lobby: stopped watching (%s)", why);
+}
+std::string watching_room() { std::lock_guard<std::mutex> lock(g_watch_room_mutex); return g_watch_room; }
+
 bool join_friends_typed(const std::string& input) {
   const std::string typed = lobby_code::typed_text(input);
   if (typed.empty() || !(yougame::session() || static_yougame_friends()) || yougame::friends_flow()) return false;
@@ -4073,11 +4181,14 @@ bool join_friends_typed(const std::string& input) {
       g_typed = TypedJoin{};
       g_typed.target = target;
       g_typed.room = room;
+      g_typed.typed = typed;
       g_typed.until = typed_now() + 180000;
     }
     host::log("friends: \"%s\" is room %s%s%s", typed.c_str(), room.c_str(), target.empty() ? "" : " (the room of ",
               target.empty() ? "" : (target + ")").c_str());
-    yougame::friends::events.notice(target.empty() ? std::string("Joining the room...") : "Joining " + target + "'s room...",
+    std::string shown = target;   // a friend by their name, not their code
+    if (!target.empty()) { std::string nm; if (yg_page::friend_info(target, &nm, nullptr, nullptr) && !nm.empty()) shown = nm; }
+    yougame::friends::events.notice(target.empty() ? std::string("Joining the room...") : "Joining " + shown + "'s room...",
                                     typed_now());
     if (g_local_build.static_engine) {   // no native lobby screen: typed_join_tick joins on the game thread
       // Two players typing each other's code meet in the higher code's home: that player holds it (and starts the
@@ -4258,7 +4369,7 @@ void typed_join_tick() {
   std::string here = !view.room.empty() ? view.room : !lobby.room.empty() ? lobby.room : yougame::friends::lobby.room();
   for (char& c : here) c = (char)std::tolower((unsigned char)c);
   const std::string expected = t.at_home ? home : t.room;
-  if (here.empty() || here != expected) {
+  if (!yougame::friends_room_contract::same_admission_home(here, expected, yougame::friends_lobby_compatibility())) {
     // Somewhere else on the player's own choice (they left, joined another): this entry is done.
     if (!here.empty() && t.since) stop();
     return;
@@ -4284,6 +4395,40 @@ void typed_join_tick() {
   }
   if (!view.known) return;
   if (!g_typed.alone_since) g_typed.alone_since = now;
+  // Alone in the friend's own room (12-05 bug: a friend in a match, not in a room, left this player there as host
+  // with no word). Owner's rule: their game in progress if possible (Melee can't add a player mid-match), else watch
+  // it from their friend card when YouGame lists it, else wait in their room: say so once, and tell the friend.
+  std::string name, room, user;
+  bool busy = false;
+  // the page lists a friend by their username (what A on them typed); a typed connect code finds them too
+  const bool listed = !t.at_home && !g_typed.told &&
+                      (yg_page::friend_info(t.typed, &name, &busy, &room, &user) || yg_page::friend_info(t.target, &name, &busy, &room, &user));
+  // A friend in a match: said at once. A friend who is only away is said only by the one who stays (the higher code)
+  // after 25 s: two friends who picked each other at once meet within that (real sign-ins 12-06: both were told
+  // "waiting in your room" while they were crossing over).
+  const bool stays = !mine.empty() && !(mine < t.target);
+  if (!t.at_home && !g_typed.told && now - g_typed.alone_since >= (listed && busy ? 1500u : 25000u) && (listed && busy || stays)) {
+    g_typed.told = true;
+    if (name.empty()) name = t.target;
+    g_typed.hold = listed && busy;
+    const std::string line = busy ? name + " is in a match; you're waiting in their room"
+                                  : name + " isn't in a room yet; you're waiting in their room";
+    host::log("friends: %s alone in %s (%s)", t.target.c_str(), here.c_str(), busy ? "they are in a match" : "they are not in a room");
+    // the beta: a line in the room's own chat (native, never an overlay on the lobby); else the usual notice
+    if (host::lobby_beta()) chat::system_note(line); else yougame::friends::events.notice(line, now);
+    if (host::lobby_beta() && listed) {
+      const std::string who = !user.empty() ? user : t.target;   // YouGame's chats go by username
+      std::string me = yougame::identity().name.empty() ? mine : yougame::identity().name;
+      if (const size_t hash = me.find('#'); hash != std::string::npos && hash > 0) me.resize(hash);   // the name, not its tag
+      const std::string dm = busy ? me + " is waiting in your room. Your next match there puts them in."
+                                  : me + " is waiting in your room. Open Friends to play.";
+      std::thread([who, dm] {
+        const bool sent = yougame::dm_send(who, dm);
+        host::log("friends: told %s this player is waiting in their room (%s)", who.c_str(), sent ? "sent" : "the launcher did not take it");
+      }).detach();
+    }
+  }
+  if (g_typed.hold) { g_typed.until = std::max(g_typed.until, now + 60000); return; }   // the friend's match ends there
   if (mine.empty() || !(mine < t.target)) return;   // the higher code waits where it is
   // One hop only (no bouncing between rooms): home, and stay. The line says what the friend types.
   if (t.at_home) {
@@ -4306,10 +4451,14 @@ static std::atomic<bool> g_six_door_lobby{false};
 static std::atomic<int> g_door_menu{-1};   // the select's open door menu: door | row << 8, -1 none
 static std::mutex g_settings_panel_mutex;
 static std::vector<uint8_t> g_settings_panel;   // LS2: the select's last word on the Lobby settings panel
+unsigned lobby_room_modifiers() {
+  return g_friends_lobby.control ? g_friends_lobby.control->view().room_modifiers : 0;
+}
 bool lobby_settings_panel(std::vector<uint8_t>* out) {
   std::lock_guard<std::mutex> lk(g_settings_panel_mutex);
   if (g_settings_panel.size() != 9 || !g_settings_panel[0] || !g_friends_lobby.armed) return false;
   *out = g_settings_panel;
+  out->push_back(static_cast<uint8_t>(lobby_room_modifiers()));
   return true;
 }
 static std::atomic<bool> g_lobby_controls_saved{false};   // the controller panel changed a setting: Settings saves it
@@ -4351,6 +4500,7 @@ FriendsRoomView friends_room_view() {
   if (view.known) {
     out.mode = view.state.rules.squad ? "squad" : view.state.rules.teams ? "teams" : "singles";
     out.rules = yougame::lobby::rules_json(view.state.rules).dump();
+    if (view.room_modifiers & MU_ROOM_PERSONAL) out.room_attributes = (int)view.room_modifiers;
     if (view.state.host >= 0 && view.state.host < out.capacity)
       out.host_name = view.state.seats[(size_t)view.state.host].name;
     for (int i = 0; i < out.capacity && i < yougame::lobby::kSeatsMax; ++i) {
@@ -4591,7 +4741,6 @@ void init() {
   std::error_code ec;
   std::filesystem::create_directories(g_config.user_dir, ec);
   g_direct_codes = std::make_unique<DirectCodes>(g_config.user_dir + "/direct-codes.json");
-  yougame::set_doubles_fallback_file(g_config.user_dir + "/doubles-fallback-off");
   g_teams_codes = std::make_unique<DirectCodes>(g_config.user_dir + "/teams-codes.json");
   g_local_selections.Reset();
   Savestate::force_init = true;
@@ -4674,6 +4823,8 @@ static bool squad_command(const uint8_t* p, uint32_t n, std::vector<uint8_t>& q)
           ((uint32_t(p[1]) << 24) | (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 8) | p[4]) != MU_SQUAD_ONLINE_ALLM ||
           ((uint32_t(p[5]) << 24) | (uint32_t(p[6]) << 16) | (uint32_t(p[7]) << 8) | p[8]) != MU_SQUAD_ONLINE_ALLA) return false;
       g_squad_budget.clear();
+      g_squad_stage_budget[0].clear();
+      g_squad_stage_budget[1].clear();
       g_squad_costumes.clear();
       g_squad_budget_hash = std::make_unique<source_port::mods::Sha256>();
       // v4: four-fighter lineups (MU_SQUAD_VERSION 3). The identity names the lineup size, so the
@@ -4692,6 +4843,16 @@ static bool squad_command(const uint8_t* p, uint32_t n, std::vector<uint8_t>& q)
       if (g_squad_budget_hash) {
         g_squad_budget = g_squad_budget_hash->hex();
         g_squad_budget_hash.reset();
+        if (squad_stage_rules::valid_digest(g_squad_budget)) {
+          for (int enabled = 0; enabled < 2; ++enabled) {
+            source_port::mods::Sha256 stage_budget;
+            stage_budget.update(squad_stage_rules::kBudgetDomain.data(), squad_stage_rules::kBudgetDomain.size());
+            stage_budget.update(g_squad_budget);
+            const unsigned char flag = static_cast<unsigned char>(enabled);
+            stage_budget.update(&flag, 1);
+            g_squad_stage_budget[enabled] = squad_stage_rules::tag_digest(stage_budget.hex(), enabled != 0);
+          }
+        }
       } // cached session identity can be acknowledged again without a disc scan
       // A skin over its size loads the standard copy (squad_costume_rule), so only a standard
       // copy over its size can outgrow the trim: that alone refuses, 2 for the disc's own copy,
@@ -4888,15 +5049,9 @@ static bool lobby_command(const uint8_t* p, uint32_t n, std::vector<uint8_t>& q)
       host::log("friends lobby: a connection dropped before the match%s%s", lobby.closed ? "; the lobby closed" : "; back to the select",
                 lobby.note.empty() ? "" : (" (" + lobby.note + ")").c_str());
     }
-    if (op == MU_LOBBY_OP_READ && lobby.profile == lb::Profile::Doubles && !lobby.closed && yougame::take_doubles_fallback_close()) {
-      // The couch pair's fallback (yougame::take_doubles_fallback): the home closes; the main menu opens the Lobby.
-      ++lobby.note_seq;
-      lobby.note = "Finding a 2v2 in a public Lobby";
-      lobby.closed = true;
-      host::log("doubles: the home closes for the public 2v2 Lobby");
-    }
+    if (lobby.control && lobby.control->view().known) lobby.mode = lobby.control->view().mode;
     bool failed = lobby.armed && g_matchmaking && g_matchmaking->GetMatchmakeState() == Matchmaking::ERROR_ENCOUNTERED;
-    if (op == MU_LOBBY_OP_READ && failed && lobby.profile == lb::Profile::Doubles && !lobby.closed && yougame::lobby_parked()) {
+    if (op == MU_LOBBY_OP_READ && failed && !lobby.closed && yougame::lobby_parked()) {
       // The Doubles match room failed before its setup (a player never came, the queue closed, the setup
       // timed out): the home stayed parked (close_room keeps it for a match room), so take it back and say
       // why; Start searches again.
@@ -4907,15 +5062,18 @@ static bool lobby_command(const uint8_t* p, uint32_t n, std::vector<uint8_t>& q)
       if (failed) lobby.closed = true;
       host::log("doubles: the match fell through before it started%s", failed ? "; the home closed" : "; back to the home");
     }
-    if (failed && lobby.profile == lb::Profile::Doubles && lobby.note.empty() && !g_forced_error.empty() && !yougame::lobby_parked()) {
+    // A refusal from YouGame itself (its ticket answer) is kept by the search, not in g_forced_error.
+    const std::string home_error = !failed ? std::string() : !g_forced_error.empty() ? g_forced_error : g_matchmaking->GetErrorMessage();
+    if (failed && lobby.mode == "doubles" && lobby.note.empty() && !home_error.empty() && !yougame::lobby_parked()) {
       // The home itself never opened (YouGame refused its ticket): the select says why on its red line, short
       // enough to read there (about 30 letters); the whole reason is in the log. Before, it said "Waiting for
       // players" for good while START only buzzed (a player's 1.0.34 log, 11-27).
       ++lobby.note_seq;
-      lobby.note = g_forced_error.find("opens once YouGame lists") != std::string::npos ? "Not on YouGame yet. Try later"
-                   : g_forced_error.size() <= 30                                         ? g_forced_error
-                                                                                         : "Could not open Doubles";
-      host::log("doubles: the home did not open (%s)", g_forced_error.c_str());
+      lobby.note = home_error.find("opens once YouGame lists") != std::string::npos ? "Not on YouGame yet. Try later"
+                   : home_error.find("needs an update") != std::string::npos          ? "Update YouGame to play online"
+                   : home_error.size() <= 30                                         ? home_error
+                                                                                     : "Could not open Doubles";
+      host::log("doubles: the home did not open (%s)", home_error.c_str());
     }
     if (lobby.invite_no_picker->exchange(false)) {
       const yougame::Identity id = yougame::identity();
@@ -4966,10 +5124,11 @@ static bool lobby_command(const uint8_t* p, uint32_t n, std::vector<uint8_t>& q)
     switch (op) {
 #if MU_SQUAD
       case MU_LOBBY_OP_SQUAD_ADMISSION: {
-        if ((lobby.profile != lb::Profile::Friends4 && lobby.profile != lb::Profile::FriendsV2) || g_squad_budget.size() != 64) break;
+        const std::string& budget = g_squad_stage_budget[squad_stage_rules::configured()];
+        if (budget.empty()) break;
         std::string over; bool mod = false;
         if (!squad_standards(nullptr, &over, &mod)) break;
-        post([budget = g_squad_budget](lb::Session& s) { s.squad_admission(budget); });
+        post([budget](lb::Session& s) { s.squad_admission(budget); });
         break;
       }
       case MU_LOBBY_OP_CYCLE_MODE: post([](lb::Session& s) { s.cycle_mode(); }); break;
@@ -5023,7 +5182,7 @@ static bool lobby_command(const uint8_t* p, uint32_t n, std::vector<uint8_t>& q)
         break;
       }
       case MU_LOBBY_OP_CANCEL: {   // Doubles: stop the search (Rooms answers match_active once placed)
-        if (lobby.profile != lb::Profile::Doubles) break;
+        // A seated member can cancel any declared-mode search.
         // ...or take back the partner invite: the bridge closes the friend list (yougame_link.cpp bridge()).
         if (lobby.inviting->load() && lobby.invite_stop) lobby.invite_stop->store(true);
         post([](lb::Session& s) { s.cancel(); });
@@ -5041,15 +5200,31 @@ static bool lobby_command(const uint8_t* p, uint32_t n, std::vector<uint8_t>& q)
           host::g_rumble_enabled.store(!host::g_rumble_enabled.load(std::memory_order_relaxed), std::memory_order_relaxed);
         } else {
           if (!controls::engine_supported() || host::gameplay::vanilla_only()) break;
+          const unsigned flags = lobby_room_modifiers();
+          if ((p[1] >= 7 && !(flags & MU_ROOM_PERSONAL)) || !mu_room_control_available(flags, p[1])) break;
           controls::Settings c = controls::settings();
-          if (p[1] == 1) c.tapjump_off = !c.tapjump_off; else c.tilt_stick = !c.tilt_stick;
+          if (p[1] == 1) c.tapjump_off = !c.tapjump_off;
+          else if (p[1] == 2) c.tilt_stick = !c.tilt_stick;
+          else if (p[1] == MU_ASSIST_BUFFER_LEFT || p[1] == MU_ASSIST_BUFFER_RIGHT || p[1] == 8)
+            c.room_movement = mu_assist_buffer_step(c.room_movement,
+                p[1] == MU_ASSIST_BUFFER_LEFT ? -1 : p[1] == MU_ASSIST_BUFFER_RIGHT ? 1 : 0);
+          else c.room_movement ^= 1u << (p[1] - 7);
           controls::set_settings(c);
         }
-        host::log("friends lobby: controller panel: %s now %s", p[1] == 1 ? "tap jump" : p[1] == 4 ? "rumble" : "C-stick",
-                  p[1] == 1 ? (controls::settings().tapjump_off ? "off" : "on")
-                  : p[1] == 4 ? (host::g_rumble_enabled.load() ? "on" : "off") : (controls::settings().tilt_stick ? "tilt" : "smash"));
+        {
+          const auto c = controls::settings();
+          host::log("friends lobby: controller panel: option %u, tap %s, tilt %s, personal assists %u", p[1],
+                    c.tapjump_off ? "off" : "on", c.tilt_stick ? "on" : "off", c.room_movement);
+        }
         g_lobby_controls_saved.store(true, std::memory_order_relaxed);
         ok = true;
+        break;
+      }
+      case MU_LOBBY_OP_SIT_OUT: {   // the eye on this player's own door: watch the room's match instead of playing it
+        const std::string room = lobby.control->view().room;
+        if (room.empty()) break;
+        ok = start_watching_room(room, "sat out on the Friends select");
+        if (ok) chat::system_note("You're watching this room. Its next match opens in its own window. Friends brings you back in.");
         break;
       }
       case MU_LOBBY_OP_INVITE_LINK: {   // IN1: what friends type in Join, on the clipboard
@@ -5095,15 +5270,13 @@ static bool lobby_command(const uint8_t* p, uint32_t n, std::vector<uint8_t>& q)
       case MU_LOBBY_OP_INVITE: {
         const std::string room = lobby.control->view().room;
         if (room.empty() || lobby.inviting->load() ||
-            (lobby.profile == lb::Profile::Doubles && lobby.control->view().state.seats[1].kind != lb::Kind::Open)) break;
+            (lobby.mode == "doubles" && lobby.control->view().state.seats[1].kind != lb::Kind::Open)) break;
         lobby.inviting->store(true);
         lobby.invite_stop = std::make_shared<std::atomic<bool>>(false);
-        const bool doubles = lobby.profile == lb::Profile::Doubles;   // the picker's invite names the Doubles home
         const int seats = lobby.control->view().state.size;           // a six-seat room invites up to five
-        std::thread([room, doubles, seats, inviting = lobby.inviting, stop = lobby.invite_stop, none = lobby.invite_no_picker] {
+        std::thread([room, seats, inviting = lobby.inviting, stop = lobby.invite_stop, none = lobby.invite_no_picker] {
           try {
-            if (doubles) yougame::doubles_invite(room, [stop] { return stop->load(); });
-            else yougame::lobby_invite(room, [stop] { return stop->load(); }, seats);
+            yougame::lobby_invite(room, [stop] { return stop->load(); }, seats);
           } catch (const std::exception& e) {   // logged there
             if (std::string(e.what()) == "Enter a connect code") none->store(true);
           } catch (...) {}
@@ -5225,24 +5398,6 @@ bool handle_command(uint8_t cmd, const uint8_t* payload, uint32_t payload_len, s
     case CMD_GET_MATCH_STATE: prepare_online_match_state(q); return true;
     case CMD_FIND_OPPONENT:
       g_unranked_opponent_left = g_unranked_left_in_game = false;   // a new search: the last leave is old news
-#ifdef MELEE_DOUBLES
-      // The Doubles CSS's search (mu_slippi_css.c): no code, it joins the home's match room.
-      if (payload[0] == Matchmaking::TEAMS && yougame::active()) {
-        // A room plays one match: after its result the select never searches it again (the home re-queues).
-        if (yougame::doubles::ui.teams_over()) {
-          host::log("doubles: the match is over; not searching its room again");
-          return true;
-        }
-        const std::string room = yougame::doubles::ui.teams_search_room();
-        if (!room.empty()) {
-          host::log("doubles: joining the match room on the 4-peer Teams client");
-          g_doubles_games = 0;
-          uint8_t find[19] = {};   // no connect code: whatever the name entry last held is not this search's
-          find[0] = payload[0];
-          start_find_match(find, room); return true;
-        }
-      }
-#endif
       if (yougame::unranked::keep_css(yougame::active(), payload[0]))
         host::log("yougame: new search (Start)");
       start_find_match(payload); return true;
@@ -5400,22 +5555,14 @@ bool handle_command(uint8_t cmd, const uint8_t* payload, uint32_t payload_len, s
       // Query only: the menu checks the local app-granted Slippi account before entry.
       // Do not publish Friends state, wait for identity, or contact either service.
 #ifdef MELEE_DOUBLES
-      if (payload[0] == 12) { if (yougame::active()) yougame::doubles::ui.open("new"); return true; }
-      if (payload[0] == 14) { // the home's match: open the Teams character select once, with this seat's team
-        const bool idle = yougame::session() && session_mode() < 0;   // the app, or a YouGame row under the launcher
-        const auto entry = yougame::doubles::ui.take_teams_entry(idle);
-        if (entry[0]) host::log("doubles: opening the Teams character select (team %d)", entry[1] == 0xFF ? -1 : entry[1]);
-        q.assign(entry.begin(), entry.end());
-        return true;
-      }
-      if (payload[0] == 13) { // the Doubles home is on screen: the menu puts its cursor on Doubles
-        std::lock_guard<std::mutex> lock(yougame::doubles::ui.mutex);
-        const auto& ui = yougame::doubles::ui;
-        q.assign(1, yougame::session() && ui.active && ui.foreground && !ui.playing ? 1 : 0);
-        return true;
-      }
+      // The menu asks these two every frame while the Doubles row is shown (mu_slippi_menu.c): 13, is a Doubles home
+      // open over this menu (cursor to Doubles); 14, open a Teams character select from a found match (2 bytes:
+      // open, team). Doubles homes open from the row now, so both answer "no". They must never reach the menu state
+      // below, which would read 13 as "Friends shown, not selected" and drop a Friends press every frame.
+      if (payload[0] == 13) { q.assign(1, 0); return true; }
+      if (payload[0] == 14) { q.assign({0, 0xFF}); return true; }
 #endif
-      if (payload[0] == 16 || payload[0] == 17) { // the Doubles row (G2): open the 2-seat Doubles home's select (native_practice arms it)
+      if (payload[0] == 12 || payload[0] == 16 || payload[0] == 17) { // the Doubles row (G2): open the 2-seat Doubles home's select (native_practice arms it)
         // 17: the row's slider says Ranked Doubles. Stored before the request so its taker reads this press's choice.
         if (yougame::session()) { g_doubles_lobby_ranked = payload[0] == 17; g_doubles_lobby_request = true; }
         return true;
@@ -5545,7 +5692,7 @@ bool handle_command(uint8_t cmd, const uint8_t* payload, uint32_t payload_len, s
       // 0x69 row: that lobby's short code (lobby_code.h), 3 letters, empty when unknown; row 0xFF this player's own
       //   lobby's (the room's host's in a room, else this player's own code's).
       // The lobby beta's YouGame page (owner's pick NF4, 12-04; yg_page.h, sourceport/game/shim/mu_yg_panel.inc).
-      // 0x70: once a frame while it shows. Reply: 1 on, the images' serial (u32), the focus (s8), the tab's rooms; empty: off.
+      // 0x70 [1 on the main menu]: once a frame while it shows. Reply: 1 on, image serial (u32), focus (s8), rooms.
       // 0x71 which: image `which` (0 panel, 1 players online, 2 party chip): width, height (u16 each), then GX RGBA8.
       // 0x72 tab: 0 All, 1 Friends' rooms, 0xFF the other one. 0x73 op: the cursor in the rooms (0 back to the rows,
       // 1 up, 2 down, 3 into the list); reply the focus (s8). 0x74: A on the focused room (reply 1 joining). 0x75: closed.
@@ -5587,11 +5734,12 @@ bool handle_command(uint8_t cmd, const uint8_t* payload, uint32_t payload_len, s
       if (payload_len >= 1 && payload[0] == 0x76) {
         q.clear();
         float mx = 0, my = 0;
-        if (!host::mouse_menu::on() || !host::mouse_menu::pointer(&mx, &my)) { q = {0}; return true; }
+        if (!host::mouse_menu::on()) { q = {0}; return true; }
         host::mouse_menu::css_polled();
+        if (!host::mouse_menu::pointer(&mx, &my)) { q = {0}; return true; }
         const int x = (int)std::lround(mx), y = (int)std::lround(my);
         q = {1, (uint8_t)host::mouse_menu::press_port(), (uint8_t)((x >> 8) & 0xFF), (uint8_t)(x & 0xFF),
-             (uint8_t)((y >> 8) & 0xFF), (uint8_t)(y & 0xFF)};
+             (uint8_t)((y >> 8) & 0xFF), (uint8_t)(y & 0xFF), (uint8_t)host::mouse_menu::take_css_back()};
         return true;
       }
       if (payload_len >= 1 && payload[0] >= 0x70 && payload[0] <= 0x75) {
@@ -5605,8 +5753,9 @@ bool handle_command(uint8_t cmd, const uint8_t* payload, uint32_t payload_len, s
             host::mouse_menu::page_polled();
             const host::mouse_menu::Events ev = host::mouse_menu::take();
             const bool moved = host::mouse_menu::moved();
-            const yg_page::MouseResult mr = yg_page::mouse(mx, my, have, moved, ev.left, ev.right + ev.back, ev.wheel);
-            const uint32_t s = yg_page::poll();
+            const bool main_menu = payload_len >= 2 && payload[1] == 1;
+            const yg_page::MouseResult mr = yg_page::mouse(mx, my, have, moved, ev.left, ev.right + ev.back, ev.wheel, main_menu);
+            const uint32_t s = yg_page::poll(main_menu);
             const uint32_t cs = yg_page::carousel_serial();
             q = {1, (uint8_t)(s >> 24), (uint8_t)(s >> 16), (uint8_t)(s >> 8), (uint8_t)s, (uint8_t)(int8_t)yg_page::focus(),
                  (uint8_t)std::min(255, yg_page::rooms_shown()), (uint8_t)yg_page::area(),
@@ -5841,6 +5990,9 @@ bool handle_command(uint8_t cmd, const uint8_t* payload, uint32_t payload_len, s
             put("YouGame Friends", 32);
             put(fighters >= 2 ? fight : std::string(), 48);
             put("In your room", 64);
+            // The last byte used to be padding. An old select copies at most 63 of these 64
+            // bytes as text. A beta select gives its right column to the native waiting card.
+            q.back() = host::lobby_beta() && slippi::arena::waiting_select_card(v) ? 1 : 0;
             return true;
           }
           const slippi::arena::Member& host_member = v.room.members.front();   // the first in is the host

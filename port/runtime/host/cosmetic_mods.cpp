@@ -3,6 +3,7 @@
 #define NOMINMAX
 #include "test_env.h"
 #include "cosmetic_mods.h"
+#include "stock_icon_cache.h"
 #include "disc_costume_metadata.h"
 #include "gameplay_policy.h"
 #include "stage_dat_safety.h"
@@ -8298,13 +8299,13 @@ bool merge_fighter_sounds(const std::vector<uint8_t>& clean, const std::vector<u
 // frame the game picks (gm_80168B34): the fighter's column, then 30 frames a costume row. Columns are
 // the character select numbers, Sheik after Ganondorf (25), everyone after her one to the left.
 bool standard_stock_icon(int css_character, int costume, std::vector<uint8_t>* rgba, int* width, int* height) {
+  if (css_character < 0 || css_character > 25 || costume < 0 || costume > 5 || !rgba || !width || !height) return false;
   static std::mutex lock;
-  static bool tried = false;
+  static host::stock_icon_cache::Retry retry;
   static std::vector<uint8_t> file;
   static std::map<int, SelectPortrait> frames;
   std::lock_guard<std::mutex> lk(lock);
-  if (!tried) {
-    tried = true;
+  if (frames.empty() && retry.try_now()) {
     uint32_t offset = 0, size = 0;
     if ((host::disc_find_file("IfAll.usd", &offset, &size) || host::disc_find_file("IfAll.dat", &offset, &size)) && size &&
         size <= kMaxAssetBytes) {
@@ -8314,9 +8315,9 @@ bool standard_stock_icon(int css_character, int costume, std::vector<uint8_t>* r
         frames.clear();
       }
     }
-    host::log("cosmetics: %zu stock icon frames in the HUD file", frames.size());
+    if (!frames.empty()) host::log("cosmetics: %zu stock icon frames in the HUD file", frames.size());
   }
-  if (frames.empty() || css_character < 0 || css_character > 25 || costume < 0 || costume > 5) return false;
+  if (frames.empty()) return false;
   const int column = css_character == 19 ? 25 : css_character > 19 ? css_character - 1 : css_character;
   const auto it = frames.find(column + costume * 30);
   if (it == frames.end()) return false;

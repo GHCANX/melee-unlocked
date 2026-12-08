@@ -26,8 +26,9 @@ from warmup_pair_check import bot, parse   # noqa: E402  the same menus and log 
 # Slot 1's controller in game 1: Z, then Z + D-pad Up (the chord), then the wheel's up-right petal (efgh,
 # A is its bottom letter g) twice with the stick held, START sends "gg". Afterwards it runs off the stage
 # so the game ends.
-PAD_TYPING = ["200 Z", "203 Z DU", "206", "230 sx=60 sy=60", "232 sx=60 sy=60 A", "234 sx=60 sy=60",
-              "236 sx=60 sy=60 A", "238 sx=60 sy=60", "240", "250 START", "252", "420 sx=-127", "3600"]
+# In a match the chord is held half a second (1.0.51: taunt spam with Z opened it mid-fight), so it is held 40 frames.
+PAD_TYPING = ["200 Z", "203 Z DU", "243", "260 sx=60 sy=60", "262 sx=60 sy=60 A", "264 sx=60 sy=60",
+              "266 sx=60 sy=60 A", "268 sx=60 sy=60", "270", "280 START", "282", "450 sx=-127", "3600"]
 
 
 def bot_with_pad(index):
@@ -74,7 +75,7 @@ def main():
     # Seconds after chat could first be used (the pair on the select, about 7 s before game 1 starts).
     a = ["1:say:hello from the select", "1.5:keys:typed at the select", "3:keys:typed on the keyboard gg :fox:", "12:say:mid match from the keyboard",
          "14:team:not a teams match", "16:burst:burst", "40:say:after the mute"]
-    b = ["2:say:hi back from P2", "30:mute:#0"]   # #0: the player at port 1
+    b = ["2:say:hi back from P2", "13:say:mid match from P2", "30:mute:#0"]   # #0: the player at port 1
     frames = 4600
     if not args.compare_only:
         for exe in exes:
@@ -145,6 +146,8 @@ def main():
             problems.append("the burst was not held back (wanted two 'Slow down' notes)")
         if not any("hi back from P2" in l for l in chats[0]):
             problems.append("P1 did not show P2's line")
+        if not any("chat: match [match]" in l and l.endswith(": mid match from P2") for l in chats[0]):
+            problems.append("P1 did not show P2's mid-match line (owner 12-06: both directions in the match)")
         if any("after the mute" in l for l in shown2):
             problems.append("P2 showed a line from the muted player")
         if not any("muted player's line was not shown" in l for l in chats[1]):

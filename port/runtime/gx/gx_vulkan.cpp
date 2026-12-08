@@ -57,6 +57,7 @@ void vulkan_forget_failed_starts() {}
 // readout (Linux and macOS: port/linux/full/gpu_features_linux.cpp).
 #include "gx_streamline.h"
 #include "host.h"
+#include "test_env.h"
 #include "pipeline_cache_store.h"
 #include "progress_frame.h"
 #ifdef MELEE_NO_SLIPPI
@@ -2106,11 +2107,9 @@ class VulkanBackend final : public Backend {
                                                 (upscaling_ ? kStateUpscaleOutputs : 0u)};
     if (auto i = pipelines_.find(key); i != pipelines_.end()) return i->second;
     const std::string vs_hlsl = generate_vertex_shader(vs), ps_hlsl = generate_pixel_shader(ps);
-    // A pipeline not built yet goes to the worker and this draw is skipped until it is there (a frame
-    // or two), as Dolphin's "skip drawing" does: compiling it here held the whole frame, a hitch at
-    // every new scene, effect and stage piece in a first session. A frame that copies the picture
-    // into a texture outside a match (a portrait, a stage screen) and a depth-texture draw still wait
-    // for theirs, since what they draw lasts in that texture for the whole scene.
+    // Only the offline diagnostic may omit a draw while its pipeline compiles. In normal play
+    // a cold cache must still draw every stage surface and fighter in this frame. The existing
+    // recipe prewarm and persistent driver cache amortize this work on later launches.
     if (async_pipelines_ && !exact_frame_ && !(dc.bp.ztex2() & 12) && !worker_failed_.count(key)) {
       if (pending_pipelines_.insert(key).second) {
         std::lock_guard<std::mutex> lock(jobs_mutex_);
@@ -2179,10 +2178,10 @@ class VulkanBackend final : public Backend {
               std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
   }
 
-  // ---- The pipeline worker ----
+  // ---- The diagnostic pipeline worker ----
   // One thread builds the pipelines draws ask for (compile, shader modules, pipeline) and hands them
   // back; the render thread files them at the start of a frame (integrate_pipelines), so only it ever
-  // touches the maps. MELEE_VULKAN_SYNC_PIPELINES=1 (tests): every pipeline built on the render thread.
+  // touches the maps. Used to reproduce the old missing-geometry behavior on a cold cache.
   struct PipelineJob { PipelineKey key; std::string vs_hlsl, ps_hlsl; };
   struct PipelineDone {
     PipelineKey key{};
@@ -2200,8 +2199,8 @@ class VulkanBackend final : public Backend {
   bool async_pipelines_ = false, exact_frame_ = false;
 
   void start_pipeline_worker() {
-    const char* sync = std::getenv("MELEE_VULKAN_SYNC_PIPELINES");
-    if (sync && *sync == '1') return;
+    const char* skip = host::test_env::getenv("MELEE_TEST_VULKAN_SKIP_COLD_DRAWS");
+    if (!host::options.no_gc_adapter || !skip || skip[0] != '1' || skip[1] != '\0') return;
     worker_ = std::thread([this] { pipeline_worker(); });
     async_pipelines_ = true;
   }
@@ -3346,6 +3345,14 @@ class VulkanBackend final : public Backend {
   // ---- Captures (--capture-frame and friends, for hidden checks) ----
   bool wants_capture() {
     const RenderOptions& o = opts_;
+    // F2 and Send logs' picture (gx_capture_request): the next presented frames, as D3D12 and D3D11 do.
+    if (const unsigned want = gx_capture_request()) {
+      gx_capture_request_set(want - 1);
+      std::error_code ec; std::filesystem::create_directories("capture", ec);
+      char req[64]; std::snprintf(req, sizeof req, "capture/blink_%05u.ppm", presented_ + 1);
+      capture_file_ = req;
+      return true;
+    }
     if (o.capture_path.empty()) return false;
     const uint32_t n = presented_ + 1;
     if (o.capture_sim_frame && !capture_frame_ && sequence_ >= o.capture_sim_frame) capture_frame_ = n;

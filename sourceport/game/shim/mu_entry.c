@@ -11,6 +11,7 @@ _Static_assert(MU_OPTION_WIDESCREEN == MU_GAME_OPTION_WIDESCREEN, "option bits")
 _Static_assert(MU_OPTION_TRUE_WIDESCREEN == MU_GAME_OPTION_TRUE_WIDESCREEN, "option bits");
 _Static_assert(MU_OPTION_LANGUAGE_MASK == MU_GAME_OPTION_LANGUAGE_MASK &&
                MU_OPTION_LANGUAGE_SHIFT == MU_GAME_OPTION_LANGUAGE_SHIFT, "option bits");
+_Static_assert(MU_TE2_SQUAD_STAGE_EXP == MU_GAME_OPTION2_SQUAD_STAGE_EXP, "Squad Strike option bits");
 _Static_assert(MU_OPTION_TE == MU_GAME_OPTION_TE && MU_OPTION_TE_TOURNAMENT == MU_GAME_OPTION_TE_TOURNAMENT &&
                MU_TE_HOLD_START_PAUSE == MU_GAME_OPTION_TE_HOLD_START_PAUSE &&
                MU_TE_FROZEN_STAGES == MU_GAME_OPTION_TE_FROZEN_STAGES &&
@@ -63,6 +64,12 @@ unsigned int mu_control_flags(void)
 }
 
 /* Version 39: one byte per port for P1-P6; older hosts preserve the original P1-P4 word. */
+int mu_assist_offline_options(void)
+{
+    return mu_host && mu_host->version >= 43 && mu_host->offline_movement_assists
+        ? mu_host->offline_movement_assists() : 0;
+}
+
 unsigned long long mu_control_flags64(void)
 {
     if (mu_host && mu_host->version >= 39 && mu_host->control_flags64)

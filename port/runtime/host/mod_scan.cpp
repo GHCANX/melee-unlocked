@@ -984,7 +984,9 @@ Detected identify_disc(const fs::path& file, Detected d, const ScanOptions& opti
     for (auto& ch : lower_title) ch = (char)std::tolower((unsigned char)ch);
     const bool terminal = known && std::string(known->id) == "terminal";
     if (!native && (terminal || lower_title.find("chaos eternal") != std::string::npos)) {
-      set_support(d, Engine::Recomp, Support::Untested, true);
+      // Terminal v4 is proven on the Static Recomp (offline, Slippi Direct and YouGame Friends, 0 mismatches, 12-05):
+      // a supported mod (owner 12-05), so it no longer says "not verified yet".
+      set_support(d, Engine::Recomp, terminal ? Support::Supported : Support::Untested, true);
 #ifdef MELEE_NO_SLIPPI
       d.message = "Detected: " + d.name + ". Its fighters need its own code, which this build cannot run.";
 #else
@@ -1115,7 +1117,7 @@ Detected identify(const fs::path& file, const ScanOptions& options, std::string*
 // The scan cache: Mods/.cache/scan.txt, one line per file keyed by path, size and time (and, for
 // discs, the retail disc they were compared with), so a boot never reads an unchanged disc again.
 namespace {
-constexpr const char kCacheHeader[] = "mu-scan 20";   // 20: Super Smash Bros. Terminal v4 known (Static Recomp); 19: ACE 2.0.1 known; 18: copies of Melee (Detected::copy); 17: Chaos Eternal plays on the Static Recomp; 16: unknown m-ex builds and code mods play on either engine; 15: Training Mode CE v1.4 d2 and v1.4.1 discs play natively; 14: retail content identity independent of disc padding
+constexpr const char kCacheHeader[] = "mu-scan 21";   // 21: Terminal v4 supported; 20: Super Smash Bros. Terminal v4 known (Static Recomp); 19: ACE 2.0.1 known; 18: copies of Melee (Detected::copy); 17: Chaos Eternal plays on the Static Recomp; 16: unknown m-ex builds and code mods play on either engine; 15: Training Mode CE v1.4 d2 and v1.4.1 discs play natively; 14: retail content identity independent of disc padding
 struct CacheEntry { std::string key, base; Detected d; };
 
 std::string cache_key(const fs::path& file) {

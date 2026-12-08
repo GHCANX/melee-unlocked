@@ -19,7 +19,7 @@
 extern "C" {
 #endif
 
-#define MU_HOST_API_VERSION 41
+#define MU_HOST_API_VERSION 43
 #define MU_GAME_API_VERSION 10
 #define MU_SLIPPI_RESPONSE_CAPACITY 4096u
 
@@ -485,6 +485,13 @@ typedef struct MuHostApi {
     /* Version 41. Nonzero while this online match is a Friends room's MeleeVS match (its frozen setup: 2 people,
      * 2 CPU assists, teams). Every machine answers the same for the match; the game turns Tag Battle on from it. */
     int32_t (*meleevs_lobby)(void);
+    /* Version 42. The launcher's Create room dialog (the lobby beta): the rules it chose for the Friends room this
+     * game hosts. Asked by the host's Friends select when it opens; answers 1 once (then 0) with out[0] teams (0/1),
+     * out[1] stocks (1-99), out[2] item frequency (0-4, 0xFF off). The select makes them its own (as its Rules
+     * screens would) before it sends them to the room, so the room starts on them; LS2 changes them afterwards. */
+    int32_t (*launch_room_rules)(uint8_t out[3]);
+    /* Version 43. Offline preferences, never a network rules source. */
+    int32_t (*offline_movement_assists)(void);
 } MuHostApi;
 
 #define MU_TRIPLES_OPTION_TAGS        0x1u   /* P1-P6 markers stay up while five or six are alive */
@@ -693,6 +700,7 @@ typedef struct MuHostApi {
 #define MU_GAME_OPTION2_TE_20XX_CPUS        0x00800000u   /* CPUs play with the 20XX Hack Pack's AI */
 #define MU_GAME_OPTION2_STADIUM_FROZEN      0x01000000u   /* Pokemon Stadium never transforms (offline, a plain option) */
 #define MU_GAME_OPTION2_ARCADE_PACK         0x02000000u   /* the recognised 2D-style mod build is the profile: its codes run natively (offline) */
+#define MU_GAME_OPTION2_SQUAD_STAGE_EXP    0x04000000u   /* the confirmed Squad Strike stage layout rule */
 #define MU_GAME_OPTION2_TE_TOURNAMENT_SAFE                                                        \
     (MU_GAME_OPTION2_TE_NEUTRAL_SPAWNS | MU_GAME_OPTION2_TE_V100 | MU_GAME_OPTION2_TE_DL64_QUIET |  \
      MU_GAME_OPTION2_TE_RESET_TOURNAMENT | MU_GAME_OPTION2_TE_FROZEN_TOGGLE |                     \

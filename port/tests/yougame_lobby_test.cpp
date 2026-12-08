@@ -2,6 +2,8 @@
 // The Friends lobby's state model (yougame_lobby.h): rev handling, refusals, hover pacing, hello,
 // start's optional inputDelay, the keepalive, Start's reasons, directOpen triggers and the setup.
 #include "yougame_lobby.h"
+#include "yougame_lobby_setup.h"
+#include "../runtime/abi/mu_movement_assists.h"
 #include <cstdio>
 #include <cstdlib>
 #include <stdexcept>
@@ -24,8 +26,9 @@ static json seat_cpu(int s, int level, bool picked = false, int team = 0) {
   return j;
 }
 static json state(int64_t rev, int host, std::vector<json> seats, bool teams = false) {
+  while (seats.size() < 6) seats.push_back(seat_open((int)seats.size()));
   return {{"t", "yg.mu.lobby"}, {"v", 1}, {"op", "state"}, {"rev", rev}, {"host", host < 0 ? json() : json(host)},
-          {"seats", seats},
+          {"mode", "ffa"}, {"friends", friends_declaration_json()}, {"seats", seats},
           {"rules", {{"teams", teams}, {"friendlyFire", false}, {"mode", "stock"}, {"stocks", 4}, {"minutes", 8}, {"pause", false}}},
           {"setup", nullptr}};
 }
@@ -64,6 +67,23 @@ static void sync_rules_x_for_test(Session& s) {
 
 int main() {
   uint64_t now = 100000;
+
+  // A Friends mode without queueTeams starts privately, including when teams are enabled.
+  for (bool teams : {false, true}) for (int players = 2; players <= 5; ++players) {
+    auto options = opts("a", false); options.party_home = true;
+    Session s(options);
+    std::vector<json> seats;
+    for (int i = 0; i < players; ++i)
+      seats.push_back(seat_human(i, std::string(1, char('a' + i)), true, teams ? i % 2 : 0));
+    CHECK(s.receive(state(7, 0, seats, teams)));
+    sync_rules_x_for_test(s);
+    s.due(now);
+    CHECK(!s.search_fits());
+    CHECK(s.can_start() == StartBlock::None && s.start(0));
+    auto frames = lobby_frames(s.due(now));
+    CHECK(frames.size() == 1 && frames[0]["op"] == "start");
+    CHECK(frames[0].count("stage") && !frames[0].count("queue"));
+  }
 
   // ---- welcome.muLobby, my seat, host, hello once on taking a seat ----
   {
@@ -210,7 +230,10 @@ int main() {
     json accepted_ack = ack[0]; accepted_ack["from"] = "conn-b";
     host.receive(accepted_ack);
     CHECK(host.can_start() == StartBlock::None);
-    Session::RulesX changed{{3, 1, 2, 3, 4, 5, 6, 7, 8, 15, 0}};
+    Session::RulesX changed{{3, 1, 2, 3, 4, 5, 6, 7, 8, 15, MU_ASSIST_MASK}};
+    auto invalid = changed; invalid[10] = MU_ASSIST_MASK + 1;
+    CHECK(!host.set_rules_x(invalid));
+    CHECK(host.room_modifiers() == 0 && guest.room_modifiers() == 0);
     CHECK(host.set_rules_x(changed) && host.can_start() == StartBlock::RulesSync);
     host.receive(accepted_ack);                        // the previous revision no longer counts
     CHECK(host.can_start() == StartBlock::RulesSync);
@@ -223,7 +246,7 @@ int main() {
     accepted_ack = ack[0]; accepted_ack["from"] = "conn-b";
     host.receive(accepted_ack);
     CHECK(host.can_start() == StartBlock::None && host.start(0));
-    json setup = {{"t", "yg.mu.lobby"}, {"v", 1}, {"op", "setup"}, {"rev", 4}, {"matchId", "m-rules"}, {"seed", 5},
+    json setup = {{"t", "yg.mu.lobby"}, {"v", 1}, {"op", "setup"}, {"mode", "ffa"}, {"rev", 4}, {"matchId", "m-rules"}, {"seed", 5},
                   {"seats", {{{"seat", 0}, {"port", 0}, {"kind", "human"}, {"id", "a"}, {"name", "a"}, {"char", 2}, {"color", 0}, {"team", 0}},
                              {{"seat", 1}, {"port", 1}, {"kind", "human"}, {"id", "b"}, {"name", "b"}, {"char", 2}, {"color", 0}, {"team", 0}}}},
                   {"rules", {{"teams", false}, {"friendlyFire", false}, {"mode", "stock"}, {"stocks", 4}, {"minutes", 8}, {"pause", false}}},
@@ -234,6 +257,40 @@ int main() {
     Session::RulesX frozen{}; int64_t frozen_rev = 0;
     CHECK(host.rules_x_for_setup(&frozen, &frozen_rev) && frozen == changed && frozen_rev == 2);
     CHECK(host.can_start() == StartBlock::MatchActive && !host.set_rules_x(first));
+    CHECK(host.room_modifiers() == MU_ASSIST_MASK && guest.room_modifiers() == MU_ASSIST_MASK);
+    Plan h, g;
+    h.frozen = g.frozen = setup;
+    h.rules_x_on = g.rules_x_on = true;
+    h.rules_x_revision = frozen_rev; g.rules_x_revision = guest_frozen_rev;
+    h.rules_x = frozen; g.rules_x = guest_frozen;
+    CHECK(setup_digest(h) == setup_digest(g));
+    g.rules_x[10] = 0;
+    CHECK(setup_digest(h) != setup_digest(g));
+    unsigned char game_info[0x60]{};
+    CHECK(mu_assist_read_info(game_info) == 0);
+    mu_assist_write_info(game_info, host.room_modifiers());
+    const unsigned char high_row[10] = {MU_LOBBY_OP_SETTINGS, 1, 10};
+    const unsigned char close[10] = {MU_LOBBY_OP_SETTINGS, 0, 0};
+    const unsigned char bad_row[10] = {MU_LOBBY_OP_SETTINGS, 1, 11};
+    const unsigned char card[] = {MU_LOBBY_OP_DOOR_MENU, 0, 0x18};
+    const unsigned char wall[] = {MU_LOBBY_OP_CONTROLS, 9};
+    const unsigned char retired_20xx_card[] = {MU_LOBBY_OP_CONTROLS, 6};
+    CHECK(!mu_lobby_request_ok(retired_20xx_card, sizeof retired_20xx_card));
+    CHECK(mu_lobby_request_ok(high_row, sizeof high_row) && mu_lobby_request_ok(close, sizeof close));
+    CHECK(!mu_lobby_request_ok(bad_row, sizeof bad_row));
+    CHECK(mu_lobby_request_ok(card, sizeof card) && mu_lobby_request_ok(wall, sizeof wall));
+    CHECK(mu_room_flags_ok(MU_ROOM_RULES_DEFAULT));
+    CHECK(mu_room_flags_ok(MU_ROOM_PERSONAL | MU_ROOM_ALLOW_20XX | MU_ROOM_DENY_TAP | MU_ROOM_DENY_TILT | MU_ASSIST_MASK));
+    CHECK(!mu_room_flags_ok(MU_ROOM_DENY_TILT) && !mu_room_flags_ok(0x80));
+    const unsigned port_choices = MU_ASSIST_BUFFER | (MU_ASSIST_WAVEDASH << 6) | (MU_ASSIST_WALLJUMP << 15);
+    unsigned char personal_info[0x60] = {};
+    mu_assist_write_port_info(personal_info, port_choices);
+    CHECK(!mu_assist_read_info(personal_info) && mu_assist_read_port_info(personal_info) == port_choices);
+    CHECK(mu_assist_for_port(mu_assist_read_port_info(personal_info), 5) == MU_ASSIST_WALLJUMP);
+    CHECK(mu_assist_for_port(mu_assist_read_port_info(personal_info), 1) == 0);
+    CHECK(mu_assist_read_info(game_info) == MU_ASSIST_MASK);
+    ++game_info[MU_ASSIST_INFO_OFFSET + 2];
+    CHECK(mu_assist_read_info(game_info) == 0);
   }
 
   // ---- revision: rules, seat and CPU picks go again on the new rev; start never does ----
@@ -476,7 +533,7 @@ int main() {
   {
     Session s(opts("a", false));
     s.receive(state(4, 0, {seat_human(0, "a", true), seat_cpu(1, 5, true), seat_open(2), seat_open(3)}));
-    json setup = {{"t", "yg.mu.lobby"}, {"v", 1}, {"op", "setup"}, {"rev", 4}, {"matchId", "m1"}, {"seed", 99},
+    json setup = {{"t", "yg.mu.lobby"}, {"v", 1}, {"op", "setup"}, {"mode", "ffa"}, {"rev", 4}, {"matchId", "m1"}, {"seed", 99},
                   {"seats", {{{"seat", 0}, {"port", 0}, {"kind", "human"}, {"id", "a"}, {"name", "a"}, {"char", 2}, {"color", 0}, {"team", 0}},
                              {{"seat", 1}, {"port", 1}, {"kind", "cpu"}, {"id", "cpu:1"}, {"name", "CPU 2"}, {"char", 9}, {"color", 1}, {"team", 0}, {"level", 5}}}},
                   {"rules", {{"teams", false}, {"friendlyFire", false}, {"mode", "stock"}, {"stocks", 4}, {"minutes", 8}, {"pause", false}}},
@@ -508,7 +565,7 @@ int main() {
   // ---- a refused setup: a guest ends that match in the room once; the host never sends it here ----
   {
     json st = state(4, 0, {seat_human(0, "a", true), seat_human(1, "b", true), seat_open(2), seat_open(3)});
-    json setup = {{"t", "yg.mu.lobby"}, {"v", 1}, {"op", "setup"}, {"rev", 4}, {"matchId", "m1"}, {"seed", 5},
+    json setup = {{"t", "yg.mu.lobby"}, {"v", 1}, {"op", "setup"}, {"mode", "ffa"}, {"rev", 4}, {"matchId", "m1"}, {"seed", 5},
                   {"seats", {{{"seat", 0}, {"port", 0}, {"kind", "human"}, {"id", "a"}, {"name", "a"}, {"char", 2}, {"color", 0}, {"team", 0}},
                              {{"seat", 1}, {"port", 1}, {"kind", "human"}, {"id", "b"}, {"name", "b"}, {"char", 2}, {"color", 0}, {"team", 0}}}},
                   {"rules", {{"teams", false}, {"friendlyFire", false}, {"mode", "stock"}, {"stocks", 4}, {"minutes", 8}, {"pause", false}}},
@@ -542,7 +599,7 @@ int main() {
     Session s(opts("a", false));
     json st = state(4, 0, {seat_human(0, "a", true), seat_human(1, "b", true), seat_open(2), seat_open(3)});
     s.receive(st);
-    json setup = {{"t", "yg.mu.lobby"}, {"v", 1}, {"op", "setup"}, {"rev", 4}, {"matchId", "m1"}, {"seed", 5},
+    json setup = {{"t", "yg.mu.lobby"}, {"v", 1}, {"op", "setup"}, {"mode", "ffa"}, {"rev", 4}, {"matchId", "m1"}, {"seed", 5},
                   {"seats", {{{"seat", 0}, {"port", 0}, {"kind", "human"}, {"id", "a"}, {"name", "a"}, {"char", 2}, {"color", 0}, {"team", 0}},
                              {{"seat", 1}, {"port", 1}, {"kind", "human"}, {"id", "b"}, {"name", "b"}, {"char", 2}, {"color", 0}, {"team", 0}}}},
                   {"rules", {{"teams", false}, {"friendlyFire", false}, {"mode", "stock"}, {"stocks", 4}, {"minutes", 8}, {"pause", false}}},
@@ -585,7 +642,7 @@ int main() {
     Session s(opts("a", false));
     json st = state(4, 0, {seat_human(0, "a", true), seat_human(1, "b", true), seat_open(2), seat_open(3)});
     s.receive(st);
-    json setup = {{"t", "yg.mu.lobby"}, {"v", 1}, {"op", "setup"}, {"rev", 4}, {"matchId", "m1"}, {"seed", 5},
+    json setup = {{"t", "yg.mu.lobby"}, {"v", 1}, {"op", "setup"}, {"mode", "ffa"}, {"rev", 4}, {"matchId", "m1"}, {"seed", 5},
                   {"seats", {{{"seat", 0}, {"port", 0}, {"kind", "human"}, {"id", "a"}, {"name", "a"}, {"char", 2}, {"color", 0}, {"team", 0}},
                              {{"seat", 1}, {"port", 1}, {"kind", "human"}, {"id", "b"}, {"name", "b"}, {"char", 2}, {"color", 0}, {"team", 0}}}},
                   {"rules", {{"teams", false}, {"friendlyFire", false}, {"mode", "stock"}, {"stocks", 4}, {"minutes", 0}, {"pause", false}}},
@@ -618,7 +675,7 @@ int main() {
     Session s(opts(host ? "a" : "b", false));
     json st = state(4, 0, {seat_human(0, "a", true), seat_human(1, "b", true), seat_open(2), seat_open(3)});
     s.receive(st);
-    json setup = {{"t", "yg.mu.lobby"}, {"v", 1}, {"op", "setup"}, {"rev", 4}, {"matchId", "m1"}, {"seed", 5},
+    json setup = {{"t", "yg.mu.lobby"}, {"v", 1}, {"op", "setup"}, {"mode", "ffa"}, {"rev", 4}, {"matchId", "m1"}, {"seed", 5},
                   {"seats", {{{"seat", 0}, {"port", 0}, {"kind", "human"}, {"id", "a"}, {"name", "a"}, {"char", 2}, {"color", 0}, {"team", 0}},
                              {{"seat", 1}, {"port", 1}, {"kind", "human"}, {"id", "b"}, {"name", "b"}, {"char", 2}, {"color", 0}, {"team", 0}}}},
                   {"rules", {{"teams", false}, {"friendlyFire", false}, {"mode", "stock"}, {"stocks", 4}, {"minutes", 8}, {"pause", false}}},
@@ -649,10 +706,50 @@ int main() {
     if (host) sync_rules_x_for_test(s);
     CHECK(s.can_start() == (host ? StartBlock::None : StartBlock::NotHost));
   }
+  // ---- 12-06 (production): a room joined while it holds the frozen setup of a match its players left mid-way
+  //      (no setup frame reached this player, so no matchId; none of its seats is in the room): never planned;
+  //      the host ends it by the room's own match id, a guest only waits; a match being played is never ended ----
+  for (const bool host : {true, false}) {
+    Session s(opts(host ? "a" : "b", false));
+    json frozen = {{"mode", "ffa"}, {"seed", 5},
+                   {"seats", {{{"seat", 0}, {"port", 0}, {"kind", "human"}, {"id", "olda"}, {"name", "a"}, {"char", 2}, {"color", 0}, {"team", 0}},
+                              {{"seat", 1}, {"port", 1}, {"kind", "human"}, {"id", "oldb"}, {"name", "b"}, {"char", 2}, {"color", 0}, {"team", 0}}}},
+                   {"rules", {{"teams", false}, {"friendlyFire", false}, {"mode", "stock"}, {"stocks", 4}, {"minutes", 8}, {"pause", false}}},
+                   {"stage", 28}};
+    json held = state(4, 0, {seat_human(0, "a", true), seat_human(1, "b", true), seat_open(2), seat_open(3)});
+    held["rev"] = 5; held["setup"] = frozen;
+    s.set_room_participants(json::array({{{"connectionId", "ca"}, {"id", "a"}, {"localIndex", 0}}, {{"connectionId", "cb"}, {"id", "b"}, {"localIndex", 0}}}));
+    s.receive(held);
+    CHECK(s.has_setup() && s.setup_unplayed());
+    s.call_off_unplayed("m-old");
+    CHECK(!s.has_setup() && !s.setup_unplayed() && s.calling_off());
+    int n = 0;
+    for (const auto& f : s.due(now)) if (f.value("t", "") == "end-session") { ++n; CHECK(f.value("sessionId", "") == "m-old"); }
+    CHECK(n == (host ? 1 : 0));
+    s.receive(held);                                   // still held: stays off
+    CHECK(!s.has_setup());
+    json open = held; open.erase("setup"); open["rev"] = 6;
+    s.receive(open);
+    CHECK(!s.has_setup() && !s.calling_off());
+  }
+  {   // a match its players are still in is never called off
+    Session s(opts("c", false));
+    json frozen = {{"mode", "ffa"}, {"seed", 5}, {"seats", {{{"seat", 0}, {"port", 0}, {"kind", "human"}, {"id", "a"}, {"name", "a"}, {"char", 2}, {"color", 0}, {"team", 0}},
+                                         {{"seat", 1}, {"port", 1}, {"kind", "human"}, {"id", "c"}, {"name", "c"}, {"char", 2}, {"color", 0}, {"team", 0}}}},
+                   {"rules", {{"teams", false}, {"friendlyFire", false}, {"mode", "stock"}, {"stocks", 4}, {"minutes", 8}, {"pause", false}}}, {"stage", 28}};
+    json held = state(4, 0, {seat_human(0, "a", true), seat_human(1, "c", true), seat_open(2), seat_open(3)});
+    held["rev"] = 5; held["setup"] = frozen;
+    s.set_room_participants(json::array({{{"connectionId", "ca"}, {"id", "a"}, {"localIndex", 0}}, {{"connectionId", "cc"}, {"id", "c"}, {"localIndex", 0}}}));
+    s.receive(held);
+    CHECK(s.has_setup() && !s.setup_unplayed());
+    s.call_off_unplayed("m-live");
+    CHECK(s.has_setup());
+    for (const auto& f : s.due(now)) CHECK(f.value("t", "") != "end-session");
+  }
   // ---- the call-off survives a host who moves before frame 1, and a re-joined socket ----
   {
     json st = state(4, 0, {seat_human(0, "a", true), seat_human(1, "b", true), seat_open(2), seat_open(3)});
-    json setup = {{"t", "yg.mu.lobby"}, {"v", 1}, {"op", "setup"}, {"rev", 4}, {"matchId", "m1"}, {"seed", 5},
+    json setup = {{"t", "yg.mu.lobby"}, {"v", 1}, {"op", "setup"}, {"mode", "ffa"}, {"rev", 4}, {"matchId", "m1"}, {"seed", 5},
                   {"seats", {{{"seat", 0}, {"port", 0}, {"kind", "human"}, {"id", "a"}, {"name", "a"}, {"char", 2}, {"color", 0}, {"team", 0}},
                              {{"seat", 1}, {"port", 1}, {"kind", "human"}, {"id", "b"}, {"name", "b"}, {"char", 2}, {"color", 0}, {"team", 0}}}},
                   {"rules", {{"teams", false}, {"friendlyFire", false}, {"mode", "stock"}, {"stocks", 4}, {"minutes", 8}, {"pause", false}}},
@@ -840,10 +937,12 @@ int main() {
     CHECK(!s.set_cpu(6, 7));
   }
   {
-    // A four-seat room: seats 4 and 5 are nobody's, as before.
+    // Closed seats cannot be changed to CPUs until the host opens them.
     Session s(opts("a"));
-    CHECK(s.receive(state(1, 0, {seat_human(0, "a"), seat_open(1), seat_open(2), seat_open(3)})));
-    CHECK(s.size() == kSeats && s.is_host());
+    auto st = state(1, 0, {seat_human(0, "a"), seat_open(1), seat_open(2), seat_open(3)});
+    st["seats"][4]["kind"] = st["seats"][5]["kind"] = "closed";
+    CHECK(s.receive(st));
+    CHECK(s.size() == kSeatsMax && s.is_host());
     CHECK(!s.set_cpu(4, 3) && !s.set_cpu(5, 3) && s.set_cpu(3, 3));
   }
   {

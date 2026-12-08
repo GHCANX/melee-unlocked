@@ -1,6 +1,9 @@
 /* Per-match online rules the gameplay codes read (set at online match start, constant for the
  * match, so plain statics are rollback safe). */
 #include "mu_native.h"
+#if MU_SQUAD
+#include "mu_stageexp.h"
+#endif
 
 int mu_replay_abi_ps_frozen_toggle(void);
 
@@ -56,6 +59,9 @@ int mu_ps_frozen_toggle(void)
     if (mu_online_active()) {
         return rules_frozen_stadium;
     }
+#if MU_SQUAD
+    if (grStageExp_FrozenPick()) return 1;
+#endif
     if (mu_stadium_frozen_option()) {
         return 1;   /* the offline option: recorded as the replay's isFrozenPS */
     }

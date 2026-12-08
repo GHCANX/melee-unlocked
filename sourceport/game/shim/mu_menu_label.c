@@ -430,11 +430,14 @@ void mu_squad_lobby_label_draw(void* object)
     GXSetTevAlphaIn(GX_TEVSTAGE0, GX_CA_ZERO, GX_CA_TEXA, GX_CA_A0, GX_CA_ZERO);
     GXSetTevColorOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_FALSE, GX_TEVPREV);
     GXSetTevAlphaOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_FALSE, GX_TEVPREV);
+    /* Joyastick's 1.0.62 report (1161 x 953): at x -42.5..-26 the label's left half ran off the picture ("d Strike").
+     * In the logo's place instead, between the picture's left edge and the VS badge: 12.4 wide at the label's own
+     * aspect (16.5 x 2.8125), centred where the left edge and the badge leave room. */
     GXBegin(GX_QUADS, GX_VTXFMT0, 4);
-    GXPosition3f32(-42.5f, 26.5f, 0); GXTexCoord2f32(0, 0);
-    GXPosition3f32(-26.0f, 26.5f, 0); GXTexCoord2f32(1, 0);
-    GXPosition3f32(-26.0f, 23.6875f, 0); GXTexCoord2f32(1, 1);
-    GXPosition3f32(-42.5f, 23.6875f, 0); GXTexCoord2f32(0, 1);
+    GXPosition3f32(-33.1f, 26.15f, 0); GXTexCoord2f32(0, 0);
+    GXPosition3f32(-20.7f, 26.15f, 0); GXTexCoord2f32(1, 0);
+    GXPosition3f32(-20.7f, 24.04f, 0); GXTexCoord2f32(1, 1);
+    GXPosition3f32(-33.1f, 24.04f, 0); GXTexCoord2f32(0, 1);
     GXEnd();
 }
 #endif

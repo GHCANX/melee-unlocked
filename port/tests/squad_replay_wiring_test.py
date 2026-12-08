@@ -1,4 +1,4 @@
-"""Squad replay suppression: guarded ABI wiring and production latch behavior.
+"""Squad recording policy: guarded ABI wiring and descriptor requirement.
 
 Based on Squad Strike by Chris (x9x9x9x9x9), https://github.com/x9x9x9x9x9/squad-strike v1.0.0, used with the author's permission (11-03-2026)
 """
@@ -13,7 +13,7 @@ from squad_wiring_test import CREDIT, GAME, ROOT, function, read, without_squad
 
 
 HOST = ROOT / 'port/app/source_host.cpp'
-LOG = 'replay: not kept: Squad Strike swaps cannot be played back yet'
+LOG = 'replay: not kept: Squad Strike lineup is missing or invalid'
 
 
 class SquadReplayWiring(unittest.TestCase):
@@ -24,14 +24,16 @@ class SquadReplayWiring(unittest.TestCase):
         self.assertLess(enter.index('replay_match[2] = { MU_SQUAD_OP_REPLAY_MATCH, 0 }'),
                         enter.index('gmSquad_Disable()'))
         self.assertLess(enter.index('s_live = true'), enter.index('replay_match[1] = 1'))
-        self.assertEqual(enter.count('mu_slippi_command(MU_SQUAD_COMMAND,'), 2)
+        self.assertEqual(enter.count('mu_slippi_command(MU_SQUAD_COMMAND, replay_match'), 2)
+        self.assertIn('mu_squad_replay_encode(&desc', enter)
+        self.assertIn('MU_SQUAD_OP_REPLAY_DESC', enter)
         self.assertNotIn('replay_match', without_squad(squad))
         # mu_entry, unlike mu_slippi_cmd's no-Slippi stub, is built in both variants.
         entry = function(read(GAME / 'shim/mu_entry.c'), 'mu_slippi_command')
         self.assertIn('mu_host->slippi_command(command, payload, payload_size,', entry)
         self.assertNotIn('MU_NO_SLIPPI', entry)
         abi = read(ROOT / 'port/runtime/abi/mu_host.h')
-        self.assertNotIn('squad', abi.lower())  # no new ABI table slot
+        self.assertNotRegex(abi.lower(), r'\(\s*\*\s*\w*squad\w*\s*\)')  # no new function pointer
 
     def test_host_policy_is_optional_and_intercepted_before_dispatch(self):
         host = read(HOST)
@@ -60,26 +62,28 @@ class SquadReplayWiring(unittest.TestCase):
         host = read(HOST)
         writer = function(host[host.index('// ---- --replay:'):], 'write_replay_recording')
         self.assertEqual(host.count(LOG), 1)
-        skipped = writer[writer.index('if (g_replay_squad &&'):writer.index('const auto file')]
+        skipped = writer[writer.index('if (g_replay_squad &&'):writer.index('host::wait_file_writes();')]
         self.assertIn('g_replay_written = true;', skipped)
         self.assertIn('return;', skipped)
         self.assertNotIn('spectate::', skipped)
         self.assertNotIn('net_trace::', skipped)
         self.assertIn('!g_replay_written && g_replay_stream.active()', skipped)
+        self.assertIn('!g_squad_replay_has_desc', skipped)
         self.assertLess(writer.index('if (g_replay_squad &&'), writer.index('std::filesystem::'))
 
     # Based on Squad Strike by Chris (x9x9x9x9x9), https://github.com/x9x9x9x9x9/squad-strike v1.0.0, used with the author's permission (11-03-2026)
     def test_every_spectate_call_is_squad_guarded(self):
         event = function(read(HOST).split('// ---- --replay:', 1)[1], 'h_replay_event')
-        message = 'spectate: not streamed: Squad Strike swaps cannot be watched yet'
-        self.assertEqual(read(HOST).count(message), 1)
         block = event.split('if (g_replay_squad) {', 1)[1].split('g_replay_stream.begin_slippi', 1)[0]
-        self.assertIn('set_event_sink(nullptr)', block.split('} else {', 1)[0])
+        squad = block.split('} else {', 1)[0]
+        self.assertIn('if (g_squad_replay_has_desc)', squad)
+        self.assertIn('friends_feed_event(data, size, true)', squad)
+        self.assertIn('set_event_sink(nullptr)', squad)
+        self.assertNotIn('slippi::spectate::', squad)
         normal = block.split('} else {', 1)[1]
         self.assertEqual(normal.count('slippi::spectate::'), 2)  # start + sink write
         self.assertEqual(event.count('slippi::spectate::'), 4)
         self.assertEqual(event.count('if (!g_replay_squad)\n#endif\n'), 2)  # both end paths
-        self.assertNotIn(message, without_squad(read(HOST)))
 
     def test_production_latch_ordering_cpp(self):
         cxx = shutil.which('c++')
@@ -88,14 +92,14 @@ class SquadReplayWiring(unittest.TestCase):
         host = read(HOST)
         recording = host[host.index('// ---- --replay:'):]
         handler = function(host, 'h_slippi_command').split('  // Console capture/load', 1)[0]
-        writer = function(recording, 'write_replay_recording').split('  const auto file', 1)[0]
+        writer = function(recording, 'write_replay_recording').split('  host::wait_file_writes();', 1)[0]
         event = function(recording, 'h_replay_event')
         # Based on Squad Strike by Chris (x9x9x9x9x9), https://github.com/x9x9x9x9x9/squad-strike v1.0.0, used with the author's permission (11-03-2026)
-        state = ('bool g_squad_replay_pending = false;\nbool g_replay_squad = false;\n'
+        state = ('bool g_squad_replay_pending = false;\nstd::vector<uint8_t> g_squad_replay_pending_desc, g_squad_playback_desc;\nbool g_replay_squad = false;\nbool g_squad_replay_has_desc = false;\n'
                  'bool g_replay_written = false;\nbool g_replay_spectator_only = false;\n'
                  # The viewer's watched-only rule (replay_control::took_over): a normal match here.
                  'bool g_replaying = false;\nnamespace replay_control { inline bool took_over() { return false; } }\n')
-        generated = state + handler + '  (void) response; (void) response_capacity;\n  return -1;\n}\n' + writer + '  ++writes;\n  g_replay_written = true;\n}\n'
+        generated = state + handler + '  (void) response; (void) response_capacity;\n  return -1;\n}\n' + writer + '  (void) in_background;\n  ++writes;\n  g_replay_written = true;\n}\n'
         generated += function(read(GAME / 'shim/mu_entry.c'), 'mu_slippi_command')
         generated += event
         with tempfile.TemporaryDirectory(prefix='squad-replay-', dir=os.environ.get('TMPDIR')) as directory:

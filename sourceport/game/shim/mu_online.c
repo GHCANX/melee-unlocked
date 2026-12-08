@@ -1,3 +1,4 @@
+#include "mu_movement_assists.h"
 #if MU_SQUAD
 /* Based on Squad Strike by Chris (x9x9x9x9x9), https://github.com/x9x9x9x9x9/squad-strike v1.0.0, used with the author's permission (11-03-2026) */
 #include "mu_squad.h"
@@ -1994,6 +1995,7 @@ void mu_online_start_melee(StartMeleeData* data)
     }
 #endif
     mu_replay_apply_game_info(data, mu_online.match_state + MSRB_GAME_INFO_BLOCK);
+    mu_assist_set_port_info(mu_online.match_state + MSRB_GAME_INFO_BLOCK);
 #if MU_MELEEVS
     mu_meleevs_online_start(data);
 #endif

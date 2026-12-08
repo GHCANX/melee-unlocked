@@ -10,6 +10,7 @@
 #include "window.h"
 #include "test_env.h"
 #include "yougame_link.h"
+#include "yougame_mode_policy.h"
 #include "yougame_friends_lobby.h"
 #include "lobby_code.h"
 #include "yougame_lobby_setup.h"
@@ -1050,7 +1051,9 @@ void pip_tick() {
   }
   // Called for the turn: the windows go back at once, so the countdown shows full size; and the next
   // wait starts big again.
-  const int setting = std::clamp(gx::RenderOptions::live_warmup_watch(), 0, 2);
+  const int preview = std::clamp(gx::RenderOptions::live_warmup_watch(), 0, 2);
+  // Turning off automatic warm-up previews must not close an explicitly opened Friends match.
+  const int setting = !g_active && outside_watching() && !preview ? 1 : preview;
   if (turn_called()) g_watch_layout.store(-1);
   g_watch_open.store(viewer_running() && !turn_called() && setting != 0);
   if (!setting && viewer_running()) {   // turned to "Not shown": the window goes (it opens again when turned back on)
@@ -1265,8 +1268,8 @@ void watch_feed(const uint8_t* data, size_t size) {
   // The viewer opens once the recording has its first frames (it reads the players from them).
   // Tests with many members (MELEE_ARENA_NO_VIEWER=1): the live recording only, no viewer window.
   static const bool no_viewer = [] { const char* v = std::getenv("MELEE_ARENA_NO_VIEWER"); return v && *v == '1'; }();
-  // The setting "Not shown": no window at all, the warm-up panel's score only.
-  const bool shown = gx::RenderOptions::live_warmup_watch() != 0;
+  // "Not shown" applies to the automatic warm-up preview, not an explicit Watch action.
+  const bool shown = outside_watching() || gx::RenderOptions::live_warmup_watch() != 0;
   if (!g_viewer_open_for_tag && g_receiver.stats().frames >= 2 && g_launch_viewer && !no_viewer && shown) {
     g_viewer_open_for_tag = true;
     char name[32];
@@ -1281,6 +1284,59 @@ void watch_feed(const uint8_t* data, size_t size) {
   if (g_receiver.ended()) {
     const auto& s = g_receiver.stats();
     event("game %08X over: %u frames written, %u duplicates, %u gaps", tag, s.frames, s.duplicates, s.gaps);
+  }
+}
+
+// ---- watching a Friends room's match (no arena room: yougame live_watch hands the feed in) ----
+namespace {
+std::mutex g_outside_mx;
+std::deque<std::vector<uint8_t>> g_outside_q;   // g_outside_mx
+bool g_outside_reset = false;   // g_outside_mx
+std::atomic<bool> g_outside_on{false};
+bool g_outside_was = false;   // arena thread
+}  // namespace
+void outside_watch(bool on) {
+  g_outside_on.store(on);
+  if (!on) { std::lock_guard<std::mutex> lock(g_outside_mx); g_outside_q.clear(); }
+}
+bool outside_watching() { return g_outside_on.load(); }
+void outside_reset() {
+  std::lock_guard<std::mutex> lock(g_outside_mx);
+  g_outside_q.clear();
+  g_outside_reset = true;
+}
+void outside_feed(const uint8_t* data, size_t size) {
+  if (!g_outside_on.load() || !data || size < 5) return;
+  std::lock_guard<std::mutex> lock(g_outside_mx);
+  if (g_outside_q.size() < 8192) g_outside_q.emplace_back(data, data + size);
+}
+// Arena thread, each frame: the queued feed into the live recording and its viewer, and the viewer's buttons
+// and picture in picture. An arena room of this game's own owns the viewer instead.
+void outside_tick() {
+  if (g_active) return;
+  if (g_outside_on.load()) {
+    std::deque<std::vector<uint8_t>> q;
+    bool reset = false;
+    { std::lock_guard<std::mutex> lock(g_outside_mx); q.swap(g_outside_q); reset = g_outside_reset; g_outside_reset = false; }
+    if (reset && g_outside_was) {
+      pip_restore("watching a new live segment");
+      close_viewer();
+      g_receiver.close();
+      g_receiver_tag = 0;
+      g_viewer_open_for_tag = false;
+    }
+    if (!g_outside_was) { g_outside_was = true; event("watching a Friends room's match"); }
+    for (const auto& m : q) watch_feed(m.data(), m.size());
+    pip_tick();
+  } else if (g_outside_was) {
+    g_outside_was = false;
+    pip_restore("stopped watching the Friends room's match");
+    close_viewer();
+    g_receiver.close();
+    g_receiver_tag = 0;
+    g_viewer_open_for_tag = false;
+    g_watch_layout.store(-1);
+    event("stopped watching the Friends room's match");
   }
 }
 
@@ -2190,6 +2246,11 @@ void friends_home_tick() {
       online::friends_lobby_armed() || online::arena_match_status().active || online::session_mode() >= 0) return;
   if (!yg_identity() || yougame::identity().code.empty()) return;
   asked = true;
+  // Sat out to watch (the eye on the door): Friends takes this player back into that room, not their own.
+  if (const std::string watched = online::watching_room(); !watched.empty()) {
+    event("the YouGame Friends select goes back into the watched room %s", watched.c_str());
+    if (online::join_friends_typed(watched)) return;
+  }
   event("the YouGame Friends select opens this player's own Friends room");
   slippi::native_practice::submit_launcher_friends_create(false);
 }
@@ -2358,6 +2419,10 @@ bool yg_act(const Pending& p) {
   return false;
 }
 
+bool yougame_arena_selected() {
+  return yougame::mode_policy::arena_uses_yougame(yougame::menu_service(), yougame::session());
+}
+
 // Add Pro AI from a Direct game: the room this player opens with the opponent, and the Pro AI that comes in
 // once this player is in it; a free-for-all is proposed when the opponent has joined (direct_pro_ai_tick).
 struct DirectProAi { bool pending = false; uint8_t character = 2, pro = 3; uint64_t since = 0; } g_direct_ai;
@@ -2366,7 +2431,7 @@ void do_act(const Pending& input) {
   Pending p = input;
   if (p.a == Act::AddCode || p.a == Act::GoCode || p.a == Act::InviteCode)
     p.text = lobby_code::typed_text(p.text);
-  if (yougame::session() && !g_test.on) {
+  if (yougame_arena_selected() && !g_test.on) {
     // No Arena under YouGame (owner 12-03): a code or name goes to the Friends room route; nothing else here
     // opens or joins an Arena room on a YouGame sign-in.
     if ((p.a == Act::AddCode || p.a == Act::GoCode || p.a == Act::InviteCode) && !p.text.empty() && p.text[0] != '\x01') {
@@ -2375,7 +2440,7 @@ void do_act(const Pending& input) {
     }
     if (p.a == Act::AddCode || p.a == Act::GoCode || p.a == Act::InviteCode || p.a == Act::OpenRoom ||
         p.a == Act::JoinYouGame || p.a == Act::FromFriends || p.a == Act::JoinInvite) {
-      event("no Arena on a YouGame sign-in: %d ignored", (int)p.a);
+      event("no Arena on the YouGame Friends route: %d ignored", (int)p.a);
       return;
     }
   }
@@ -2400,7 +2465,7 @@ void do_act(const Pending& input) {
     }).detach();
     return;
   }
-  if (yougame::session() && !g_test.on) {
+  if (yougame_arena_selected() && !g_test.on) {
     if (yg_act(p)) return;
     if (!g_yg) return;   // a Slippi room never runs on a YouGame row (the app, or one picked under the launcher)
   }
@@ -2825,6 +2890,10 @@ std::shared_ptr<yougame::lobby::Plan> make_plan(std::string* why) {
   for (char c : base) { seed ^= (uint8_t)c; seed *= 16777619u; }
   st.seed = seed;
   st.match_id = "arena:" + base;
+  // This is an Arena match, not a YouGame Doubles queue ticket. The shared
+  // setup validator requires a declared mode. Its general VS mode allows
+  // CPUs and teams; the Arena's frozen rules and ring still decide both.
+  st.mode = "ffa";
   st.rules = lb::doubles_rules();
   st.rules.teams = doubles(g_room) || teams(g_room);
   st.rules.friendly_fire = doubles(g_room) || teams(g_room);
@@ -3785,7 +3854,7 @@ void stray_room_hello() {
     if (!get_str(m, at, code) || !get_str(m, at, name)) continue;
     const bool they_host = at + 2 <= m.size() && m[at] != 0;
     const online::ArenaMatchStatus st = online::arena_match_status();
-    if (st.in_match || !online::in_online_menus() || (yougame::session() && !g_test.on)) continue;
+    if (st.in_match || !online::in_online_menus() || (yougame_arena_selected() && !g_test.on)) continue;
     online::native_cleanup_match();
     g_next_match_ms = now_ms() + 2000;
     if (g_active || !they_host) { event("the Direct search met a room link (%s): searching again", code.c_str()); return; }
@@ -3972,6 +4041,7 @@ void send_chat(const std::vector<uint8_t>& payload) {
 }
 
 void tick() {
+  outside_tick();
   // The launcher snapshot covers the native Friends room too. Keep it outside lobby_mode(), which is
   // deliberately limited to the older no-app Arena bridge and returns early for launcher Friends.
   lobby_now_tick();
@@ -4441,6 +4511,8 @@ void lobby_now_tick() {
     out += ",\"mode\":\"" + esc(friends_view.mode) + "\"";
     out += ",\"native_mode\":\"" + esc(friends_view.native_mode) + "\"";
     out += ",\"rules\":\"" + esc(friends_view.rules) + "\"";
+    if (friends_view.room_attributes >= 0)
+      out += ",\"room_attributes\":" + std::to_string(friends_view.room_attributes);
     out += ",\"in_match\":" + std::string(friends_view.in_match ? "true" : "false");
   } else if (kLauncherArenaLobby && g_active && g_lobby) {
     const Member* host_member = g_room.members.empty() ? nullptr : &g_room.members.front();

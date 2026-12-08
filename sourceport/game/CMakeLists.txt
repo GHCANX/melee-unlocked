@@ -598,6 +598,12 @@ target_include_directories(mu_training_select_test PRIVATE "${CMAKE_CURRENT_BINA
 target_compile_options(mu_training_select_test PRIVATE -UNDEBUG)
 add_test(NAME native_training_select COMMAND mu_training_select_test)
 
+add_executable(mu_movement_assists_test tests/movement_assists_test.c shim/mu_movement_assists.c)
+set_target_properties(mu_movement_assists_test PROPERTIES C_STANDARD 11 C_EXTENSIONS ON)
+target_link_libraries(mu_movement_assists_test PRIVATE game_flags)
+target_compile_options(mu_movement_assists_test PRIVATE -UNDEBUG)
+add_test(NAME native_movement_assists COMMAND mu_movement_assists_test)
+
 set(MU_FIGHTER_SCREEN_FIXTURE "${CMAKE_CURRENT_BINARY_DIR}/fighter_screen_position_body.h")
 add_custom_command(OUTPUT "${MU_FIGHTER_SCREEN_FIXTURE}"
   COMMAND "${Python3_EXECUTABLE}" "${REPO}/tools/native_major_fixture.py"
@@ -643,6 +649,7 @@ mu_boundary_fixture(boot_match_destination "${CMAKE_CURRENT_SOURCE_DIR}/shim/mu_
 mu_boundary_fixture(skin_cycle_bridge "${CMAKE_CURRENT_SOURCE_DIR}/shim/mu_content.c" mu_skin_cycle)
 mu_boundary_fixture(costume_parts "${D}/src/melee/ft/ftparts.c" ftParts_80074D7C ftParts_80074CA0)
 mu_boundary_fixture(stage_item_link "${D}/src/melee/it/kinds/itwhitebea.c" mu_whitebea_block_alive mu_whitebea_validate_block)
+mu_boundary_fixture(stage_expansion "${CMAKE_CURRENT_SOURCE_DIR}/shim/mu_stageexp.c" stage_table_fits grStageExp_On)
 mu_boundary_fixture(envelope_ready "${D}/src/sysdolphin/baselib/pobj.c" PObjNativeEnvelopeReady)
 mu_boundary_fixture(fod_scenery "${D}/src/melee/gr/grizumi.c"
   mu_fod_joint_uses_image mu_fod_scenery_plan mu_fod_draw_scenery mu_fod_render_reflection_scene)

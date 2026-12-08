@@ -271,6 +271,7 @@ int mu_lobby_css(void) { return 0; }
 int mu_lobby_six(void) { return 0; }
 int mu_lobby_beta(void) { return 0; }
 const char* mu_lobby_seat_name(int seat) { (void) seat; return ""; }
+int mu_css_mouse_back(void) { return 0; }
 int mu_css_mouse(int port, float* x, float* y) { (void) port; (void) x; (void) y; return 0; }
 int mu_lobby_pads_extra(struct PADStatus* out) { (void) out; return 0; }
 const struct MuLobbyView* mu_lobby_read(void) { return NULL; }

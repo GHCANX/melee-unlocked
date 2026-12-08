@@ -7,6 +7,8 @@ Routes (the ones the launcher calls, see port/app/launcher_yougame.cpp):
   POST /api/multiplayer/ticket                             pairs two players into one room
   GET  /api/native/builds                                  the builds allowed (--allowed VERSION:EXE:GAME ...)
   GET  /room/<code>?ticket=...  (WebSocket)                welcome, join, and relays {t:"msg"} by "to"
+  GET  /api/friends/live?slug=melee-unlocked              active streams from other fixture accounts
+  GET  /watch/<code>?ticket=... (WebSocket)                read-only backlog and live replay stream
 A private room whose ticket carries a friends-lobby-1 key also runs the Friends lobby (fake_lobby.py); its
 seats follow --lobby-seats (six, four, refuse) when the ticket asks for six.
 Every request is logged as one JSON line to --log. Nothing here talks to YouGame.
@@ -16,10 +18,13 @@ SPDX-License-Identifier: GPL-2.0-or-later
 """
 import argparse
 import base64
+from datetime import datetime, timezone
 import hashlib
 import json
 import os
 import random
+import re
+import secrets
 import socket
 import socketserver
 import struct
@@ -32,6 +37,63 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # run with -I: 
 import fake_lobby  # noqa: E402
 
 GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
+WATCH_SLUG = 'melee-unlocked'
+WATCH_ROOM = re.compile(r'[a-zA-Z0-9_-]{1,32}')
+WATCH_BYTES = 8 * 1024 * 1024
+
+
+def player_of(cid):
+    return cid[2:].split('~')[0] if cid.startswith('c-') else cid
+
+
+def watch_units(data):
+    """Return segment-header and native arena-end flags. Publisher sends whole YGRS/YGRC units."""
+    first = end = False
+    at = 0
+    while at < len(data):
+        magic = data[at:at + 4]
+        if magic == b'YGRS' and at == 0 and len(data) >= 12:
+            version, length = struct.unpack_from('<II', data, 4)
+            at = 12 + length
+            if version != 1 or at > len(data) or json.loads(data[12:at]).get('format') != 'file':
+                raise ValueError('invalid stream header')
+            first = True
+        elif magic == b'YGRC' and len(data) - at >= 32:
+            stop = at + 32 + struct.unpack_from('<I', data, at + 20)[0]
+            at += 32
+            if stop > len(data):
+                raise ValueError('short stream chunk')
+            while at < stop:
+                if stop - at < 4:
+                    raise ValueError('short feed length')
+                length = struct.unpack_from('<I', data, at)[0]
+                at += 4
+                if length < 5 or at + length > stop:
+                    raise ValueError('invalid feed length')
+                end |= data[at] == 3   # arena_feed::kEnd, followed by the four-byte game tag
+                at += length
+        else:
+            raise ValueError('invalid stream framing')
+    return first, end
+
+
+class WatchStream:
+    """A fixture's one live segment. State.lock orders publishers, tickets, and backlog subscription."""
+    def __init__(self, publisher, user):
+        self.publisher, self.user = publisher, user
+        self.started = datetime.now(timezone.utc).isoformat()
+        self.backlog, self.watchers = [], set()
+        self.size, self.ended = 0, False
+
+    def emit(self, frame):
+        for watcher in self.watchers:
+            watcher.send(frame)
+
+    def finish(self):
+        if not self.ended:
+            self.ended = True
+            self.emit({'t': 'end'})
+            self.watchers.clear()
 
 
 class State:
@@ -44,7 +106,9 @@ class State:
         self.next_room = 1
         self.allowed = None      # /api/native/builds: None answers 404 (YouGame said nothing)
         self.lobby_seats = 'four'   # how a six-seat ask is answered (fake_lobby.py)
+        self.lobby_squad = 'off'    # opt in to an isolated Squad fixture, never on by default
         self.queue_tickets = {}  # Doubles: a home's queue ticket -> {user, home, generation, ...}
+        self.watch_tickets = {}  # short-lived one-use fixture ticket -> (expiry, code, user, stream)
         self.dqueue = []         # Doubles: the searching homes' queue sockets, oldest first
 
     def log(self, **entry):
@@ -57,6 +121,13 @@ class State:
         token = auth[7:] if auth.startswith('Bearer ') else ''
         with self.lock:
             return self.users.get(token)
+
+    def live_for(self, room, user):
+        # All signed-in fixture accounts are mutual friends. Fighters may not watch their own match.
+        stream = room.get('stream')
+        if (stream and not stream.ended and not any(player_of(c.id) == user['id'] for c in room['conns'])):
+            return stream
+        return None
 
 
 STATE = None
@@ -166,9 +237,37 @@ class Handler(socketserver.BaseRequestHandler):
         if path == '/api/multiplayer/rank':
             s.log(route='rank', user=user['id'], mode=query.get('mode'))
             return 200, {'rank': 'Unranked', 'rating': 1500}
+        if path == '/api/friends/live' and method == 'GET':
+            matches = []
+            if query.get('slug') == WATCH_SLUG:
+                with s.lock:
+                    for code, room in s.rooms.items():
+                        stream = s.live_for(room, user)
+                        if stream:
+                            matches.append({'room': code, 'friend': {'name': stream.user['name'],
+                                            'username': stream.user['email'].split('@')[0]},
+                                            'players': len(room['conns']), 'mode': 'singles', 'startedAt': stream.started})
+            matches.sort(key=lambda m: m['startedAt'], reverse=True)
+            s.log(route='friends-live', user=user['id'], matches=len(matches))
+            return 200, {'matches': matches[:20]}
         if path == '/api/multiplayer/ticket' and method == 'POST':
             q = json.loads(body or '{}')
             s.log(route='ticket', user=user['id'], body=q, cookie=cookie_ok, origin=headers.get('origin'))
+            if 'watch' in q:
+                code = q['watch']
+                if q.get('slug') != WATCH_SLUG or not isinstance(code, str) or not WATCH_ROOM.fullmatch(code):
+                    return 400, {'error': 'Invalid watch room', 'code': 'bad_watch'}
+                with s.lock:
+                    stream = s.live_for(s.rooms.get(code, {}), user)
+                    if not stream:
+                        return 403, {'error': 'No watchable match', 'code': 'no_match'}
+                    now = time.monotonic()
+                    s.watch_tickets = {k: v for k, v in s.watch_tickets.items() if v[0] > now}
+                    ticket = secrets.token_urlsafe(24)
+                    s.watch_tickets[ticket] = (now + 30, code, user['id'], stream)
+                s.log(route='watch-ticket', room=code, user=user['id'])
+                return 200, {'url': f"ws://{headers.get('host', '127.0.0.1')}", 'ticket': ticket, 'room': code,
+                             'watch': f'/watch/{code}', 'player': {'id': user['id'], 'name': user['name']}, 'slug': WATCH_SLUG}
             lobby = q.get('lobby') or {}
             friends = q.get('queue') == 'private' and isinstance(q.get('room'), str) and \
                 ('friends-lobby-1' in str(lobby.get('compatibility', '')) or 'friends-lobby-2' in str(lobby.get('compatibility', '')))
@@ -195,7 +294,8 @@ class Handler(socketserver.BaseRequestHandler):
                 host = headers.get('host', '127.0.0.1')
                 return 200, {'url': f'ws://{host}', 'ticket': tk, 'queue': 'casual', 'player': {'id': user['id']}, 'rank': 'Unranked'}
             if friends:
-                asked = lobby.get('seats') == 6
+                # a v2 ticket asks six by its players (the by-code join: no lobby.seats)
+                asked = lobby.get('seats') == 6 or ('friends-lobby-2' in str(lobby.get('compatibility', '')) and q.get('players') == 6)
                 if asked and s.lobby_seats == 'refuse':
                     s.log(route='ticket-refused', user=user['id'], why='lobby seats')
                     return 400, {'error': 'Invalid lobby', 'code': 'bad_lobby'}
@@ -203,7 +303,8 @@ class Handler(socketserver.BaseRequestHandler):
                 with s.lock:
                     room = s.rooms.setdefault(q['room'], {'conns': []})
                     if 'lobby' not in room:
-                        room['lobby'] = fake_lobby.Lobby(seats, s.log, v2='friends-lobby-2' in str(lobby.get('compatibility', '')))
+                        room['lobby'] = fake_lobby.Lobby(seats, s.log, v2='friends-lobby-2' in str(lobby.get('compatibility', '')),
+                                                        squad=s.lobby_squad)
                         s.log(route='lobby-room', room=q['room'], seats=seats, asked_six=asked, user=user['id'])
                 host = headers.get('host', '127.0.0.1')
                 return 200, {'url': f'ws://{host}', 'ticket': 'tk-' + user['id'], 'room': q['room'], 'queue': 'private',
@@ -235,8 +336,8 @@ class Handler(socketserver.BaseRequestHandler):
                          'player': {'id': user['id']}, 'rank': 'Unranked'}
         return 404, {'error': 'Not found'}
 
-    def websocket(self, sock, path, query, headers):
-        s = STATE
+    @staticmethod
+    def ws_upgrade(sock, headers):
         key = headers.get('sec-websocket-key', '')
         accept = base64.b64encode(hashlib.sha1((key + GUID).encode()).digest()).decode()
         sock.sendall(('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n'
@@ -244,7 +345,96 @@ class Handler(socketserver.BaseRequestHandler):
         # The client finishes its upgrade before the first frame arrives (WinHTTP refuses an upgrade
         # whose response already carries frame bytes).
         time.sleep(0.25)
+
+    def watch_socket(self, sock, code, query, headers):
+        s = STATE
+        ticket = query.get('ticket', '')
+        with s.lock:
+            expiry, bound, uid, stream = s.watch_tickets.get(ticket, (0, None, None, None))
+            if expiry > time.monotonic() and bound == code:
+                del s.watch_tickets[ticket]
+            else:
+                sock.sendall(b'HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n')
+                return
+        self.ws_upgrade(sock, headers)
+        watcher = Conn(sock, uid)
+        with s.lock:
+            for f in stream.backlog:
+                watcher.send(f)
+            if stream.ended:
+                watcher.send({'t': 'end'})
+            else:
+                stream.watchers.add(watcher)
+            s.log(route='watch-open', room=code, user=uid, backlog=len(stream.backlog))
+        try:
+            while True:
+                op, data = read_frame(sock)
+                if op != 1:
+                    break
+                m = json.loads(data)
+                if m.get('t') != 'ping':
+                    break
+                watcher.send({'t': 'pong', 'at': m.get('at')})
+        except (ConnectionError, OSError, ValueError, AttributeError):
+            pass
+        finally:
+            with s.lock:
+                stream.watchers.discard(watcher)
+            s.log(route='watch-close', room=code, user=uid)
+
+    def publish_watch(self, code, room, conn, message):
+        s = STATE
+        encoded = message.get('b')
+        if not isinstance(encoded, str) or not 1 <= len(encoded) <= 44 * 1024:
+            return
+        try:
+            data = base64.b64decode(encoded, validate=True)
+            header, end = watch_units(data)
+        except (ValueError, AttributeError):
+            return
+        with s.lock:
+            if not room['conns'] or room['conns'][0] is not conn:
+                return  # slot 0 publishes once, even when every fighter sends the same game
+            old = room.get('stream')
+            if header:
+                user = next((u for u in s.users.values() if u['id'] == player_of(conn.id)), None)
+                if user is None:
+                    return
+                if old and not old.ended:
+                    old.emit({'t': 'reset'})
+                    old.backlog.clear()
+                    old.size = 0
+                else:
+                    room['stream'] = WatchStream(conn, user)
+                s.log(route='watch-header', room=code, publisher=conn.id,
+                      squad=b'match.musquad1' in data)
+            stream = room.get('stream')
+            if not stream or stream.ended or stream.publisher is not conn:
+                conn.send({'t': 'rs_header'})
+                return
+            if stream.size + len(data) > WATCH_BYTES:
+                stream.finish()
+                s.log(route='watch-end', room=code, reason='backlog-limit')
+                return
+            f = {'t': 'rs', 'b': encoded}
+            stream.size += len(data)
+            stream.backlog.append(f)
+            stream.emit(f)
+            if end:
+                stream.finish()
+                s.log(route='watch-end', room=code, reason='arena-end', chunks=len(stream.backlog))
+
+    def websocket(self, sock, path, query, headers):
+        s = STATE
         code = path.rsplit('/', 1)[-1]
+        if path.startswith('/watch/'):
+            return self.watch_socket(sock, code, query, headers)
+        if code in getattr(s, 'stale_homes', ()):   # a room set up for another key (12-07)
+            body = json.dumps({'error': 'This room uses a different lobby protocol or configuration', 'code': 'lobby_mismatch'}).encode()
+            sock.sendall(b'HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\nContent-Length: ' + str(len(body)).encode() + b'\r\nConnection: close\r\n\r\n' + body)
+            s.log(route='room-refused', room=code, why='lobby_mismatch')
+            return
+        self.ws_upgrade(sock, headers)
         ticket = query.get('ticket', '')
         conn = Conn(sock, ticket.replace('tk-', 'c-'))
         if code == 'match':
@@ -256,9 +446,6 @@ class Handler(socketserver.BaseRequestHandler):
         s.log(route='room-open', room=code, conn=conn.id, seats=len(conns))
 
         lobby = room.get('lobby')
-
-        def player_of(cid):
-            return cid[2:].split('~')[0] if cid.startswith('c-') else cid
 
         def roster(cs):
             if lobby:
@@ -305,8 +492,12 @@ class Handler(socketserver.BaseRequestHandler):
                     continue
                 m = json.loads(data.decode('utf-8', 'replace'))
                 t = m.get('t')
+                if t == 'rs':
+                    self.publish_watch(code, room, conn, m)
+                    continue
                 if lobby and t in ('yg.mu.lobby', 'finish', 'end-session'):
                     with s.lock:
+                        if conn not in room['conns']: break   # a same-account replacement owns this seat now
                         if t == 'yg.mu.lobby':
                             mine, out = lobby.frame(conn.id, m)
                         else:
@@ -319,12 +510,14 @@ class Handler(socketserver.BaseRequestHandler):
                     continue
                 if lobby and t == 'leave':
                     with s.lock:
+                        if conn not in room['conns']: break
                         lobby.leave(conn.id)
                         out = lobby.state()
                     everyone(out)
                     continue
                 if t == 'msg':
                     with s.lock:
+                        if conn not in room['conns']: break
                         to = m.get('to')
                         targets = [c for c in s.rooms[code]['conns'] if (c.id == to if to else c is not conn)]
                     for c in targets:
@@ -340,6 +533,11 @@ class Handler(socketserver.BaseRequestHandler):
         except (ConnectionError, OSError, ValueError):
             pass
         s.log(route='room-close', room=code, conn=conn.id)
+        with s.lock:
+            stream = room.get('stream')
+            if stream and not stream.ended and stream.publisher is conn:
+                stream.finish()
+                s.log(route='watch-end', room=code, reason='publisher-left')
         if not lobby:
             with s.lock:
                 r = s.rooms.get(code, {'conns': []})
@@ -358,7 +556,10 @@ class Handler(socketserver.BaseRequestHandler):
         if lobby:
             with s.lock:
                 s.rooms[code]['conns'] = [c for c in s.rooms[code]['conns'] if c is not conn]
-                lobby.leave(conn.id)
+                # The replacement uses the same connection id. Only the final transport closing
+                # should unseat it, clear its ready data, or move host ownership to another player.
+                if not any(c.id == conn.id for c in s.rooms[code]['conns']):
+                    lobby.leave(conn.id)
                 out = lobby.state()
             everyone(out)
 
@@ -467,9 +668,15 @@ def main():
     ap.add_argument('--allowed', nargs='*', help='VERSION:EXE_SHA256:GAME_SHA256 entries for /api/native/builds')
     ap.add_argument('--lobby-seats', choices=['six', 'four', 'refuse'], default='four',
                     help='a Friends room ticket asking for six seats: grant six, keep four, or refuse the ticket')
+    ap.add_argument('--lobby-squad', choices=['off', 'empty', 'prefill'], default=os.environ.get('FAKE_LOBBY_SQUAD', 'off'),
+                    help='opt-in Squad fixture: empty delivers real lineup operations, prefill seeds two 4-pick lineups')
+    ap.add_argument('--stale-homes', default='',
+                    help='comma list of room codes YouGame keeps set up for another lobby key: opening one answers 403 lobby_mismatch')
     a = ap.parse_args()
     STATE = State(a.log)
     STATE.lobby_seats = a.lobby_seats
+    STATE.lobby_squad = a.lobby_squad
+    STATE.stale_homes = set(x for x in a.stale_homes.split(',') if x)
     if a.allowed is not None:
         STATE.allowed = [dict(zip(('version', 'exe_sha256', 'game_sha256'), x.split(':'))) for x in a.allowed]
     srv = Server(('127.0.0.1', a.port), Handler)

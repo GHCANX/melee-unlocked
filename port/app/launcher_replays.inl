@@ -86,7 +86,78 @@ void char_icon(HDC dc,int character,int x,int y,int size) {
   if(icon) DrawIconEx(dc,x,y,icon,size,size,0,nullptr,DI_NORMAL);
 }
 int text_width(HDC dc,const std::wstring& s,HFONT f) {
+  if(const int w=launcher::melee_look::text_width(s,f);w>=0) return w;
   HGDIOBJ old=SelectObject(dc,f); SIZE z{}; GetTextExtentPoint32W(dc,s.c_str(),(int)s.size(),&z); SelectObject(dc,old); return z.cx;
+}
+HFONT replay_name_font(HDC dc,const std::wstring& name,int width,int size) {
+  for(;size>11;--size) {
+    HFONT f=replay_font(size,FW_SEMIBOLD);
+    if(text_width(dc,name,f)+S(3)<=width) return f;
+  }
+  return replay_font(size,FW_SEMIBOLD);
+}
+std::wstring replay_player_name(const launcher::replay::Player& p) {
+  return widen(p.name.empty() ? p.code : p.name);
+}
+bool condensed_replay_name(HDC dc,const std::wstring& name,RECT box,HFONT font,COLORREF colour) {
+  HDC strip=CreateCompatibleDC(dc);
+  if(!strip) return false;
+  LOGFONTW lf{};
+  GetObjectW(font,sizeof(lf),&lf);
+  lf.lfQuality=ANTIALIASED_QUALITY;
+  HFONT mono=CreateFontIndirectW(&lf);
+  auto old_font=SelectObject(strip,mono?mono:font);
+  SIZE ext{};
+  TEXTMETRICW tm{};
+  GetTextExtentPoint32W(strip,name.c_str(),(int)name.size(),&ext);
+  GetTextMetricsW(strip,&tm);
+  const int h=tm.tmHeight;
+  const int room=box.right-box.left;
+  const int margin=std::max(2,int(tm.tmOverhang)+2);
+  const int w=ext.cx+2*margin;
+  bool drawn=false;
+  if(w>0&&w<=8192&&h>0&&h<=256&&room>0) {
+    BITMAPINFO image{};
+    image.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);
+    image.bmiHeader.biWidth=w; image.bmiHeader.biHeight=-h;
+    image.bmiHeader.biPlanes=1; image.bmiHeader.biBitCount=32;
+    uint32_t* pixels=nullptr;
+    HBITMAP bitmap=CreateDIBSection(dc,&image,DIB_RGB_COLORS,(void**)&pixels,nullptr,0);
+    if(bitmap&&pixels) {
+      const auto old=SelectObject(strip,bitmap);
+      std::fill_n(pixels,size_t(w)*h,0u);
+      SetBkMode(strip,TRANSPARENT); SetTextColor(strip,RGB(255,255,255));
+      TextOutW(strip,margin,0,name.c_str(),(int)name.size());
+      GdiFlush();
+      for(size_t i=0;i<size_t(w)*h;++i) {
+        const unsigned a=pixels[i]&255;
+        pixels[i]=(a<<24)|((GetRValue(colour)*a/255)<<16)|((GetGValue(colour)*a/255)<<8)|(GetBValue(colour)*a/255);
+      }
+      const BLENDFUNCTION blend{AC_SRC_OVER,0,255,AC_SRC_ALPHA};
+      drawn=AlphaBlend(dc,box.left,box.top+(box.bottom-box.top-h)/2,room,h,strip,0,0,w,h,blend)!=0;
+      SelectObject(strip,old);
+    }
+    if(bitmap) DeleteObject(bitmap);
+  }
+  SelectObject(strip,old_font);
+  if(mono) DeleteObject(mono);
+  DeleteDC(strip);
+  return drawn;
+}
+void draw_replay_name(HDC dc,const std::wstring& name,RECT box,HFONT font) {
+  const UINT format=DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_NOPREFIX;
+  const int room=box.right-box.left;
+  if(name.empty()||room<=0) return;
+  if(const int w=text_width(dc,name,font);w+S(3)>room&&w>0) {
+    // Rare wide handles keep their full text at the smallest readable height.
+    if(launcher::melee_look::fit_text(dc,name,box,font,bo(C_TEXT),format)||
+       condensed_replay_name(dc,name,box,font,bo(C_TEXT))) return;
+  }
+  draw_text(dc,name,box,font,C_TEXT,format);
+}
+void replay_name(HDC dc,const launcher::replay::Player& p,RECT box,int size) {
+  const auto name=replay_player_name(p);
+  draw_replay_name(dc,name,box,replay_name_font(dc,name,box.right-box.left,size));
 }
 std::wstring replay_clock(int frame) { const int s=std::max(frame,0)/60; wchar_t b[16]; swprintf_s(b,L"%d:%02d",s/60,s%60); return b; }
 std::wstring replay_duration(const launcher::replay::Info& r) {
@@ -766,6 +837,10 @@ bool replay_game_done(DWORD code) {
   // the launch, and the offer to send the report would never come.
   if(!g_replay_playing.empty()&&code==0&&!crash_report::newer_than_launch(work_dir()+"\\melee_port_crash.txt")) {
     if(replay_queue_next()) return true;
+  } else if (code==replay_exit::kContentMismatch) {
+    replay_status("This replay needs the same gameplay mods it was recorded with. Enable those mods and try again.");
+  } else if (code==replay_exit::kUnreadable) {
+    replay_status("This replay could not be opened. It may be incomplete or unsupported.");
   } else replay_status(code==4?"Replay stopped.":(code?"Replay playback ended with an error. Check melee_port.log.":"Replay finished."));
   g_replay_playing.clear(); replay_buttons();
   return false;
@@ -1004,7 +1079,7 @@ std::vector<StatRow> overall_rows(const launcher::replay::Info& r) {
 void player_header(HDC dc,RECT r,const launcher::replay::Player& p) {
   fill(dc,r,C_HEAD);
   char_icon(dc,p.character,r.left+S(10),(r.top+r.bottom)/2-S(11),S(22));
-  draw_text(dc,widen(p.name),RECT{r.left+S(40),r.top,r.right-S(8),r.bottom},replay_font(14,FW_SEMIBOLD),C_TEXT,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+  replay_name(dc,p,RECT{r.left+S(40),r.top,r.right-S(8),r.bottom},14);
 }
 void cell(HDC dc,const std::wstring& s,RECT r,COLORREF c,HFONT f=nullptr,UINT align=DT_LEFT) {
   r.left+=S(10); r.right-=S(6);
@@ -1111,9 +1186,9 @@ int draw_stats(HDC dc,int width,int y) {
   if(!r.stats_loaded) { draw_text(dc,L"Reading the match...",RECT{X0,y+S(40),X0+W,y+S(80)},replay_font(14,FW_NORMAL),C_DIM,DT_CENTER|DT_VCENTER|DT_SINGLELINE); return y-top+S(120); }
   // Overall
   draw_text(dc,L"Overall",RECT{X0,y+S(8),X0+W,y+S(40)},replay_font(20,FW_SEMIBOLD),C_TEXT,DT_LEFT|DT_VCENTER|DT_SINGLELINE); y+=S(48);
-  const int c0=W*50/100, cw=(W-c0)/2;
+  const int c0=W*43/100, cw=(W-c0)/2;
   fill(dc,RECT{X0,y,X0+W,y+S(40)},C_HEAD);
-  for(int p=0;p<2;++p) { const int x=X0+c0+p*cw; char_icon(dc,r.players[p].character,x+S(10),y+S(9),S(22)); draw_text(dc,widen(r.players[p].name),RECT{x+S(38),y,x+cw-S(6),y+S(40)},replay_font(14,FW_SEMIBOLD),C_TEXT,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS); }
+  for(int p=0;p<2;++p) { const int x=X0+c0+p*cw; char_icon(dc,r.players[p].character,x+S(10),y+S(9),S(22)); replay_name(dc,r.players[p],RECT{x+S(38),y,x+cw-S(6),y+S(40)},14); }
   y+=S(40);
   int n=0;
   for(const auto& row:overall_rows(r)) {
@@ -1122,7 +1197,9 @@ int draw_stats(HDC dc,int width,int y) {
     if(row.section) { fill(dc,line,C_SECTION); cell(dc,row.label,line,C_TEXT,replay_font(12,FW_BOLD)); }
     else {
       fill(dc,line,(n++&1)?C_ROW_B:C_ROW_A);
-      cell(dc,row.label,RECT{X0,y,X0+c0,y+h},C_TEXT,replay_font(13,FW_NORMAL));
+      int label_size=13;
+      for(;label_size>10 && text_width(dc,row.label,replay_font(label_size,FW_NORMAL))>c0-S(18);--label_size) {}
+      cell(dc,row.label,RECT{X0,y,X0+c0,y+h},C_TEXT,replay_font(label_size,FW_NORMAL));
       for(int p=0;p<2;++p) {
         const int x=X0+c0+p*cw; fill(dc,RECT{x,y,x+1,y+h},C_SEP);
         const bool best=row.better==p;
@@ -1343,14 +1420,23 @@ void create_replay_controls() {
 void paint_replays(HDC dc) {
   if(g_replay_view>=0&&g_replay_view<(int)g_replay_info.size()) {
     const auto& r=g_replay_info[g_replay_view];
-    int x=S(262); const int cy=S(42);
-    for(size_t i=0;i<r.players.size()&&i<4;++i) {
+    const int count=(int)std::min<size_t>(4,r.players.size());
+    const bool two_rows=count>2;
+    int x=S(262);
+    const int columns=std::min(2,count);
+    const int available=S(790)-x-S(34)*std::max(0,columns-1)-S(84)*columns;
+    for(int i=0;i<count;++i) {
       const auto& p=r.players[i];
-      if(i) { draw_text(dc,r.players.size()==2?L"vs":L"\x00B7",RECT{x,cy-S(12),x+S(30),cy+S(12)},replay_font(14,FW_SEMIBOLD),C_DIM,DT_CENTER|DT_VCENTER|DT_SINGLELINE); x+=S(34); }
+      const int cy=two_rows ? S(i<2 ? 29 : 61) : S(42);
+      if(i==2) x=S(262);
+      if(i%2) { draw_text(dc,r.players.size()==2?L"vs":L"\x00B7",RECT{x,cy-S(12),x+S(30),cy+S(12)},replay_font(14,FW_SEMIBOLD),C_DIM,DT_CENTER|DT_VCENTER|DT_SINGLELINE); x+=S(34); }
       char_icon(dc,p.character,x,cy-S(16),S(32)); x+=S(38);
-      const auto name=widen(p.name); HFONT nf=replay_font(15,FW_SEMIBOLD);
-      const int nw=std::min(text_width(dc,name,nf),S(150));
-      draw_text(dc,name,RECT{x,cy-S(18),x+nw,cy+S(2)},nf,C_TEXT,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+      const auto name=replay_player_name(p);
+      const int cap=std::max(S(38),available/std::max(1,columns));
+      const auto nf=replay_name_font(dc,name,cap,15);
+      // Measure using the same Melee font that paints the name, then leave room for glyph overhang.
+      const int nw=std::min(text_width(dc,name,nf)+S(3),cap);
+      draw_replay_name(dc,name,RECT{x,cy-S(18),x+nw,cy+S(2)},nf);
       RECT tag{x+nw+S(6),cy-S(15),x+nw+S(32),cy-S(1)};
       round_rect(dc,tag,7,port_color(p.port),port_color(p.port),NO_FILL);
       draw_text(dc,L"P"+std::to_wstring(p.port),tag,replay_font(10,FW_BOLD),C_TEXT,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
@@ -1362,10 +1448,10 @@ void paint_replays(HDC dc) {
     if(auto d=replay_duration(r);!d.empty()) line+=L"      \x23F1 "+d;
     if(!r.stage.empty()) line+=L"      \x25B2 "+widen(r.stage);
     if(!r.played_on.empty()) line+=L"      "+widen(r.played_on);
-    draw_text(dc,line,LR(214,70,580,24),replay_font(12,FW_NORMAL),RGB(0xC4,0xCD,0xDD),DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+    draw_text(dc,line,LR(214,two_rows ? 83 : 70,600,two_rows ? 18 : 24),replay_font(12,FW_NORMAL),RGB(0xC4,0xCD,0xDD),DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
     // Where this replay stands in the list as it is shown, which is what the arrows beside it walk.
     if(const int row=replay_row_of(g_replay_view);row>=0)
-      draw_text(dc,std::to_wstring(row+1)+L" / "+std::to_wstring(g_replay_visible.size()),LR(830,68,98,26),replay_font(12,FW_SEMIBOLD),C_TEXT,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+      draw_text(dc,std::to_wstring(row+1)+L" / "+std::to_wstring(g_replay_visible.size()),LR(830,two_rows ? 80 : 68,98,two_rows ? 22 : 26),replay_font(12,FW_SEMIBOLD),C_TEXT,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
     fill(dc,LR(212,104,760,2),C_ACC_LO);
     return;
   }

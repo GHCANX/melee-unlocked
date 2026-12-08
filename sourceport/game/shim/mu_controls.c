@@ -102,7 +102,9 @@ static unsigned toggleable(int slot)
     if (Player_GetPlayerSlotType(slot) != Gm_PKind_Human) return 0;
     if (mu_online_active() && slot == mu_online_proai_port()) return 0;
     {
-        unsigned bits = mu_controls_slot64(mu_controls_word, slot) & MU_CONTROL_TOGGLE_BITS;
+        const unsigned rules = mu_controls_slot64(mu_controls_word, slot);
+        unsigned bits = rules & MU_CONTROL_TOGGLE_BITS;
+        if (rules & MU_CONTROL_TAPJUMP_LOCKED) bits &= ~MU_CONTROL_TAPJUMP_OFF;
 #if MU_MELEEVS
         /* D-pad Down is the tag button in a MeleeVS match, so Start + Down is not the tap jump toggle there. */
         if (TagAssist_IsTagBattleOn()) bits &= ~MU_CONTROL_TAPJUMP_OFF;

@@ -125474,20 +125474,24 @@ index 7dc0a0d93..5598f1dfd 100644
  /* 20DF78 */ DynamicsDesc* grBigBlueRoute_8020DF78(enum_t);
  /* 20DF80 */ bool grBigBlueRoute_8020DF80(Vec3*, int arg, HSD_JObj* jobj);
 diff --git a/src/melee/gr/grcastle.c b/src/melee/gr/grcastle.c
-index 13bfb555b..6699b0e36 100644
 --- a/src/melee/gr/grcastle.c
 +++ b/src/melee/gr/grcastle.c
-@@ -1,5 +1,9 @@
+@@ -1,4 +1,14 @@
++#if MU_SQUAD
++/* Stage Expansion in Squad Strike (shim/mu_stageexp.c; based on Squad Strike by Chris (x9x9x9x9x9), used with the author's permission) */
++#include <mu_stageexp.h>
++#else
++#define grStageExp_On() false
++#endif
  #include "grcastle.h"
- 
++
 +#ifdef MU_NATIVE
 +#include <mu_hp.h>
 +#endif
-+
+ 
  #include <placeholder.h>
  
- #include "granime.h"
-@@ -115,8 +119,8 @@ typedef struct grCastleParams_Entry {
+@@ -115,8 +125,8 @@
      /* 0x00 */ s16 x0;
      /* 0x02 */ u8 pad_x2[2];
      /* 0x04 */ f32 x4;
@@ -125498,7 +125502,7 @@ index 13bfb555b..6699b0e36 100644
  
  struct grCastle_YakumonoParam {
      /* 0x000 */ s16 x0;
-@@ -152,7 +156,7 @@ struct grCastle_YakumonoParam {
+@@ -152,7 +162,7 @@
      /* 0x05A */ u8 pad_x5A[2];
      /* 0x05C */ grCastleParams_Entry entries[9];
      /* 0x110 */ f32 x110;
@@ -125507,7 +125511,7 @@ index 13bfb555b..6699b0e36 100644
      /* 0x118 */ f32 x118;
      /* 0x11C */ f32 x11C;
      /* 0x120 */ f32 x120;
-@@ -163,7 +167,7 @@ struct grCastle_YakumonoParam {
+@@ -163,7 +173,7 @@
      /* 0x138 */ f32 x138;
      /* 0x13C */ f32 x13C;
      /* 0x140 */ f32 x140;
@@ -125516,7 +125520,7 @@ index 13bfb555b..6699b0e36 100644
  
  typedef struct grCastle_PlatSubObj {
      /* 0x00 */ HSD_JObj* jobj;
-@@ -228,9 +232,16 @@ void grCastle_801CD338(bool arg0)
+@@ -228,9 +238,16 @@
      }
  }
  
@@ -125533,7 +125537,21 @@ index 13bfb555b..6699b0e36 100644
      yakumono_param = Ground_GetYakumonoParam();
  
      stage_info.unk8C.b4 = 0;
-@@ -400,9 +411,9 @@ void grCastle_801CD658(Ground_GObj* gobj)
+@@ -392,17 +409,21 @@
+ void grCastle_801CD610(Ground_GObj* gobj)
+ {
+     ftCo_800C06E8(gobj, 6, grCastle_801D09B8);
+-    grCastle_801CF7B0(gobj);
+-    grCastle_801CDFD8(gobj);
++    if (!grStageExp_On()) { /* Stage Expansion: off */
++        grCastle_801CF7B0(gobj);
++    }
++    if (!grStageExp_On()) { /* Stage Expansion: off */
++        grCastle_801CDFD8(gobj);
++    }
+ }
+ 
+ void grCastle_801CD658(Ground_GObj* gobj)
  {
      Ground* gp = GET_GROUND(gobj);
      UnkArchiveStruct* archive;
@@ -125546,7 +125564,7 @@ index 13bfb555b..6699b0e36 100644
      Vec3 pos;
      grCastle_DynEntries entries_s;
      s32 i;
-@@ -419,7 +430,7 @@ void grCastle_801CD658(Ground_GObj* gobj)
+@@ -419,7 +440,7 @@
      grLib_801C96F8(0x7536, 0x1E, &pos);
  
      for (i = 0; 12 > i; i++) {
@@ -125555,7 +125573,7 @@ index 13bfb555b..6699b0e36 100644
      }
  
      archive = grDatFiles_GetArchive();
-@@ -441,18 +452,18 @@ void grCastle_801CD658(Ground_GObj* gobj)
+@@ -441,18 +462,18 @@
                          if (jobj != NULL) {
                              if (entries_s.e[i].type == 3) {
                                  grLib_801C9B20(jobj, flag3,
@@ -125579,7 +125597,7 @@ index 13bfb555b..6699b0e36 100644
                          }
                      }
                  }
-@@ -462,10 +473,10 @@ void grCastle_801CD658(Ground_GObj* gobj)
+@@ -462,10 +483,10 @@
  
      gobj->render_cb = fn_801D0924;
      Ground_801C10B8(gobj, grCastle_801CD610);
@@ -125594,7 +125612,7 @@ index 13bfb555b..6699b0e36 100644
      gp->x10_flags.b5 = 1;
  }
  
-@@ -479,20 +490,27 @@ void grCastle_801CD8A8(Ground_GObj* gobj)
+@@ -479,20 +500,27 @@
      Ground* gp = GET_GROUND(gobj);
      int i;
  
@@ -125627,7 +125645,7 @@ index 13bfb555b..6699b0e36 100644
              grCastle_801D0D24();
          }
      }
-@@ -504,7 +522,7 @@ void grCastle_801CD960(Ground_GObj* gobj)
+@@ -504,7 +532,7 @@
      s32 i;
  
      for (i = 0; i < 12; i++) {
@@ -125636,7 +125654,7 @@ index 13bfb555b..6699b0e36 100644
      }
  }
  
-@@ -521,7 +539,7 @@ void grCastle_801CDA0C(Ground_GObj* gobj)
+@@ -521,7 +549,7 @@
      HSD_JObj* jobj = GET_JOBJ(gobj);
      f32 val;
  
@@ -125645,7 +125663,7 @@ index 13bfb555b..6699b0e36 100644
      gp->x10_flags.b5 = 1;
  
      gp->u.castle8.plat[0].jobj = Ground_801C3FA4(gobj, 1);
-@@ -559,7 +577,7 @@ void grCastle_801CDA0C(Ground_GObj* gobj)
+@@ -559,7 +587,7 @@
      gp->u.castle8.plat[1].wind = 0.0f;
  
      Ground_801C10B8(gobj, grCastle_801CD9B4);
@@ -125654,7 +125672,7 @@ index 13bfb555b..6699b0e36 100644
  }
  
  bool grCastle_801CDC3C(Ground_GObj* gobj)
-@@ -652,15 +670,11 @@ void grCastle_801CDC44(Ground_GObj* gobj)
+@@ -652,15 +680,11 @@
          gp->u.castle8.plat[0].wind = 0.0f;
          gp = (Ground*) ((struct grCastle_Platform*) gp + 1);
      } while (i < 2);
@@ -125671,7 +125689,7 @@ index 13bfb555b..6699b0e36 100644
  bool grCastle_801CDF54(Vec3* vec)
  {
      HSD_GObj* gobj;
-@@ -680,9 +694,6 @@ bool grCastle_801CDF54(Vec3* vec)
+@@ -680,9 +704,6 @@
      }
      return false;
  }
@@ -125681,7 +125699,7 @@ index 13bfb555b..6699b0e36 100644
  
  void grCastle_801CDFD8(Ground_GObj* gobj)
  {
-@@ -691,7 +702,7 @@ void grCastle_801CDFD8(Ground_GObj* gobj)
+@@ -691,7 +712,7 @@
      s32 rand_result;
  
      // Set bit 7 at offset 0xDE
@@ -125690,7 +125708,7 @@ index 13bfb555b..6699b0e36 100644
  
      // Get random range from params
      range = yakumono_param->xA;
-@@ -702,11 +713,11 @@ void grCastle_801CDFD8(Ground_GObj* gobj)
+@@ -702,11 +723,11 @@
      }
  
      // Add base value and set various shorts
@@ -125707,7 +125725,7 @@ index 13bfb555b..6699b0e36 100644
  }
  
  s32 grCastle_801CE054(Ground_GObj* gobj)
-@@ -730,8 +741,8 @@ s32 grCastle_801CE054(Ground_GObj* gobj)
+@@ -730,8 +751,8 @@
      for (ctr = 3; ctr != 0; ctr--) {
          gp = (Ground*) new_var2;
          for (i = 0; i < 3; i++) {
@@ -125718,7 +125736,7 @@ index 13bfb555b..6699b0e36 100644
              {
                  new_var3 = ptr++;
                  *new_var3 = (s16) val;
-@@ -748,16 +759,16 @@ s32 grCastle_801CE054(Ground_GObj* gobj)
+@@ -748,16 +769,16 @@
      }
  
      picked = arr[idx];
@@ -125738,7 +125756,7 @@ index 13bfb555b..6699b0e36 100644
      }
  
      return (s32) picked;
-@@ -767,13 +778,13 @@ void grCastle_801CE19C(Ground_GObj* gobj)
+@@ -767,13 +788,13 @@
  {
      Ground* gp = GET_GROUND(gobj);
      PAD_STACK(4);
@@ -125756,7 +125774,7 @@ index 13bfb555b..6699b0e36 100644
              if (new_gobj != NULL) {
                  Ground* new_gp = new_gobj->user_data;
                  Ground_801C5440(gp, 0, 0x53021U);
-@@ -793,7 +804,7 @@ void grCastle_801CE260(Ground_GObj* gobj)
+@@ -793,7 +814,7 @@
      CmSubject* subject;
      PAD_STACK(8);
  
@@ -125765,7 +125783,7 @@ index 13bfb555b..6699b0e36 100644
      grAnime_801C8138((HSD_GObj*) gobj, gp->map_id, 0);
  
      gp->u.castle11.xC4.b0 = 0;
-@@ -803,7 +814,7 @@ void grCastle_801CE260(Ground_GObj* gobj)
+@@ -803,7 +824,7 @@
  
      gp2 = GET_GROUND(gobj);
      *(u32*) &gp2->u.arwing.xD8 = (u32) Camera_80029044(2);
@@ -125774,7 +125792,7 @@ index 13bfb555b..6699b0e36 100644
      if (subject != NULL) {
          subject->target_ext.h.x = yakumono_param->x118;
          subject->target_ext.h.y = yakumono_param->x11C;
-@@ -815,7 +826,7 @@ void grCastle_801CE260(Ground_GObj* gobj)
+@@ -815,7 +836,7 @@
      gp->u.arwing.xD0 = (u32) grMaterial_801C8CFC(
          0, 3, gp, Ground_801C3FA4((HSD_GObj*) gobj, 0),
          (void (*)(Item_GObj*, Ground*)) fn_801CE3A0, NULL, NULL);
@@ -125783,7 +125801,7 @@ index 13bfb555b..6699b0e36 100644
      Ground_801C5440(gp, 0, 0x53025U);
  }
  
-@@ -837,12 +848,12 @@ void grCastle_801CE3AC(Ground_GObj* gobj)
+@@ -837,12 +858,12 @@
      HSD_JObj* jobj;
      Ground* gp = GET_GROUND(gobj);
  
@@ -125798,7 +125816,7 @@ index 13bfb555b..6699b0e36 100644
          rot = grCs_803B7EB8;
  
          offset.z = 0.0f;
-@@ -878,7 +889,7 @@ void grCastle_801CE578(Ground_GObj* gobj)
+@@ -878,7 +899,7 @@
      } while (new_var4);
  
      {
@@ -125807,7 +125825,7 @@ index 13bfb555b..6699b0e36 100644
          if (cam != NULL) {
              lb_8000B1CC(Ground_801C3FA4(gobj, 0), NULL, &pos);
              cam->pos = pos;
-@@ -904,9 +915,9 @@ void grCastle_801CE578(Ground_GObj* gobj)
+@@ -904,9 +925,9 @@
          if (grAnime_801C83D0(gobj, 0, 1)) {
              gp->u.castle11.xC8 = yakumono_param->x58;
              gp->u.castle11.xC4.b0 = 1;
@@ -125819,7 +125837,7 @@ index 13bfb555b..6699b0e36 100644
              }
              Ground_801C5544(gp, 0);
          }
-@@ -918,7 +929,7 @@ void grCastle_801CE578(Ground_GObj* gobj)
+@@ -918,7 +939,7 @@
              gp->u.castle11.xC8 = timer - 1;
              if (timer < 0) {
                  if (gp->u.castle11.xD0 != 0) {
@@ -125828,7 +125846,7 @@ index 13bfb555b..6699b0e36 100644
                  }
                  gp->u.castle11.xD0 = 0;
  
-@@ -934,12 +945,12 @@ void grCastle_801CE578(Ground_GObj* gobj)
+@@ -934,12 +955,12 @@
  
                  {
                      Ground* sat =
@@ -125843,7 +125861,7 @@ index 13bfb555b..6699b0e36 100644
  
                      range = yakumono_param->xE;
                      if (range != 0) {
-@@ -947,12 +958,12 @@ void grCastle_801CE578(Ground_GObj* gobj)
+@@ -947,12 +968,12 @@
                      } else {
                          rand = 0;
                      }
@@ -125858,7 +125876,7 @@ index 13bfb555b..6699b0e36 100644
                      gp->u.castle11.xD8 = 0;
                  }
                  Ground_801C4A08(gobj);
-@@ -967,7 +978,7 @@ void grCastle_801CE7E8(Ground_GObj* gobj)
+@@ -967,7 +988,7 @@
  {
      Ground* gp = GET_GROUND(gobj);
      PAD_STACK(8);
@@ -125867,7 +125885,7 @@ index 13bfb555b..6699b0e36 100644
      gp->u.castle.xC4 = 0;
      gp->u.castle.xC8 = yakumono_param->x12C[gp->u.castle.xC4];
      grAnime_801C8138(gobj, gp->map_id, gp->u.castle.xC4);
-@@ -1003,12 +1014,12 @@ void grCastle_801CE8E8(Ground_GObj* gobj)
+@@ -1003,12 +1024,12 @@
      CmSubject* subject;
      PAD_STACK(8);
  
@@ -125882,7 +125900,7 @@ index 13bfb555b..6699b0e36 100644
      if (subject != NULL) {
          subject->target_ext.h.x = yakumono_param->x134;
          subject->target_ext.h.y = yakumono_param->x138;
-@@ -1018,7 +1029,7 @@ void grCastle_801CE8E8(Ground_GObj* gobj)
+@@ -1018,7 +1039,7 @@
      gp->u.arwing.xC4 = (u32) grMaterial_801C8CFC(
          0, 4, gp, Ground_801C3FA4((HSD_GObj*) gobj, 0),
          (void (*)(Item_GObj*, Ground*)) fn_801CE9DC, NULL, NULL);
@@ -125891,7 +125909,7 @@ index 13bfb555b..6699b0e36 100644
      Ground_801C5440(gp, 0, 0x53024U);
  }
  
-@@ -1034,7 +1045,7 @@ void grCastle_801CE9E8(Ground_GObj* gobj)
+@@ -1034,7 +1055,7 @@
      Vec3 pos;
      Ground* tmp;
      Ground* gp = GET_GROUND(gobj);
@@ -125900,7 +125918,7 @@ index 13bfb555b..6699b0e36 100644
      PAD_STACK(8);
      if (subject != NULL) {
          lb_8000B1CC(Ground_801C3FA4(gobj, 0), NULL, &pos);
-@@ -1042,14 +1053,14 @@ void grCastle_801CE9E8(Ground_GObj* gobj)
+@@ -1042,14 +1063,14 @@
          subject->bone_pos = pos;
      }
      if (grAnime_801C83D0(gobj, 0, 1)) {
@@ -125917,7 +125935,7 @@ index 13bfb555b..6699b0e36 100644
              if (subj2 != NULL) {
                  Camera_800290D4(subj2);
                  gp2->u.arwing.xC8 = 0;
-@@ -1080,7 +1091,7 @@ void grCastle_801CEACC(Ground_GObj* gobj)
+@@ -1080,7 +1101,7 @@
      s32 i;
      PAD_STACK(0x8);
  
@@ -125926,7 +125944,7 @@ index 13bfb555b..6699b0e36 100644
      gp->x10_flags.b5 = 1;
      gp->u.castle10.xC4 = 0;
      HSD_JObjSetFlagsAll(jobj, JOBJ_HIDDEN);
-@@ -1172,8 +1183,8 @@ void grCastle_801CEACC(Ground_GObj* gobj)
+@@ -1172,8 +1193,8 @@
      }
  
      grCastle_801D0298(gobj, 0);
@@ -125937,7 +125955,7 @@ index 13bfb555b..6699b0e36 100644
  }
  
  bool grCastle_801CEEFC(Ground_GObj* gobj)
-@@ -1188,6 +1199,20 @@ void grCastle_801CEF04(Ground_GObj* gobj)
+@@ -1188,6 +1209,20 @@
  
      switch (gp->u.castle6.xC4) {
      case 0:
@@ -125958,7 +125976,7 @@ index 13bfb555b..6699b0e36 100644
          break;
      case 1: {
          int hi;
-@@ -1220,7 +1245,7 @@ void grCastle_801CEF04(Ground_GObj* gobj)
+@@ -1220,7 +1255,7 @@
              gp->u.castle6.xCC = 0;
              for (i = 0; i < 5; i++) {
                  if (gp->u.castle10.x10C[i] != 0) {
@@ -125967,7 +125985,7 @@ index 13bfb555b..6699b0e36 100644
                      gp->u.castle10.x10C[i] = 0;
                  }
              }
-@@ -1260,7 +1285,7 @@ void grCastle_801CEF04(Ground_GObj* gobj)
+@@ -1260,7 +1295,7 @@
          break;
      }
      }
@@ -125976,7 +125994,7 @@ index 13bfb555b..6699b0e36 100644
  }
  
  void grCastle_801CF0F0(Ground_GObj* gobj) {}
-@@ -1271,7 +1296,7 @@ void grCastle_801CF0F4(Ground_GObj* gobj)
+@@ -1271,7 +1306,7 @@
      HSD_JObj* jobj = GET_JOBJ(gobj);
      f32 scale;
  
@@ -125985,7 +126003,24 @@ index 13bfb555b..6699b0e36 100644
      gp->u.castle7.xC4 = 0;
      gp->u.castle7.xD8 = 0;
      HSD_JObjSetFlagsAll(jobj, JOBJ_HIDDEN);
-@@ -1318,7 +1343,7 @@ void grCastle_801CF308(Ground_GObj* gobj)
+@@ -1282,13 +1317,13 @@
+ 
+     switch (gp->map_id) {
+     case Gr_Kind_Onett:
+-        gp->u.castle7.xD0 = grCastle_801CD4D0(0x11);
++        GR_SETPTR(gp->u.castle7.xD0, grCastle_801CD4D0(0x11));
+         return;
+     case Gr_Kind_BigBlue:
+-        gp->u.castle7.xD0 = grCastle_801CD4D0(7);
++        GR_SETPTR(gp->u.castle7.xD0, grCastle_801CD4D0(7));
+         return;
+     case Gr_Kind_MuteCity:
+-        gp->u.castle7.xD0 = grCastle_801CD4D0(5);
++        GR_SETPTR(gp->u.castle7.xD0, grCastle_801CD4D0(5));
+         return;
+     default:
+         break;
+@@ -1318,7 +1353,7 @@
          gp->u.castle.xC8 = -1;
          gp->u.castle11.xCA = 0;
          HSD_JObjClearFlagsAll(jobj, JOBJ_HIDDEN);
@@ -125994,7 +126029,7 @@ index 13bfb555b..6699b0e36 100644
          gp->u.castle5.xC4 = 2;
          /* fallthrough */
      case 2: {
-@@ -1344,9 +1369,9 @@ void grCastle_801CF308(Ground_GObj* gobj)
+@@ -1344,10 +1379,10 @@
                          Event) fn_801CFAFC,
                      (void (*)(Item_GObj*, Ground*, HSD_GObj*))(
                          Event) fn_801CFB68);
@@ -126002,11 +126037,13 @@ index 13bfb555b..6699b0e36 100644
 +                grMaterial_801C8DE0((Item_GObj*) MU_Z(gp->u.castle11.xD8), 0.0f,
                                      -1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 4.0f);
 -                grMaterial_801C8E08((Item_GObj*) gp->u.castle11.xD8);
+-                gp->u.castle8.plat[0].state = yakumono_param->x54;
 +                grMaterial_801C8E08((Item_GObj*) MU_Z(gp->u.castle11.xD8));
-                 gp->u.castle8.plat[0].state = yakumono_param->x54;
++                gp->u.castle7.timer = yakumono_param->x54;
              }
          }
-@@ -1358,7 +1383,7 @@ void grCastle_801CF308(Ground_GObj* gobj)
+         var_r6 = 1;
+@@ -1358,10 +1393,10 @@
          break;
      case 4: {
          if (gp->u.castle11.xD8 != 0) {
@@ -126014,8 +126051,29 @@ index 13bfb555b..6699b0e36 100644
 +            grMaterial_801C8CDC((HSD_GObj*) MU_Z(gp->u.castle11.xD8));
              gp->u.castle11.xD8 = 0;
          }
-         ((Ground*) (gp->u.castle7.xD0)->user_data)->u.castle5.xC4 = 1;
-@@ -1386,10 +1411,10 @@ void grCastle_801CF308(Ground_GObj* gobj)
+-        ((Ground*) (gp->u.castle7.xD0)->user_data)->u.castle5.xC4 = 1;
++        GET_GROUND(GR_PTR(HSD_GObj*, gp->u.castle7.xD0))->u.castle5.xC4 = 1;
+         gp->u.castle5.xC4 = 5;
+         grAnime_801C8138((HSD_GObj*) gobj, gp->map_id, 0);
+         Ground_801C5440(gp, 0, 0x53027U);
+@@ -1370,13 +1405,13 @@
+     }
+     case 5: {
+         if (grAnime_801C83D0((HSD_GObj*) gobj, 0, 7) != 0) {
+-            s16 cnt = gp->u.castle8.plat[0].state;
+-            gp->u.castle8.plat[0].state = cnt - 1;
++            s16 cnt = gp->u.castle7.timer;
++            gp->u.castle7.timer = cnt - 1;
+             if (cnt < 0) {
+                 HSD_JObjSetFlagsAll(jobj, JOBJ_HIDDEN);
+             }
+         }
+-        if (((Ground*) (gp->u.castle7.xD0)->user_data)->u.castle5.xC4 == 0) {
++        if (GET_GROUND(GR_PTR(HSD_GObj*, gp->u.castle7.xD0))->u.castle5.xC4 == 0) {
+             gp->u.castle5.xC4 = 0;
+             HSD_JObjSetFlagsAll(jobj, JOBJ_HIDDEN);
+         }
+@@ -1386,10 +1421,10 @@
      }
  
      if (var_r6 != 0) {
@@ -126028,7 +126086,7 @@ index 13bfb555b..6699b0e36 100644
          HSD_JObjSetRotation(jobj, &quat);
      }
  }
-@@ -1428,14 +1453,14 @@ void grCastle_801CF7B0(Ground_GObj* gobj)
+@@ -1428,14 +1463,14 @@
      Ground* gp = GET_GROUND(gobj);
      s16 x0, x2;
  
@@ -126048,7 +126106,7 @@ index 13bfb555b..6699b0e36 100644
                          : x2 < x0
                              ? x2 + (x0 - x2 != 0 ? HSD_Randi(x0 - x2) : 0)
                              : x2;
-@@ -1454,7 +1479,7 @@ static inline void grCastle_ResetSatelliteTimer(Ground* gp)
+@@ -1454,7 +1489,7 @@
          s32 diff = range_end - base;
          base = base + (diff != 0 ? HSD_Randi(diff) : 0);
      }
@@ -126057,19 +126115,31 @@ index 13bfb555b..6699b0e36 100644
  }
  
  /// Pick the next satellite slot by weighted random choice and attach it to a
-@@ -1483,9 +1508,9 @@ static inline void grCastle_PickSatellite(Ground* gp, s32* wp)
+@@ -1483,9 +1518,9 @@
      if (slot == 3) {
          slot = 0;
      }
 -    gp->u.castle12.xD0 = slot;
-+    gp->u.castle3.xD0 = slot;
- 
+-
 -    sat_gp = (Ground*) ((HSD_GObj*) gp->u.castle12.xC4[gp->u.castle12.xD0])
++    gp->u.castle3.xD0 = slot;
++
 +    sat_gp = (Ground*) ((HSD_GObj*) MU_Z(gp->u.castle3.xC4[gp->u.castle3.xD0]))
                   ->user_data;
  
      {
-@@ -1519,25 +1544,24 @@ void grCastle_801CF868(Ground_GObj* gobj)
+@@ -1507,8 +1542,8 @@
+             }
+         }
+         if (entity != NULL) {
+-            sat_gp->u.castle7.xD4 =
+-                (u32) Ground_801C3FA4(entity, (s32) targets.e[idx].jobj_idx);
++            GR_SETPTR(sat_gp->u.castle7.xD4,
++                      Ground_801C3FA4(entity, (s32) targets.e[idx].jobj_idx));
+             sat_gp->u.castle7.xC4 = 1;
+         }
+     }
+@@ -1519,25 +1554,24 @@
      Ground* gp = GET_GROUND(gobj);
      s32* wp;
  
@@ -126106,7 +126176,7 @@ index 13bfb555b..6699b0e36 100644
              if (cur_slot != -1) {
                  weights.w[cur_slot] /= yakumono_param->x6;
              }
-@@ -1551,7 +1575,7 @@ void grCastle_801CF868(Ground_GObj* gobj)
+@@ -1551,7 +1585,7 @@
  void fn_801CFAFC(Item_GObj* item, Ground* gp, Vec3* pos, HSD_GObj* gobj)
  {
      PAD_STACK(4);
@@ -126115,7 +126185,7 @@ index 13bfb555b..6699b0e36 100644
      if (ftLib_80086960(gobj)) {
          ftLib_80086A4C(gobj, (f32) yakumono_param->x4);
      }
-@@ -1565,7 +1589,19 @@ void fn_801CFB68(Item_GObj* item_gobj, Ground* gp, HSD_GObj* gobj)
+@@ -1565,7 +1599,19 @@
      }
  }
  
@@ -126136,7 +126206,7 @@ index 13bfb555b..6699b0e36 100644
  {
      s32 i = 0;
      s32 result = 1;
-@@ -1585,21 +1621,7 @@ s32 grCastle_801CFBD4(Ground_GObj* gobj, s32 arg1)
+@@ -1585,21 +1631,7 @@
  
              if (arg1 != 0) {
                  if (HSD_JObjGetFlags(jobj) & 0x10) {
@@ -126159,7 +126229,7 @@ index 13bfb555b..6699b0e36 100644
                          HSD_JObjClearFlags(jobj, JOBJ_HIDDEN);
                          if (eff_a != NULL && eff_b != NULL) {
                              if (gm_8016AE80() != -1 && gm_8016B238() == 0) {
-@@ -1653,10 +1675,10 @@ s32 grCastle_801CFBD4(Ground_GObj* gobj, s32 arg1)
+@@ -1653,10 +1685,10 @@
                                                    HSD_GObj*))(
                                              Event) cb2.callbacks[i]);
                                  grMaterial_801C8DE0(
@@ -126172,7 +126242,7 @@ index 13bfb555b..6699b0e36 100644
                              }
                          }
                          HSD_JObjSetScaleY(target, newScale);
-@@ -1749,7 +1771,7 @@ void grCastle_801D02B8(Ground_GObj* gobj)
+@@ -1749,7 +1781,7 @@
      }
  }
  
@@ -126181,7 +126251,7 @@ index 13bfb555b..6699b0e36 100644
  {
      Ground* gp = GET_GROUND(gobj);
      if (gp->u.castle.xC8 == 0) {
-@@ -1759,9 +1781,20 @@ void grCastle_801D0520(Ground_GObj* gobj, int renderpass)
+@@ -1759,9 +1791,20 @@
  
  static inline void grCastle_801D0550_sub(unkCastle* arg0, s32 i)
  {
@@ -126202,7 +126272,7 @@ index 13bfb555b..6699b0e36 100644
      Ground_801C53EC(0x53020U);
  }
  
-@@ -1798,9 +1831,18 @@ void grCastle_801D0680(void* arg0, unkCastle* arg1)
+@@ -1798,9 +1841,18 @@
  static void grCastle_801D06CC_sub(unkCastle* arg0, Ground_GObj* gobj, s32 i)
  {
      if (ftLib_80086960(gobj) || itGetKind(gobj) != It_PKind_Random) {
@@ -126221,7 +126291,7 @@ index 13bfb555b..6699b0e36 100644
          Ground_801C53EC(0x53020U);
      }
  }
-@@ -1830,7 +1872,7 @@ void grCastle_801D08AC(void* arg0, unkCastle* arg1, Ground_GObj* gobj)
+@@ -1830,7 +1882,7 @@
      grCastle_801D06CC_sub(arg1, gobj, 4);
  }
  
@@ -126230,7 +126300,7 @@ index 13bfb555b..6699b0e36 100644
  {
      Ground* gp = gobj->user_data;
      int i;
-@@ -1843,8 +1885,8 @@ void fn_801D0924(HSD_GObj* gobj, int renderpass)
+@@ -1843,8 +1895,8 @@
          PAD_STACK(4);
  
          for (i = 0; i < 12; i++) {
@@ -126241,7 +126311,7 @@ index 13bfb555b..6699b0e36 100644
                              renderpass);
              }
          }
-@@ -1896,7 +1938,7 @@ void grCastle_801D0A9C(Vec3* arg0, f32 arg8)
+@@ -1896,7 +1948,7 @@
  
  DynamicsDesc* grCastle_801D0B04(enum_t arg)
  {
@@ -126250,7 +126320,7 @@ index 13bfb555b..6699b0e36 100644
  }
  
  bool grCastle_801D0B0C(Vec3* v, int arg1, HSD_JObj* jobj)
-@@ -1919,6 +1961,19 @@ bool grCastle_801D0B0C(Vec3* v, int arg1, HSD_JObj* jobj)
+@@ -1919,6 +1971,19 @@
  
  static f32 grCs_804D45E0 = 0.017453292f;
  static u8 grCs_804D45E4 = 1;
@@ -134184,7 +134254,6 @@ index 6cf45d12e..02e60aa67 100644
  /* 1C58E0 */ Item_GObj* Ground_801C58E0(s32, s32);
  /* 1C5940 */ int Ground_801C5940(void);
 diff --git a/src/melee/gr/grpstadium.c b/src/melee/gr/grpstadium.c
-index fb1668c71..779601c1c 100644
 --- a/src/melee/gr/grpstadium.c
 +++ b/src/melee/gr/grpstadium.c
 @@ -15,7 +15,6 @@
@@ -134207,7 +134276,7 @@ index fb1668c71..779601c1c 100644
  
  static struct grPStadium_YakumonoParam {
      int x0;
-@@ -62,13 +66,22 @@ static struct grPStadium_YakumonoParam {
+@@ -62,12 +66,21 @@
      s16 x4C;
      s16 x4E;
      s16 x50;
@@ -134221,17 +134290,16 @@ index fb1668c71..779601c1c 100644
      { 1, 3, 0 }, { 2, 3, 0 }, { 3, 4, 0 },
      { 4, 5, 0 }, { 5, 6, 0 }, { 7, 9, 0 },
  };
- 
++
 +static void stageGObj5_GObjProc(Ground_GObj* gobj);
 +static void stageGObj4_GObjProc(Ground_GObj* gobj);
 +static void stageGObj6_GObjProc(Ground_GObj* gobj);
 +static void stageGObj3_GObjProc(Ground_GObj* gobj);
 +static void stageGObj7_8_OnInit(Ground_GObj* gobj);
-+
+ 
  static StageCallbacks grPs_StageCallbacks[] = {
      {
-         NULL,
-@@ -94,40 +107,40 @@ static StageCallbacks grPs_StageCallbacks[] = {
+@@ -94,40 +107,40 @@
      {
          grStadium_801D1840,
          grStadium_801D19D0,
@@ -134278,7 +134346,7 @@ index fb1668c71..779601c1c 100644
          grStadium_801D1E10,
          grStadium_801D1E18,
          grStadium_801D1E1C,
-@@ -163,6 +176,26 @@ void grStadium_OnDemoInit(int unused) {}
+@@ -163,6 +176,26 @@
  void grStadium_OnInit(void)
  {
      yakumono_param = Ground_GetYakumonoParam();
@@ -134305,7 +134373,7 @@ index fb1668c71..779601c1c 100644
  
      stage_info.unk8C.b4 = false;
      stage_info.unk8C.b5 = true;
-@@ -289,15 +322,15 @@ void fn_801D13C8(Ground_GObj* gobj)
+@@ -289,15 +322,15 @@
      gp->u.stadium.xC4_b0 = false;
  }
  
@@ -134330,7 +134398,7 @@ index fb1668c71..779601c1c 100644
  
  void grStadium_801D13E0(Ground_GObj* gobj)
  {
-@@ -308,7 +341,7 @@ void grStadium_801D13E0(Ground_GObj* gobj)
+@@ -308,7 +341,7 @@
      Ground* gr = GET_GROUND(gobj);
      HSD_JObj* jobj = GET_JOBJ(gobj);
  
@@ -134339,7 +134407,7 @@ index fb1668c71..779601c1c 100644
      grAnime_801C8138(gobj, gr->map_id, 0);
      mobj = lbDvd_GetPreloadedArchive(0x7D5);
      gr->u.stadium.xCC = mobj;
-@@ -332,6 +365,9 @@ void grStadium_801D13E0(Ground_GObj* gobj)
+@@ -332,6 +365,9 @@
          var_r27 += randi(temp_r28 - var_r27);
      }
      gr->u.stadium.xD8 = var_r27;
@@ -134349,7 +134417,7 @@ index fb1668c71..779601c1c 100644
      gr->x11_flags.b012 = 1;
      mpLib_800575B0(0x55);
      mpLib_800575B0(0x6F);
-@@ -347,11 +383,20 @@ bool grStadium_801D1518(Ground_GObj* gobj)
+@@ -347,11 +383,20 @@
  void grStadium_801D1520(Ground_GObj* gobj)
  {
      Ground* gp = GET_GROUND(gobj);
@@ -134361,18 +134429,19 @@ index fb1668c71..779601c1c 100644
      if (!gp->u.stadium.xC4_b0) {
 +#endif
          grStadium_801D4548(gobj);
+-    }
+-    lb_800115F4();
+-    Ground_801C2FE0(gobj);
 +#ifdef MU_NATIVE
 +        /* Slippi recording, SendStadiumInfo (801D4FD8, at grStadium_801D4548's exit). */
 +        mu_replay_record_stadium(gp->u.stadium.xDC, gp->u.stadium.xDE);
 +#endif
-     }
--    lb_800115F4();
--    Ground_801C2FE0(gobj);
++    }
 +    Ground_UpdateWindAndMapColl(gobj);
  }
  
  void grStadium_801D156C(Ground_GObj* gobj) {}
-@@ -360,7 +405,7 @@ void grStadium_801D1570(Ground_GObj* gobj)
+@@ -360,7 +405,7 @@
  {
      Ground* gp = GET_GROUND(gobj);
      HSD_JObj* jobj = GET_JOBJ(gobj);
@@ -134381,19 +134450,20 @@ index fb1668c71..779601c1c 100644
      Ground_801C3214(gp->map_id);
      mpJointListAdd(4);
      grAnime_801C8138(gobj, gp->map_id, 0);
-@@ -374,9 +419,9 @@ bool grStadium_801D15FC(Ground_GObj* gobj)
+@@ -374,9 +419,9 @@
      return false;
  }
  
 -void grStadium_801D1604(Ground_GObj* gobj)
-+static void stageGObj5_GObjProc(Ground_GObj* gobj)
- {
+-{
 -    Ground_801C2FE0(gobj);
++static void stageGObj5_GObjProc(Ground_GObj* gobj)
++{
 +    Ground_UpdateMapColl(gobj);
  }
  
  void grStadium_801D1624(Ground_GObj* gobj)
-@@ -388,7 +433,7 @@ void grStadium_801D1648(Ground_GObj* gobj)
+@@ -388,7 +433,7 @@
  {
      Ground* gp = GET_GROUND(gobj);
      HSD_JObj* jobj = GET_JOBJ(gobj);
@@ -134402,19 +134472,20 @@ index fb1668c71..779601c1c 100644
      Ground_801C3214(gp->map_id);
      mpJointListAdd(3);
      grAnime_801C8138(gobj, gp->map_id, 0);
-@@ -402,9 +447,9 @@ bool grStadium_801D16D4(Ground_GObj* gobj)
+@@ -402,9 +447,9 @@
      return false;
  }
  
 -void grStadium_801D16DC(Ground_GObj* gobj)
-+static void stageGObj4_GObjProc(Ground_GObj* gobj)
- {
+-{
 -    Ground_801C2FE0(gobj);
++static void stageGObj4_GObjProc(Ground_GObj* gobj)
++{
 +    Ground_UpdateMapColl(gobj);
  }
  
  void grStadium_801D16FC(Ground_GObj* gobj)
-@@ -420,7 +465,7 @@ void grStadium_801D1720(Ground_GObj* gobj)
+@@ -420,7 +465,7 @@
      Ground* gp = GET_GROUND(gobj);
      HSD_JObj* jobj = GET_JOBJ(gobj);
  
@@ -134423,19 +134494,20 @@ index fb1668c71..779601c1c 100644
      Ground_801C3214(gp->map_id);
      mpJointListAdd(5);
      grAnime_801C8138(gobj, gp->map_id, 0);
-@@ -436,9 +481,9 @@ bool grStadium_801D17E0(Ground_GObj* gobj)
+@@ -436,9 +481,9 @@
      return false;
  }
  
 -void grStadium_801D17E8(Ground_GObj* gobj)
-+static void stageGObj6_GObjProc(Ground_GObj* gobj)
- {
+-{
 -    Ground_801C2FE0(gobj);
++static void stageGObj6_GObjProc(Ground_GObj* gobj)
++{
 +    Ground_UpdateMapColl(gobj);
  }
  
  void grStadium_801D1808(Ground_GObj* gobj)
-@@ -463,7 +508,7 @@ void grStadium_801D1840(Ground_GObj* gobj)
+@@ -463,7 +508,7 @@
      Ground* gp = GET_GROUND(gobj);
      HSD_JObj* jobj = GET_JOBJ(gobj);
  
@@ -134444,19 +134516,20 @@ index fb1668c71..779601c1c 100644
      Ground_801C3214(gp->map_id);
      mpJointListAdd(1);
      mpJointListAdd(2);
-@@ -507,9 +552,9 @@ bool grStadium_801D19D0(Ground_GObj* gobj)
+@@ -507,9 +552,9 @@
      return false;
  }
  
 -void grStadium_801D19D8(Ground_GObj* gobj)
-+static void stageGObj3_GObjProc(Ground_GObj* gobj)
- {
+-{
 -    Ground_801C2FE0(gobj);
++static void stageGObj3_GObjProc(Ground_GObj* gobj)
++{
 +    Ground_UpdateMapColl(gobj);
  }
  
  void grStadium_801D19F8(Ground_GObj* gobj)
-@@ -533,7 +578,7 @@ void grStadium_801D1A38(Ground_GObj* gobj)
+@@ -533,7 +578,7 @@
      gp = GET_GROUND(gobj);
      jobj = GET_JOBJ(gobj);
  
@@ -134465,7 +134538,7 @@ index fb1668c71..779601c1c 100644
      Ground_801C3214(gp->map_id);
      mpJointListAdd(7);
      grAnime_801C8138(gobj, gp->map_id, 0);
-@@ -586,7 +631,7 @@ void grStadium_801D1B48(Ground_GObj* gobj)
+@@ -586,7 +631,7 @@
          mpLib_80057BC0(0);
      }
  
@@ -134474,20 +134547,21 @@ index fb1668c71..779601c1c 100644
      mpLib_8005667C(0);
  }
  
-@@ -606,10 +651,9 @@ void grStadium_801D1D84(Ground_GObj* gobj)
+@@ -606,10 +651,9 @@
      mpLib_80057BC0(7);
  }
  
 -void grStadium_801D1DE4(Ground_GObj* gobj)
-+static void stageGObj7_8_OnInit(Ground_GObj* gobj)
- {
+-{
 -    Ground* gp = GET_GROUND(gobj);
 -    grAnime_801C8138(gobj, gp->map_id, 0);
++static void stageGObj7_8_OnInit(Ground_GObj* gobj)
++{
 +    Ground_StartMapAnim(gobj);
  }
  
  bool grStadium_801D1E10(Ground_GObj* gobj)
-@@ -837,6 +881,21 @@ void grStadium_801D2278(Ground_GObj* gobj)
+@@ -837,6 +881,21 @@
      grStadium_801D2528(gobj, 0, 0);
  }
  
@@ -134509,7 +134583,7 @@ index fb1668c71..779601c1c 100644
  void grStadium_801D2344(Ground_GObj* g)
  {
      Ground_GObj* gobj = g;
-@@ -906,7 +965,12 @@ void grStadium_801D2344(Ground_GObj* g)
+@@ -906,7 +965,12 @@
          temp_r3_8->flag = 0;
          if (gp->u.display.xDC == NULL ||
              Player_GetEntity(gp->u.display.xEE) == NULL ||
@@ -134523,7 +134597,7 @@ index fb1668c71..779601c1c 100644
          {
              grStadium_801D2A60(gobj);
          }
-@@ -1165,8 +1229,8 @@ static HSD_CameraDescPerspective grPs_803E14FC = {
+@@ -1165,8 +1229,8 @@
      1,
      { 0, 0xFA, 0, 0xA0 },
      { 0, 0xFA, 0, 0xA0 },
@@ -134534,7 +134608,7 @@ index fb1668c71..779601c1c 100644
      0.0F,
      NULL,
      0.1F,
-@@ -1236,7 +1300,7 @@ HSD_GObj* grStadium_801D2E24(void)
+@@ -1236,7 +1300,7 @@
      return gobj;
  }
  
@@ -134543,7 +134617,7 @@ index fb1668c71..779601c1c 100644
  {
      ImageDescWrapper* wrapper;
      Ground* gp2;
-@@ -1261,7 +1325,7 @@ void fn_801D2ED0(HSD_GObj* gobj, int unused)
+@@ -1261,7 +1325,7 @@
      gp2->u.display.xF8_0 = true;
  }
  
@@ -134552,7 +134626,7 @@ index fb1668c71..779601c1c 100644
  {
      HSD_GObj* vision_gobj;
      Ground* gp2;
-@@ -1281,7 +1345,7 @@ void grStadium_801D2FD0(Ground_GObj* gobj, int unused)
+@@ -1281,7 +1345,7 @@
      }
  }
  
@@ -134561,10 +134635,11 @@ index fb1668c71..779601c1c 100644
  {
      void* new_var2; // Permuter slop
      ImageDescWrapper* wrapper = GET_WRAPPER(gobj);
-@@ -1304,30 +1368,6 @@ void grStadium_801D3084(HSD_GObj* gobj, int unused)
+@@ -1303,30 +1367,6 @@
+ }
  
  /// @todo these are commonly used inlines; they should be moved to jobj.h
- 
+-
 -static inline HSD_JObj* jobj_next(HSD_JObj* jobj)
 -{
 -    if (jobj == NULL) {
@@ -134588,11 +134663,10 @@ index fb1668c71..779601c1c 100644
 -    }
 -    return jobj->child;
 -}
--
+ 
  HSD_TObj* grStadium_801D3138(Ground_GObj* gobj, HSD_ImageDesc* desc,
                               HSD_MObj** arg2)
- {
-@@ -1355,24 +1395,24 @@ HSD_TObj* grStadium_801D3138(Ground_GObj* gobj, HSD_ImageDesc* desc,
+@@ -1355,24 +1395,24 @@
              }
          }
  
@@ -134625,7 +134699,7 @@ index fb1668c71..779601c1c 100644
          }
      }
      return NULL;
-@@ -1435,7 +1475,7 @@ bool grStadium_801D32D0(Ground_GObj* gobj)
+@@ -1435,7 +1475,7 @@
  
  static const GXColor grPs_804DAF3C = { 0xFF, 0xFF, 0xFF, 0xFF };
  
@@ -134634,7 +134708,7 @@ index fb1668c71..779601c1c 100644
  static u8 grPs_8049F040[0x100];
  
  void grStadium_801D3460(Ground_GObj* gobj)
-@@ -1466,7 +1506,7 @@ void grStadium_801D3460(Ground_GObj* gobj)
+@@ -1466,7 +1506,7 @@
      HSD_SisLib_803A7664(gp2->win_dynamic_p);
      temp_r29 = GET_GROUND(Ground_GetMapGObj(2));
  
@@ -134643,7 +134717,7 @@ index fb1668c71..779601c1c 100644
  
      HSD_SisLib_803A6530(1, 5, 6);
      temp_r0 = temp_r29->u.stadium.xDE;
-@@ -1706,8 +1746,7 @@ void grStadium_801D3BBC(Ground_GObj* arg0)
+@@ -1706,8 +1746,7 @@
      gp2 = text_gobj->user_data;
      HSD_ASSERT(0x884, gp2->win_static_p);
      HSD_ASSERT(0x885, gp2->win_dynamic_p);
@@ -134653,7 +134727,7 @@ index fb1668c71..779601c1c 100644
          if ((Player_GetPlayerSlotType(player_index) != Gm_PKind_NA) &&
              (Player_8003219C(player_index) == 0))
          {
-@@ -1716,8 +1755,7 @@ void grStadium_801D3BBC(Ground_GObj* arg0)
+@@ -1716,8 +1755,7 @@
                  player_num += 1;
              }
          }
@@ -134663,7 +134737,7 @@ index fb1668c71..779601c1c 100644
      HSD_SisLib_803A7664(gp2->win_dynamic_p);
  
      if (player_num == 1) {
-@@ -1747,10 +1785,15 @@ void grStadium_801D3BBC(Ground_GObj* arg0)
+@@ -1747,10 +1785,15 @@
          gp2->win_dynamic_p->default_kerning = 1;
      }
      colors.s.presets = grPs_803B7F8C;
@@ -134682,7 +134756,7 @@ index fb1668c71..779601c1c 100644
          if (Player_GetPlayerSlotType(player_num) != Gm_PKind_NA &&
              Player_8003219C(player_num) == 0)
          {
-@@ -1778,8 +1821,7 @@ void grStadium_801D3BBC(Ground_GObj* arg0)
+@@ -1778,8 +1821,7 @@
                  text_offset += 0x20;
              }
          }
@@ -134692,7 +134766,7 @@ index fb1668c71..779601c1c 100644
  }
  
  const StadiumAlphaPresets grPs_803B7F8C = { {
-@@ -1867,7 +1909,7 @@ void grStadium_801D4194(Ground_GObj* arg0)
+@@ -1867,7 +1909,7 @@
  }
  
  /// HSD_DevComCallback
@@ -134701,7 +134775,7 @@ index fb1668c71..779601c1c 100644
  {
      Ground_GObj* map_gobj;
      Ground* gp;
-@@ -1880,29 +1922,25 @@ static void fn_801D4220(int dcreq, int args, void* buf, bool cancelflag)
+@@ -1880,29 +1922,25 @@
      gp->u.stadium.xC4_b1 = false;
  }
  
@@ -134721,27 +134795,30 @@ index fb1668c71..779601c1c 100644
      HSD_ASSERT(0x979, gp);
      if (gp->u.stadium.xC4_b1) {
 -        return false;
+-    }
+-    gp->u.stadium.xD0 =
+-        grDatFiles_801C6478(gp->u.stadium.xCC, gp->u.stadium.xC8);
+-    return true;
+-}
+-#ifdef MUST_MATCH
+-#pragma pop
+-#endif
 +        result = false;
 +    } else {
 +        gp->u.stadium.xD0 =
 +            grDatFiles_801C6478(gp->u.stadium.xCC, gp->u.stadium.xC8);
 +        result = true;
-     }
--    gp->u.stadium.xD0 =
--        grDatFiles_801C6478(gp->u.stadium.xCC, gp->u.stadium.xC8);
--    return true;
++    }
 +    return result;
- }
--#ifdef MUST_MATCH
--#pragma pop
--#endif
++}
  
  Ground* grStadium_801D4354(Ground_GObj* gobj)
  {
-@@ -1916,6 +1954,46 @@ char* datfiles[] = {
+@@ -1915,6 +1953,46 @@
+     "GrPs3.dat",
      "GrPs4.dat",
  };
- 
++
 +static inline void startLoad(int i)
 +{
 +    HSD_GObj* map_gobj;
@@ -134781,11 +134858,10 @@ index fb1668c71..779601c1c 100644
 +        gp->u.stadium.xDC = 2;
 +    }
 +}
-+
+ 
  static struct VecScalar {
      Vec3 vec;
-     float scalar;
-@@ -2006,162 +2084,211 @@ void grStadium_801D435C(Ground_GObj* arg0)
+@@ -2006,162 +2084,218 @@
  
  void grStadium_801D4548(Ground_GObj* gobj)
  {
@@ -134817,6 +134893,10 @@ index fb1668c71..779601c1c 100644
      Ground* gp;
 -    HSD_JObj* temp_r27_4;
 -    Ground* temp_r3_2;
+-
+-    temp_r31 = GET_GROUND(gobj);
+-    temp_f31 = Ground_801C0498();
+-    if (gm_8018841C() != 0) {
 +    Ground_GObj* new_gobj;
 +    int frame;
 +    HSD_GObj* display_gobj;
@@ -134839,10 +134919,7 @@ index fb1668c71..779601c1c 100644
 +    s32 kind;
 +    HSD_JObj* cur_jobj;
 +    Ground* display_gp;
- 
--    temp_r31 = GET_GROUND(gobj);
--    temp_f31 = Ground_801C0498();
--    if (gm_8018841C() != 0) {
++
 +    gp = GET_GROUND(gobj);
 +    scale = Ground_801C0498();
 +    if (gm_8018841C()) {
@@ -134886,7 +134963,14 @@ index fb1668c71..779601c1c 100644
 -                int sp60[] = { 3, 4, 6, 9 };
 -                int idx;
 +#ifdef MU_NATIVE
-+        if (mu_replay_ps_frozen()) {
++#if MU_SQUAD
++        extern bool grStageExp_FrozenPick(void);
++#endif
++        if (mu_replay_ps_frozen()
++#if MU_SQUAD
++            || grStageExp_FrozenPick()
++#endif
++        ) {
 +            gp->u.stadium.xD8--; /* the countdown still runs; FreezePokemon exits before it is tested */
 +            break;
 +        }
@@ -134948,17 +135032,19 @@ index fb1668c71..779601c1c 100644
 +                } while (gp->u.stadium.xE2 == (kind = kinds[r]));
              } else {
 -                var_r4 = 5;
-+                kind = 5;
-             }
+-            }
 -            temp_r31->u.stadium.xE2 = temp_r31->u.stadium.xE0;
 -            temp_r31->u.stadium.xE0 = temp_r31->u.stadium.xDE;
 -            temp_r31->u.stadium.xDE = var_r4;
+-
+-            if (var_r4 == 5) { // default
+-                temp_r31->u.stadium.xDC = 2;
++                kind = 5;
++            }
 +            gp->u.stadium.xE2 = gp->u.stadium.xE0;
 +            gp->u.stadium.xE0 = gp->u.stadium.xDE;
 +            gp->u.stadium.xDE = kind;
- 
--            if (var_r4 == 5) { // default
--                temp_r31->u.stadium.xDC = 2;
++
 +            if (kind == 5) { // default
 +                gp->u.stadium.xDC = 2;
                  return;
@@ -135049,9 +135135,10 @@ index fb1668c71..779601c1c 100644
              }
  
 -            grStadium_801D2528(temp_r3_6, var_r29, 0);
-+            grStadium_801D2528(display_gobj, idx, 0);
-         }
+-        }
 -        temp_r31->u.stadium.xDC = 3;
++            grStadium_801D2528(display_gobj, idx, 0);
++        }
 +        gp->u.stadium.xDC = 3;
          return;
      case 3:
@@ -135113,7 +135200,7 @@ index fb1668c71..779601c1c 100644
                  mpLib_80057528(0x55);
                  mpLib_80057528(0x6F);
              }
-@@ -2170,68 +2297,73 @@ void grStadium_801D4548(Ground_GObj* gobj)
+@@ -2170,67 +2304,72 @@
          Camera_RequestQuake(QuakeKind_Loop, NULL);
          return;
      case 5:
@@ -135144,8 +135231,7 @@ index fb1668c71..779601c1c 100644
 +                offset = -10.0f * scale * (1.0f - ((f32) frame1 / half));
              } else {
 -                var_f29 = 0.0f;
-+                offset = 0.0f;
-             }
+-            }
 -            HSD_JObjSetTranslateY(temp_r30, var_f29);
 -            temp_r27_4 = temp_r31->u.stadium.xE4->hsd_obj;
 -            temp_r5_2 = yakumono_param->x14;
@@ -135156,6 +135242,8 @@ index fb1668c71..779601c1c 100644
 -                var_f30 = -10.0f * temp_f31 *
 -                          (1.0f - ((f32) (temp_r5_2 - temp_r3_8) /
 -                                   (temp_r5_2 - temp_r0_5)));
++                offset = 0.0f;
++            }
 +            HSD_JObjSetTranslateY(jobj, offset);
 +            cur_jobj = gp->u.stadium.xE4->hsd_obj;
 +            total = yakumono_param->x14;
@@ -135167,9 +135255,10 @@ index fb1668c71..779601c1c 100644
 +                          (1.0f - ((f32) (total - frame2) / (total - half2)));
              } else {
 -                var_f30 = 0.0f;
-+                offset2 = 0.0f;
-             }
+-            }
 -            HSD_JObjSetTranslateY(temp_r27_4, var_f30);
++                offset2 = 0.0f;
++            }
 +            HSD_JObjSetTranslateY(cur_jobj, offset2);
          } else {
 -            temp_r27_5 = temp_r31->u.stadium.xE8->hsd_obj;
@@ -135224,14 +135313,14 @@ index fb1668c71..779601c1c 100644
                  randi_between_2(yakumono_param->x8, yakumono_param->xC);
          }
 -        temp_r31->u.stadium.xDC = 0;
-+        gp->u.stadium.xDC = 0;
-         break;
-     }
+-        break;
 -    }
++        gp->u.stadium.xDC = 0;
++        break;
+     }
  }
  
- /**
-@@ -2253,7 +2385,7 @@ bool grStadium_801D4FF8(int pl_slot)
+@@ -2253,7 +2392,7 @@
      return false;
  }
  
@@ -135240,7 +135329,7 @@ index fb1668c71..779601c1c 100644
  {
      grStadium_801D1EF8(gobj);
      grDisplay_801C5DB0(gobj, arg1);
-@@ -2290,3 +2422,45 @@ void grStadium_801D511C(void)
+@@ -2290,3 +2429,45 @@
  
      lbDvd_80017740(0, 0x7D5, 4, 4, 0x50000, 0, 7, 0x10, 0);
  }
@@ -141437,7 +141526,6 @@ index 774d2df09..000000000
 - * @alias{oldkongo}
 - */
 diff --git a/src/melee/gr/types.h b/src/melee/gr/types.h
-index 4a0b8b70c..4044ad816 100644
 --- a/src/melee/gr/types.h
 +++ b/src/melee/gr/types.h
 @@ -1,6 +1,5 @@
@@ -141447,13 +141535,13 @@ index 4a0b8b70c..4044ad816 100644
  #include <Runtime/platform.h>
  
  #include <melee/cm/forward.h>
-@@ -17,8 +16,21 @@
+@@ -17,7 +16,20 @@
  #include <dolphin/gx/GXStruct.h>
  #include <dolphin/mtx.h>
  #include <melee/lb/types.h>
 +#include <melee/sc/types.h>
  #include <sysdolphin/baselib/spline.h>
- 
++
 +/* A ground-union word that holds a pointer as its 32-bit console address in the native build
 + * (the game heap and image sit below 4 GB), for views that other views of the same Ground alias by
 + * console offset. GR_PTR reads it back as a pointer, GR_SETPTR stores one; the console build
@@ -141465,11 +141553,10 @@ index 4a0b8b70c..4044ad816 100644
 +#define GR_PTR(T, word) (word)
 +#define GR_SETPTR(word, ptr) ((word) = (ptr))
 +#endif
-+
+ 
  typedef struct StageBlastZone {
      f32 left;   // 0x74
-     f32 right;  // 0x78
-@@ -56,6 +68,12 @@ typedef struct StageCameraInfo {
+@@ -56,6 +68,12 @@
      f32 fixed_cam_horz_angle;  // 0x70
  } StageCameraInfo;
  
@@ -141482,7 +141569,7 @@ index 4a0b8b70c..4044ad816 100644
  struct StageInfo {
      StageCameraInfo cam_info;  // 0x00 - 0x70
      StageBlastZone blast_zone; // 0x74 - 0x80
-@@ -88,17 +106,14 @@ struct StageInfo {
+@@ -88,17 +106,14 @@
      HSD_JObj* x280[261];
      void* x694[4];
      void* x6A4;
@@ -141503,7 +141590,7 @@ index 4a0b8b70c..4044ad816 100644
      /* +6C8 */ void* x6C8;
      /* +6CC */ DynamicModelDesc* quake_model_set;
      s16 x6D0;
-@@ -135,6 +150,22 @@ typedef struct StageCallbacks {
+@@ -135,6 +150,22 @@
      /*  +C */ void (*callback3)(Ground_GObj*);
      /* +10 */ union {
          /* +10 */ u32 flags;
@@ -141526,7 +141613,7 @@ index 4a0b8b70c..4044ad816 100644
          struct {
              /* +10:0 */ u8 flags_b0 : 1;
              /* +10:1 */ u8 flags_b1 : 1;
-@@ -145,6 +176,7 @@ typedef struct StageCallbacks {
+@@ -145,6 +176,7 @@
              /* +10:6 */ u8 flags_b6 : 1;
              /* +10:7 */ u8 flags_b7 : 1;
          };
@@ -141534,7 +141621,7 @@ index 4a0b8b70c..4044ad816 100644
      };
  } StageCallbacks;
  
-@@ -152,7 +184,7 @@ struct GrJoint { ///< @todo rename fields
+@@ -152,7 +184,7 @@
      s16 x;
      s16 y;
      s16 z;
@@ -141543,7 +141630,7 @@ index 4a0b8b70c..4044ad816 100644
  
  struct StageData {
      GrKind grkind;
-@@ -254,7 +286,13 @@ struct grDynamicAttr_UnkStruct {
+@@ -254,7 +286,13 @@
  struct GroundVars_flatzone2 {
      s32 xC4;
      f32 xC8;
@@ -141557,7 +141644,7 @@ index 4a0b8b70c..4044ad816 100644
      int xD0;
      int timer;
  };
-@@ -266,20 +304,36 @@ struct grKongo_GroundVars {
+@@ -266,20 +304,36 @@
      /* gp+CC */ f32 xCC;
      /* gp+D0 */ union {
          struct {
@@ -141594,7 +141681,7 @@ index 4a0b8b70c..4044ad816 100644
      f32 xC8;
      s16 xCC;
      s16 xCE;
-@@ -299,8 +353,13 @@ struct grKongo_GroundVars3 {
+@@ -299,8 +353,13 @@
      /* gp+C6 */ s16 xC6;
      /* gp+C8 */ s16 xC8;
      /* gp+CA */ s16 xCA;
@@ -141608,7 +141695,7 @@ index 4a0b8b70c..4044ad816 100644
      f32 xD4;
      f32 xD8;
      f32 xDC;
-@@ -335,7 +394,7 @@ typedef struct grZakoGenerator_SpawnDesc {
+@@ -335,7 +394,7 @@
      /* +0 */ u16 kind;
      /* +2 */ u8 x2;
      /* +3 */ u8 respawn;
@@ -141617,7 +141704,7 @@ index 4a0b8b70c..4044ad816 100644
  
  typedef struct grZakoGenerator_Spawn {
      /* +0 */ Vec3 pos0;
-@@ -516,7 +575,8 @@ struct grVenom_Platform_GroundVars {
+@@ -516,7 +575,8 @@
  struct grVenom_GroundVars {
      /* +00 gp+C4 */ union {
          u32 xC4; ///< @todo Not a #u32, either
@@ -141627,7 +141714,7 @@ index 4a0b8b70c..4044ad816 100644
          struct {
              u8 b0 : 1;
          } xC4_flags;
-@@ -554,6 +614,24 @@ struct grVenom_GroundVars {
+@@ -554,6 +614,24 @@
  };
  
  struct grVenom_GroundVars2 {
@@ -141652,7 +141739,7 @@ index 4a0b8b70c..4044ad816 100644
      /* +00 gp+C4 */ HSD_JObj* xC4;
      /* +04 gp+C8 */ HSD_JObj* xC8;
      /* +08 gp+CC */ HSD_JObj* xCC;
-@@ -561,6 +639,7 @@ struct grVenom_GroundVars2 {
+@@ -561,6 +639,7 @@
      /* +10 gp+D4 */ HSD_JObj* xD4;
      /* +14 gp+D8 */ HSD_JObj* xD8;
      /* +18 gp+DC */ HSD_JObj* xDC;
@@ -141660,7 +141747,7 @@ index 4a0b8b70c..4044ad816 100644
      /* +1C gp+E0 */ union {
          struct {
              u16 padding : 7;
-@@ -692,20 +771,24 @@ struct grIceMt_GroundVars {
+@@ -692,20 +771,24 @@
  struct grIceMt_GObj1_GroundVars {
      /*  +0:0 gp+C4:0 */ u8 x0_b0 : 1;
      /*  +0:1 gp+C4:1 */ u8 x0_b1 : 1;
@@ -141677,6 +141764,7 @@ index 4a0b8b70c..4044ad816 100644
 -    /* +2C   gp+F0   */ HSD_JObj* x2C;
 -    /* +30   gp+F4   */ HSD_JObj* x30;
 -    /* +34   gp+F8   */ HSD_GObj* x34[20];
+-};
 +#ifdef MU_NATIVE
 +    /* These pointer words share storage with the timer records in icemt. Keep
 +     * the retail 32-bit slot layout; widen through MU_Z/MU_ADDR32 at use sites. */
@@ -141686,7 +141774,7 @@ index 4a0b8b70c..4044ad816 100644
 +    /* +4 gp+C8 .. +30 gp+F4 */ HSD_JObj* x4_slots[12];
 +    /* +34 gp+F8 */ HSD_GObj* x34[20];
 +#endif
- };
++};
 +#ifdef MU_NATIVE
 +_Static_assert(offsetof(struct grIceMt_GObj1_GroundVars, x4_slots) == 4,
 +               "Ice Mountain JObj slots must retain 32-bit offsets");
@@ -141698,7 +141786,7 @@ index 4a0b8b70c..4044ad816 100644
  
  struct grIceMt_BG_GroundVars {
      /*  +0 gp+C4 */ float x0;
-@@ -872,9 +955,18 @@ struct grOldPupupu_GroundVars2 {
+@@ -872,9 +955,18 @@
  
  /// likely for Cathrine (Birdo)
  struct grInishie2_GroundVars2 {
@@ -141717,7 +141805,7 @@ index 4a0b8b70c..4044ad816 100644
  };
  
  struct grInishie2_GroundVars3 {
-@@ -969,10 +1061,15 @@ struct grYorster_GroundVars {
+@@ -969,10 +1061,15 @@
  
  struct grZebes_GroundVars {
      /*  +0 gp+C4:0 */ u8 x0_b0 : 1;
@@ -141735,7 +141823,7 @@ index 4a0b8b70c..4044ad816 100644
  };
  
  struct grZebes_GroundVars2 {
-@@ -1163,7 +1260,7 @@ struct grGreens_BlockVars {
+@@ -1163,7 +1260,7 @@
      Item_GObj* x10;
      HSD_JObj* x14;
      int x18;
@@ -141744,7 +141832,7 @@ index 4a0b8b70c..4044ad816 100644
  };
  ASSERT_SIZE(struct grGreens_BlockVars, 0x20);
  
-@@ -1385,6 +1482,30 @@ ASSERT_SIZE(struct grBigBlue_RoadVars, 0x38);
+@@ -1385,6 +1482,30 @@
  struct grBigBlue_CarLane {
      union {
          /* +00 gp+D4 */ u16 status;
@@ -141775,7 +141863,7 @@ index 4a0b8b70c..4044ad816 100644
          struct {
              /* +00 gp+D4 */ u8 state : 6;
              /* +00 gp+D4 */ u8 direction : 1;
-@@ -1396,6 +1517,7 @@ struct grBigBlue_CarLane {
+@@ -1396,6 +1517,7 @@
              /* +00 gp+D4 */ u16 collision_slot : 5;
              /* +00 gp+D4 */ u16 pad_slot_1 : 4;
          };
@@ -141783,7 +141871,7 @@ index 4a0b8b70c..4044ad816 100644
      };
      /* +02 gp+D6 */ s8 x2;
      /* +03 gp+D7 */ u8 x3;
-@@ -1418,8 +1540,22 @@ ASSERT_SIZE(struct grBigBlue_CarLane, 0x40);
+@@ -1418,8 +1540,22 @@
  /// Car manager state (gobj ID 33).
  struct grBigBlue_CarVars {
      /* gp+C4 */ u32 flags;
@@ -141806,7 +141894,7 @@ index 4a0b8b70c..4044ad816 100644
      /* gp+D0 */ s16 spawn_timer;
      /* gp+D2 */ u8 pad_D2[2];
      /* gp+D4 */ struct grBigBlue_CarLane lanes[4];
-@@ -1486,7 +1622,7 @@ struct grBigBlueRoute_Track {
+@@ -1486,7 +1622,7 @@
  };
  
  struct grBigBlueRoute_GroundVars2 {
@@ -141815,7 +141903,7 @@ index 4a0b8b70c..4044ad816 100644
      /* +04 gp+C8 */ s16 xC8;
      /* +06 gp+CA */ u8 pad_CA[0xCC - 0xCA];
      /* +08 gp+CC */ Vec3 xCC;
-@@ -1501,31 +1637,39 @@ struct grCastle_GroundVars {
+@@ -1501,31 +1637,39 @@
  };
  
  struct grCastle_GroundVars3 {
@@ -141869,10 +141957,27 @@ index 4a0b8b70c..4044ad816 100644
  };
  
  struct grCastle_GroundVars6 {
-@@ -1556,21 +1700,6 @@ struct grCastle_GroundVars8 {
-     /* +00 gp+C4 */ struct grCastle_Platform plat[2];
+@@ -1538,9 +1682,11 @@
+ 
+ struct grCastle_GroundVars7 {
+     /* +00 gp+C4 */ s16 xC4;
+-    /* +02 gp+C6 */ u8 pad_xC6[0xA];
+-    /* +0C gp+D0 */ HSD_GObj* xD0;
+-    /* +10 gp+D4 */ u32 xD4;
++    /* +02 gp+C6 */ u8 pad_xC6[6];
++    /* +08 gp+CC */ s16 timer;
++    /* +0A gp+CE */ u8 pad_xCE[2];
++    /* +0C gp+D0 */ u32 xD0; /* linked ground object */
++    /* +10 gp+D4 */ u32 xD4; /* satellite anchor joint */
+     /* +14 gp+D8 */ s32 xD8;
  };
  
+@@ -1554,21 +1700,6 @@
+ 
+ struct grCastle_GroundVars8 {
+     /* +00 gp+C4 */ struct grCastle_Platform plat[2];
+-};
+-
 -struct grCastle_GroundVars9 {
 -    /* +00   gp+C4 */ u32 xC4;
 -    /* +04   gp+C8 */ u32 xC8;
@@ -141886,12 +141991,10 @@ index 4a0b8b70c..4044ad816 100644
 -    /* +1A:0 gp+DE:0 */ u8 xDE_b0 : 1;
 -    /* +1B   gp+DF */ u8 pad_xDF[1];
 -    /* +1C   gp+E0 */ DynamicsDesc dynamics[12];
--};
--
+ };
+ 
  struct grCastle_GroundVars10 {
-     /* +00 gp+C4 */ s16 xC4;
-     /* +02 gp+C6 */ u8 pad_C6[2];
-@@ -1607,12 +1736,6 @@ struct grCastle_GroundVars11 {
+@@ -1607,11 +1738,14 @@
      /* +14 gp+D8 */ u32 xD8;
  };
  
@@ -141900,11 +142003,18 @@ index 4a0b8b70c..4044ad816 100644
 -    /* +0C gp+D0 */ s16 xD0;
 -    /* +0E gp+D2 */ s16 xD2;
 -};
--
++#ifdef MU_NATIVE
++_Static_assert(offsetof(struct grCastle_GroundVars7, xD4) ==
++                   offsetof(struct grCastle_GroundVars11, xD4),
++               "Castle satellite anchor must share the retail slot");
++_Static_assert(offsetof(struct grCastle_GroundVars7, xD8) ==
++                   offsetof(struct grCastle_GroundVars11, xD8),
++               "Castle satellite item must share the retail slot");
++#endif
+ 
  struct grPura_GroundVars {
      /*  +0 gp+C4:0 */ s16 xC4;
-     /*  +0 gp+C6:0 */ s16 xC6;
-@@ -1855,17 +1978,13 @@ struct Ground {
+@@ -1855,17 +1989,13 @@
          struct grBigBlue_GroundVars bigblue;
          struct grBigBlueRoute_GroundVars2 bigblueroute2;
          struct grCastle_GroundVars castle;
@@ -141922,7 +142032,7 @@ index 4a0b8b70c..4044ad816 100644
          struct grCorneria_GroundVars corneria;
          struct grCorneria_GroundVars2 corneria2;
          struct grGreatBay_GroundVars greatbay;
-@@ -1895,7 +2014,14 @@ struct Ground {
+@@ -1895,7 +2025,14 @@
          struct grInishie2_GroundVars inishie2;
          struct grInishie2_GroundVars2 inishie22;
          struct grInishie2_GroundVars3 inishie23;
@@ -141937,7 +142047,7 @@ index 4a0b8b70c..4044ad816 100644
          struct grOldPupupu_GroundVars oldpupupu;
          struct grOldPupupu_GroundVars2 oldpupupu2;
          struct grOldYoshi_Cloud_GroundVars oldyoshicloud;
-@@ -1951,8 +2077,15 @@ struct Ground {
+@@ -1951,8 +2088,15 @@
          /// Legacy spellings retained for stringified assertion text.
          struct {
              /*  +0 gp+C4 */ u32 xC4;
@@ -141953,7 +142063,7 @@ index 4a0b8b70c..4044ad816 100644
          } carnull;
      } u;
  };
-@@ -1978,7 +2111,7 @@ struct StageParam {
+@@ -1978,7 +2122,7 @@
      /// Read as `((s16*) param)[0xD + j]` by Ground_801C28CC; an s16 array
      /// rather than padding. Same 74 bytes either way.
      s16 x1A[(0x64 - 0x1A) / 2];
@@ -141962,7 +142072,7 @@ index 4a0b8b70c..4044ad816 100644
  
  /**
   * The stage archive's @c grGroundParam public symbol, reached through
-@@ -2013,7 +2146,7 @@ struct GroundParam {
+@@ -2013,7 +2157,7 @@
       * One row per #StKind this ground serves, looked up by
       * #StageParam::stkind.
       */
@@ -141971,7 +142081,7 @@ index 4a0b8b70c..4044ad816 100644
      s32 stage_param_count;
      GXColor xB8;
      GXColor xBC;
-@@ -2024,54 +2157,54 @@ struct GroundParam {
+@@ -2024,54 +2168,54 @@
      GXColor xD0;
      GXColor xD4;
      GXColor xD8;
@@ -183472,7 +183582,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
 +            ucf->default_alignment = 1;
 +            ucf->font_size.x = 0.1f;
 +            ucf->font_size.y = 0.1f;
-+            line = HSD_SisLib_803A6B98(ucf, 38.0f, -275.0f, "UCF 0.84");
++            line = HSD_SisLib_803A6B98(ucf, 38.0f, -279.0f, "UCF 0.84");   /* owner 12-05: at -275 it sat on the banner's top edge */
 +            HSD_SisLib_803A7548(ucf, line, 0.45f, 0.45f);
 +        }
 +        /* 20XX TE: its label in the corner, like TE's version indicator. */
@@ -183483,7 +183593,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
 +            te->default_alignment = 1;
 +            te->font_size.x = 0.1f;
 +            te->font_size.y = 0.1f;
-+            line = HSD_SisLib_803A6B98(te, 118.0f, -275.0f, "20XX TE");   /* beside the UCF label */
++            line = HSD_SisLib_803A6B98(te, 118.0f, -279.0f, "20XX TE");   /* beside the UCF label */
 +            HSD_SisLib_803A7548(te, line, 0.45f, 0.45f);
 +        }
 +        for (i = 0; i < 4; i++) {
@@ -183648,7 +183758,7 @@ index d580c0aa41eb2db2190ac838661baf02671f3efd..adfbdce8b72015c4007206b9be14314e
 +#ifdef MELEE_DOUBLES
 +    mu_doubles_css_frame();
 +#endif
-+    if (mu_friends_css_frames < 2) ++mu_friends_css_frames;
++    if (mu_friends_css_frames < 0x3FFFFFFF) ++mu_friends_css_frames;   /* owner 12-05: counts on (R2-F takes turns by it; it stopped at 2) */
 +    /* A room arrival locks before input/START can decide a scene change. */
 +    if (mu_css_join_locked()) { mnCharSel_804D6CF6 = 0; return; }
 +#if MU_SQUAD
@@ -188818,7 +188928,19 @@ index dc6746eee..3a07df6c2 100644
          case SEL_1P_TRAINING:
              sfxForward();
              data = gm_GetCurrentSceneExitData();
-@@ -2727,7 +3047,7 @@ void mnMain_Scene_OnFrame(void)
+@@ -2662,6 +3024,11 @@ void mn_8022DB10(HSD_GObj* gp)
+     selection_count = mn_803EB6B0[MENU_KIND_MAIN].selection_count & 0xFF;
+     buttons = mn_80229624(4);
+     mf->buttons = buttons;
++#ifdef MU_NATIVE
++    if (mu_yg_root_panel_input(buttons)) {
++        return;
++    }
++#endif
+     if (buttons & MenuInput_Confirm) {
+         mn_804D6BC8.cooldown = 5;
+         mf->entering_menu = 1;
+@@ -2727,7 +3052,7 @@ void mnMain_Scene_OnFrame(void)
          sfxBack();
          mn_8022F268();
          gm_801603B0();
@@ -188998,7 +189120,6 @@ index a28e9a2a9..a1bd1e1c0 100644
  /* 4D6BC4 */ extern HSD_CObjDesc* MenMain_cam;
  /* 4D6BC8 */ extern MenuInputState mn_804D6BC8;
 diff --git a/src/melee/mn/mnmainrule.c b/src/melee/mn/mnmainrule.c
-index 72a6fb7e3..6da9a956d 100644
 --- a/src/melee/mn/mnmainrule.c
 +++ b/src/melee/mn/mnmainrule.c
 @@ -21,24 +21,24 @@
@@ -189044,7 +189165,7 @@ index 72a6fb7e3..6da9a956d 100644
  
  struct mn_803EC818_t {
      u8 x0;
-@@ -116,7 +116,7 @@ u8 mn_803EC7DC[8][2] = {
+@@ -116,7 +116,7 @@
      { 0, 4 }, { 0, 0 },    { 0, 0 }, { 0, 0 },
  };
  
@@ -189053,7 +189174,67 @@ index 72a6fb7e3..6da9a956d 100644
      &MenMainCursorRl01_Top,
      &MenMainCursorRl02_Top,
      &MenMainCursorRl03_Top,
-@@ -407,25 +407,21 @@ void mn_8022FB88(u8 arg0, void* arg1)
+@@ -149,6 +149,15 @@
+ s32 mn_804D6BD4;
+ HSD_GObj* mn_804D6BD0;
+ 
++#ifdef MU_NATIVE
++/* The owner's pick VR3 (shim/mu_slippi_menu.c): a room host's Rules screen has Rules | Room tabs; L / R goes to the
++ * Room tab (the select's Lobby settings), and the description box says so. */
++int mu_lobby_rules_tabs(void);
++void mu_lobby_rules_frame(void);
++void mu_lobby_rules_leave(void);
++void mu_lobby_rules_to_room(void);
++#endif
++
+ void mnItemSw_802358C0(void);
+ void mn_802339FC(void);
+ void mnCharSel_80264070(void);
+@@ -176,6 +185,13 @@
+     data = HSD_GObjGetUserData(mn_804D6BD0);
+     buttons = mn_80229624(4);
+     mn_804A04F0.buttons = buttons;
++#ifdef MU_NATIVE
++    mu_lobby_rules_frame();
++    if (mu_lobby_rules_tabs() && (buttons & (MenuInput_LTrigger | MenuInput_RTrigger))) {
++        mu_lobby_rules_to_room();   /* leaves as B does, these rules kept; the select opens its Room tab */
++        buttons = MenuInput_Back;
++    }
++#endif
+     if ((buttons & 0x200) != 0) {
+         if (mn_804A04F0.hovered_selection == 5 ||
+             mn_804A04F0.hovered_selection == 6)
+@@ -183,6 +199,9 @@
+             sfxForward();
+             mn_804A04F0.entering_menu = 1;
+             mn_804D6BC8.cooldown = 5;
++#ifdef MU_NATIVE
++            mu_lobby_rules_leave();
++#endif
+             switch (mn_804A04F0.hovered_selection) {
+             case 5:
+                 mnItemSw_802358C0();
+@@ -204,6 +223,9 @@
+             return;
+         }
+     } else if ((buttons & 0x100) != 0) {
++#ifdef MU_NATIVE
++        mu_lobby_rules_leave();
++#endif
+         sfxForward();
+         switch ((s32) gm_GetCurrentGameMode()) {
+         case GM_MENU:
+@@ -243,6 +265,9 @@
+         }
+     }
+     if ((buttons & 0x20) != 0) {
++#ifdef MU_NATIVE
++        mu_lobby_rules_leave();
++#endif
+         sfxBack();
+         mn_804A04F0.entering_menu = 0;
+         data = mn_804D6BD0->user_data;
+@@ -407,25 +432,21 @@
  
      if (arg0 == 0) {
          HSD_JObj* disabled_clock;
@@ -189087,7 +189268,7 @@ index 72a6fb7e3..6da9a956d 100644
      enabled_clock = data->x34[1].joints[4];
      HSD_JObjReqAnimAll(enabled_clock, mn_804D6BD8);
      HSD_JObjAnimAll(enabled_clock);
-@@ -469,37 +465,21 @@ void mn_8022FD18(u8 arg0)
+@@ -469,37 +490,21 @@
      stock_digits = mn_804DBE04;
      time_indices = mn_804DBE08;
      if (arg0 != 0) {
@@ -189133,7 +189314,22 @@ index 72a6fb7e3..6da9a956d 100644
      val = data->x9;
      jobjs = data->x34[1].joints;
      jobj = jobjs[7];
-@@ -1078,7 +1058,7 @@ HSD_GObj* mn_80230E38(int arg0)
+@@ -834,6 +839,14 @@
+     } else {
+         text_id = *(&mn_803EC818[arg1].x0 + arg2);
+     }
++#ifdef MU_NATIVE
++    if (mu_lobby_rules_tabs()) {   /* VR3: "L / R: Room rules.", centred in the box */
++        /* Leave the description box empty here. The host paints the VR3 text with the tabs. */
++        text = HSD_SisLib_803A6754(0, 1);
++        arg0->text = text;
++        return;
++    }
++#endif
+     text =
+         HSD_SisLib_803A5ACC(0, 1, -9.5f, 8.0f, 17.0f, 364.68332f, 76.77544f);
+     arg0->text = text;
+@@ -1078,7 +1091,7 @@
      HSD_JObj* option_jobj;
      HSD_JObj* cursor_jobj;
      HSD_JObj* value_jobj;
@@ -189142,7 +189338,7 @@ index 72a6fb7e3..6da9a956d 100644
      HSD_JObj* root_jobj;
      u16* sub_count_ptr;
  
-@@ -1236,12 +1216,12 @@ HSD_GObj* mn_80230E38(int arg0)
+@@ -1236,12 +1249,12 @@
                          HSD_JObjAddChild(user_data->x34[3].joints[*index_ptr],
                                           text);
                      }
@@ -189159,7 +189355,7 @@ index 72a6fb7e3..6da9a956d 100644
                      HSD_JObjReqAnimAll(digit_jobj, (f32) (u8) (value % 10));
                      HSD_JObjAnimAll(digit_jobj);
                      break;
-@@ -1283,7 +1263,13 @@ int mn_80231634(struct mn_80231634_t* arg0)
+@@ -1283,7 +1296,13 @@
      if (arg0 == NULL) {
          return 0;
      }
@@ -189173,7 +189369,7 @@ index 72a6fb7e3..6da9a956d 100644
  }
  
  void mn_8023164C(void)
-@@ -1481,7 +1467,7 @@ void mn_80231804(HSD_Archive* archive, int arg1)
+@@ -1481,7 +1500,7 @@
          &MenMainCursorSs_Top.shapeanim_joint,
          "MenMainCursorSs_Top_shapeanim_joint",
  
@@ -189833,7 +190029,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
  #include <melee/gm/gm_1A3F.h>
  #include <melee/gm/gmmain_lib.h>
  #include <melee/gm/gmtoulib.h>
-@@ -64,11 +68,17 @@
+@@ -64,11 +68,17 @@ typedef struct MnNameNewDataLayout {
      Vec3 x8D8;
  } MnNameNewDataLayout;
  
@@ -189855,7 +190051,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
  extern u8 mnNameNew_804D4F7C[8];
  HSD_GObj* mnNameNew_804D6C08;
  
-@@ -220,7 +230,228 @@
+@@ -220,7 +230,276 @@ static MnNameNewGlyphTable mnNameNew_GlyphTable = {
  };
  
  Vec3 unk_vec = { -0.8f, 0.4f, 0.0f };
@@ -189907,6 +190103,54 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
 +static inline bool mnNameNew_CodeMode(void)
 +{
 +    return mu_slippi_menus_enabled() && mu_slippi_state()->code_entry != 0;
++}
++
++/* 12-07: the code entry opened from the Friends room's 4-door select (MU_SLP_CB_LOBBY_JOIN) joins the typed friend's
++ * room, so Slippi's Direct description ("Your opponent will also need to enter yours") would mislead: the same two
++ * lines in Slippi's look (its own start codes and highlight colour, read from entry 87) say what happens instead. */
++static void mnNameNew_LobbyJoinText(HSD_Text* text)
++{
++    static u8 sis[640];
++    u8 rgb[3] = { 0xFF, 0xD7, 0x00 };
++    u8 close[16];
++    int closes = 0, k;
++    const u8* src = text->sis_buffer;
++    int n = 0, i, found = 0;
++    /* Slippi's entry: copy its leading codes (scale, kerning) and take the colour of its highlight (0x0C r g b) */
++    for (i = 0; src != NULL && i < 600 && src[i] != 0;) {
++        const u8 op = src[i];
++        if (op >= 0x20) { i += 2; continue; }
++        if (op == 12) {
++            rgb[0] = src[i + 1]; rgb[1] = src[i + 2]; rgb[2] = src[i + 3];
++            found = 1;
++            break;
++        }
++        if (op == 5) i += 3;
++        else if (op == 6 || op == 10 || op == 14) i += 5;
++        else if (op == 1 || op == 2 || op == 3 || op == 4 || op == 7 || op == 11 || op == 13 || op == 15 ||
++                 op == 22 || op == 23 || op == 26) i += 1;
++        else break;   /* a code this does not know: stop reading, keep the default colour */
++    }
++    for (i = 0; src != NULL && i < 64 && src[i] != 0 && src[i] < 0x20; ) {   /* the leading codes, up to the first letter */
++        const u8 op = src[i];
++        const int len = op == 5 ? 3 : (op == 6 || op == 10 || op == 14) ? 5 : (op == 12) ? 4 : 1;
++        if (op == 8 || op == 9 || op == 0) break;
++        for (k = 0; k < len; ++k) sis[n++] = src[i + k];
++        i += len;
++        if ((op == 14 || op == 10 || op == 12) && closes < (int) sizeof close)
++            close[closes++] = op == 14 ? 15 : op == 10 ? 11 : 13;   /* each pushed state popped at the end */
++    }
++    n += HSD_SisLib_803A67EC(sis + n, (u8*) "Enter your ");
++    sis[n++] = 12; sis[n++] = rgb[0]; sis[n++] = rgb[1]; sis[n++] = rgb[2];
++    n += HSD_SisLib_803A67EC(sis + n, (u8*) "friend's code or name");
++    sis[n++] = 13;
++    n += HSD_SisLib_803A67EC(sis + n, (u8*) " above.");
++    sis[n++] = 3;
++    n += HSD_SisLib_803A67EC(sis + n, (u8*) "You will join their room.");
++    while (closes > 0) sis[n++] = close[--closes];
++    sis[n] = 0;
++    text->sis_buffer = sis;
++    OSReport("name entry: the Friends room's code entry (%s colour from Slippi's text)\n", found ? "highlight" : "default");
 +}
 +
 +/* The '#' key on key 2 of the latin map (Slippi patches the table at boot). */
@@ -190084,7 +190328,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
  
  void mnNameNew_8023B0F8(HSD_GObj* arg0, u8 arg1)
  {
-@@ -269,7 +500,7 @@
+@@ -269,7 +548,7 @@ void mnNameNew_8023B224(u8 arg0)
      data = mnNameNew_804D6C08->user_data;
      name_index = data->name_index;
      if (arg0 != 0) {
@@ -190093,7 +190337,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
      }
      if (gm_GetCurrentGameMode() == GM_TOURNAMENT) {
          HSD_SisLib_803A5E70();
-@@ -318,7 +549,7 @@
+@@ -318,7 +597,7 @@ void mnNameNew_8023B314(NameNewEntry* arg0, s32 arg1)
      text = arg0->desc_text;
      idx = mnNameNew_804D4F7C[selection - 0x32];
      if (text != NULL) {
@@ -190102,7 +190346,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
              return;
          }
          HSD_SisLib_803A5CC4(arg0->desc_text);
-@@ -328,6 +559,14 @@
+@@ -328,6 +607,17 @@ void mnNameNew_8023B314(NameNewEntry* arg0, s32 arg1)
      arg0->desc_text = text;
      text->font_size.x = 0.0521f;
      text->font_size.y = 0.0521f;
@@ -190111,13 +190355,16 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
 +    if (mnNameNew_CodeMode()) {
 +        HSD_SisLib_803A6368(
 +            text, mu_slippi_state()->mode == MU_SLP_MODE_TEAMS ? 88 : 87);
++        if (mu_slippi_state()->callback == MU_SLP_CB_LOBBY_JOIN) {
++            mnNameNew_LobbyJoinText(text);
++        }
 +        return;
 +    }
 +#endif
      HSD_SisLib_803A6368(text, (s32) idx);
  }
  
-@@ -384,15 +623,15 @@
+@@ -384,15 +674,15 @@ HSD_Text* mnNameNew_KeySetup(NameNewEntry* arg0, u8 arg1)
      switch ((s32) arg1) {
      case 0:
          arg0->mode = 0;
@@ -190136,7 +190383,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
          break;
      }
  
-@@ -419,7 +658,7 @@
+@@ -419,7 +709,7 @@ HSD_Text* mnNameNew_KeySetup(NameNewEntry* arg0, u8 arg1)
          }
      }
  
@@ -190145,7 +190392,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
      pos_x = text_pos.x;
      pos_y = -text_pos.y;
      pos_z = text_pos.z;
-@@ -562,7 +801,7 @@
+@@ -562,7 +852,7 @@ s32 mnNameNew_8023BAA8(NameNewEntry* arg0, s32 arg1, u8 arg2)
      return (s32) arg2;
  }
  
@@ -190154,7 +190401,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
  {
      return (*names)[char_idx];
  }
-@@ -662,6 +901,9 @@
+@@ -662,6 +952,9 @@ s32 PickAutoName(HSD_GObj* arg0)
      PAD_STACK(16);
      return PickAutoNameInline(arg0);
  }
@@ -190164,28 +190411,26 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
  
  #line 779 "mnnamenew.c"
  bool NameContainsOnlySpaces(void)
-@@ -684,49 +926,34 @@
+@@ -684,49 +977,34 @@ bool NameContainsOnlySpaces(void)
      return true;
  }
  
 -static inline void CopyCurrentNameToNametag(struct NameTagData* nametag)
--{
--    s32 idx;
 +s32 WriteCharactersForNameAtIndex(u8 slot, s32 port)
-+{
-+    struct NameTagData* nametag = GetPersistentNameData(slot);
-+    s32 i;
-+    s32 ret;
-+    u8* ptr;
-     u8 ch;
+ {
+-    s32 idx;
+-    u8 ch;
 -    u8* text;
 -    s8 null_ch;
--    s32 i;
--
++    struct NameTagData* nametag = GetPersistentNameData(slot);
+     s32 i;
++    s32 ret;
++    u8* ptr;
++    u8 ch;
++    s32 len = 0;
+ 
 -    text = (u8*) mnNameNew_CurrentNameText;
 -    idx = 0;
-+    s32 len = 0;
-+
      for (i = 0; i < 4; i++) {
 -        u8* ptr;
 -
@@ -190201,9 +190446,14 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
 -            nametag->namedata[idx] = (s8) ch;
 -            idx += 1;
 -            ptr += 1;
--        }
++        ptr = (u8*) &mnNameNew_CurrentNameText[i * 3];
++        while ((s8) *mnNameNew_NullCharacter != (s8) (ch = *ptr)) {
++            nametag->namedata[len] = ch;
++            len++;
++            ptr++;
+         }
 -        text += 3;
--    }
+     }
 -    nametag->namedata[idx] = (s8) *mnNameNew_NullCharacter;
 -}
 -
@@ -190215,13 +190465,6 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
 -    nametag = GetPersistentNameData((s32) arg0);
 -    CopyCurrentNameToNametag(nametag);
 -    ret = GetRumbleSettingOfPort(arg1);
-+        ptr = (u8*) &mnNameNew_CurrentNameText[i * 3];
-+        while ((s8) *mnNameNew_NullCharacter != (s8) (ch = *ptr)) {
-+            nametag->namedata[len] = ch;
-+            len++;
-+            ptr++;
-+        }
-+    }
 +    nametag->namedata[len] = *mnNameNew_NullCharacter;
 +    ret = GetRumbleSettingOfPort(port);
      nametag->rumble_enabled = ret;
@@ -190234,7 +190477,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
  static inline char** AddCharacterToName_getGlyphs(GlyphRow* arg0, u8 arg1)
  {
      return (char**) &arg0[arg1];
-@@ -749,17 +976,17 @@
+@@ -749,17 +1027,17 @@ char* AddCharacterToName(char* arg0, u8 arg1, u8 arg2, u8 arg3)
          if ((u8) (arg1 - 0x30) <= 1U) {
              if ((arg2 % 2) != 0) {
                  table =
@@ -190256,7 +190499,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
          }
          dest = arg0;
  
-@@ -773,9 +1000,9 @@
+@@ -773,9 +1051,9 @@ char* AddCharacterToName(char* arg0, u8 arg1, u8 arg2, u8 arg3)
          break;
      }
      case 2:
@@ -190269,7 +190512,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
          break;
      }
      return arg0;
-@@ -809,12 +1036,29 @@
+@@ -809,12 +1087,29 @@ void mnNameNew_GlyphVariantInput(HSD_GObj* gobj)
          cur_pos = data->cursor_pos;
          old_hover = mn_804A04F0.hovered_selection;
          count = (s32) old_hover;
@@ -190277,8 +190520,6 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
 -            data->cursor_pos = (u8) (cur_pos + 1);
 -        } else {
 -            mn_804A04F0.hovered_selection = 0x39;
--        }
--        mnNameNew_8023CE4C();
 +#ifdef MU_NATIVE
 +        if (mu_slippi_menus_enabled()) {
 +            /* Allow8CharactersJapanese, then OnEnterJpText */
@@ -190301,11 +190542,12 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
 +                mn_804A04F0.hovered_selection = 0x39;
 +            }
 +            mnNameNew_8023CE4C();
-+        }
+         }
+-        mnNameNew_8023CE4C();
          if (((count != 0x30) && (count != 0x31)) &&
              ((mn_804A04F0.confirmed_selection % 2) != 0))
          {
-@@ -920,11 +1164,43 @@
+@@ -920,11 +1215,43 @@ static inline s32 mnNameNew_CountVariants(GlyphRow* glyphs, u8 selected_key)
      return count;
  }
  
@@ -190350,7 +190592,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
      NameNewEntry* data;
      MnNameNewDataLayout* layout;
      u32 buttons;
-@@ -946,6 +1222,13 @@
+@@ -946,6 +1273,13 @@ void mnNameNew_MainInput(HSD_GObj* arg0)
          return;
      }
  
@@ -190364,7 +190606,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
      buttons = (mn_804A04F0.buttons = mn_80229624((u32) mnNameNew_PortInUse));
      n = 0;
  
-@@ -953,7 +1236,7 @@
+@@ -953,7 +1287,7 @@ void mnNameNew_MainInput(HSD_GObj* arg0)
          u16 sel = *(hovered = &mn_804A04F0.hovered_selection);
          if (sel < 0x32U) {
              if (data->mode != 2 && sel < 0x32U) {
@@ -190373,7 +190615,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
                  space_lead = "　"[0];
                  if (space_lead == (s8) key_char[0] &&
                      (s8) "　"[1] == (s8) key_char[1])
-@@ -965,7 +1248,7 @@
+@@ -965,7 +1299,7 @@ void mnNameNew_MainInput(HSD_GObj* arg0)
                  if (n == 0) {
                      lbAudioAx_80024030(1);
                      mn_804A04F0.confirmed_selection = 0;
@@ -190382,7 +190624,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
                                                  (u8) *hovered);
                      {
                          u8 variant_count = (u8) (n * 2);
-@@ -980,6 +1263,13 @@
+@@ -980,6 +1314,13 @@ void mnNameNew_MainInput(HSD_GObj* arg0)
                  mnNameNew_CurrentNameText[cursor * 3 + 2] =
                      *((GlyphChar*) mnNameNew_NullCharacter);
                  lbAudioAx_80024030(1);
@@ -190396,7 +190638,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
                  if (data->cursor_pos < 3) {
                      data->cursor_pos = (u8) (data->cursor_pos + 1);
                  } else {
-@@ -992,6 +1282,13 @@
+@@ -992,6 +1333,13 @@ void mnNameNew_MainInput(HSD_GObj* arg0)
                  &mnNameNew_CurrentNameText[data->cursor_pos * 3], sel, 0U,
                  data->mode);
              lbAudioAx_80024030(1);
@@ -190410,7 +190652,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
              if (data->cursor_pos < 3) {
                  data->cursor_pos = (u8) (data->cursor_pos + 1);
              } else {
-@@ -1037,6 +1334,13 @@
+@@ -1037,6 +1385,13 @@ void mnNameNew_MainInput(HSD_GObj* arg0)
                  break;
  
              case 0x36:
@@ -190424,7 +190666,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
                  lbAudioAx_80024030(0);
                  cursor = data->cursor_pos;
                  (void) cursor;
-@@ -1089,40 +1393,29 @@
+@@ -1089,40 +1444,29 @@ void mnNameNew_MainInput(HSD_GObj* arg0)
                  } else {
                      data->cursor_pos = (u8) n;
                  }
@@ -190480,7 +190722,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
                  return;
              }
          }
-@@ -1131,37 +1424,27 @@
+@@ -1131,37 +1475,27 @@ void mnNameNew_MainInput(HSD_GObj* arg0)
              mn_804A04F0.hovered_selection == 0x39)
          {
              copyName(mnNameNew_CurrentNameText, name_buffer);
@@ -190531,7 +190773,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
          if (buttons & 0x40) {
              u8 mode = data->mode;
  
-@@ -1182,6 +1465,14 @@
+@@ -1182,6 +1516,14 @@ void mnNameNew_MainInput(HSD_GObj* arg0)
                             (u8) mn_804A04F0.hovered_selection);
          mnNameNew_8023B314(data, (s32) mn_804A04F0.hovered_selection);
          return;
@@ -190546,7 +190788,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
      } else if (buttons & 0x20) {
          lbAudioAx_80024030(0);
          if ((s8) mnNameNew_CurrentNameText[0] ==
-@@ -1193,6 +1484,13 @@
+@@ -1193,6 +1535,13 @@ void mnNameNew_MainInput(HSD_GObj* arg0)
              mnNameNew_8023B224(0U);
              return;
          }
@@ -190560,7 +190802,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
          {
              u8 cursor_pos = data->cursor_pos;
              cursor = cursor_pos;
-@@ -1251,9 +1549,14 @@
+@@ -1251,9 +1600,14 @@ void mnNameNew_8023CE4C(void)
      f32 char_spacing;
      f32 first_x;
      s32 i;
@@ -190575,7 +190817,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
      data = mnNameNew_GetEntryData();
      jobj_a = data->jobjs[14];
      jobj_b = data->jobjs[15];
-@@ -1274,15 +1577,27 @@
+@@ -1274,15 +1628,27 @@ void mnNameNew_8023CE4C(void)
      text->font_size.x = 0.04f;
      text->font_size.y = 0.05f;
      text->text_color = mnNameNew_804D4F6C;
@@ -190605,7 +190847,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
          HSD_SisLib_803A74F0(text, i, name_char_color_ptr[0]);
      }
      data->name_disp_text = text;
-@@ -1384,7 +1699,7 @@
+@@ -1384,7 +1750,7 @@ HSD_Text* mnNameNew_8023D130(GlyphVariantEntry* arg0, u16 arg1, u8 arg2,
      jobj14 = arg0->jobjs[4];
      jobj18 = arg0->jobjs[5];
      jobj1C = arg0->jobjs[6];
@@ -190614,7 +190856,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
      pos_x = text_pos.x;
      pos_y = -text_pos.y;
      pos_z = text_pos.z;
-@@ -1399,9 +1714,9 @@
+@@ -1399,9 +1765,9 @@ HSD_Text* mnNameNew_8023D130(GlyphVariantEntry* arg0, u16 arg1, u8 arg2,
      y_range =
          -(HSD_JObjGetTranslationY(jobj1C) - HSD_JObjGetTranslationY(jobj14));
      table_upper =
@@ -190626,7 +190868,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
      arg1 = (u8) arg1;
      for (i = 0; i < (s32) arg1; i++) {
          char* str;
-@@ -1435,10 +1750,6 @@
+@@ -1435,10 +1801,6 @@ HSD_Text* mnNameNew_8023D130(GlyphVariantEntry* arg0, u16 arg1, u8 arg2,
  
  static const Vec3 mnNameNew_803B8528 = { -0.5f, 0.7f, 0.0f };
  
@@ -190637,7 +190879,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
  static inline void GlyphVariantCount(u16 count, s32* out)
  {
      count &= 0xFF;
-@@ -1452,7 +1763,7 @@
+@@ -1452,7 +1814,7 @@ static inline void AnimateGlyphVariant(HSD_JObj* variant,
      HSD_JObjAnimAll(variant);
  }
  
@@ -190646,7 +190888,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
                                        GlyphVariantEntry* user_data, s32 i,
                                        HSD_JObj** out)
  {
-@@ -1478,10 +1789,10 @@
+@@ -1478,10 +1840,10 @@ HSD_GObj* mnNameNew_GlyphVariantSetup(NameNewEntry* arg0, u16 arg1, s32 arg2)
      Vec3 offset;
      f32 dx;
      f32 dy;
@@ -190659,7 +190901,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
  
      setup_desc = &mnNameNew_804A0710;
      gobj = GObj_Create(6U, 7U, 0x80U);
-@@ -1551,9 +1862,6 @@
+@@ -1551,9 +1913,6 @@ HSD_GObj* mnNameNew_GlyphVariantSetup(NameNewEntry* arg0, u16 arg1, s32 arg2)
          return gobj;
      }
  }
@@ -190669,7 +190911,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
  
  s32 mnNameNew_8023DA08(NameNewEntry* arg0)
  {
-@@ -1608,15 +1916,15 @@
+@@ -1608,15 +1967,15 @@ void fn_8023DAEC(HSD_GObj* arg0)
          data->desc_text = NULL;
      }
      all_anims_done = 1;
@@ -190689,7 +190931,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
          all_anims_done = 0;
      }
      if (all_anims_done != 0 || mn_804A04F0.x10 == 1) {
-@@ -1624,10 +1932,6 @@
+@@ -1624,10 +1983,6 @@ void fn_8023DAEC(HSD_GObj* arg0)
      }
  }
  
@@ -190700,7 +190942,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
  void fn_8023DBE8(HSD_GObj* arg0)
  {
      MenuFlow* flow;
-@@ -1734,14 +2038,14 @@
+@@ -1734,14 +2089,14 @@ void fn_8023DBE8(HSD_GObj* arg0)
          mn_8022F298(data->jobjs[13]))
      {
          cursor = data->cursor_pos;
@@ -190718,7 +190960,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
  
  void mnNameNew_8023E0D8(NameNewEntry* arg0)
  {
-@@ -1752,7 +2056,7 @@
+@@ -1752,7 +2107,7 @@ void mnNameNew_8023E0D8(NameNewEntry* arg0)
      s32 i;
  
      layout = (MnNameNewDataLayout*) mnNameNew_803EDA58;
@@ -190727,7 +190969,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
      jobj = arg0->jobjs[12];
      HSD_JObjReqAnim(jobj, anim[2].start_frame);
      HSD_JObjAnim(jobj);
-@@ -1781,7 +2085,7 @@
+@@ -1781,7 +2136,7 @@ void mnNameNew_8023E0D8(NameNewEntry* arg0)
      HSD_JObjReqAnim(jobj, anim[0].start_frame);
      HSD_JObjAnim(jobj);
  
@@ -190736,7 +190978,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
      for (i = 0x32; i < 0x3A; i++) {
          jobj = arg0->jobjs[jobj_ids[i - 0x32]];
          HSD_JObjReqAnimAll(jobj, (f32) (arg0->x1 == i));
-@@ -1799,7 +2103,12 @@
+@@ -1799,7 +2154,12 @@ s32 InitNameEntryUIState(NameNewEntry* arg0, s32 arg1)
      PAD_STACK(0x20);
  
      arg0->x1 = (count = (u8) mn_804A04F0.hovered_selection);
@@ -190749,7 +190991,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
      if (result) {
          arg0->mode = 2;
      } else {
-@@ -1859,7 +2168,7 @@
+@@ -1859,7 +2219,7 @@ void mnNameNew_8023E32C(s32 arg0)
      HSD_JObj* root_jobj;
      NameNewEntry* user_data;
      s32 i;
@@ -190758,7 +191000,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
  
      PAD_STACK(8);
  
-@@ -1896,6 +2205,11 @@
+@@ -1896,6 +2256,11 @@ void mnNameNew_EnterFromMnName(UNK_T arg0)
      char unused[8];
      char* text = mnNameNew_CurrentNameText;
  
@@ -190770,7 +191012,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
      mn_804A04F0.x10 = 1;
      if (lbLang_IsSavedLanguageUS()) {
          mn_804A04F0.hovered_selection = 0x2d;
-@@ -1928,7 +2242,15 @@
+@@ -1928,7 +2293,15 @@ void mnNameNew_EnterFromMnCharSel(HSD_Archive* arg0, s32 arg1)
      mn_804A04F0.prev_menu = mn_804A04F0.cur_menu;
      mn_804A04F0.cur_menu = 0x12;
  
@@ -190786,7 +191028,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
          mn_804A04F0.hovered_selection = 0x2D;
      } else {
          mn_804A04F0.hovered_selection = 0;
-@@ -1988,15 +2310,31 @@
+@@ -1988,15 +2361,31 @@ void mnNameNew_EnterFromMnCharSel(HSD_Archive* arg0, s32 arg1)
  
          NULL);
  
@@ -190820,7 +191062,7 @@ diff --git a/src/melee/mn/mnnamenew.c b/src/melee/mn/mnnamenew.c
      }
  
      mn_8022C304();
-@@ -2007,9 +2345,21 @@
+@@ -2007,9 +2396,21 @@ void mnNameNew_EnterFromMnCharSel(HSD_Archive* arg0, s32 arg1)
  
      name_count = (u8) GetNameCount();
  
@@ -191740,7 +191982,6 @@ index e03ab11ef..488225f8d 100644
      proc = HSD_GObj_SetupProc(GObj_Create(0U, 1U, 0x80U), fn_8024B2B0, 0U);
      proc->flags_3 = (u16) HSD_GObj_804D783C;
 diff --git a/src/melee/mn/mnstagesel.c b/src/melee/mn/mnstagesel.c
-index dfb2b5510..876234150 100644
 --- a/src/melee/mn/mnstagesel.c
 +++ b/src/melee/mn/mnstagesel.c
 @@ -2,9 +2,9 @@
@@ -191773,7 +192014,7 @@ index dfb2b5510..876234150 100644
  #include <sysdolphin/baselib/fog.h>
  #include <sysdolphin/baselib/gobj.h>
  #include <sysdolphin/baselib/gobjgxlink.h>
-@@ -27,6 +39,255 @@
+@@ -27,11 +39,644 @@
  #include <sysdolphin/baselib/memory.h>
  #include <sysdolphin/baselib/random.h>
  
@@ -192029,10 +192270,11 @@ index dfb2b5510..876234150 100644
  /// @todo .sdata2 order hack
  #ifdef MUST_MATCH
  static void order_sdata2(void)
-@@ -35,6 +296,390 @@ static void order_sdata2(void)
- }
- #endif
- 
+ {
+     (void) S32_TO_F32;
++}
++#endif
++
 +#ifdef MU_NATIVE
 +/* 20XX TE stage striking: the stages struck on this visit to stage select (their own state is kept
 + * to put back). Random picks skip them. */
@@ -192414,13 +192656,10 @@ index dfb2b5510..876234150 100644
 +    OSReport("[mex] stage select: page %d of %d\n", mexsel_page + 1, count);
 +    mnStageSel_804D6CAE = (u8) mexsel_count;
 +    mnStageSel_804D6CA4 = 15;
-+}
-+#endif
-+
- /// Random stage selection
- /// Returns an internal stage ID - 2 (since first 2 internal stage IDs are
- /// invalid)
-@@ -45,9 +690,14 @@ int mnStageSel_802599EC(void)
+ }
+ #endif
+ 
+@@ -45,9 +690,14 @@
      bool var_r29 = true;
      int i;
  
@@ -192436,7 +192675,7 @@ index dfb2b5510..876234150 100644
          {
              break;
          }
-@@ -65,7 +715,7 @@ int mnStageSel_802599EC(void)
+@@ -65,7 +715,7 @@
          }
          for (i = 0; i < NUM_STAGES; i++) {
              if (mnStageSel_803F06D0[i].x4 == 0 &&
@@ -192445,7 +192684,7 @@ index dfb2b5510..876234150 100644
              {
                  var_r29 = false;
              }
-@@ -75,7 +725,7 @@ int mnStageSel_802599EC(void)
+@@ -75,7 +725,7 @@
          int tmp = HSD_Randi(NUM_STAGES);
          i = tmp;
          if (mnStageSel_803F06D0[i].x4 == 0) {
@@ -192454,7 +192693,16 @@ index dfb2b5510..876234150 100644
                  break;
              }
          }
-@@ -106,6 +756,39 @@ void mnStageSel_80259C28(void)
+@@ -97,6 +747,8 @@
+     return i;
+ }
+ 
++#include <../shim/mu_squad_stage_select.inc>
++
+ void mnStageSel_80259C28(void)
+ {
+     HSD_JObj* jobj;
+@@ -106,6 +758,46 @@
      if (mnStageSel_804D6CA4 != 0) {
          return;
      }
@@ -192465,6 +192713,13 @@ index dfb2b5510..876234150 100644
 +        }
 +        goto skip_randomize;
 +    }
++#if MU_SQUAD
++    squad_sss_picked = -1;
++    if (squad_sss_active && squad_sss_hover >= 0 && (mnStageSel_804D6CA0 & 0x1100)) {
++        squad_sss_picked = squad_sss_hover;
++        goto skip_randomize;
++    }
++#endif
 +    if (mu_te_sss_input()) {
 +        return;
 +    }
@@ -192494,8 +192749,17 @@ index dfb2b5510..876234150 100644
      switch (mnStageSel_804D6CAE) {
      case 30:
          if (!(mnStageSel_804D6CA0 & 0x1000)) {
-@@ -131,18 +814,38 @@ void mnStageSel_80259C28(void)
+@@ -129,20 +821,47 @@
+         lbAudioAx_80024030(3);
+         return;
      }
++#if MU_SQUAD
++    squad_sss_picked = squad_sss_random();
++    if (squad_sss_picked >= 0) {
++        mnStageSel_804D6CAE = MNSTAGESEL_ID_GRPS;
++        goto skip_randomize;
++    }
++#endif
      mnStageSel_804D6CAE = mnStageSel_802599EC();
  skip_randomize:
 +#ifdef MU_NATIVE
@@ -192538,7 +192802,20 @@ index dfb2b5510..876234150 100644
      sfxForward();
  }
  
-@@ -166,7 +869,34 @@ void fn_80259D84(HSD_GObj* gobj)
+@@ -150,6 +869,12 @@
+ {
+     struct StageSelUserData* temp_r31 = HSD_GObjGetUserData(gobj);
+     HSD_JObj* jobj = GET_JOBJ(gobj);
++#if MU_SQUAD
++    if (squad_sss_active) {
++        if (squad_sss_hover > SquadSSS_Frozen) HSD_JObjSetFlags(jobj, JOBJ_HIDDEN);
++        else HSD_JObjClearFlags(jobj, JOBJ_HIDDEN);
++    }
++#endif
+ 
+     switch (temp_r31->x2) {
+     case 0:
+@@ -166,7 +891,34 @@
          if (mnStageSel_804D6CAF == 0) {
              mnStageSel_80259C28();
          }
@@ -192573,7 +192850,7 @@ index dfb2b5510..876234150 100644
              if (temp_r31->x0 < 0x1E &&
                  mnStageSel_803F06D0[temp_r31->x0].x8 >= 2)
              {
-@@ -175,7 +905,11 @@ void fn_80259D84(HSD_GObj* gobj)
+@@ -175,7 +927,11 @@
              sfxMove();
              temp_r31->x4 = 0;
              temp_r31->x2 = 2;
@@ -192585,7 +192862,7 @@ index dfb2b5510..876234150 100644
          }
          break;
      case 2:
-@@ -204,17 +938,47 @@ void mnStageSel_80259ED8(int id)
+@@ -204,17 +960,47 @@
      u8 _[4];
  
      gobj = GObj_Create(HSD_GOBJ_CLASS_FIGHTER, 5, 0x80);
@@ -192637,7 +192914,7 @@ index dfb2b5510..876234150 100644
      temp_r3_2->x0 = id;
      temp_r3_2->x4 = 0;
      temp_r3_2->x2 = 0;
-@@ -232,6 +996,12 @@ void fn_8025A090(HSD_GObj* gobj)
+@@ -232,6 +1018,12 @@
      }* temp_r30;
      HSD_JObj* jobj;
  
@@ -192650,7 +192927,7 @@ index dfb2b5510..876234150 100644
      jobj = GET_JOBJ(gobj);
      temp_r30 = HSD_GObjGetUserData(gobj);
      var_r3 = mnStageSel_804D6CAE;
-@@ -299,6 +1069,12 @@ void fn_8025A310(HSD_GObj* gobj)
+@@ -299,6 +1091,15 @@
  
      HSD_JObjSetTranslate(jobj, &sp1C);
      lb_8000B1CC(jobj, NULL, &sp1C);
@@ -192660,10 +192937,13 @@ index dfb2b5510..876234150 100644
 +        return;
 +    }
 +#endif
++#if MU_SQUAD
++    if (squad_sss_hit(&sp1C)) return;
++#endif
      for (i = 0; i < 0x1E; i++) {
          if (mnStageSel_803F06D0[i].x8 != 0) {
              lb_8000B1CC(mnStageSel_803F06D0[i].x0, NULL, &sp10);
-@@ -308,6 +1084,11 @@ void fn_8025A310(HSD_GObj* gobj)
+@@ -308,6 +1109,11 @@
                  if (sp10.y - mnStageSel_803F06D0[i].x10 < sp1C.y &&
                      sp10.y + mnStageSel_803F06D0[i].x10 > sp1C.y)
                  {
@@ -192675,10 +192955,20 @@ index dfb2b5510..876234150 100644
                      mnStageSel_804D6CAE = i;
                      return;
                  }
-@@ -325,6 +1106,23 @@ void fn_8025A560(HSD_GObj* gobj)
+@@ -325,6 +1131,33 @@
      HSD_JObj* jobj = GET_JOBJ(gobj);
      temp_r30 = HSD_GObjGetUserData(gobj);
  
++#if MU_SQUAD
++    if (squad_sss_active && squad_sss_hover >= 0) {
++        const struct StageListInfo* stadium = &mnStageSel_803F06D0[MNSTAGESEL_ID_GRPS];
++        lb_8000B1CC(squad_sss[squad_sss_hover].tile, NULL, &sp10);
++        HSD_JObjSetTranslateX(jobj, sp10.x);
++        HSD_JObjSetTranslateY(jobj, sp10.y);
++        HSD_JObjSetScaleX(jobj, stadium->x14);
++        HSD_JObjSetScaleY(jobj, stadium->x18);
++    } else
++#endif
 +#ifdef MU_NATIVE
 +    if (mexsel_map != NULL) {
 +        /* m-ex fn_8025A560+18, +40, +CC, +D4, +1D8, +258: the hover frame on m-ex's table */
@@ -192699,7 +192989,7 @@ index dfb2b5510..876234150 100644
      if (mnStageSel_804D6CAE < 0x16 && (mnStageSel_804D6CAE & 1) &&
          mnStageSel_803F06D0[mnStageSel_804D6CAE].x8 == 0)
      {
-@@ -360,7 +1158,7 @@ void fn_8025A91C(HSD_GObj* gobj)
+@@ -360,7 +1193,7 @@
      }
  }
  
@@ -192708,7 +192998,7 @@ index dfb2b5510..876234150 100644
  {
      HSD_FogSet(gobj->hsd_obj);
  }
-@@ -372,26 +1170,26 @@ static inline void make_stage_icon(HSD_JObj** out)
+@@ -372,26 +1205,26 @@
      HSD_GObj* gobj;
      HSD_JObj* jobj;
      gobj = GObj_Create(4, 5, 0x80);
@@ -192743,7 +193033,7 @@ index dfb2b5510..876234150 100644
  }
  
  static inline void make_bg_model(HSD_JObj** out)
-@@ -399,13 +1197,18 @@ static inline void make_bg_model(HSD_JObj** out)
+@@ -399,13 +1232,18 @@
      HSD_GObj* gobj;
      HSD_JObj* jobj;
      gobj = GObj_Create(4, 5, 0x80);
@@ -192766,7 +193056,7 @@ index dfb2b5510..876234150 100644
      *out = gobj->hsd_obj;
  }
  
-@@ -414,13 +1217,13 @@ static inline void make_icon_root(HSD_JObj** icons)
+@@ -414,13 +1252,13 @@
      HSD_GObj* gobj;
      HSD_JObj* jobj;
      gobj = GObj_Create(4, 5, 0x80);
@@ -192784,7 +193074,7 @@ index dfb2b5510..876234150 100644
      icons[0] = GET_JOBJ(gobj)->child;
      HSD_JObjReqAnimAll(icons[0], 0.0F);
      HSD_JObjAnimAll(icons[0]);
-@@ -439,35 +1242,77 @@ void mnStageSel_Scene_OnEnter(void* arg0)
+@@ -439,35 +1277,91 @@
      Vec3 spCC;
  
      int i;
@@ -192800,6 +193090,9 @@ index dfb2b5510..876234150 100644
      PAD_STACK(0xDC - 0x50);
  
      sss_data = (SSSData*) arg0;
++#if MU_SQUAD
++    squad_sss_begin();
++#endif
 +#ifdef MU_NATIVE
 +    mexsel_map = NULL;
 +    mexsel_positions = NULL;
@@ -192814,6 +193107,13 @@ index dfb2b5510..876234150 100644
 +        if (mu_hp_page_art) {
 +            mnStageSel_804D6C94 = lbArchive_LoadArchive(mu_hp_sss_file());
 +        } else
++#if MU_SQUAD
++        if (squad_sss_active && mu_mex_active() &&
++            DVDConvertPathToEntrynum(lbLang_IsSavedLanguageUS() ? "MnSlMap-squad.usd" : "MnSlMap-squad.dat") >= 0) {
++            mnStageSel_804D6C94 = lbArchive_LoadArchive(
++                lbLang_IsSavedLanguageUS() ? "MnSlMap-squad.usd" : "MnSlMap-squad.dat");
++        } else
++#endif
 +#endif
          if (lbLang_IsSavedLanguageUS() != 0) {
              mnStageSel_804D6C94 = lbArchive_LoadArchive("MnSlMap.usd");
@@ -192830,7 +193130,11 @@ index dfb2b5510..876234150 100644
 +        sss_models = &sss_data_table->models;
 +#ifdef MU_NATIVE
 +        /* m-ex OnEnter+308: the m-ex layout when the file has mexMapData */
-+        if (!mu_hp_page_art && mnStageSel_MexOn()) {
++        if (!mu_hp_page_art &&
++#if MU_SQUAD
++            !squad_sss_active &&
++#endif
++            mnStageSel_MexOn()) {
 +            mexsel_map = HSD_ArchiveGetPublicAddress(mnStageSel_804D6C94, "mexMapData");
 +            if (mexsel_map == NULL) {
 +                mexsel_nomap = 1;
@@ -192873,7 +193177,7 @@ index dfb2b5510..876234150 100644
  
          {
              HSD_GObj* gobj = mnStageSel_804D6C9C = GObj_Create(2, 3, 0x80);
-@@ -483,8 +1328,8 @@ void mnStageSel_Scene_OnEnter(void* arg0)
+@@ -483,8 +1377,8 @@
              HSD_LObj* lobj1;
              HSD_LObj* lobj2;
              gobj = GObj_Create(3, 4, 0x80);
@@ -192884,7 +193188,7 @@ index dfb2b5510..876234150 100644
              HSD_LObjSetNext(lobj1, lobj2);
              HSD_GObjObject_80390A70(gobj, (u8) HSD_GObj_LightKind, lobj1);
              GObj_SetupGXLink(gobj, HSD_GObj_LObjCallback, 0, 0x80);
-@@ -492,7 +1337,7 @@ void mnStageSel_Scene_OnEnter(void* arg0)
+@@ -492,7 +1386,7 @@
  
          {
              HSD_GObj* gobj = GObj_Create(0xE, 0xF, 0);
@@ -192893,7 +193197,7 @@ index dfb2b5510..876234150 100644
              HSD_GObjObject_80390A70(gobj, HSD_GObj_FogKind, fog);
              GObj_SetupGXLink(gobj, fn_8025A974, 0, 0x80);
          }
-@@ -518,6 +1363,12 @@ void mnStageSel_Scene_OnEnter(void* arg0)
+@@ -518,6 +1412,12 @@
              HSD_JObjAnimAll(temp_r22_4);
          }
  
@@ -192906,7 +193210,7 @@ index dfb2b5510..876234150 100644
          make_icon_root(spDC);
  
          for (i = 0; i < 0x12; i++) {
-@@ -529,6 +1380,9 @@ void mnStageSel_Scene_OnEnter(void* arg0)
+@@ -529,6 +1429,9 @@
          for (i = 0; i < 0x1D; i++) {
              mnStageSel_803F06D0[i].x8 =
                  gm_80164430(mnStageSel_803F06D0[i].stkind) ? 2 : 1;
@@ -192916,7 +193220,7 @@ index dfb2b5510..876234150 100644
          }
  
          for (i = 0; i <= 0xA; i++) {
-@@ -578,13 +1432,13 @@ void mnStageSel_Scene_OnEnter(void* arg0)
+@@ -578,13 +1481,13 @@
              HSD_GObj* gobj = GObj_Create(4, 5, 0x80);
              s32 temp_r22_7;
              HSD_JObj* temp_r23_3;
@@ -192934,7 +193238,7 @@ index dfb2b5510..876234150 100644
              temp_r23_3 = gobj->hsd_obj;
              lb_8000C1C0(temp_r23_3, spDC[i]);
              mnStageSel_803F06D0[i + 13].x0 = temp_r23_3;
-@@ -606,13 +1460,13 @@ void mnStageSel_Scene_OnEnter(void* arg0)
+@@ -606,13 +1509,13 @@
              HSD_JObj* jobj;
              HSD_GObj* gobj = GObj_Create(4, 5, 0x80);
              HSD_JObj* temp_r22_8;
@@ -192952,7 +193256,7 @@ index dfb2b5510..876234150 100644
              temp_r22_8 = gobj->hsd_obj;
              lb_8000C1C0(temp_r22_8, spDC[0x10]);
              do_anim(temp_r22_8, 2);
-@@ -625,14 +1479,14 @@ void mnStageSel_Scene_OnEnter(void* arg0)
+@@ -625,14 +1528,14 @@
              HSD_GObj* gobj = GObj_Create(4, 5, 0x80);
              s32 temp_r22_9;
              HSD_JObj* temp_r23_6;
@@ -192971,7 +193275,7 @@ index dfb2b5510..876234150 100644
  
              temp_r23_6 = gobj->hsd_obj;
              lb_8000C1C0(temp_r23_6, spDC[i]);
-@@ -650,24 +1504,36 @@ void mnStageSel_Scene_OnEnter(void* arg0)
+@@ -650,24 +1553,39 @@
                  break;
              }
          }
@@ -192982,6 +193286,9 @@ index dfb2b5510..876234150 100644
              HSD_GObj* gobj;
              gobj = GObj_Create(4, 5, 0x80);
 -            jobj = HSD_JObjLoadJoint(mnStageSel_804D6C98->x80.joint);
++#if MU_SQUAD
++            squad_sss_create();
++#endif
 +            jobj = HSD_JObjLoadJoint(DP(sss_models->cursor.joint));
              HSD_GObjObject_80390A70(gobj, HSD_GObj_JObjKind, jobj);
              GObj_SetupGXLink(gobj, HSD_GObj_JObjCallback, 4, 0x86);
@@ -193012,7 +193319,7 @@ index dfb2b5510..876234150 100644
                  g = gobj;
                  jobj2 = jobj;
                  HSD_GObj_SetupProc(g, fn_8025A310, 2);
-@@ -680,20 +1546,24 @@ void mnStageSel_Scene_OnEnter(void* arg0)
+@@ -680,20 +1598,24 @@
              HSD_JObj* jobj;
              HSD_GObj* gobj;
              gobj = GObj_Create(HSD_GOBJ_CLASS_FIGHTER, 5, 0x80);
@@ -193041,7 +193348,7 @@ index dfb2b5510..876234150 100644
                  userdata->x4 = 0;
                  userdata->x2 = 0;
              }
-@@ -702,13 +1572,13 @@ void mnStageSel_Scene_OnEnter(void* arg0)
+@@ -702,13 +1624,13 @@
          {
              HSD_JObj* jobj;
              HSD_GObj* gobj = GObj_Create(4, 5, 0x80);
@@ -193059,7 +193366,7 @@ index dfb2b5510..876234150 100644
  
              {
                  HSD_GObj* g;
-@@ -735,14 +1605,14 @@ void mnStageSel_Scene_OnEnter(void* arg0)
+@@ -735,14 +1657,14 @@
              HSD_JObj* jobj;
              HSD_GObj* gobj = GObj_Create(4, 5, 0x80);
              HSD_JObj* temp_r3_15 =
@@ -193078,7 +193385,7 @@ index dfb2b5510..876234150 100644
              jobj = gobj->hsd_obj;
              temp_r3_16 = HSD_MemAlloc(sizeof(*temp_r3_16));
              GObj_InitUserData(gobj, 4, HSD_Free, temp_r3_16);
-@@ -763,18 +1633,85 @@ static inline HSD_PadStatus* get_pad(u8 i)
+@@ -763,18 +1685,85 @@
  /// OnFrame
  void mnStageSel_Scene_OnFrame(void)
  {
@@ -193164,7 +193471,7 @@ index dfb2b5510..876234150 100644
          gm_801A4B60();
          return;
      }
-@@ -819,15 +1756,58 @@ void mnStageSel_Scene_OnFrame(void)
+@@ -819,15 +1808,68 @@
          mnStageSel_804D6CA4 -= 1;
          return;
      }
@@ -193197,6 +193504,16 @@ index dfb2b5510..876234150 100644
 +    }
 +#endif
      if (mnStageSel_804D6CAF == 2) {
++#if MU_SQUAD
++        if (squad_sss_picked >= 0) {
++            const int stage = squad_sss[squad_sss_picked].stage;
++            sss_data->vs.start.rules.stkind = (u16) stage;
++            grStageExp_SetFrozenPick(squad_sss_picked == SquadSSS_Frozen);
++            OSReport("squad stage select: tile %d selected (stage %d)\n", squad_sss_picked, stage);
++            gm_801A4B60();
++            return;
++        }
++#endif
 +#ifdef MU_NATIVE
 +        if (mexsel_map != NULL) {
 +            /* m-ex OnFrame+2E0 to +2F0: the icon's external id */
@@ -193223,7 +193540,7 @@ index dfb2b5510..876234150 100644
          gm_801A4B60();
      }
  }
-@@ -838,6 +1818,10 @@ void mnStageSel_Scene_OnExit(UNUSED void* exit_data)
+@@ -838,6 +1880,10 @@
          lbArchive_80016EFC(mnStageSel_804D6C94);
          mnStageSel_804D6C94 = NULL;
      }
@@ -193234,7 +193551,7 @@ index dfb2b5510..876234150 100644
      {
          SSSData* sss = sss_data;
          sss->start_game = mnStageSel_804D6CAF == 2 ? true : false;
-@@ -851,10 +1835,22 @@ void mnStageSel_Scene_OnExit(UNUSED void* exit_data)
+@@ -851,10 +1897,22 @@
  
  int mnSelStageRandom(void)
  {
@@ -231452,3 +231769,274 @@ index faf07532a..5b36dbdf4 100755
  
  
  if __name__ == "__main__":
+diff --git a/src/melee/gr/grflatzone.c b/src/melee/gr/grflatzone.c
+index 9a285f2..7683d35 100644
+--- a/src/melee/gr/grflatzone.c
++++ b/src/melee/gr/grflatzone.c
+@@ -1,3 +1,9 @@
++#if MU_SQUAD
++/* Stage Expansion in Squad Strike (shim/mu_stageexp.c; based on Squad Strike by Chris (x9x9x9x9x9), used with the author's permission) */
++#include <mu_stageexp.h>
++#else
++#define grStageExp_On() false
++#endif
+ #include "grflatzone.h"
+ 
+ #include "grdynamicattr.h"
+@@ -239,6 +245,11 @@ void grFlatzone_802171D4(Ground_GObj* gobj)
+     s32 sp24;
+     s16 temp_r3;
+ 
++    if (grStageExp_On()) {
++        /* Stage Expansion: grFz_StageCallbacks[2].gobj_proc = lb_800115F4 */
++        lb_800115F4();
++        return;
++    }
+     Ground* gp = GET_GROUND(gobj);
+     if (!gp->u.flatzone.xC4 && gp->u.flatzone.xC7) {
+         if (gp->u.flatzone.xC8 != 0) {
+@@ -340,6 +351,9 @@ void grFlatzone_802174EC(Ground_GObj* gobj)
+     s16 row_entry;
+ 
+     Ground* gp = gobj->user_data;
++    if (grStageExp_On()) {
++        return; /* Stage Expansion: grFz_StageCallbacks[5].gobj_proc = NULL */
++    }
+     if (gp->u.flatzone3.xC4 == 0 && gp->u.flatzone3.xC7 != 8 &&
+         gp->u.flatzone3.xC9 != 0)
+     {
+@@ -718,7 +732,13 @@ void grFlatzone_80218060(s32 arg0)
+             gp->u.flatzone.xC5 =
+                 (u8) ((s16(*)[5]) grFz_803E7A68)[gp->u.flatzone.xC7]
+                                                 [gp->u.flatzone3.xC9];
+-            grAnime_801C8138(gobj, gp->map_id, gp->u.flatzone.xC5);
++            if (grStageExp_On()) {
++                /* Stage Expansion (its hook at 8021819C): always layout 0x14 */
++                grAnime_801C8138(gobj, gp->map_id, 0x14);
++                Ground_UpdateMapColl(gobj);
++            } else {
++                grAnime_801C8138(gobj, gp->map_id, gp->u.flatzone.xC5);
++            }
+         }
+     }
+ }
+diff --git a/src/melee/gr/grgarden.c b/src/melee/gr/grgarden.c
+index 25dd65f..098d3d7 100644
+--- a/src/melee/gr/grgarden.c
++++ b/src/melee/gr/grgarden.c
+@@ -1,3 +1,9 @@
++#if MU_SQUAD
++/* Stage Expansion in Squad Strike (shim/mu_stageexp.c; based on Squad Strike by Chris (x9x9x9x9x9), used with the author's permission) */
++#include <mu_stageexp.h>
++#else
++#define grStageExp_On() false
++#endif
+ #include "grgarden.h"
+ 
+ #include <Runtime/platform.h>
+@@ -94,6 +100,9 @@ void grGarden_80202B70(void)
+ 
+ void grGarden_80202C24(void)
+ {
++    if (grStageExp_On()) {
++        return; /* Stage Expansion: grGd_StageData.on_load is a bare blr */
++    }
+     Ground_801C53EC(0x64193);
+ }
+ 
+diff --git a/src/melee/gr/grgreens.c b/src/melee/gr/grgreens.c
+index 41e0496..1d1466a 100644
+--- a/src/melee/gr/grgreens.c
++++ b/src/melee/gr/grgreens.c
+@@ -1,3 +1,9 @@
++#if MU_SQUAD
++/* Stage Expansion in Squad Strike (shim/mu_stageexp.c; based on Squad Strike by Chris (x9x9x9x9x9), used with the author's permission) */
++#include <mu_stageexp.h>
++#else
++#define grStageExp_On() false
++#endif
+ #include "grgreens.h"
+ 
+ #include <Runtime/platform.h>
+@@ -761,7 +767,9 @@ void grGreens_80214674(Ground_GObj* gobj)
+     }
+     grGr_804D6AAC = 0;
+     grGreens_80214FA8(new_var);
+-    Ground_801C10B8(new_var, fn_80214658);
++    if (!grStageExp_On()) { /* Stage Expansion: off */
++        Ground_801C10B8(new_var, fn_80214658);
++    }
+     gp->u.greens.xC = randrange(yakumono_param->x0_blockTimerMin,
+                                 yakumono_param->x4_blockTimerMax);
+     gp->u.greens.x0_flags.b0 = 1;
+@@ -934,7 +942,9 @@ void grGreens_80214FA8(Ground_GObj* gobj)
+             switch (grGr_8049F9E0[j * 6 + col]) {
+             case 1:
+             case 2:
+-                grGreens_80215358(gobj, col, j, grGr_8049F9E0[j * 6 + col], 3);
++                if (!grStageExp_On()) { /* Stage Expansion: off */
++                    grGreens_80215358(gobj, col, j, grGr_8049F9E0[j * 6 + col], 3);
++                }
+                 break;
+             }
+         }
+diff --git a/src/melee/gr/grinishie2.c b/src/melee/gr/grinishie2.c
+index 8d26069..374a16d 100644
+--- a/src/melee/gr/grinishie2.c
++++ b/src/melee/gr/grinishie2.c
+@@ -1,3 +1,9 @@
++#if MU_SQUAD
++/* Stage Expansion in Squad Strike (shim/mu_stageexp.c; based on Squad Strike by Chris (x9x9x9x9x9), used with the author's permission) */
++#include <mu_stageexp.h>
++#else
++#define grStageExp_On() false
++#endif
+ #include "grinishie2.h"
+ 
+ #ifdef MU_NATIVE
+@@ -342,7 +348,9 @@ void grInishie2_801FCF2C(HSD_GObj* gobj)
+ void grInishie2_801FCFCC(Ground_GObj* arg0)
+ {
+     grInishie2_801FD0B4(arg0);
+-    grInishie2_801FD3CC(arg0);
++    if (!grStageExp_On()) { /* Stage Expansion: off */
++        grInishie2_801FD3CC(arg0);
++    }
+     grInishie2_801FD7A8(arg0);
+     grInishie2_801FCF2C(arg0);
+     lb_800115F4();
+diff --git a/src/melee/gr/grmutecity.c b/src/melee/gr/grmutecity.c
+index d659cf2..d96d747 100644
+--- a/src/melee/gr/grmutecity.c
++++ b/src/melee/gr/grmutecity.c
+@@ -1,3 +1,9 @@
++#if MU_SQUAD
++/* Stage Expansion in Squad Strike (shim/mu_stageexp.c; based on Squad Strike by Chris (x9x9x9x9x9), used with the author's permission) */
++#include <mu_stageexp.h>
++#else
++#define grStageExp_On() false
++#endif
+ #include "grmutecity.h"
+ 
+ #include <Runtime/platform.h>
+@@ -442,7 +448,9 @@ void grMuteCity_801EFDF8(Ground_GObj* gobj)
+     HSD_LObj* lobj;
+     PAD_STACK(8);
+ 
+-    grAnime_801C8138(gobj, gp->map_id, 0);
++    if (!grStageExp_On()) { /* Stage Expansion: off */
++        grAnime_801C8138(gobj, gp->map_id, 0);
++    }
+     grAnime_801C775C(gobj, 0, 7, 0.0f, 3600.0f);
+     gp->u.mutecity.xC4 = 0;
+     gp->u.mutecity.xC6 = 0;
+@@ -525,7 +533,9 @@ void grMuteCity_801F0120(Ground_GObj* gobj)
+         HSD_LObjSetDistAttn(ground->u.mutecity.x110, light_ref_br,
+                             light_ref_dist, light_dist_func);
+     }
+-    grMuteCity_801F04B8(gobj);
++    if (!grStageExp_On()) { /* Stage Expansion: off */
++        grMuteCity_801F04B8(gobj);
++    }
+     grMuteCity_801F0948(gobj);
+     if (ground->u.mutecity.xD0_flags.b0 != 0) {
+         grMuteCity_801F0D20(gobj);
+@@ -545,7 +555,9 @@ void grMuteCity_801F01B4(Ground_GObj* gobj)
+ 
+     Ground_InitMapColl(jobj, gp->map_id);
+     grMaterial_801C94D8(jobj);
+-    grAnime_801C8138(gobj, gp->map_id, false);
++    if (!grStageExp_On()) { /* Stage Expansion: off */
++        grAnime_801C8138(gobj, gp->map_id, false);
++    }
+     grAnime_801C775C(gobj, 0, 7, 0.0f, 3600.0f);
+     grAnime_801C7FF8(gobj, 6, 7, 1, 0.0f, 1.0f);
+     gp->x10_flags.b5 = 1;
+@@ -1732,7 +1744,9 @@ void grMuteCity_801F1A34(HSD_GObj* arg0, Ground_GObj* arg1)
+                     -200.0f < car_pos.y && car_pos.y < 200.0f &&
+                     -1350.0f < car_pos.z && car_pos.z < 50.0f)
+                 {
+-                    Camera_RequestQuake(QuakeKind_Loop, NULL);
++                    if (!grStageExp_On()) { /* Stage Expansion: off */
++                        Camera_RequestQuake(QuakeKind_Loop, NULL);
++                    }
+                     if (!grMc_8049F4B8[car_idx].x22_flags.b1) {
+                         if (gp->u.mutecity.xD0_flags.b1) {
+                             switch (HSD_Randi(3)) {
+diff --git a/src/melee/gr/gronett.c b/src/melee/gr/gronett.c
+index 8754416..10e0888 100644
+--- a/src/melee/gr/gronett.c
++++ b/src/melee/gr/gronett.c
+@@ -1,3 +1,9 @@
++#if MU_SQUAD
++/* Stage Expansion in Squad Strike (shim/mu_stageexp.c; based on Squad Strike by Chris (x9x9x9x9x9), used with the author's permission) */
++#include <mu_stageexp.h>
++#else
++#define grStageExp_On() false
++#endif
+ #include "gronett.h"
+ 
+ #include <Runtime/platform.h>
+@@ -133,7 +139,9 @@ void grOnett_801E3738(void)
+     grOnett_801E37F4(2);
+     grOnett_801E37F4(5);
+     grOnett_801E37F4(4);
+-    grOnett_801E37F4(3);
++    if (!grStageExp_On()) { /* Stage Expansion: off */
++        grOnett_801E37F4(3);
++    }
+     un_802FD8A0(grOnett_801E56FC());
+     un_802FD65C();
+     Ground_801C39C0();
+@@ -281,7 +289,9 @@ void grOnett_801E3CE4(Ground_GObj* gobj)
+     PAD_STACK(8);
+ 
+     Ground_InitMapColl(GET_JOBJ(gobj), gp->map_id);
+-    grAnime_801C7FF8(gobj, 0, 7, 0, 0.0f, 0.0f);
++    if (!grStageExp_On()) { /* Stage Expansion: off */
++        grAnime_801C7FF8(gobj, 0, 7, 0, 0.0f, 0.0f);
++    }
+ 
+     gp->u.onett_building.state = -1;
+     gp->u.onett_building.next_state = 0;
+@@ -292,8 +302,12 @@ void grOnett_801E3CE4(Ground_GObj* gobj)
+     gp->xC_callback = NULL;
+     gp->x10_flags.b5 = 1;
+ 
+-    mpJointSetCb1(3, gp, grOnett_801E40E4);
+-    mpJointSetCb1(4, gp, grOnett_801E40E4);
++    if (!grStageExp_On()) { /* Stage Expansion: off */
++        mpJointSetCb1(3, gp, grOnett_801E40E4);
++    }
++    if (!grStageExp_On()) { /* Stage Expansion: off */
++        mpJointSetCb1(4, gp, grOnett_801E40E4);
++    }
+ }
+ 
+ bool grOnett_801E3D98(Ground_GObj* gobj)
+diff --git a/src/melee/gm/gmvs.c b/src/melee/gm/gmvs.c
+index 64bc061..32fbcf1 100644
+--- a/src/melee/gm/gmvs.c
++++ b/src/melee/gm/gmvs.c
+@@ -1,6 +1,7 @@
+ #if MU_SQUAD
+ /* Based on Squad Strike by Chris (x9x9x9x9x9), https://github.com/x9x9x9x9x9/squad-strike v1.0.0, used with the author's permission (11-03-2026) */
+ #include <mu_squad.h>
++#include <mu_stageexp.h>
+ #endif
+ #include "gmvs.h"
+ #if MU_ROGUE  /* rogueMelee */
+@@ -2490,7 +2491,13 @@ void fn_8016E730(StartMeleeData* arg0)
+     ftCo_800C06C0();
+     mpColl_80041C78();
+     Ground_801C0378(0x40);
++#if MU_SQUAD
++    grStageExp_Latch();   /* Stage Expansion in Squad Strike (shim/mu_stageexp.c) */
++#endif
+     Stage_802251E8(arg0->rules.stkind, NULL);
++#if MU_SQUAD
++    grStageExp_PatchStageFile(arg0->rules.stkind);
++#endif
+ 
+     r30 = &controller;
+ 

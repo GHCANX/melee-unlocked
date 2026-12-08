@@ -1150,6 +1150,19 @@ void keyboard_finish(Result& out) {
 }
 
 void keyboard_input(const Input& in, Result& out) {
+  const auto add = [](char c) { if (g_kb_text.size() < 16) g_kb_text.push_back(c); };
+  if (g_f.keyboard) {
+    for (ImWchar c : ImGui::GetIO().InputQueueCharacters) {
+      const char u = (char)std::toupper((int)c);
+      if (c < 128 && u && std::strchr(kKeys, u)) add(u);
+    }
+    if (ImGui::IsKeyPressed(ImGuiKey_Backspace, true) && !g_kb_text.empty()) g_kb_text.pop_back();
+    // Enter submits the typed code rather than selecting the highlighted grid key.
+    if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)) {
+      keyboard_finish(out);
+      return;
+    }
+  }
   // The grid: 3 rows of 13 characters (the last row 11), then Delete, Paste, OK.
   int& k = g_kb_cursor;
   const int row = k < kKeyCount ? k / kKeyCols : 3;
@@ -1165,7 +1178,6 @@ void keyboard_input(const Input& in, Result& out) {
     else if (row > 0) k -= kKeyCols;
     else k = kKeyCount + std::min(2, k / 5);
   }
-  const auto add = [](char c) { if (g_kb_text.size() < 16) g_kb_text.push_back(c); };
   if (in.a) {
     if (k < kKeyCount) add(kKeys[k]);
     else if (k == kKeyCount) { if (!g_kb_text.empty()) g_kb_text.pop_back(); }
@@ -1177,13 +1189,6 @@ void keyboard_input(const Input& in, Result& out) {
   if (in.y) { if (!g_kb_text.empty()) g_kb_text.pop_back(); }
   if (in.start) keyboard_finish(out);
   if (in.b) { if (!g_kb_text.empty()) g_kb_text.pop_back(); else pop(); }
-  if (g_f.keyboard) {
-    for (ImWchar c : ImGui::GetIO().InputQueueCharacters) {
-      const char u = (char)std::toupper((int)c);
-      if (c < 128 && u && std::strchr(kKeys, u)) add(u);
-    }
-    if (ImGui::IsKeyPressed(ImGuiKey_Backspace, true) && !g_kb_text.empty()) g_kb_text.pop_back();
-  }
 }
 
 // ---------------------------------------------------------------------------------------------

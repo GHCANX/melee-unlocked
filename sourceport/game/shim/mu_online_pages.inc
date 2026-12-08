@@ -606,6 +606,16 @@ static void pages_describe(HSD_Text* text, int row)
         pages_desc = text; pages_desc_buffer = text->sis_buffer; pages_desc_line = line;
         return;
     }
+    {   /* Owner 12-05 (text centred in its box): a line too long for the box is squeezed from the box's left end and
+         * drew 3.5 to 5 px left of the box's middle (textcheck/check.py, 1440 x 1080); the beta's long help lines
+         * move right by that (0.11 of the menu's units, 38.1 px each). Kept from the text's own place, so a second
+         * line on the same text never adds up. */
+        static HSD_Text* nudged;
+        static float base_x;
+        const char* beta = yg_beta_line(row);
+        if (text != nudged) { nudged = text; base_x = text->pos_x; }
+        text->pos_x = base_x + (line != NULL && line == beta && strlen(line) > 36 ? 0.11f : 0.0f);
+    }
     if (line) mu_slippi_menu_description(text, line);
     else {
         if (own) mu_slippi_menu_description(text, own);

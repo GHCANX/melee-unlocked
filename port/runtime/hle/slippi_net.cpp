@@ -1045,6 +1045,9 @@ void NetplayClient::OnData(Packet& packet, ENetPeer* peer) {
         remote_build_[pidx].arena_ffa = has_caps3 && (caps3 & MU_BUILD_CAPS3_ARENA_FFA) != 0;
         remote_build_[pidx].controls = has_caps4 && (caps4 & MU_BUILD_CAPS4_CONTROLS) != 0;
         remote_build_[pidx].controls6 = has_caps5 && (caps5 & MU_BUILD_CAPS5_CONTROLS6) != 0;
+        remote_build_[pidx].movement_assists = has_caps5 && (caps5 & MU_BUILD_CAPS5_MOVEMENT_ASSISTS) != 0;
+        remote_build_[pidx].personal_room = has_caps5 && (caps5 & MU_BUILD_CAPS5_PERSONAL_ROOM) != 0;
+        remote_build_[pidx].buffer_depth = has_caps5 && (caps5 & MU_BUILD_CAPS5_BUFFER_DEPTH) != 0;
         remote_build_[pidx].meleevs = has_caps5 && (caps5 & MU_BUILD_CAPS5_MELEEVS) != 0;
         remote_build_[pidx].added_fighters = has_caps5 && (caps5 & MU_BUILD_CAPS5_ADDED_FIGHTERS) != 0;
         remote_build_[pidx].melee103 = has_caps4 && (caps4 & MU_BUILD_CAPS4_20XX103) != 0;
@@ -1313,12 +1316,13 @@ void NetplayClient::OnData(Packet& packet, ENetPeer* peer) {
       if (packet.size() < 7 || packet.size() > 64 || packet.data()[1] != 'M' || packet.data()[2] != 'U' || packet.data()[3] != 'C') break;
       const uint8_t port = packet.data()[6];
       const uint8_t version = packet.size() > 4 ? packet.data()[4] : 0;
-      if (version != 1 && version != 2) break;
+      if (version < 1 || version > 4) break;
       const uint8_t pidx = PlayerIdxFromPort(port);
       if (pidx >= remote_player_count_) break;
       {
         std::lock_guard<std::mutex> lk(build_mutex_);
-        if (!remote_build_[pidx].controls || (version == 2 && !remote_build_[pidx].controls6)) break;
+        if (!remote_build_[pidx].controls || ((version == 2 || version == 4) && !remote_build_[pidx].controls6) ||
+            (version >= 3 && !remote_build_[pidx].personal_room)) break;
       }
       if (machine_pad_format_ && SenderPort(peer) != port) { host::log("slippi: controls message for port %u from another connection", port); break; }
       std::lock_guard<std::mutex> lk(controls_mutex_);
@@ -1487,7 +1491,9 @@ void NetplayClient::SendBuild() {
   // MeleeVS ships in every build (a runtime mode). Tests can impersonate a build without it: MELEE_TEST_NO_MELEEVS.
   const bool meleevs = !host::test_env::getenv("MELEE_TEST_NO_MELEEVS");
   *p << (uint8_t)((controls6 ? MU_BUILD_CAPS5_CONTROLS6 : 0) | (meleevs ? MU_BUILD_CAPS5_MELEEVS : 0) |
-                  (added_fighters_advertised() ? MU_BUILD_CAPS5_ADDED_FIGHTERS : 0));
+                  (added_fighters_advertised() ? MU_BUILD_CAPS5_ADDED_FIGHTERS : 0) |
+                  (controls::engine_supported() ? MU_BUILD_CAPS5_MOVEMENT_ASSISTS : 0) |
+                  (controls::advertise() ? (MU_BUILD_CAPS5_PERSONAL_ROOM | MU_BUILD_CAPS5_BUFFER_DEPTH) : 0));
   host::log("slippi: sending build: %s%s%s", me.mod_view ? "mod " : "retail game", me.mod_view ? name.c_str() : "",
             early ? " (takes early inputs)" : "");
   SendAsync(std::move(p));
@@ -1872,9 +1878,10 @@ void NetplayClient::Send(Packet& packet) {
       // Only to a peer whose build said it takes them; reliable, on the control channel, in order
       // with the selections.
       std::lock_guard<std::mutex> lk(build_mutex_);
-      const bool version6 = packet.size() > 4 && packet.data()[4] == 2;
+      const uint8_t version = packet.size() > 4 ? packet.data()[4] : 0;
       if (i >= (size_t)REMOTE_PLAYER_MAX || !remote_build_[i].controls ||
-          (version6 && !remote_build_[i].controls6)) continue;
+          ((version == 2 || version == 4) && !remote_build_[i].controls6) ||
+          (version >= 3 && !remote_build_[i].personal_room)) continue;
     }
     if (mid == NP_MSG_MU_CHAT) {
       // Only to a peer whose build takes chat and, for a team line, who is on the team (the to-mask);

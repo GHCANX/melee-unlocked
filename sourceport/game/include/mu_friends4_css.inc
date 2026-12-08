@@ -1358,13 +1358,14 @@ static void mu_f4_rules_x(void)
     unsigned char req[1 + MU_LOBBY_RULES_X_SIZE];
     struct GamePrefs* prefs = gmMainLib_GetGamePrefs();
     GameRules* g = gmMainLib_GetGameRules();
-    u64 mask = (u64) -1;
+    const int squad = (mu_f4.view.mode & MU_LOBBY_M_SQUAD) != 0;
+    u64 mask = 0;
     int i;
-    if (!mu_f4_host() || mu_f4_doubles() || mu_f4.mode_pending || (mu_f4.view.mode & MU_LOBBY_M_SQUAD)) {
+    if (!mu_f4_host() || mu_f4_doubles() || mu_f4.mode_pending) {
         mu_f4.rules_x_sent_ok = 0;   /* a new host sends its own */
         return;
     }
-    {
+    if (!squad) {
         /* Tests only (MELEE_TEST_LOBBY_ITEMS=<frequency 0-4|off>[:<damage ratio 5-20>[:<16-hex-digit native item mask>]]):
          * the host's Item Switch and Rules screens set as a player would set them. */
         extern const char* mu_test_getenv(const char* name);
@@ -1402,12 +1403,18 @@ static void mu_f4_rules_x(void)
             }
         }
     }
-    fn_801640B0(&mask);
+    /* Fresh Squad rooms have no inherited FFA snapshot. They still require
+     * both seats to acknowledge a RulesX revision before Start. Squad uses
+     * stock 4, items off and 1.0 damage, never any standard room allowances. */
+    if (!squad) {
+        mask = (u64) -1;
+        fn_801640B0(&mask);
+    }
     req[0] = MU_LOBBY_OP_RULES_X;
-    req[1] = prefs->item_freq == 0xFF || prefs->item_freq <= 4 ? prefs->item_freq : 0xFF;
+    req[1] = !squad && prefs->item_freq <= 4 ? prefs->item_freq : 0xFF;
     for (i = 0; i < 8; ++i) req[2 + i] = (unsigned char) (mask >> (56 - 8 * i));
-    req[10] = g->damage_ratio >= 5 && g->damage_ratio <= 20 ? g->damage_ratio : 10;
-    req[11] = 0;
+    req[10] = !squad && g->damage_ratio >= 5 && g->damage_ratio <= 20 ? g->damage_ratio : 10;
+    req[11] = squad || (mu_f4.view.mode & MU_LOBBY_M_MELEEVS) || !(mu_f4.view.flags & MU_LOBBY_F_BETA) ? 0 : mu_assist_room_options();
     if (mu_f4.rules_x_sent_ok && !memcmp(mu_f4.rules_x_sent, req + 1, MU_LOBBY_RULES_X_SIZE)) return;
     if (mu_f4_send(req, sizeof req)) {
         memcpy(mu_f4.rules_x_sent, req + 1, MU_LOBBY_RULES_X_SIZE);
@@ -1427,6 +1434,27 @@ static void mu_f4_rules(CSSData* css)
         !(mu_f4.view.mode & MU_LOBBY_M_SQUAD)) {   /* Doubles: the room's fixed rules, for both players */
         MuLobbyRules mine;
         unsigned char req[1 + MU_LOBBY_RULES_SIZE];
+        if (!mu_f4.rules_sent_ok) {
+            /* The launcher's Create room dialog (the lobby beta, MuHostApi.launch_room_rules): the room starts on the
+             * rules chosen there. They become this select's own, as its Rules screens would make them, before the first
+             * send; the host changes them afterwards in LS2 as usual. Answered once. */
+            extern int mu_launch_room_rules_abi(unsigned char out[3]);
+            unsigned char lr[3];
+            if (mu_launch_room_rules_abi(lr)) {
+                GameRules* g = gmMainLib_GetGameRules();
+                struct GamePrefs* prefs = gmMainLib_GetGamePrefs();
+                int i;
+                const int teams_changed = css->vs.start.rules.is_teams != (lr[0] != 0);
+                css->vs.start.rules.is_teams = lr[0] != 0;
+                g->mode = 1;   /* stock */
+                g->stock_count = lr[1];
+                prefs->item_freq = lr[2];
+                mnCharSel_8025EE8C(css->match_type);
+                if (teams_changed)
+                    for (i = 0; i < mu_f4_doors_built(); ++i) mnCharSel_8025DB34((u8) i);
+                OSReport("friends lobby: the launcher's room rules: teams %d, %d stocks, items %d\n", lr[0], lr[1], lr[2]);
+            }
+        }
         mu_f4_rules_local(css, &mine);
         if (mu_f4_rules_same(&mine, room) || (mu_f4.rules_sent_ok && mu_f4_rules_same(&mine, &mu_f4.rules_sent))) return;
         req[0] = MU_LOBBY_OP_RULES;
@@ -1664,6 +1692,7 @@ void mu_lobby_menu_open(int door, u16 held);
 int mu_lobby_menu_door(void);
 int mu_lobby_settings_open(int* cell);
 int mu_lobby_settings_take(void);
+int mu_lobby_rules_take(void);   /* VR3 (shim/mu_slippi_menu.c) */
 /* LS2: the host's change to the mode, stocks (or time) or items, as its own Rules screens would make it (mu_f4_rules and
  * mu_f4_rules_x send it on), and what the panel shows, to the host to draw. */
 static void mu_f4_settings(CSSData* css)
@@ -1688,19 +1717,25 @@ static void mu_f4_settings(CSSData* css)
             f += change;
             if (f < -1) f = 4; else if (f > 4) f = -1;
             prefs->item_freq = f < 0 ? 0xFF : (u8) f;
+        } else if (cell >= 5 && cell <= 10) {
+            mu_assist_set_room_options((mu_assist_room_options() | MU_ROOM_PERSONAL) ^ (1 << (cell - 5)));
+            mu_f4_rules_x();
         }
-        OSReport("friends lobby: settings: %s changed\n", cell == 2 ? "mode" : cell == 3 ? "stocks" : "items");
+        OSReport("friends lobby: settings: %s changed\n",
+                 cell == 2 ? "mode" : cell == 3 ? "stocks or time" : cell == 4 ? "items" : cell <= 7 ? "movement permission" : "control permission");
     }
     {
         const MuLobbyRules* r = &mu_f4.view.rules;
         unsigned char m[10];
-        m[0] = MU_LOBBY_OP_SETTINGS; m[1] = (unsigned char) (open != 0); m[2] = (unsigned char) cell;
+        m[0] = MU_LOBBY_OP_SETTINGS; m[1] = (unsigned char) (open != 0);
+        m[2] = open ? (unsigned char) cell : 0;   /* a close carries no selected row */
         m[3] = host ? (unsigned char) css->vs.start.rules.is_teams : r->teams;
         m[4] = host ? (unsigned char) (g->mode == 0) : r->time;
         m[5] = host ? (unsigned char) g->stock_count : r->stocks;
         m[6] = host ? (unsigned char) g->time_limit : r->minutes;
         m[7] = host ? (prefs->item_freq <= 4 ? prefs->item_freq : 0xFF) : 0xFE;   /* guests: the room's (the host knows) */
-        m[8] = (unsigned char) mu_f4_doors_open();
+        /* The room's capacity is independent of how many doors this select currently draws. */
+        m[8] = mu_f4.view_ok ? mu_f4.view.seat_count : (unsigned char) mu_f4_doors_open();
         m[9] = mu_f4.view.mode;
         if ((open || was_open) && (open != was_open || cell != was_cell || memcmp(m, last, sizeof m))) {
             if (mu_f4_send(m, sizeof m)) { memcpy(last, m, sizeof m); was_open = open; was_cell = cell; }
@@ -1920,7 +1955,7 @@ static void mu_f4_art_frame(int mine)
 #define MU_F4_TITLE_X 38.0f    /* the banner's middle in this text's units (0.1 world); owner 12-05: 40 sat 3.5 px right at 0.56 (measured) */
 #endif
 #define MU_F4_HINT_MID 1056.0f
-#define MU_F4_HINT_SIZE 0.52f
+#define MU_F4_HINT_SIZE 0.41f   /* owner's picks HL1 / R3-E3: letters 22 px tall at 1080 lines (0.52 drew 28) */
 #define MU_F4_HINT_WIDTH 1220.0f
 #define MU_F4_TITLE_MID 122.5f
 #define MU_F4_TITLE_SIZE 0.56f
@@ -1962,10 +1997,12 @@ static void mu_f4_line(int line, const char* s)
         size_t o = 0;
         for (i = 0; o + 3 < sizeof out && s[i]; ++i) {
             if (s[i] == '#') { out[o++] = (char) 0x81; out[o++] = (char) 0x94; continue; }
+            /* the help line's "Z: Controls" (owner's picks HL1 / R3-E3): the font's own colon, Shift-JIS 81 46 */
+            if (s[i] == ':') { out[o++] = (char) 0x81; out[o++] = (char) 0x46; continue; }
             out[o++] = s[i];
         }
         out[o] = 0;
-        if (strchr(s, '#')) goto filtered;
+        if (strchr(s, '#') || strchr(s, ':')) goto filtered;
     }
     for (i = 0; i + 1 < sizeof out && s[i]; ++i) {
         const char c = s[i];
@@ -2461,7 +2498,9 @@ static void mu_f4_texts(int mine)
         if (!mu_lobby_curtain()) --mu_f4.note_text_frames;
         mu_f4_line(0, mu_f4.note_text);
     } else if (!doubles && mu_f4_controls_line() != NULL) {
-        mu_f4_line(0, mu_f4_controls_line());   /* the control options question (owner 12-05) */
+        mu_f4_line(0, mu_f4_controls_line());   /* the shared 20XX consent question */
+    } else if (v && v->my_seat < v->seat_count && mu_lobby_menu_door() == (int) v->my_seat) {
+        mu_f4_line(0, "Up Down scroll     A toggles     Left Right adjust     B closes");
     } else {
         /* The host knows START goes on; the line only says what is in the way. */
         if (v && (v->mode & MU_LOBBY_M_SQUAD) && hint == MU_LOBBY_HINT_PICK) {
@@ -2472,7 +2511,7 @@ static void mu_f4_texts(int mine)
             mu_f4_line(0, buf);
         } else if (v && (v->flags & MU_LOBBY_F_BETA) && hint == MU_LOBBY_HINT_PRESS_START) {
             /* The owner's picks R3-E3 / HL1: the buttons on the grey strip, centred (Sit out waits for YouGame). */
-            mu_f4_line(0, "Z  Controls     R  Room     X  Player menu     Y  Chat");
+            mu_f4_line(0, "Z: Controls     R: Room     X: Player menu     Y: Chat");
         } else if (mu_f4_alone() && !(v && (v->flags & MU_LOBBY_F_BETA))) {
             mu_f4_line(0, "Press START to join a friend by code or name");   /* 12-07: where to type a code */
         } else mu_f4_line(0, hint == MU_LOBBY_HINT_PRESS_START ? "" : mu_lobby_hint_text(hint));
@@ -2482,7 +2521,7 @@ static void mu_f4_texts(int mine)
         extern u32 VIGetRetraceCount(void);
         const char* t = mu_test_getenv("MELEE_TEST_F4_HINTS");
         if (t != NULL && *t) {
-            static const char* const extra[3] = { "Z  Controls     R  Room     X  Player menu     Y  Chat",
+            static const char* const extra[3] = { "Z: Controls     R: Room     X: Player menu     Y: Chat",
                                                   "Squads too big to load together: pick a lighter fighter.",
                                                   "Pick 4 fighters first (4/4)." };
             int every = 0, k;
@@ -2574,7 +2613,7 @@ static void mu_f4_texts(int mine)
         }
         if (s && i != mine && (v->flags & MU_LOBBY_F_KNOWN) && !doubles) {
             if (s->kind == MU_LOBBY_KIND_OPEN)
-                sprintf(buf, "%s", i == mu_f4_inviting_door(v, mine) ? "Inviting..." : (v->flags & MU_LOBBY_F_BETA) ? "" : "Invite");   /* the beta: IV2 drawn by the host */
+                sprintf(buf, "%s", i == mu_f4_inviting_door(v, mine) ? "Inviting..." : (v->flags & MU_LOBBY_F_BETA) ? "" : "Join by code");   /* the beta: IV2 by the host; else A opens the code entry (12-07) */
             else if (s->kind == MU_LOBBY_KIND_CPU)
                 sprintf(buf, "CPU Lv %u", (unsigned) s->level);
             else if (s->kind == MU_LOBBY_KIND_HUMAN && (v->flags & MU_LOBBY_F_BETA))   /* the beta (KP2): Message, X opens its menu */
@@ -2909,6 +2948,14 @@ static void mu_friends4_css_frame(void)
             tag->text->pos_y += 0.09f;    /* 17 px a unit down */
             name_placed[d] = tag->text;
         }
+        /* The owner's picks (R3-E3, HL1, IV2, PZ2): every door's fighter name in gold, measured 248,212,0 on them. */
+        for (d = 0; d < MU_F4_DOORS && d < mu_f4_doors_built(); ++d) {
+            static const GXColor name_gold = { 0xF8, 0xD4, 0x00, 0xFF };
+            CSSTagData* tag = mnCharSel_803F0E8C[d].data;
+            /* entry 0 is the name (mncharsel.c makes it with 803A6B98, which writes a colour mark the letters use);
+             * set in place each frame, as the name is written anew on each pick */
+            if (tag != NULL && tag->text != NULL) HSD_SisLib_803A74F0(tag->text, 0, (GXColor*) &name_gold);
+        }
     }
     if (!mu_f4.curtain_made) {
         /* Here, not in the build: the build runs before the screen's text camera exists. Moved to the end of the
@@ -2975,6 +3022,18 @@ static void mu_friends4_css_frame(void)
         mu_f4_hands(mine);
         if (!mu_f4_controls(mine)) mu_f4_door_menu(mine);   /* the question's X / Y never open a door's menu */
         mu_f4_settings(css);
+        if (mu_lobby_rules_take() && mnCharSel_804D6CF6 == 0) {
+            /* VR3: L / R on the Lobby settings panel, the Rules tab: Melee's Rules screen, as A on the Rules button
+             * opens it (mncharsel.c), a held coin first dropped back onto its fighter */
+            int k;
+            OSReport("friends lobby: Lobby settings: L / R, the Rules tab\n");
+            mnCharSel_804D6CF6 = 3;
+            for (k = 0; k < (int) mnCharSel_804D6CF5; ++k)
+                if (mnCharSel_804A0BC0[k]->x5 == 1 && mnCharSel_8025FDEC((u8) k) == 0) {
+                    mnCharSel_8025DB34((u8) k);
+                    mnCharSel_804A0BC0[k]->x5 = 2;
+                }
+        }
         mu_f4_lock_in(mine);
         mu_f4_art_frame(mine);
     } else {

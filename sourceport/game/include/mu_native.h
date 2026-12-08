@@ -294,6 +294,7 @@ int mu_practice_cpu_drive(void* fighter, MuLabInput* out);
  * its camera (cm/camera.c), the HUD's high-damage colour (if/ifstatus.c) and straight back to character
  * select after a VS match (gm/gmvsmelee.c). Offline, and in replays recorded with it. */
 #define MU_TE2_ARCADE_PACK 0x2000000u
+#define MU_TE2_SQUAD_STAGE_EXP 0x4000000u   /* Stage Expansion, confirmed in Squad Strike setup */
 int mu_arcade_pack(void);
 struct HSD_GObj;
 void mu_arcade_pack_camera(struct HSD_GObj* gobj);
@@ -316,6 +317,15 @@ int mu_option2_offline(unsigned int bit);   /* a plain second-word option is in 
 #include "mu_controls.h"
 struct Fighter;
 void mu_controls_match_start(void);
+void mu_assist_input(struct HSD_GObj* gobj);
+void mu_assist_match_start(void);
+int mu_assist_match_options(void);
+void mu_assist_set_match_options(int flags);
+void mu_assist_set_port_info(const unsigned char* info);
+void mu_assist_record_info(unsigned char* info);
+int mu_assist_offline_options(void);
+int mu_assist_room_options(void);
+void mu_assist_set_room_options(int flags);
 int mu_control(const struct Fighter* fp, unsigned int bit);
 /* 20XX Melee 1.03 by Hax$ and Altimor, its netplay ruleset (shim/mu_20xx103.c); on per match (mu_controls.c). */
 int mu_20xx103_on(void);
@@ -918,6 +928,7 @@ void mu_slippi_main_menu_loaded(void);                    /* end of mnMain_Scene
 void mu_slippi_switch_to_online_menu(void);               /* 1P menu, row 2 */
 int mu_slippi_menu_clear_check(int menus_differ);         /* fn_8022AFEC */
 void mu_slippi_online_menu_think(struct HSD_GObj* gp);
+int mu_yg_root_panel_input(unsigned int buttons);         /* main menu: nonzero only while the panel takes input */
 void mu_slippi_menu_soon(int canvas, int idle);
 struct HSD_JObj;
 void mu_slippi_menu_rows(struct HSD_JObj** rows, int count, void* cobj);   /* mnmain fn_8022AFEC */            /* mnmain: each frame; canvas -1 = new scene */
@@ -1037,6 +1048,7 @@ const MuMatchState* mu_slippi_css_msrb(void);   /* the CSS data table's MSRB (la
 void* mu_slippi_css_slpcss(void);            /* slpCSS symbol of this CSS load, or NULL */
 void mu_slippi_css_set_chat_open(int open);  /* CSS data table chat-window byte */
 int mu_slippi_css_scene_request(void);       /* mnCharSel_804D6CF6 */
+void mu_slippi_css_request_back(void);       /* leave the select as B held does */
 int mu_slippi_css_port(void);                /* mnCharSel_804D6CF0 as a byte */
 int mu_slippi_css_zelda_icon_reset(void);    /* OnEnter: 1 = apply the OnLoad/OnUnload icon kind */
 unsigned mu_slippi_online_load_count(void);  /* online major OnLoad count (mu_slippi_menu.c) */
@@ -1065,6 +1077,7 @@ int mu_test_mex_icon(void);                  /* MELEE_TEST_MEX_ICON, -1 when uns
 int mu_test_css_char(int port);              /* MELEE_TEST_CSS_CHAR, once per CSS visit, -1 otherwise (tests only) */
 void mu_test_css_enter(void);                /* a new CSS visit for mu_test_css_char */
 const char* mu_lobby_seat_name(int seat);          /* a Friends room seat's name, "" when none (mu_slippi_menu.c) */
+int mu_css_mouse_back(void);                      /* one click on the select screen?s Back sign */
 int mu_css_mouse(int port, float* x, float* y);     /* Beta: the mouse's place for this port's select hand (mu_slippi_menu.c) */
 int mu_test_css_hand(int port, float* x, float* y); /* MELEE_TEST_CSS_HAND=<x>,<y>[,<after>]: P1's hand held there (tests only) */
 int mu_test_adventure_scene(void);           /* MELEE_TEST_ADVENTURE_SCENE, -1 when unset (tests only) */

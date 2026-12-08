@@ -6,6 +6,7 @@
 #include "yougame_agent_paths.h"
 #endif
 #include "host.h"
+#include "send_logs.h"
 #if MU_SQUAD
 // Based on Squad Strike by Chris (x9x9x9x9x9), https://github.com/x9x9x9x9x9/squad-strike v1.0.0, used with the author's permission (11-03-2026)
 #include "squad_digest.h"
@@ -155,6 +156,8 @@ void startup_first_frame() {
 // Every line also goes to melee_port.log in the working directory (truncated at start), so a play
 // session can be inspected afterwards without the console window.
 static FILE* g_log_file = nullptr;
+static std::string g_log_path;
+std::string log_path() { return g_log_path; }
 static void open_log_file() {
   static bool tried = false;
   if (tried) return;
@@ -178,6 +181,7 @@ static void open_log_file() {
       if (g_log_file) path = moved;
     }
   }
+  g_log_path = path;   // Send logs reads it back (send_logs.cpp)
   if (!rotated) {
     std::fprintf(stderr,"log: could not rotate %s; appending to preserve the previous session\n",path.c_str());
     if (g_log_file) std::fprintf(g_log_file,"log: could not rotate previous session; appending\n");
@@ -347,6 +351,7 @@ static void log_drain(bool wait_for_io) {
   if (g_log_file) { std::fwrite(batch.data(), 1, batch.size(), g_log_file); std::fflush(g_log_file); }
 }
 static void log_enqueue(const char* data, size_t len) {
+  send_logs::ring_text(data, len);   // the last minute of lines, frozen when Send logs opens
   static std::once_flag started;
   std::call_once(started, [] {
     std::thread([] {
@@ -1374,6 +1379,7 @@ bool exit_requested() { return g_exit; }
 void request_exit(int code) { g_exit_code.store(code); g_exit.store(true); }
 static std::atomic<bool> g_replay_viewing{false};
 void set_replay_viewing(bool on) { g_replay_viewing.store(on); }
+bool replay_viewing() { return g_replay_viewing.load(); }
 // The player closed the window. If the game is stuck and never gets to its own exit, the process stayed
 // in the background holding the controllers and the adapter (a replay that froze, tyler631 11-23: the
 // adapter read "in use by another program" until Task Manager ended it). A closed window ends the

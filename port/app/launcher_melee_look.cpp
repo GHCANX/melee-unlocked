@@ -5,6 +5,7 @@
 #endif
 #include "launcher_melee_look.h"
 #include "launcher_melee_assets.h"
+#include <gdiplus.h>
 
 #include <algorithm>
 #include <atomic>
@@ -86,7 +87,27 @@ double advance(wchar_t c, int cell) {
 }
 
 // ---------------------------------------------------------------- the frame
-struct Frame { int w, h; COLORREF top, bot, rim; Surface s; bool css = false; };
+// Brawl Online extracts MenCmn00 from the player's own installation.
+// Its renderer draws the 16px slices at half scale and multiplies the grayscale plate by the theme tint.
+const ma::Image& brawl_button_plate() {
+  static const ma::Image plate = [] {
+    ma::Image result;
+    const wchar_t* roaming = _wgetenv(L"APPDATA");
+    if (!roaming) return result;
+    const std::wstring path = std::wstring(roaming) + L"\\Brawl Online\\game-assets\\theme\\textures\\button.png";
+    Gdiplus::Bitmap bitmap(path.c_str());
+    if (bitmap.GetWidth() != 48 || bitmap.GetHeight() != 48) return result;
+    result.w = result.h = 48;
+    for (int y = 0; y < 48; ++y) for (int x = 0; x < 48; ++x) {
+      Gdiplus::Color color;
+      if (bitmap.GetPixel(x, y, &color) != Gdiplus::Ok) return ma::Image{};
+      result.bgra.push_back(color.GetValue());
+    }
+    return result;
+  }();
+  return plate;
+}
+struct Frame { int w, h; COLORREF top, bot, rim; Surface s; bool css = false, disc_art = false, brawl = false; };
 std::list<Frame> g_frames;
 }  // namespace
 
@@ -104,10 +125,13 @@ int text_width(const std::wstring& s, HFONT size_from) {
   return (int)std::ceil(w);
 }
 
-bool draw_line(HDC dc, const std::wstring& s, RECT r, HFONT size_from, COLORREF color, UINT fmt, int cell_override = 0, double skew = 0);
+bool draw_line(HDC dc, const std::wstring& s, RECT r, HFONT size_from, COLORREF color, UINT fmt, int cell_override = 0, double skew = 0, bool fit = false);
 bool text(HDC dc, const std::wstring& s, RECT r, HFONT size_from, COLORREF color, UINT fmt) {
   if (!melee_size(size_from)) return false;
   return draw_line(dc, s, r, size_from, color, fmt);
+}
+bool fit_text(HDC dc, const std::wstring& s, RECT r, HFONT f, COLORREF color, UINT fmt) {
+  return melee_size(f) && draw_line(dc, s, r, f, color, fmt, 0, 0, true);
 }
 bool caption(HDC dc, const std::wstring& s, RECT r, HFONT size_from, COLORREF color, UINT fmt) {
   if (!melee_art() || !drawable(s)) return false;
@@ -117,7 +141,7 @@ bool caption(HDC dc, const std::wstring& s, RECT r, HFONT size_from, COLORREF co
   while (cell > 9 && wid(cell) > room) --cell;
   return draw_line(dc, s, r, size_from, color, fmt, cell);
 }
-bool draw_line(HDC dc, const std::wstring& s, RECT r, HFONT size_from, COLORREF color, UINT fmt, int cell_override, double skew) {
+bool draw_line(HDC dc, const std::wstring& s, RECT r, HFONT size_from, COLORREF color, UINT fmt, int cell_override, double skew, bool fit) {
   if (!melee_art() || !drawable(s)) return false;
   const int cell = cell_override > 0 ? cell_override : cell_for(size_from);
   Sheet* sh = sheet(cell, color); if (!sh) return false;
@@ -129,6 +153,8 @@ bool draw_line(HDC dc, const std::wstring& s, RECT r, HFONT size_from, COLORREF 
     shown += L"...";
   }
   double w = 0; for (wchar_t c : shown) w += advance(c, cell);
+  const double squeeze = fit && room > 0 && w > room ? room / w : 1.0;
+  w *= squeeze;
   double x = r.left;
   if (fmt & DT_CENTER) x = r.left + (room - w) / 2.0; else if (fmt & DT_RIGHT) x = r.right - w;
   int y = r.top;
@@ -174,27 +200,30 @@ bool draw_line(HDC dc, const std::wstring& s, RECT r, HFONT size_from, COLORREF 
       const ma::Glyph& g = f.glyph[c];
       const int sx = (int)std::lround(((g.index % 32) * 32 + g.left) * sc), sy = (g.index / 32) * cell;
       const int gw = std::max(1, (int)std::lround((32 - g.left - g.right) * sc));
-      AlphaBlend(dc, (int)std::lround(x), y, gw, cell, sh->s.dc, sx, sy, gw, cell, bf);
+      const int dw = std::max(1, (int)std::lround(gw * squeeze));
+      AlphaBlend(dc, (int)std::lround(x), y, dw, cell, sh->s.dc, sx, sy, gw, cell, bf);
     }
-    x += advance(c, cell);
+    x += advance(c, cell) * squeeze;
   }
   RestoreDC(dc, save);
   return true;
 }
 
-bool button(HDC dc, RECT r, COLORREF top, COLORREF bot, COLORREF rim, bool css_mask) {
-  if (!melee_art()) return false;
+bool button(HDC dc, RECT r, COLORREF top, COLORREF bot, COLORREF rim, bool css_mask, bool use_brawl_plate) {
+  if (g_look == kClassic) return false;
   const ma::Image& ri = ma::button_rim(); const ma::Image& fi = ma::button_fill();
-  if (!ri.w || !fi.w) return false;
+  const bool disc_art = ri.w && fi.w;
+  const ma::Image* plate = use_brawl_plate && g_look == kBrawlOnline ? &brawl_button_plate() : nullptr;
+  const bool brawl = plate && plate->w;
   const int w = r.right - r.left, h = r.bottom - r.top; if (w < 8 || h < 8) return false;
   Frame* fr = nullptr;
   for (auto it = g_frames.begin(); it != g_frames.end(); ++it)
-    if (it->w == w && it->h == h && it->top == top && it->bot == bot && it->rim == rim && it->css == css_mask) { g_frames.splice(g_frames.begin(), g_frames, it); fr = &g_frames.front(); break; }
+    if (it->w == w && it->h == h && it->top == top && it->bot == bot && it->rim == rim && it->css == css_mask && it->disc_art == disc_art && it->brawl == brawl) { g_frames.splice(g_frames.begin(), g_frames, it); fr = &g_frames.front(); break; }
   if (!fr) {
-    Frame f{w, h, top, bot, rim, {}, css_mask};
+    Frame f{w, h, top, bot, rim, {}, css_mask, disc_art, brawl};
     if (!f.s.make(w, h)) return false;
     // A 9-slice of the 48x32 rules box: its 10 px border kept at about 9 px (the launcher's scale), the middle stretched.
-    const int src_b = 10, dst_b = std::min({MulDiv(9, GetDeviceCaps(dc, LOGPIXELSX), 96), w / 2 - 1, h / 2 - 1});
+    const int src_b = brawl ? 16 : 10, dst_b = std::min({MulDiv(brawl ? 8 : 9, GetDeviceCaps(dc, LOGPIXELSX), 96), w / 2 - 1, h / 2 - 1});
     auto map = [&](int d, int dst_len, int src_len) {
       if (d < dst_b) return (double)d * src_b / dst_b;
       if (d >= dst_len - dst_b) return src_len - (double)(dst_len - d) * src_b / dst_b;
@@ -219,8 +248,32 @@ bool button(HDC dc, RECT r, COLORREF top, COLORREF bot, COLORREF rim, bool css_m
       const double t = h > 1 ? (double)y / (h - 1) : 0;
       const double fr_ = GetRValue(top) + (GetRValue(bot) - GetRValue(top)) * t, fg = GetGValue(top) + (GetGValue(bot) - GetGValue(top)) * t, fb = GetBValue(top) + (GetBValue(bot) - GetBValue(top)) * t;
       for (int x = 0; x < w; ++x) {
-        const double sx = map(x, w, ri.w) + 0.5, sy = map(y, h, ri.h) + 0.5;
-        const double fa = sample(fi, sx, sy, false), ra = sample(ri, sx, sy, true);
+        if (brawl) {
+          const int sx = std::clamp((int)map(x, w, plate->w), 0, plate->w - 1);
+          const int sy = std::clamp((int)map(y, h, plate->h), 0, plate->h - 1);
+          const uint32_t pixel = plate->bgra[sy * plate->w + sx], alpha = pixel >> 24;
+          const uint32_t shade = (pixel & 255u) * alpha;
+          auto tint = [shade](unsigned channel) { return (channel * shade + 32512u) / 65025u; };
+          f.s.px[y*w + x] = (alpha << 24) | (tint(GetRValue(top)) << 16) |
+                             (tint(GetGValue(top)) << 8) | tint(GetBValue(top));
+          continue;
+        }
+        double fa, ra;
+        if (disc_art) {
+          const double sx = map(x, w, ri.w) + 0.5, sy = map(y, h, ri.h) + 0.5;
+          fa = sample(fi, sx, sy, false);
+          ra = sample(ri, sx, sy, true);
+        } else {
+          // Keep the clipped corners and weighted horizontal rim during first-run disc setup.
+          const double dx = std::min(x, w - 1 - x) + 0.5;
+          const double dy = std::min(y, h - 1 - y) + 0.5;
+          const double unit = dst_b / 9.0;
+          const double outer = std::clamp(dx + dy - 3.5 * unit, 0.0, 1.0);
+          const double inner = std::clamp(std::min({dx - 1.8 * unit, dy - 3.2 * unit,
+                                                    dx + dy - 7.2 * unit}), 0.0, 1.0);
+          fa = inner;
+          ra = outer * (1 - inner);
+        }
         const double a = ra + fa * (1 - ra);
         const double R = GetRValue(rim) * ra + fr_ * fa * (1 - ra), G = GetGValue(rim) * ra + fg * fa * (1 - ra), B = GetBValue(rim) * ra + fb * fa * (1 - ra);
         f.s.px[(size_t)y * w + x] = (uint32_t)std::lround(a * 255) << 24 | (uint32_t)std::lround(R) << 16 | (uint32_t)std::lround(G) << 8 | (uint32_t)std::lround(B);
