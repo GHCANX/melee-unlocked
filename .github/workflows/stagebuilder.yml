@@ -1,0 +1,116 @@
+name: Stage Builder build
+
+# Builds the game library with the Stage Builder module for Linux and Windows, with the same switches as
+# upstream's release (tools/build_linux_release.sh: --squad-strike --doubles), checks the editor is in it;
+# upstream's own source-checks.yml runs its Python checks.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GAME_FLAGS: >-
+    -DCMAKE_BUILD_TYPE=Release -DYOUGAME_AGENT_TEST_HOOK=OFF -DYOUGAME_RANKED_BRANCH=ON
+    -DMELEE_DOUBLES=ON -DMELEE_SQUAD_STRIKE=ON
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        cpu: [AVX2, SSE2]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install GCC 14
+        run: sudo apt-get update -q && sudo apt-get install -y -q gcc-14 g++-14 ninja-build
+
+      - name: Prepare the decomp sources (upstream patches, then stagebuilder-native.patch)
+        run: python3 tools/prepare_native_sources.py
+
+      - name: Build melee_game.so
+        run: |
+          cmake -S sourceport/game -B build-game -G Ninja -DCMAKE_C_COMPILER=gcc-14 -DCMAKE_CXX_COMPILER=g++-14 \
+            -DMELEE_CPU_BASELINE=${{ matrix.cpu }} $GAME_FLAGS
+          cmake --build build-game --target melee_game --parallel
+
+      - name: Check the editor is in the library
+        run: |
+          so=build-game/melee_game.dbg
+          syms=$(nm "$so")
+          for sym in sb_attach_runtime mu_gr_stagebuilder mu_boot_match_auto_tick; do
+            grep -q " $sym\$" <<<"$syms" || { echo "::error::$sym is not in melee_game"; exit 1; }
+          done
+          for f in grbattle grlast; do
+            grep -q sb_attach_runtime "sourceport/extern/melee/src/melee/gr/$f.c" || { echo "::error::$f.c hook missing"; exit 1; }
+          done
+          strings build-game/melee_game.so | grep SB_NATIVE_FEATURES
+          echo "host API: $(grep -m1 'define MU_HOST_API_VERSION' port/runtime/abi/mu_host.h | awk '{print $3}')"
+
+      - name: Gecko-hookable functions still eligible
+        run: python3 tools/gecko_functions.py --check --linux --objdump objdump build-game/melee_game.dbg
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: melee_game-linux-x86_64-${{ matrix.cpu }}
+          path: |
+            build-game/melee_game.so
+            build-game/melee_game.dbg
+
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      # Upstream builds melee_game.dll with MinGW GCC (winlibs 15.x); it needs GCC 14 or newer.
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            git
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-cmake
+            mingw-w64-x86_64-ninja
+            mingw-w64-x86_64-python
+            mingw-w64-x86_64-binutils
+
+      - name: Prepare the decomp sources
+        run: python tools/prepare_native_sources.py
+
+      - name: Build melee_game.dll
+        run: |
+          gcc --version | head -1
+          cmake -S sourceport/game -B build-game -G Ninja -DMELEE_CPU_BASELINE=AVX2 $GAME_FLAGS
+          cmake --build build-game --target melee_game --parallel
+
+      - name: Check the editor is in the library
+        run: |
+          dbg=$(ls build-game/melee_game.dbg 2>/dev/null || ls build-game/melee_game.dll)
+          syms=$(nm "$dbg")
+          for sym in sb_attach_runtime mu_gr_stagebuilder; do
+            grep -q " $sym\$" <<<"$syms" || { echo "::error::$sym is not in melee_game"; exit 1; }
+          done
+          strings build-game/melee_game.dll | grep SB_NATIVE_FEATURES
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: melee_game-win64-AVX2
+          path: build-game/melee_game.*
