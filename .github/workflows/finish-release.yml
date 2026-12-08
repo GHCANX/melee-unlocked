@@ -1,0 +1,53 @@
+name: Finish a release
+
+# Run by hand: give an existing release its title and notes (release-notes/<tag>.md) and the game library zips of
+# another release built from the same commit (by default the stagebuilder-v<VERSION> pre-release that
+# release-stagebuilder.yml publishes), renamed for this release. For releases made in the GitHub web page.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release to finish (its tag), e.g. v0.7.0"
+        required: true
+      title:
+        description: "Release title"
+        required: true
+      from_tag:
+        description: "Release to copy the zips from (empty: stagebuilder-v<VERSION>)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  finish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Title, notes and zips
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          TITLE: ${{ inputs.title }}
+          FROM: ${{ inputs.from_tag }}
+        run: |
+          set -euo pipefail
+          ver=$(tr -d ' \r\n' < VERSION)
+          from=${FROM:-stagebuilder-v$ver}
+          notes="release-notes/$TAG.md"
+          test -f "$notes" || { echo "::error::$notes is missing"; exit 1; }
+          tag_sha=$(git rev-list -n 1 "refs/tags/$TAG" 2>/dev/null || gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)
+          mkdir -p "$RUNNER_TEMP/zips" && cd "$RUNNER_TEMP/zips"
+          gh release download "$from" --repo "$GITHUB_REPOSITORY" --pattern '*.zip'
+          # The zips must be built from the tagged commit (SOURCE.md names it).
+          for z in *.zip; do
+            built=$(unzip -p "$z" '*/SOURCE.md' | grep -o 'commit `[0-9a-f]*`' | tr -dc '0-9a-f' | sed 's/^.*\(.\{40\}\)$/\1/')
+            [ "$built" = "$tag_sha" ] || { echo "::error::$z was built from $built, $TAG is $tag_sha"; exit 1; }
+            mv "$z" "${z/melee_game-mu$ver-stagebuilder/melee-unlocked-stagebuilder-$TAG-mu$ver}"
+          done
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber ./*.zip
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TITLE" --notes-file "$GITHUB_WORKSPACE/$notes" \
+            --prerelease=false
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json name,assets --jq '.name, (.assets[].name)'
