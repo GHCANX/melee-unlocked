@@ -2559,6 +2559,9 @@ static void mu_f4_texts(int mine)
             code_line[k] = 0;
             top[n++] = code_line;
         }
+        /* Until the room's view comes (about 10 frames), the banner says so: Melee's own banner text ("4-man survival
+         * test!") showed there instead (agent test 12-08). */
+        if (n == 0 && !(v && (v->flags & MU_LOBBY_F_KNOWN))) top[n++] = "Opening the lobby...";
         if (mu_f4_host() && gmMainLib_GetGameRules()->mode >= 2) top[n++] = "Coin and Bonus play as Stock";
         {   /* Tests only: MELEE_TEST_F4_TITLE=<text> shows that line on top (layout captures without a room server). */
             extern const char* mu_test_getenv(const char* name);
