@@ -86,30 +86,6 @@ def valid_mu_frame(m, squad_fixture=False):
         ('team' not in m or is_int(m['team'], 0, TEAM_MAX))
 
 
-def valid_mu_frame(m):
-    """Rooms validMuFrame as the game's own copy states it (yougame_lobby_wire.h valid_outgoing): the exact keys
-    per op, fighters 0-25, colours 0-5, teams 0-2. Every lobby frame a game sends is checked and logged with it, so a
-    run proves Rooms would take each one."""
-    if not isinstance(m, dict) or m.get('t') != T or m.get('v') != V or not isinstance(m.get('op'), str): return False
-    if 'rev' in m and not is_int(m['rev'], 0, 9007199254740991): return False
-    op, keys = m['op'], set(m)
-    if op == 'stageSelect': return keys <= {'t', 'v', 'op', 'rev', 'open'} and 'rev' in m and isinstance(m.get('open'), bool)
-    if op in ('leave', 'cancel'): return keys <= {'t', 'v', 'op', 'rev'}
-    if op == 'rules': return keys <= {'t', 'v', 'op', 'rev', 'rules', 'mode'} and rules_ok(m.get('rules'))
-    if op == 'start':
-        if not keys <= {'t', 'v', 'op', 'rev', 'stage', 'inputDelay', 'queue'}: return False
-        if 'inputDelay' in m and not is_int(m['inputDelay'], 1, 9): return False
-        return 'stage' not in m or m['stage'] == 'random' or stage_ok(m['stage'])
-    if op == 'hello':
-        return keys <= {'t', 'v', 'op', 'settingsDigest', 'cardDigest', 'squadVersion', 'squadBudget'} and \
-            isinstance(m.get('settingsDigest'), str) and isinstance(m.get('cardDigest'), str)
-    if not is_int(m.get('seat'), 0, 5): return False
-    if op == 'lineup': return keys <= {'t', 'v', 'op', 'rev', 'seat', 'members'} and 'rev' in m
-    if op == 'seat': return keys <= {'t', 'v', 'op', 'rev', 'seat', 'kind', 'level'} and isinstance(m.get('kind'), str)
-    if op == 'unpick': return keys <= {'t', 'v', 'op', 'rev', 'seat'}
-    return op in ('hover', 'pick') and keys <= {'t', 'v', 'op', 'rev', 'seat', 'char', 'color', 'team'} and \
-        is_int(m.get('char'), 0, CHAR_MAX) and is_int(m.get('color'), 0, COLOR_MAX) and \
-        ('team' not in m or is_int(m['team'], 0, TEAM_MAX))
 
 
 # Friends v2 (1.0.58, key friends-lobby-2:): the room declares its modes and every state, rules and setup

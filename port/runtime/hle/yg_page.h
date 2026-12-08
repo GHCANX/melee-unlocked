@@ -46,4 +46,6 @@ bool join_typed_pending();          // Enter was pressed on the Join bar
 // for the menu's own rows (as its A, B, Up and Down); sound: 1 move, 2 forward, 3 back; joined: the area joined from.
 struct MouseResult { int sound = 0, joined = -1, left = 0, right = 0, wheel = 0; };
 MouseResult mouse(float cx, float cy, bool have, bool moved, int left, int right, int wheel, bool main_menu);
+// Friends (beta) on the menu, and the empty rooms' Create a room: this player's own room, at once (owner 12-08).
+bool create_room();
 }  // namespace yg_page

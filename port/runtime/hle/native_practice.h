@@ -108,7 +108,7 @@ void submit_arena_from_friends();
 void submit_launcher_arena();
 // Launcher Friends room handoff. The room code is a YouGame room code; seats is 2 or 4.
 void submit_launcher_friends_join(const std::string& room, int seats);
-void submit_launcher_friends_create(bool public_room);
+void submit_launcher_friends_create(bool public_room, bool from_menu = false);
 // The launcher's Create room dialog: the room's rules (teams 0/1, stocks 1-99, items 0-4 or 0xFF off), kept for the
 // host's Friends select to take once (MuHostApi.launch_room_rules); false: out of range, nothing kept.
 bool set_launch_room_rules(int teams, int stocks, int items);

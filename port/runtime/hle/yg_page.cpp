@@ -397,10 +397,11 @@ static bool listed_join_result(const directory_join::JoinTarget& target) {
 static bool create_room_here() {   // the empty rooms' Create a room (owner 12-08): your own room, Friends privacy
   host::log("yougame page (beta): Create a room from the empty room list");
   yougame::set_launcher_session(true);
-  slippi::native_practice::submit_launcher_friends_create(false);
-  yougame::set_friends_room_settings(1, 6, std::string());
+  slippi::native_practice::submit_launcher_friends_create(false, true);
+  yougame::set_friends_room_settings(1, 4, std::string());
   return true;
 }
+bool create_room() { return create_room_here(); }
 static bool join_room_at(int clicked_card) {
   yg_panel::Room chosen;
   bool make = false;

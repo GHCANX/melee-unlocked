@@ -237,6 +237,15 @@ static void pages_log_rows(void);
 static void pages_frame(HSD_GObj* menu, int canvas, int idle);
 static int unranked_val = -1;      /* Unranked's slider: 0 YouGame, 1 Both, 2 Slippi; -1 the page's own */
 static int yg_active;   /* mu_yg_panel.inc: the lobby beta's panel shows (stick / D-pad Right goes into it) */
+static int yg_ask(u8 op, int arg, void* out, unsigned int cap);   /* mu_yg_panel.inc */
+/* The lobby beta's Friends row (owner 12-08: "needs to go instantly and work immediately"): the host opens this
+ * player's own room from the menu, as the panel's Create a room does. Through the Direct select it bounced back
+ * to the menu and waited two seconds before the room's select. 1 when the host took it. */
+static int yg_friends_direct(void)
+{
+    unsigned char ok = 0;
+    return yg_ask(0x7B, -1, &ok, 1) >= 1 && ok == 1;   /* the host answers 1 only with the beta on */
+}
 static int doubles_ranked;         /* Ranked's slider: 0 Ranked (singles, each session's start), 1 Ranked Doubles */
 static void pages_doubles_step(int dir);
 static int pages_ranked_row(void);
@@ -1448,7 +1457,11 @@ void mu_slippi_online_menu_think(HSD_GObj* gp)
     selected_row = mn_804A04F0.hovered_selection;
     selected_option = mu_slippi_menu_option(selected_row);
     mn_804A04F0.buttons = buttons;
-    if ((buttons & MenuInput_Confirm) && ranked_supported && tournament_offered &&
+    if ((buttons & MenuInput_Confirm) && !pick_slippi() && selected_option == MU_SLP_OPT_FRIENDS && yg_friends_direct()) {
+        mn_804D6BC8.cooldown = 30;
+        sfxForward();
+        OSReport("online menu: Friends (beta): this player's room opens straight away\n");
+    } else if ((buttons & MenuInput_Confirm) && ranked_supported && tournament_offered &&
         selected_option == MU_SLP_OPT_TOURNAMENT) {
         tournament_query(MU_TOURNEY_JOIN);
         friends_visible = 0;

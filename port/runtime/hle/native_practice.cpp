@@ -514,6 +514,7 @@ struct LauncherFriendsAction {
   std::string room;
   int seats = 0;
   bool public_room = false;
+  bool from_menu = false;   // asked on the menu itself (the Friends row, Create a room): no settle wait
   std::chrono::steady_clock::time_point queued;
 };
 std::mutex g_launcher_friends_action_mutex;
@@ -1919,7 +1920,7 @@ void submit_launcher_arena() { g_launcher_arena.store(true); }
 void submit_launcher_friends_join(const std::string& room, int seats) {
   if (!::yougame::friends_room_contract::valid_join(room, seats)) return;
   std::lock_guard<std::mutex> lock(g_launcher_friends_action_mutex);
-  g_launcher_friends_action = {LauncherFriendsActionKind::Join, room, seats, false, std::chrono::steady_clock::now()};
+  g_launcher_friends_action = {LauncherFriendsActionKind::Join, room, seats, false, false, std::chrono::steady_clock::now()};
 }
 namespace {
 std::mutex g_launch_rules_mutex;
@@ -1963,9 +1964,9 @@ bool set_launch_room_settings(const char* text) {
   return true;
 }
 
-void submit_launcher_friends_create(bool public_room) {
+void submit_launcher_friends_create(bool public_room, bool from_menu) {
   std::lock_guard<std::mutex> lock(g_launcher_friends_action_mutex);
-  g_launcher_friends_action = {LauncherFriendsActionKind::Create, {}, 4, public_room, std::chrono::steady_clock::now()};
+  g_launcher_friends_action = {LauncherFriendsActionKind::Create, {}, 4, public_room, from_menu, std::chrono::steady_clock::now()};
 }
 
 void submit_warmup_return() {
@@ -2233,7 +2234,7 @@ void tick() {
         host::log("launcher Friends room: leaving the idle online select before entering the room");
         request_major(1);
         return;
-      } else if (major == 1 && g_bridge && g_friend_menu_ticks >= 120 &&
+      } else if (major == 1 && g_bridge && g_friend_menu_ticks >= (friends_action.from_menu ? 1u : 120u) &&
                  g_lifecycle.phase() == Phase::Idle && yougame::friends::menu_safe(major, minor)) {
         const auto id = yougame::identity();
         if (id.ok) {

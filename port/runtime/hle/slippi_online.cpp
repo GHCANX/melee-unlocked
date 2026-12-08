@@ -5742,6 +5742,11 @@ bool handle_command(uint8_t cmd, const uint8_t* payload, uint32_t payload_len, s
              (uint8_t)((y >> 8) & 0xFF), (uint8_t)(y & 0xFF), (uint8_t)host::mouse_menu::take_css_back()};
         return true;
       }
+      // 0x7B (lobby beta, owner 12-08): the Friends row opens this player's own room at once, as Create a room does.
+      if (payload_len >= 1 && payload[0] == 0x7B) {
+        q.assign(1, yg_page::on() && yg_page::create_room() ? 1 : 0);
+        return true;
+      }
       if (payload_len >= 1 && payload[0] >= 0x70 && payload[0] <= 0x75) {
         q.clear();
         if (!yg_page::on()) return true;
