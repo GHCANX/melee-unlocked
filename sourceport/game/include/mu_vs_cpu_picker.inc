@@ -20,7 +20,11 @@ static const char* mu_vs_cpu_names[MU_VS_CPU_ROWS] = {
     "Human", "CPU", "20XX CPU", "Mang0", "Cody Schwab", "Zain", "aMSa", "Closed"
 };
 static const int mu_vs_cpu_pros[MU_VS_CPU_ROWS] = { -1, -1, -1, 0, 3, 1, 4, -1 };
-static const int mu_vs_cpu_characters[MU_VS_CPU_ROWS] = { -1, -1, -1, 22, 1, 18, 14, -1 };
+/* The select's fighter is a CharacterKind (CKind_*), not the internal fighter number: 22, 1, 18, 14 had given Mang0
+ * Dr. Mario, Cody Donkey Kong, Zain Zelda and aMSa Ice Climbers (owner 12-07). */
+static const int mu_vs_cpu_characters[MU_VS_CPU_ROWS] = {
+    -1, -1, -1, CKind_Falco, CKind_Fox, CKind_Mars, CKind_Yoshi, -1
+};
 unsigned char mu_vs_cpu_plain = 0;   /* bit per port: "CPU" picked, the game's own CPU (read by shim/mu_20xx_ai.c) */
 int mu_20xx_ai_enabled(void);
 
