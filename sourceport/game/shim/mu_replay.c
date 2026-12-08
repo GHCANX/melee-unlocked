@@ -906,11 +906,20 @@ void mu_replay_input(Fighter* fp)
             Fighter_TakeDamage_8006CC7C(fp, f[8] - fp->dmg.x1830_percent);
         }
     }
-    /* Spawn correction on the first frame. */
+    /* Spawn correction on the first frame (Slippi's RestoreGameFrame, "Correct spawn points"). */
     if (frame_index == FIRST_FRAME) {
         CmSubject* box;
+        /* A Squad Strike recording is this game's own, made without the correction: unless the
+         * position was restored above (resync), copying it into the ECB's current position moved
+         * Popo's and Nana's Y one float step from the recording at frame -118 (WarioWare). Vanilla
+         * replays keep Slippi's correction as it is. */
+#if MU_SQUAD
+        const int keep_ecb = !resync && gmSquad_Any();
+#else
+        const int keep_ecb = 0;
+#endif
         ftPartSetRotX(fp, 0, 0.0f);
-        fp->coll_data.cur_pos = fp->cur_pos;
+        if (!keep_ecb) fp->coll_data.cur_pos = fp->cur_pos;
         fp->coll_data.last_pos = fp->cur_pos;
         fp->mv.co.entry.x4 = fp->cur_pos.y;
         fp->coll_data.x38 = mpColl_804D64AC;
