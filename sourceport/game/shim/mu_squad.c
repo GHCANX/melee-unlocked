@@ -193,7 +193,10 @@ u32 mu_squad_main_heap(u32 original, uintptr_t lo, uintptr_t hi)
 
 u32 mu_squad_animation_heap(u32 original, uintptr_t lo, uintptr_t hi)
 {
-    u32 available = hi > lo ? (u32) (hi - lo) & ~31u : 0;
+    /* AllA ends where it did on 40 MiB of ARAM; a larger host ARAM (mu_host_aram.h) goes to
+     * heap 1 above it, so the lineup budget and every online floor stay as they were. */
+    const uintptr_t top = hi < 0x02800000u ? hi : 0x02800000u;
+    u32 available = top > lo ? (u32) (top - lo) & ~31u : 0;
     /* Heap 1's retail match user is ftData_80085A14's animation fallback.
      * With every fighter preloaded it needs zero bytes; stages, effects and
      * items use MEM1. A 6-player online match still fell back to this heap for
