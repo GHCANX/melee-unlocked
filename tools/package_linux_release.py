@@ -293,7 +293,9 @@ def main():
         sources = ('https://huggingface.co/vladfi/phillip-models/resolve/', build_content_release.CONTENT_BASE)
         for model in catalog['models']:
             source = args.pro_ai_dir / model['file']
-            if model['kind'] != 'imitation':
+            # As package_release.py (12-05): an imitation policy with a download source is fetched on its
+            # first pick, like the matchup policies, when it is not in the catalog folder.
+            if model['kind'] != 'imitation' or (model.get('source') and not source.is_file()):
                 if not str(model.get('source') or '').startswith(sources):
                     raise SystemExit(f"Fight a pro policy {model['file']} has nowhere to download from: "
                                      f"run tools/build_content_release.py and upload it to the content release")
