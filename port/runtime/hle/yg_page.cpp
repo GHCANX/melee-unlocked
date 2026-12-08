@@ -123,6 +123,9 @@ uint32_t poll(bool main_menu) {
                         (chat::available() || host::test_env::getenv("MELEE_TEST_LOBBY_VIEW") != nullptr);
   std::lock_guard<std::mutex> lock(g_mx);
   if (key != g_chat_key) { g_chat_key = key; g_model.chat = std::move(lines); g_dirty = true; }
+  if (const std::string locked = yougame::locked_room(); locked != g_model.join_password_room) {   // the Join box asks for it
+    g_model.join_password_room = locked; g_dirty = true;
+  }
   // The launcher chat connection can arrive after the first panel image and before any message.
   if (g_model.show_chat != can_chat || g_model.main_menu != main_menu) {
     g_model.show_chat = can_chat; g_model.main_menu = main_menu; g_dirty = true;
@@ -441,6 +444,13 @@ bool join_typed() {
     text = g_join_typed.empty() ? g_model.join_text : g_join_typed;
     g_join_typed.clear();
     for (const auto& r : g_model.rooms) if (directory_join::valid_code(r.code)) rooms.push_back(listed_room(r));
+  }
+  // A room refused this player for its password: what is typed now is that password, as typed (owner 12-08).
+  if (const std::string locked = yougame::locked_room(); !locked.empty() && !text.empty()) {
+    yougame::set_room_join_password(locked, text);
+    host::log("yougame page (beta): joining room %s again with its password", locked.c_str());
+    yougame::set_launcher_session(true);
+    return slippi::online::join_friends_typed(locked);
   }
   text = lobby_code::typed_text(text);
   if (text.empty()) return false;

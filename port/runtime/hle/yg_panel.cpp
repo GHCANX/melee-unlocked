@@ -837,7 +837,8 @@ Image join_strip(const Model& m) {
   const bool on = m.area == 5;
   fill_box(c, 0, 0, 492, 112, 10, kTop, kBottom);
   line_box(c, 0, 0, 492, 112, 10, 2.5f, on ? kGold : kEdge);
-  text(c, "Join a friend", 16, 9, 25, kGold);
+  const bool pass = !m.join_password_room.empty();   // owner 12-08: a room with a password asked for it
+  text(c, pass ? "Room password" : "Join a friend", 16, 9, 25, kGold);
   const char* hint = on ? "A: type   START: join" : m.area == 0 ? "X / click: select" : "Up / click: select";
   text(c, hint, 476, 13, 17, kSoft, 220, true);
   const float tx = 26, w = 492 - tx - 26;
@@ -847,7 +848,7 @@ Image join_strip(const Model& m) {
     const std::string shown = fit(m.join_text, 23, w - 24);
     const float tw = text(c, shown, tx, 58, 23, kWhite);
     if (on) fill_box(c, tx + tw + 3, 87, 16, 3, 0, kWhite);   // the caret
-  } else text(c, "Type their code or name", tx, 60, 21, kSoft, w - 12);
+  } else text(c, pass ? "Type the room's password" : "Type their code or name", tx, 60, 21, kSoft, w - 12);
   return to_gx(c);
 }
 

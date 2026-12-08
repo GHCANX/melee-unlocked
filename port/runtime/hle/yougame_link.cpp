@@ -1034,6 +1034,14 @@ json tournament_bridge(const json& body, tourney::Deadline deadline, int answer_
 // ------------------------------------------------------------------ WebSocket (WinHTTP)
 // A reader thread queues each JSON message; next() waits on the queue, so the caller can poll its
 // cancel flag. Closing the handle from another thread ends the blocking receive.
+// Lobby codes for rooms this player joins (owner 12-08): the Join box's or the launcher's, by room code.
+std::mutex g_join_pass_mutex;
+std::map<std::string, std::string> g_join_pass;
+std::string join_pass_for(const std::string& room) {
+  std::lock_guard<std::mutex> lock(g_join_pass_mutex);
+  const auto it = g_join_pass.find(room);
+  return it == g_join_pass.end() ? std::string() : it->second;
+}
 class Socket;
 bool relay_intercept(Socket* socket, const json& m);   // the room relay (below): true when m was its frame
 bool arena_intercept(Socket* socket, const json& m);   // the arena's room (below): true when m was its message
@@ -1057,11 +1065,12 @@ class Socket {
   bool open_session(const std::string& url, const std::string& ticket, const std::string& room, std::string* error, int timeout = 10000, const std::function<bool()>& cancelled = {}, const std::string& session = {}) {
     if (cancelled && cancelled()) return false;
     cancel_open_ = cancelled;
-    if (!g_broker) return open(url + (room.empty() ? "/match" : "/room/" + url_encode(room)) + "?ticket=" + url_encode(ticket), error, timeout, cancelled);
+    const std::string pass = room.empty() ? std::string() : join_pass_for(room);
+    if (!g_broker) return open(url + (room.empty() ? "/match" : "/room/" + url_encode(room)) + "?ticket=" + url_encode(ticket) +
+                               (pass.empty() ? std::string() : "&pass=" + url_encode(pass)), error, timeout, cancelled);
     if (!broker_) broker_ = std::make_unique<transport::Stream>(g_net_events, [this](const json& q, int ms) { return bridge(q, ms, cancel_open_); });
     try {
-      const bool opened = cancelled ? broker_->open(ticket, room, timeout, session, cancelled)
-                                    : broker_->open(ticket, room, timeout, session);
+      const bool opened = broker_->open(ticket, room, timeout, session, cancelled, pass);
       cancel_open_ = {};
       if (opened) return true;
     } catch (const update::Required&) { cancel_open_ = {}; throw; }
@@ -1099,6 +1108,7 @@ class Socket {
   bool kind_refused() const { return broker_ ? broker_->kind_refused() : own_refusal(transport::room_kind_refusal); }
   bool busy() const { return broker_ ? broker_->busy() : own_refusal(transport::rooms_busy); }
   bool room_full() const { return broker_ ? broker_->full() : own_refusal(transport::rooms_full); }
+  bool room_locked() const { return broker_ ? broker_->locked() : own_refusal(transport::rooms_locked); }   // needs a lobby code
   int close_code() const { return broker_ ? broker_->close_code() : close_code_.load(); }
   bool brokered() const { return broker_ != nullptr; }
 #ifdef YOUGAME_AGENT_TEST_HOOK
@@ -2204,6 +2214,29 @@ Match fail(const std::string& reason, bool retry = false, bool update_required =
 }
 // Rooms refused a friend room's seat because the room is full: final, never retried. The line ("<host>'s
 // room is full.") shows on the character select and as a toast, and the game goes back to Friends.
+// The room has a lobby code (its host's password) and this join had none or another: say so and keep the room, so
+// the Join box asks for the password and joins again (owner 12-08).
+std::mutex g_locked_room_mutex;
+std::string g_locked_room;
+std::string locked_room() { std::lock_guard<std::mutex> lock(g_locked_room_mutex); return g_locked_room; }
+void set_room_join_password(const std::string& room, const std::string& pass) {
+  { std::lock_guard<std::mutex> lock(g_join_pass_mutex); g_join_pass[room] = pass.substr(0, 24); }
+  std::lock_guard<std::mutex> lock(g_locked_room_mutex);
+  if (g_locked_room == room) g_locked_room.clear();
+  host::log("friends: a password for room %s (%zu characters)", room.c_str(), pass.size());
+}
+Match fail_room_locked(const std::string& room_code) {
+  Match m;
+  const bool had = !join_pass_for(room_code).empty();
+  m.error = had ? "That password didn't match. Try again in the Join box." : "This room needs a password. Type it in the Join box.";
+  { std::lock_guard<std::mutex> lock(g_locked_room_mutex); g_locked_room = room_code; }
+  if (search_stopped()) return m;
+  host::log("friends: room %s needs a password (%s)", room_code.c_str(), had ? "the one given did not match" : "none given");
+  g_friend_failed = true;
+  set_status("offline");
+  friends::events.room_full(m.error, now_ms());   // the same line on the select and as a toast
+  return m;
+}
 Match fail_room_full(const std::string& room_code) {
   Match m;
   m.error = friends::room_full_line(friends::events.inviter(room_code));
@@ -5647,6 +5680,7 @@ Match find_match(const Search& search_in, const std::function<bool()>& cancel_re
     return fail("YouGame refused your Friends room: it is set up for other settings or mods than this game has.");
   if (!opened) {
     // A full Friends lobby or Doubles home an invite named says so too, never "try again from their invite".
+    if (!cancelled() && room->socket->room_locked()) return fail_room_locked(room_code);
     if ((friends_mode || invited) && !cancelled() && room->socket->room_full()) return fail_room_full(room_code);
     // lobby_mismatch is also a different build's or remix's refusal: only an invite that named no size or
     // key is tried another way (friends::Events::mismatch_reroutes), each kind once; otherwise this error

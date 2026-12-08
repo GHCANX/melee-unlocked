@@ -29,6 +29,7 @@ struct Model {
   bool show_cards = true, show_chat = true;   // Settings > Online > Online HUD
   bool main_menu = false;          // same panel, with main-menu controller hints
   int layout = 0;                   // 0 friends, rooms, chat (NF); 1 the YouGame style: Join bar, Lobbies, Chat (OJ1F)
+  std::string join_password_room;   // a room that wants its password (yougame::locked_room): the Join box asks for it
   std::string join_text;            // the Join bar's typed line (area 5: the cursor is on the bar)
   int theme_rgb = 0x6C5FC0;         // the committed launcher color when available
   int skin = 0;                     // the look: 0 Melee's (NF1 / NF3: dark plate, gold), 1 the launcher's purple (NF4 / NF6)
