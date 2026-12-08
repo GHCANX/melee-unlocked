@@ -110,7 +110,7 @@ inline int mu_message_box(HWND owner, const wchar_t* text, const wchar_t* captio
 #define IDB_BAILEY 5
 
 namespace {
-enum { ID_ISO_EDIT = 100, ID_BROWSE, ID_PLAY, ID_SLIPPI_GET, ID_UPDATE, ID_BUILD, ID_LOG, ID_WARM_CACHE, ID_VERSIONS, ID_THEME, ID_LANGUAGE, ID_MODS, ID_SEND_LOGS, ID_TIMER = 1, ID_TIMER_STANDBY = 2 };
+enum { ID_ISO_EDIT = 100, ID_BROWSE, ID_PLAY, ID_SLIPPI_GET, ID_UPDATE, ID_BUILD, ID_LOG, ID_WARM_CACHE, ID_VERSIONS, ID_THEME, ID_LANGUAGE, ID_MODS, ID_SEND_LOGS, ID_BETA_SWITCH, ID_TIMER = 1, ID_TIMER_STANDBY = 2 };
 HWND g_lang_btn = nullptr;
 const UINT WM_APP_LOG = WM_APP + 1;      // lParam: heap std::string* to append to the log
 const UINT WM_APP_BUILD_DONE = WM_APP + 2;
@@ -3235,7 +3235,9 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       // In the bottom row where a second Mods button was (the rail and the mods line open Mods):
       // logs, the marked match traces and a note go to the report relay (launcher_crash.inl).
       g_play[i++] = make(L"BUTTON", L"Send recent game logs", BS_OWNERDRAW, send_x, 348, 150, 32, ID_SEND_LOGS);
-      g_play[i++] = nullptr;   // keeps the slot count
+      // The lobby beta's switch on this look's Play page too (owner 12-08: "it needs to be very obvious"); the beta itself
+      // always shows the sidebar look, whose button reads Leave the Beta.
+      g_play[i++] = launcher::beta::kShips ? make(L"BUTTON", L"Try the Beta lobby", BS_OWNERDRAW, 554, 22, 144, 28, ID_BETA_SWITCH) : nullptr;
       {
         HWND tips=CreateWindowExW(WS_EX_TOPMOST,TOOLTIPS_CLASSW,nullptr,WS_POPUP|TTS_ALWAYSTIP,
                                   0,0,0,0,hwnd,nullptr,GetModuleHandleW(nullptr),nullptr);
@@ -3680,6 +3682,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
           refresh_updater();
           break;
         case ID_VERSIONS: choose_version(); break;
+        case ID_BETA_SWITCH: toggle_lobby_beta(); break;
         case ID_THEME: show_look_menu(); break;
         case ID_LANGUAGE: if (test_scripted()) { test_action("language"); break; } pick_language(); break;
         case ID_MODS: mod_manager::open(); break;
