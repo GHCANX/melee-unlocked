@@ -1274,9 +1274,13 @@ void show() {
     SendMessageW(g_pub_edit, EM_SETCUEBANNER, TRUE, (LPARAM)L10(L"Message everyone in Melee Unlocked").c_str());
     SetWindowSubclass(g_pub_edit, [](HWND e, UINT m, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR) -> LRESULT {
       if (m == WM_GETDLGCODE && lp && ((MSG*)lp)->message == WM_KEYDOWN && ((MSG*)lp)->wParam == VK_RETURN) return DLGC_WANTALLKEYS;
-      if (m == WM_KEYDOWN && wp == VK_RETURN) {   // Enter sends to the public chat (YouGame's #general for the game)
+      // Tab: the next channel (All, Party, each friend's conversation; owner 12-08)
+      if (m == WM_GETDLGCODE && lp && ((MSG*)lp)->message == WM_KEYDOWN && ((MSG*)lp)->wParam == VK_TAB) return DLGC_WANTALLKEYS;
+      if (m == WM_KEYDOWN && wp == VK_TAB) { pub_chan_next(); return 0; }
+      if (m == WM_CHAR && wp == L'\t') return 0;
+      if (m == WM_KEYDOWN && wp == VK_RETURN) {   // Enter sends to the channel shown: public chat (YouGame's #general), party, a friend
         wchar_t buf[512] = {}; GetWindowTextW(e, buf, 511);
-        if (buf[0]) { launcher::yglobby::public_chat_send(buf); SetWindowTextW(e, L""); }
+        if (buf[0]) { if (!pub_chan_send(buf)) launcher::yglobby::public_chat_send(buf); SetWindowTextW(e, L""); }
         return 0;
       }
       if (m == WM_CHAR && (wp == L'\r' || wp == L'\n')) return 0;
