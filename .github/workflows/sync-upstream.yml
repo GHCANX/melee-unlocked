@@ -104,6 +104,7 @@ jobs:
           fi
           git clone --depth 1 https://github.com/GHCANX/melee-stagebuilder /tmp/sb
           for f in $MODULE_FILES; do cp "/tmp/sb/native/stagebuilder/$f" sourceport/game/mexstages/stagebuilder/; done
+          git -C /tmp/sb rev-parse HEAD > sourceport/game/mexstages/stagebuilder/UPSTREAM  # the release kit's source
           git add sourceport/game/mexstages/stagebuilder
           git diff --cached --quiet || git commit -m "Update the Stage Builder module to melee-stagebuilder $(git -C /tmp/sb rev-parse --short HEAD)"
           if git push -f -u origin "$BRANCH"; then
@@ -254,6 +255,7 @@ jobs:
             # The module refresh the sync job skipped; build_after_fix checks it.
             git clone --depth 1 https://github.com/GHCANX/melee-stagebuilder "$RUNNER_TEMP/sb"
             for f in $MODULE_FILES; do cp "$RUNNER_TEMP/sb/native/stagebuilder/$f" sourceport/game/mexstages/stagebuilder/; done
+            git -C "$RUNNER_TEMP/sb" rev-parse HEAD > sourceport/game/mexstages/stagebuilder/UPSTREAM
             git add sourceport/game/mexstages/stagebuilder
             git diff --cached --quiet || git commit -m "Update the Stage Builder module to melee-stagebuilder $(git -C "$RUNNER_TEMP/sb" rev-parse --short HEAD)"
           else
@@ -310,6 +312,11 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           pattern: ${{ env.PREFIX }}melee_game-*
+          path: ${{ runner.temp }}/art
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ${{ env.PREFIX }}stagebuilder-kit-*
           path: ${{ runner.temp }}/art
 
       - name: Publish the release

@@ -64,7 +64,7 @@ jobs:
         run: |
           so=build-game/melee_game.dbg
           syms=$(nm "$so")
-          for sym in sb_attach_runtime mu_gr_stagebuilder mu_boot_match_auto_tick; do
+          for sym in sb_attach_runtime mu_gr_stagebuilder mu_boot_match_auto_tick sb_base_prepare sb_dvd_override sb_editor_import_sbstage; do
             grep -q " $sym\$" <<<"$syms" || { echo "::error::$sym is not in melee_game"; exit 1; }
           done
           for f in grbattle grlast; do
@@ -138,3 +138,71 @@ jobs:
             build-game/melee_game.dbg
             build-game/melee_game.snapexcl
           if-no-files-found: warn
+
+  # The release's StageBuilder/ folder: a self-contained hsdtool (no .NET needed) and the base stage plans, from the
+  # melee-stagebuilder commit the module was copied from (sourceport/game/mexstages/stagebuilder/UPSTREAM). The game
+  # runs it once to make the editor's base stage from the player's disc (mexstages/stagebuilder_fork/sb_base.c).
+  kit:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Which melee-stagebuilder commit
+        id: up
+        run: echo "sha=$(tr -d '[:space:]' < sourceport/game/mexstages/stagebuilder/UPSTREAM)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        with:
+          repository: GHCANX/melee-stagebuilder
+          ref: ${{ steps.up.outputs.sha }}
+          path: _sb
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Build the kit
+        env:
+          SHA: ${{ steps.up.outputs.sha }}
+        run: |
+          python3 -m pip install -q -r _sb/requirements.txt
+          for rid in linux-x64 win-x64; do
+            out="kit/$rid/StageBuilder"
+            dotnet publish _sb/hsdtool -c Release -r "$rid" --self-contained -p:PublishSingleFile=true \
+              -p:EnableCompressionInSingleFile=true -p:DebugType=none -o "$out"
+            python3 _sb/stagebuilder/base_plan.py "$out"
+            echo "$SHA" > "$out/VERSION"
+            cp _sb/LICENSE.md "$out/LICENSE-hsdtool.md"
+            cp _sb/hsdtool/lib/*LICENSE* "$out/"
+            cat > "$out/README.txt" <<TXT
+          The Stage Builder's base stage kit, from GHCANX/melee-stagebuilder $SHA.
+          Keep this folder beside the game. The first Stage Builder session runs hsdtool once to make the editor's
+          base stage from your own disc (Mods/StageBuilder/base). hsdtool is under the PolyForm Noncommercial
+          license (LICENSE-hsdtool.md), a separate program from the GPL game library.
+          TXT
+          done
+          ls -la kit/*/StageBuilder
+
+      - name: The kit bakes a base stage
+        run: |
+          t=kit/linux-x64/StageBuilder
+          $t/hsdtool synth-base /tmp/GrNBa.dat
+          $t/hsdtool bake /tmp/GrNBa.dat $t/base_battlefield.plan.json /tmp/base.dat
+          $t/hsdtool verify /tmp/base.dat $t/base_battlefield.plan.json
+          strings /tmp/base.dat | grep -qx sb_behaviours
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.artifact_prefix }}stagebuilder-kit-linux-x64
+          path: kit/linux-x64
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.artifact_prefix }}stagebuilder-kit-win-x64
+          path: kit/win-x64
