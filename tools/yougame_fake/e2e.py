@@ -38,6 +38,7 @@ def main():
     ap.add_argument('--older', default='', help='YouGame allows only this release: one game, expect the offer and the restart')
     ap.add_argument('--capture', type=int, default=0, help='a picture every N presented frames in each game folder (shots/)')
     ap.add_argument('--friends', action='store_true', help='Friends: each game types the code of the other player')
+    ap.add_argument('--main-stage', action='store_true', help='enable the optional Main Stage UI on seat 1')
     a = ap.parse_args()
     if a.friends:
         a.script = 'port/scripts/yougame_friends_bot.txt'
@@ -99,7 +100,8 @@ def main():
                                                                          indent=2, ensure_ascii=False), encoding='utf-8')
             (d / 'cards').mkdir(exist_ok=True)
             settings = d / 'settings.ini'
-            settings.write_text('startup 0\nbackend d3d11\nvolume 0\nscale 1\n')
+            style = 'redesigned_ui 1\nredesigned_ui_defaults 1\n' if a.main_stage and i == 0 else ''
+            settings.write_text('startup 0\nbackend d3d11\nvolume 0\nscale 1\n' + style)
             env = dict(os.environ, MELEE_NO_GC_ADAPTER='1', APPDATA=str(d / 'appdata'), LOCALAPPDATA=str(d / 'localappdata'),
                        YOUGAME_BRIDGE=line[1], YOUGAME_TOKEN=line[2], MELEE_YOUGAME_LAUNCHER='1',
                        MELEE_TEST_YOUGAME_OPEN='1')   # this build ships YouGame as Coming soon: the test opens it
@@ -109,6 +111,8 @@ def main():
                    '--user-dir', str(d / 'user'), '--card-dir', str(d / 'cards'), '--settings-path', str(settings),
                    '--load-settings', '--log-file', str(d / 'port.log'), '--replay-dir', str(d), '--time-base', '1',
                    '--allow-matchmaking'] + [x for x in os.environ.get('YG_E2E_EXTRA', '').split('|') if x]
+            if a.main_stage:
+                cmd.append('--pc-settings')
             if a.capture:
                 (d / 'shots').mkdir(exist_ok=True)
                 cmd += ['--window', '1440x1080', '--capture', str(d / 'shots' / 'f.ppm'), '--capture-every', str(a.capture)]

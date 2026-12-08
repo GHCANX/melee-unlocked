@@ -14,12 +14,13 @@
 #include <stdint.h>
 #include "mu_native_pose.h"
 #include "mu_lcancel_view.h"
+#include "mu_redesigned_ui.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-#define MU_HOST_API_VERSION 43
+#define MU_HOST_API_VERSION 44
 #define MU_GAME_API_VERSION 10
 #define MU_SLIPPI_RESPONSE_CAPACITY 4096u
 
@@ -492,6 +493,11 @@ typedef struct MuHostApi {
     int32_t (*launch_room_rules)(uint8_t out[3]);
     /* Version 43. Offline preferences, never a network rules source. */
     int32_t (*offline_movement_assists)(void);
+    /* Version 44. Optional Redesigned UI refresh (mu_redesigned_ui.h). Display only: flags() returns
+     * MU_RUI_FLAG_* (0 when off or in Clean Replays), and snapshot() receives a read-only snapshot
+     * of the live menu/select/HUD/pause state once per drawn frame (never during rollback resim). */
+    uint32_t (*redesigned_ui_flags)(void);
+    void (*redesigned_ui_snapshot)(const MuRedesignedUiSnapshot* snap);
 } MuHostApi;
 
 #define MU_TRIPLES_OPTION_TAGS        0x1u   /* P1-P6 markers stay up while five or six are alive */

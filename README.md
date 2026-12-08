@@ -448,3 +448,5 @@ The PhobGCC team (Phobos132, FrostSSBM, CarVac, NiceMitch and contributors) for 
 greenwave-1 for GCC Test Suite, whose tester views inspired the PhobScope additions.
 
 venus23gg for the Melee stickmaps, and Altimor for the Melee Stick Coordinate Visualizer they were made with.
+
+The optional Main Stage interface in the Source Port style gallery is a Main Stage adaptation by Car-Role, inspired by Dave Abarra's Melee Redesigned. The gallery also credits both contributors.
