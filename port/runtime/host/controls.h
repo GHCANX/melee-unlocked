@@ -27,6 +27,7 @@ struct Settings {
   bool tilt_dash_attack = true;        // tilt stick in a dash: dash attack (as Ultimate), else forward smash
   bool tilt_item_tilt_throw = false;   // tilt stick with an item: light throw, else Melee's smash throw
   bool melee103 = false;               // 20XX Melee 1.03 ruleset (saved as melee103)
+  unsigned room_movement = 0;          // personal Friends choices (not the offline settings)
 };
 Settings settings();
 void set_settings(const Settings& s);
@@ -68,7 +69,7 @@ struct Player {
 // A connection where an exchange runs (controls_policy::exchange, every peer announced it).
 // ready: this player is already locked in (the exchange can start after the lock-in).
 void session_begin(int local_port, const std::vector<Player>& others, int mode, bool yougame, bool ready,
-                   uint8_t wire_version = 1);
+                   uint8_t wire_version = 1, unsigned room_modifiers = 0, bool variable_buffer = false);
 void session_end();
 bool session_active();
 // Messages to send now (and forgets them), and one from the opponent (its sender port checked by the
@@ -87,6 +88,7 @@ bool settled();
 // The setup hashes agreed: this match plays this decision. owner[i]: whose offer in-game port i plays
 // with (the netplay port of its person's machine; -1 for a CPU or a Pro AI seat).
 void freeze(const int owner[6]);
+unsigned movement_for_seats(const int owner[6]);
 // The online game's first frame: answers now count from the next match.
 void match_started();
 void match_ended();
