@@ -32,6 +32,10 @@ jobs:
         with:
           pattern: melee_game-*
           path: ${{ runner.temp }}/art
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: stagebuilder-kit-*
+          path: ${{ runner.temp }}/art
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
