@@ -9,7 +9,6 @@
  * swapped row would desync. Each slot is probed once per run, the first time a match asks for it offline; Melee
  * Unlocked applies installed mods at start-up, so a change needs a restart anyway. */
 #include <mu_native.h>
-#include <mu_shim.h>
 #include <dolphin/dvd.h>
 #include <melee/gr/forward.h>
 #include <melee/gr/types.h>
@@ -17,6 +16,12 @@
 #include <melee/gr/grlast.h>
 #include <melee/lb/lbfile.h>
 #include <string.h>
+/* On MinGW the C runtime's headers (pulled in by mu_shim.h) typedef ssize_t as 64-bit unless _SSIZE_T_DEFINED is
+ * set; the decomp's Runtime/platform.h already made it int. Same guard as stagebuilder/gr_stagebuilder.h. */
+#if defined(_WIN32) && !defined(_SSIZE_T_DEFINED)
+#define _SSIZE_T_DEFINED
+#endif
+#include <mu_shim.h>
 
 enum { SB_SLOT_UNKNOWN = 0, SB_SLOT_NONE = -1, SB_SLOT_BATTLEFIELD = 1, SB_SLOT_FINALDESTINATION = 2 };
 
