@@ -511,6 +511,14 @@ add_test(NAME port_yougame_0969_merge COMMAND "${Python3_EXECUTABLE}" "${CMAKE_C
 add_test(NAME port_yougame_0971_merge COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/port/tests/yougame_0971_merge_test.py")
 add_test(NAME port_shader_auto_fit COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/port/tests/shader_auto_fit_test.py")
 
+# The native Friends watch wire and Squad rules contracts have no OS dependencies.
+foreach(check yougame_live_stream squad_stage_rules)
+  add_executable(port_${check}_test port/tests/${check}_test.cpp)
+  target_include_directories(port_${check}_test PRIVATE port/runtime/hle)
+  target_compile_features(port_${check}_test PRIVATE cxx_std_17)
+  add_test(NAME port_${check}_test COMMAND port_${check}_test)
+endforeach()
+
 # Window-free agent hook checks, built on macOS/Linux only (use the bundled JSON header). Kept out of the
 # Windows build so these test programs can never break the shipped melee_source build.
 if(NOT WIN32)
@@ -601,7 +609,7 @@ if(NOT WIN32)
   target_compile_features(port_yougame_friends_test PRIVATE cxx_std_17)
   add_test(NAME port_yougame_friends_test COMMAND port_yougame_friends_test)
     foreach(friends4_test yougame_lobby_search_test yougame_lobby_wire_test yougame_lobby_test yougame_lobby_screen_test friends4_setup_test
-            yougame_added_fighters_test yougame_live_stream_test)
+            yougame_added_fighters_test)
     add_executable(port_${friends4_test} port/tests/${friends4_test}.cpp)
     target_include_directories(port_${friends4_test} PRIVATE port/runtime/hle port/runtime/abi port/third_party)
     target_compile_features(port_${friends4_test} PRIVATE cxx_std_17)

@@ -13,6 +13,7 @@
 #include "yougame_update.h"
 #ifdef MELEE_SOURCE_PORT
 #include "replay_bar.h"
+#include "replay_exit.h"
 #include "yougame_console_boot.h"
 #include "yougame_console_engine.h"
 #include "yougame_console_entry.h"
@@ -1772,6 +1773,9 @@ static int run_prewarm_only(int argc, char** argv) {
 }
 
 static int melee_main(int argc, char** argv) {
+  // The log and YouGame startup both precede the full parser. The lobby reads its switch once.
+  for (int i = 1; i < argc; ++i)
+    if (std::strcmp(argv[i], "--lobby-beta") == 0) _putenv_s("MELEE_LOBBY_BETA", "1");
   // --prewarm-only must run from the same working directory as a normal launch.
   if (app::prewarm_only::requested(argc, argv)) {
     const int result = run_prewarm_only(argc, argv);
@@ -2094,6 +2098,14 @@ static int melee_main(int argc, char** argv) {
       slippi::native_practice::submit_launcher_friends_join(code, seats);
       continue;
     }
+#ifndef MELEE_NO_SLIPPI
+    if (a == "--watch-room") {
+      const std::string code = next();
+      if (!::yougame::friends_room_contract::valid_code(code)) return 2;
+      o.watch_room = code;
+      continue;
+    }
+#endif
     if (a == "--create-friends-room") {
       const std::string visibility = next();
       if (visibility != "public" && visibility != "private") return 2;
@@ -2250,6 +2262,7 @@ static int melee_main(int argc, char** argv) {
     else if (a == "--capture-burst") gfx.capture_burst = (uint32_t)std::strtoul(next(), nullptr, 0);
     else if (a == "--capture-sim-frame") gfx.capture_sim_frame = std::strtoull(next(), nullptr, 0);
     else if (a == "--script") { if (!host::input_load_script(next())) { std::fprintf(stderr, "cannot load input script\n"); return 1; } scripted = true; }
+    else if (a == "--lobby-beta") continue; // applied before startup
     else if (a == "--allow-matchmaking") allow_matchmaking = true;
     // The launcher restarted this game in the release YouGame is on: open that YouGame mode at once.
     else if (a == "--online-mode") { const std::string m = next(); yougame::set_online_mode_arg(m == "direct" ? 2 : m == "ranked" ? 1 : 0); }
@@ -2863,7 +2876,7 @@ static int melee_main(int argc, char** argv) {
 #else
   if (!replay_arg.empty() && !source_port::set_replay(replay_arg.c_str())) {
     std::fprintf(stderr, "cannot play replay %s\n", replay_arg.c_str());
-    return 1;
+    return replay_exit::kUnreadable;
   }
 #endif
 #endif

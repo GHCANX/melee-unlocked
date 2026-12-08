@@ -65,6 +65,7 @@
 #include "replay_control.h"
 #include "chat.h"   // chat: the keys and controllers it takes while a line is open
 #include "input_bindings.h"
+#include "replay_takeover_input.h"
 #include "keyboard_ui_navigation.h"
 #include "controller_relay.h"
 #include "settings_chord.h"
@@ -117,6 +118,7 @@ std::atomic<int> g_trace_mark{0};   // 0 none, else the kind of the last mark ke
 std::atomic<int> g_settings_controller_port{-1};
 std::atomic<bool> g_practice_toggle{false};
 std::atomic<uint64_t> g_partner_tab_at{0};   // GetTickCount64 of a Tab press Practice did not take
+std::atomic<int> g_shffl_online_dpad{0};
 std::atomic<bool> g_escape_press{false};
 yougame::parity::BoxEscape g_box_escape;   // window thread: an Esc the game's YouGame box took
 std::atomic<bool> g_capturing{false};   // a control rebind is waiting for its key (input_begin_capture)
@@ -587,6 +589,13 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
       g_box_escape.key(m == WM_KEYDOWN || m == WM_SYSKEYDOWN, (l & (1LL << 30)) != 0,
                        [] { return yougame::sign_in_escape(); })) {
     std::lock_guard<std::mutex> lock(g_keys_mutex); g_keys[VK_ESCAPE] = false;
+    return 0;
+  }
+  // Replay Escape uses the same shutdown and queue handling as closing the viewer window.
+  // A settings panel, key capture, or Shift+Esc app shortcut keeps its existing behavior.
+  if (m == WM_KEYDOWN && w == VK_ESCAPE && !(l & (1LL << 30)) &&
+      !(GetKeyState(VK_SHIFT) & 0x8000) && !g_ui_capture.load() && !g_capturing.load() && replay_viewing()) {
+    request_user_exit();
     return 0;
   }
   // One embedded Escape press has one game owner: bypass ImGui's NavCancel and pad bindings.
@@ -2618,16 +2627,21 @@ static void read_devices(PadState out[4], InputDebugSnapshot& debug, bool side_e
   debug.keyboard_actions = keyboard_actions;
 }
 
-// Replay takeover: the port the player took over gets their controller when it has none of its own
-// (a replay of P2 played from a controller in port 1).
-static std::pair<int, int> route_takeover(PadState out[4]) {
+// Replay takeover routes the physical controller to the fighter the player chose.
+static std::pair<int, int> route_takeover(PadState out[4], const PortSource* feeding = nullptr) {
   const int port = replay_control::takeover_port();
   if (port < 0 || port > 3) return {-1, -1};
-  int source = port;
-  if (out[port].err != 0) {
-    for (int i = 0; i < 4; ++i)
-      if (i != port && out[i].err == 0) { out[port] = out[i]; source = i; break; }
+  unsigned connected = 0, keyboard = 0;
+  for (int i = 0; i < 4; ++i) {
+    if (out[i].err == 0) connected |= 1u << i;
+    if (feeding && feeding[i].kind == DeviceKind::Keyboard) keyboard |= 1u << i;
   }
+  const int source = replay_takeover_source(port, connected, keyboard);
+  if (source < 0) {
+    replay_control::set_live_start(false);
+    return {-1, -1};
+  }
+  if (source != port) out[port] = out[source];
   // Start retries the attempt (gx/replay_hud.h): it is the viewer's, not the match's pause.
   replay_control::set_live_start((out[port].button & 0x1000) != 0);
   out[port].button &= (uint16_t)~0x1000u;
@@ -2801,6 +2815,13 @@ struct UiSnapshot {
       g_ui_pads[i] = pads[i];
       if (pads[i].err == 0) g_ui_has_pad = true;
     }
+    // Apply only to outgoing gameplay inputs, after the UI and SHFFL have read the original pad.
+    const int dpad = g_shffl_online_dpad.load(std::memory_order_relaxed);
+    if (dpad != 0 && scene_major == 0x08 && scene_minor == 0x02 && mu_plugin::media_loaded() &&
+        !replay_viewing() && !host::g_meleevs_battle.load(std::memory_order_relaxed)) {
+      const uint16_t remove = dpad == 1 ? 0x0007u : 0x000Fu;  // Up is 0x0008.
+      for (int i = 0; i < 4; ++i) pads[i].button &= static_cast<uint16_t>(~remove);
+    }
     // Buttons the overlay holds from the game (window_withhold_buttons), after the overlay's copy.
     if (const uint16_t withheld = g_ui_withheld.load(std::memory_order_relaxed))
       for (int i = 0; i < 4; ++i) pads[i].button &= static_cast<uint16_t>(~withheld);
@@ -2888,7 +2909,7 @@ void input_poll(PadState out[4]) {
     read_devices(out, debug, true, &ui.keyboard_navigation, false, g_extra_pads);
   }
   ui.gamecube = debug.gc_mask != 0;
-  const auto takeover = route_takeover(out);
+  const auto takeover = route_takeover(out, debug.feeding);
   if (const uint16_t held = g_test_hold.load(std::memory_order_relaxed)) { out[0].button |= held; out[0].err = 0; }
   for (int i = 0; i < 4; ++i)
     ui.keyboard_ports[i] = debug.feeding[i].kind == DeviceKind::Keyboard;
@@ -2973,6 +2994,8 @@ bool short_key_name(int vk, char* out, size_t n) {
   return true;
 }
 }  // namespace
+
+void window_set_shffl_online_dpad(int mode) { g_shffl_online_dpad.store(mode, std::memory_order_relaxed); }
 
 bool input_keyboard_button_label(int port, uint16_t pad_button, char* out, size_t n) {
   if (!out || n < 2 || port < 0 || port > 3 || !pad_button) return false;

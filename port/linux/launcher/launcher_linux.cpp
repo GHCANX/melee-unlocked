@@ -10,9 +10,11 @@
 #include "backends/imgui_impl_opengl3.h"
 #include <nlohmann/json.hpp>
 #include "launcher_replay_data.h"
+#include "launcher_stage_builder.h"
 #include "launcher_crash_text.h"
 #include "launcher_lobby_p2p.h"
 #include "launcher_room_directory.h"
+#include "launcher_watch_directory.h"
 #include "launcher_room_snapshot.h"
 #include "slippi_account.h"
 #include "updater.h"
@@ -68,7 +70,7 @@ std::string g_dir;                 // the folder the launcher and the game are i
 std::string g_iso;
 bool g_save_replays = true;
 bool g_compress_replays = false;  // launcher.ini compressreplays=1: the game keeps earlier replays as .slpz
-bool g_yg_extension = true;       // launcher.ini ygextension=0: start the game without the YouGame extension (TheeOP 11-30)
+bool g_yg_extension = false;      // launcher.ini ygextension=1: explicitly opt into the YouGame extension
 bool g_lobby_beta = false;        // launcher.ini lobbybeta=1: "Beta: new lobby system" (launcher_beta.h, owner 12-04)
 bool g_restart_self = false;      // the beta switch changed: start this launcher again on the way out
 std::string g_replay_folder;      // launcher.ini replaydir=: where replays are saved; empty = <g_dir>/Replays
@@ -102,7 +104,7 @@ void load_ini() {
     if (launcher::yougame::load_line(line)) continue;
     if (line.rfind("iso=", 0) == 0) g_iso = line.substr(4);
     else if (line == "savereplays=0") g_save_replays = false;
-    else if (line == "ygextension=0") g_yg_extension = false;
+    else if (line == "ygextension=0" || line == "ygextension=1") g_yg_extension = line.back() == '1';
     else if (line == launcher::beta::kIniLine) g_lobby_beta = launcher::beta::kShips;   // a build without the beta keeps it off
     else if (line == "compressreplays=1") g_compress_replays = true;
     else if (line.rfind("replaydir=", 0) == 0) g_replay_folder = line.substr(10);
@@ -117,7 +119,7 @@ void save_ini() {
   std::ofstream f(ini_path(), std::ios::trunc);
   f << "iso=" << g_iso << "\n";
   if (!g_save_replays) f << "savereplays=0\n";
-  if (!g_yg_extension) f << "ygextension=0\n";
+  if (g_yg_extension) f << "ygextension=1\n";
   if (g_lobby_beta) f << launcher::beta::kIniLine << "\n";
   if (g_compress_replays) f << "compressreplays=1\n";
   if (!g_replay_folder.empty()) f << "replaydir=" << g_replay_folder << "\n";
@@ -718,9 +720,15 @@ std::vector<launcher::room_directory::Listing> g_friends_rooms;
 std::string g_friends_rooms_status;
 std::atomic<bool> g_friends_rooms_loading{false};
 std::chrono::steady_clock::time_point g_friends_rooms_last_refresh{};
-void refresh_friends_rooms() {
-  if (g_friends_rooms_loading.exchange(true)) return;
-  g_friends_rooms_last_refresh = std::chrono::steady_clock::now();
+void refresh_friends_rooms(std::chrono::seconds max_age = std::chrono::seconds(0)) {
+  {
+    const auto now = std::chrono::steady_clock::now();
+    std::lock_guard<std::mutex> lock(g_friends_rooms_mutex);
+    if (g_friends_rooms_last_refresh.time_since_epoch().count() != 0 &&
+        now - g_friends_rooms_last_refresh < max_age) return;
+    if (g_friends_rooms_loading.exchange(true)) return;
+    g_friends_rooms_last_refresh = now;
+  }
   std::thread([] {
     std::string body;
     const int status = launcher::yougame::site_public_get(
@@ -728,7 +736,8 @@ void refresh_friends_rooms() {
     const nlohmann::json answer = status == 200 ? nlohmann::json::parse(body, nullptr, false) : nlohmann::json();
     std::vector<launcher::room_directory::Listing> rooms;
     std::string message;
-    if (answer.is_object() && answer.count("rooms") && answer["rooms"].is_array()) {
+    const bool valid_list = answer.is_object() && answer.count("rooms") && answer["rooms"].is_array();
+    if (valid_list) {
       rooms = launcher::room_directory::parse(answer["rooms"]);
       message = rooms.empty() ? "No public Friends rooms are open." : std::to_string(rooms.size()) + " public Friends rooms.";
     } else {
@@ -738,7 +747,7 @@ void refresh_friends_rooms() {
     }
     {
       std::lock_guard<std::mutex> lock(g_friends_rooms_mutex);
-      if (status == 200) g_friends_rooms = std::move(rooms);
+      if (valid_list) g_friends_rooms = std::move(rooms);
       g_friends_rooms_status = std::move(message);
     }
     g_friends_rooms_loading.store(false);
@@ -796,11 +805,15 @@ std::atomic<int> g_online_count{-1};
 std::atomic<bool> g_online_counting{false};
 std::chrono::steady_clock::time_point g_online_counted{};
 std::string linux_lobby_view_json() {
-  const auto now = std::chrono::steady_clock::now();
-  if (g_friends_rooms_last_refresh.time_since_epoch().count() == 0 || now - g_friends_rooms_last_refresh >= std::chrono::seconds(10))
-    refresh_friends_rooms();
-  if (now - g_online_counted >= std::chrono::seconds(10) && !g_online_counting.exchange(true)) {
-    g_online_counted = now;
+  refresh_friends_rooms(std::chrono::seconds(10));
+  bool fetch_count = false;
+  {
+    const auto now = std::chrono::steady_clock::now();
+    std::lock_guard<std::mutex> lock(g_friends_rooms_mutex);
+    fetch_count = now - g_online_counted >= std::chrono::seconds(10) && !g_online_counting.exchange(true);
+    if (fetch_count) g_online_counted = now;
+  }
+  if (fetch_count) {
     std::thread([] {
       std::string body;
       const int status = launcher::yougame::site_public_get("/api/games/melee-unlocked/social?part=counts", &body);
@@ -820,11 +833,95 @@ std::string linux_lobby_view_json() {
   return nlohmann::json{{"known", online >= 0}, {"online", std::max(0, online)}, {"friends", nlohmann::json::array()}, {"rooms", rooms},
                         {"party", nlohmann::json::array()}, {"party_size", 0}}.dump();
 }
+
+using FriendsWatchItem = launcher::watch_directory::Match;
+std::mutex g_watch_list_mutex;
+std::string g_watch_account;
+std::vector<FriendsWatchItem> g_watch_matches;
+std::chrono::steady_clock::time_point g_watch_next{};
+bool g_watch_loading = false;
+bool g_watch_failed = false;
+void show_yougame_watch(const launcher::yougame::Account& account) {
+  if (!g_lobby_beta) return;
+  const std::string key = !account.signed_in || account.code.empty() ? std::string()
+                       : launcher::yougame::site_url() + "|" + account.code + (account.app ? "|app" : "|launcher");
+  const auto now = std::chrono::steady_clock::now();
+  std::vector<FriendsWatchItem> matches;
+  bool loading = false, failed = false, request = false;
+  {
+    std::lock_guard<std::mutex> lock(g_watch_list_mutex);
+    if (key != g_watch_account) {
+      g_watch_account = key;
+      g_watch_matches.clear();
+      g_watch_next = {};
+      g_watch_failed = false;
+    }
+    if (key.empty()) return;
+    if (!g_watch_loading && now >= g_watch_next) {
+      g_watch_next = now + std::chrono::seconds(20);
+      g_watch_loading = request = true;
+    }
+    matches = g_watch_matches;
+    loading = g_watch_loading;
+    failed = g_watch_failed;
+  }
+  if (request) std::thread([key, app = account.app] {
+    using nlohmann::json;
+    std::vector<FriendsWatchItem> found;
+    std::string body;
+    bool ok = false;
+    try {
+      int status = launcher::yougame::site_get("/api/friends/live?slug=melee-unlocked", &body);
+      if (status != 200 && app) {
+        const auto reply = json::parse(launcher::yougame::sdk_request(R"({"type":"friendsLive"})", MELEE_PORT_VERSION), nullptr, false);
+        if (reply.is_object() && reply.count("matches")) { body = reply.dump(); status = 200; }
+        else if (reply.is_object() && reply.count("result") && reply["result"].is_object()) {
+          body = reply["result"].dump();
+          status = 200;
+        }
+      }
+      if (status == 200) {
+        const auto parsed = launcher::watch_directory::parse(body);
+        ok = parsed.valid;
+        found = parsed.matches;
+      }
+    } catch (...) {
+      // The app can be signed out between polling and its answer.
+    }
+    std::lock_guard<std::mutex> lock(g_watch_list_mutex);
+    g_watch_loading = false;
+    if (key == g_watch_account) {
+      g_watch_matches = std::move(found);
+      g_watch_failed = !ok;
+    }
+  }).detach();
+
+  ImGui::Separator();
+  ImGui::TextUnformatted("Watch friends");
+  if (matches.empty()) {
+    ImGui::TextDisabled("%s", loading ? "Checking for matches..." :
+                        failed ? "Live matches unavailable. Retrying automatically." : "No friends are playing a match you can watch.");
+    return;
+  }
+  for (const auto& m : matches) {
+    ImGui::PushID(m.room.c_str());
+    ImGui::Text("%s - %s", m.name.c_str(), m.mode.c_str());
+    ImGui::SameLine();
+    ImGui::BeginDisabled(playing());
+    if (ImGui::SmallButton("Watch")) {
+      if (account.app && !g_yg_extension)
+        status("Enable Launch with YouGame extension to watch using your YouGame app account.");
+      else
+        play({"--watch-room", m.room});
+    }
+    ImGui::EndDisabled();
+    ImGui::PopID();
+  }
+}
+
 void page_friends() {
   using launcher::room_directory::Listing;
-  if (g_friends_rooms_last_refresh.time_since_epoch().count() == 0 ||
-      std::chrono::steady_clock::now() - g_friends_rooms_last_refresh >= std::chrono::seconds(30))
-    refresh_friends_rooms();
+  refresh_friends_rooms(std::chrono::seconds(30));
   const auto account = launcher::yougame::account();
   ImGui::TextWrapped("Open or join a YouGame Friends room. The game handles room setup, character select, and match rules.");
   ImGui::TextDisabled("Signed in as %s", account.signed_in ? account.name.c_str() : "not connected");
@@ -834,33 +931,36 @@ void page_friends() {
   if (ImGui::Button("Create public room")) start_friends_room(false, {}, 4, true);
   ImGui::EndDisabled();
 
-  static char code[32] = {};
+  static char code[512] = {};
   static int seats = 4;
   const char* seat_options[] = {"2 seats", "4 seats", "6 seats"};
   int seat_option = seats == 2 ? 0 : seats == 6 ? 2 : 1;
-  ImGui::SetNextItemWidth(240);
-  ImGui::InputTextWithHint("##friends-code", "Room code", code, sizeof code);
+  ImGui::SetNextItemWidth(280);
+  ImGui::BeginDisabled(!account.signed_in);
+  const bool enter = ImGui::InputTextWithHint("##friends-code", "Code, room name, or invite link", code, sizeof code,
+                                             ImGuiInputTextFlags_EnterReturnsTrue);
   ImGui::SameLine();
   ImGui::SetNextItemWidth(130);
   if (ImGui::Combo("##friends-seats", &seat_option, seat_options, 3)) seats = seat_option == 0 ? 2 : seat_option == 2 ? 6 : 4;
   ImGui::SameLine();
-  ImGui::BeginDisabled(!account.signed_in);
-  if (ImGui::Button("Join code")) {
-    std::string normalized(code);
-    for (char& c : normalized) c = (char)std::tolower((unsigned char)c);
-    if (!launcher::room_directory::valid_code(normalized)) status("Enter a Friends room code with 6 to 12 letters or numbers.");
-    else {
-      std::vector<Listing> rooms;
-      { std::lock_guard<std::mutex> lock(g_friends_rooms_mutex); rooms = g_friends_rooms; }
-      for (const Listing& room : rooms) if (room.code == normalized && room.supported) {
-        seats = ::yougame::friends_room_contract::launcher_join_seats(room.mode, room.size);
-        break;
-      }
-      start_friends_room(true, normalized, seats);
+  if (ImGui::Button("Join") || enter) {
+    std::vector<Listing> rooms;
+    { std::lock_guard<std::mutex> lock(g_friends_rooms_mutex); rooms = g_friends_rooms; }
+    using launcher::room_directory::JoinError;
+    const auto target = launcher::room_directory::select_join(code, rooms, account.code, seats);
+    switch (target.error) {
+      case JoinError::None: start_friends_room(true, target.code, target.seats); break;
+      case JoinError::OwnCode: status("That is your own connect code. Create a Friends room to host."); break;
+      case JoinError::Ambiguous: status("Several public rooms have that name. Select a room below or use its code."); break;
+      case JoinError::Full: status("That Friends room is full."); break;
+      case JoinError::Unsupported: status("This build cannot join that Friends room mode."); break;
+      case JoinError::Invalid: status("Enter a connect code, public room name, Friends room code, or invite link."); break;
     }
   }
   ImGui::EndDisabled();
 
+  ImGui::Separator();
+  show_yougame_watch(account);
   ImGui::Separator();
   ImGui::Text("Public rooms");
   ImGui::SameLine();
@@ -939,7 +1039,7 @@ void yougame_line() {
       const auto result = launcher::yougame::sign_in_app(true, MELEE_PORT_VERSION, &detail);
       std::string text;
       switch (result) {
-        case launcher::yougame::AppSignIn::kSignedIn: text = "Connected through the YouGame app."; break;
+        case launcher::yougame::AppSignIn::kSignedIn: text = "Connected. Enable Launch with YouGame extension to use the app account in-game."; break;
         case launcher::yougame::AppSignIn::kSignedOut: text = "The YouGame app is open but not signed in: sign in there, then press Connect again."; break;
         case launcher::yougame::AppSignIn::kNoApp: text = "Install the YouGame app for Linux and sign in there, then press Connect again (Open YouGame has the download)."; break;
         default: text = "The YouGame app did not answer (" + detail + "). Start it, sign in, then press Connect again."; break;
@@ -1240,7 +1340,14 @@ void page_mods() {
     ImGui::EndDisabled();
     ImGui::PopID();
   }
-  if (g_mods.empty()) ImGui::TextDisabled("No mods yet.");
+  if (g_mods.empty()) ImGui::TextDisabled("No installed mods yet.");
+  ImGui::Separator();
+  ImGui::TextUnformatted(launcher::stage_builder::kName);
+  ImGui::SameLine();
+  ImGui::TextDisabled("%s", launcher::stage_builder::kCredit);
+  ImGui::TextWrapped("%s", launcher::stage_builder::kSummary);
+  ImGui::TextWrapped("%s", launcher::stage_builder::kNote);
+  if (ImGui::Button("Open latest release")) open_path(launcher::stage_builder::kLatestRelease);
   ImGui::EndChild();
 }
 
@@ -1321,6 +1428,16 @@ int main(int argc, char** argv) {
     command.push_back(nullptr);
     if (chdir(g_dir.c_str()) != 0) { std::perror("game folder"); return 1; }
     if (const std::string why = game_runnable(args[0]); !why.empty()) { std::fprintf(stderr, "%s\n", why.c_str()); return 1; }
+    // Steam quick play uses the saved beta choice just like the windowed launcher.
+    // Drop inherited beta overrides when this launcher profile has the beta off.
+    const int beta_env = g_lobby_beta ? setenv(launcher::beta::kGameEnv, "1", 1)
+                                      : unsetenv(launcher::beta::kGameEnv);
+    if (beta_env != 0) { std::perror("Melee Unlocked could not prepare the lobby setting"); return 1; }
+    // The extension is a separate opt-in. Keep any explicit YouGame stdio launch
+    // intact, but do not inherit the desktop extension when the box is unchecked.
+    const int ext_env = g_yg_extension ? setenv("MELEE_YOUGAME_EXTENSION", "1", 1)
+                                       : unsetenv("MELEE_YOUGAME_EXTENSION");
+    if (ext_env != 0) { std::perror("Melee Unlocked could not prepare the extension setting"); return 1; }
     // Replacing this process lets Steam track the game and receive its real exit status.
     execv(command[0], command.data());
     std::perror("Melee Unlocked could not start");

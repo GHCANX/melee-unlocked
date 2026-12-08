@@ -24,6 +24,7 @@
 // its room still uses the same declaration, seats and Start frames as every other mode.
 #pragma once
 #include "yougame_lobby_wire.h"
+#include "../abi/mu_lobby_wire.h"
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -314,7 +315,7 @@ class Session {
   using RulesX = std::array<uint8_t, kRulesX>;
   struct RulesXAck { std::string id; int64_t rev = 0; };
   struct RoomParticipant { std::string connection, id; };
-  static bool rules_x_valid(const RulesX& x) { return (x[0] == 0xFF || x[0] <= 4) && x[9] >= 5 && x[9] <= 20 && x[10] == 0; }
+  static bool rules_x_valid(const RulesX& x) { return mu_lobby_rules_x_ok(x.data()); }
   bool set_rules_x(const RulesX& x) {
     if (doubles() || !is_host() || !lobby_open() || rules_x_frozen_ok_ || !rules_x_valid(x)) return false;
     if (rules_x_mine_ok_ && x == rules_x_mine_) return true;
@@ -325,6 +326,11 @@ class Session {
     rules_x_frozen_ok_ = false;
     rules_x_sent_at_ = 0;   // out with the next frames
     return true;
+  }
+  unsigned room_modifiers() const {
+    if (doubles()) return 0;
+    return rules_x_frozen_ok_ ? rules_x_frozen_[10] :
+        is_host() ? (rules_x_mine_ok_ ? rules_x_mine_[10] : 0) : (rules_x_ok_ ? rules_x_[10] : 0);
   }
   bool rules_x_synced() const {
     if (doubles() || !is_host() || !rules_x_mine_ok_ || rules_x_revision_ <= 0) return false;
@@ -926,6 +932,7 @@ class Control {
   struct View {
     bool known = false, host = false, started = false, unsupported = false;
     bool owns_local = false;
+    unsigned room_modifiers = 0;
     bool squad_available = false;
     bool meleevs_available = false;   // Session::meleevs_available
     std::string squad_budget;
@@ -950,6 +957,7 @@ class Control {
     { std::lock_guard<std::mutex> lock(mutex_); todo.swap(intents_); }
     for (auto& f : todo) f(s);
     View v;
+    v.room_modifiers = s.room_modifiers();
     v.known = s.known(); v.host = s.is_host(); v.unsupported = s.unsupported();
     v.squad_available = s.squad_available(); v.squad_budget = s.squad_budget();
     v.meleevs_available = s.meleevs_available();

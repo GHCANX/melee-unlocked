@@ -21,8 +21,12 @@
 
 namespace yougame::live_stream {
 
+inline constexpr size_t kChunkHeaderSize = 32;
+inline constexpr size_t kChunkPayloadLengthOffset = 20;
+
 // The header's name: its extension is how a watcher tells the format (an arena feed, version 2).
 inline constexpr const char* kName = "match.mufeed2";
+inline constexpr const char* kSquadName = "match.musquad1";  // never play this as a vanilla match in older viewers
 inline constexpr size_t kChunkPayloadMax = 11000;   // the app's netSend is 16 KB a message; base64 grows a third
 inline constexpr size_t kStreamMax = 8u << 20;      // the room keeps 8 MiB of a stream
 inline constexpr uint64_t kFlushMs = 33;            // two frames: YouGame's own batching (about 250 ms) is the rest of the delay
@@ -59,7 +63,7 @@ inline void append_chunk(std::vector<uint8_t>& out, uint32_t piece, const uint8_
 class Publisher {
  public:
   // A new game: a fresh header and the backlog starts empty.
-  void begin() { finishing_ = false; backlog_.clear(); pending_.clear(); ready_.clear(); pending_msgs_ = 0; piece_ = 0; need_header_ = true; on_ = true; over_ = false; }
+  void begin(bool squad = false) { squad_ = squad; finishing_ = false; backlog_.clear(); pending_.clear(); ready_.clear(); pending_msgs_ = 0; piece_ = 0; need_header_ = true; on_ = true; over_ = false; }
   void stop() { on_ = false; backlog_.clear(); pending_.clear(); ready_.clear(); pending_msgs_ = 0; }
   bool on() const { return on_; }
   // The game ended (its feed's end went in): once everything is out, the publisher goes quiet until the next begin.
@@ -94,7 +98,7 @@ class Publisher {
     if (!on_) return out;
     if (force || need_header_ || now_ms >= last_flush_ + kFlushMs) {
       if (need_header_ || !pending_.empty()) last_flush_ = now_ms;
-      if (need_header_) { ready_.push_back(header_unit()); need_header_ = false; }
+      if (need_header_) { ready_.push_back(header_unit(squad_ ? kSquadName : kName)); need_header_ = false; }
       size_t at = 0;
       while (at < pending_.size()) {
         size_t end = at;
@@ -147,7 +151,10 @@ class Publisher {
     std::deque<std::vector<uint8_t>> units;
     size_t at = 0;
     while (at + 12 <= m.size()) {
-      const size_t n = !std::memcmp(&m[at], "YGRS", 4) ? 12 + get32(&m[at + 8]) : 36 + get32(&m[at + 24]);
+      const bool header = !std::memcmp(&m[at], "YGRS", 4);
+      if (!header && m.size() - at < kChunkHeaderSize) break;
+      const size_t n = header ? 12 + get32(&m[at + 8]) :
+          kChunkHeaderSize + get32(&m[at + kChunkPayloadLengthOffset]);
       if (at + n > m.size()) break;
       units.emplace_back(m.begin() + (std::ptrdiff_t)at, m.begin() + (std::ptrdiff_t)(at + n));
       at += n;
@@ -162,13 +169,14 @@ class Publisher {
   size_t pending_msgs_ = 0;
   uint32_t piece_ = 0;
   uint64_t last_flush_ = 0;
-  bool need_header_ = true, on_ = false, over_ = false, finishing_ = false;
+  bool need_header_ = true, on_ = false, over_ = false, finishing_ = false, squad_ = false;
 };
 
 // ---- watching ----
 // The watch socket's bytes (cut anywhere) in, feed messages out.
 class Reader {
  public:
+  explicit Reader(bool supports_squad = false) : supports_squad_(supports_squad) {}
   void reset() { buf_.clear(); header_ = false; next_piece_ = 0; ours_ = false; bad_ = nullptr; }
   // Appends stream bytes; returns the feed messages that are now whole, in order.
   std::vector<std::vector<uint8_t>> bytes(const uint8_t* data, size_t size) {
@@ -184,22 +192,23 @@ class Reader {
         if (n > 16 * 1024) { bad_ = "header too long"; break; }
         if (buf_.size() - at < 12 + (size_t)n) break;
         const std::string json((const char*)p + 12, n);
-        ours_ = json.find(std::string("\"name\":\"") + kName + "\"") != std::string::npos;
+        const auto named = [&](const char* name) { return json.find(std::string("\"name\":\"") + name + "\"") != std::string::npos; };
+        ours_ = named(kName) || (supports_squad_ && named(kSquadName));
         header_ = true;
         next_piece_ = 0;
         at += 12 + n;
         continue;
       }
       if (!std::memcmp(p, "YGRC", 4)) {
-        if (buf_.size() - at < 36) break;
-        const uint32_t piece = get32(p + 4), n = get32(p + 24);
+        if (buf_.size() - at < kChunkHeaderSize) break;
+        const uint32_t piece = get32(p + 4), n = get32(p + kChunkPayloadLengthOffset);
         if (n > 1024 * 1024) { bad_ = "chunk too long"; break; }
-        if (buf_.size() - at < 36 + (size_t)n) break;
+        if (buf_.size() - at < kChunkHeaderSize + (size_t)n) break;
         if (!header_) { bad_ = "chunk before a header"; break; }
         if (piece != next_piece_) { bad_ = "chunk out of order"; break; }
         ++next_piece_;
         if (ours_) {
-          const uint8_t* q = p + 36;
+          const uint8_t* q = p + kChunkHeaderSize;
           size_t k = 0;
           while (k + 4 <= n) {
             const uint32_t len = get32(q + k);
@@ -208,7 +217,7 @@ class Reader {
             k += 4 + len;
           }
         }
-        at += 36 + n;
+        at += kChunkHeaderSize + n;
         if (bad_) break;
         continue;
       }
@@ -225,6 +234,7 @@ class Reader {
  private:
   std::vector<uint8_t> buf_;
   bool header_ = false, ours_ = false;
+  bool supports_squad_ = false;
   uint32_t next_piece_ = 0;
   const char* bad_ = nullptr;
 };

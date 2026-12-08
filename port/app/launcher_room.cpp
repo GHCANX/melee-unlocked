@@ -5,6 +5,7 @@
 #include <winhttp.h>
 #include <atomic>
 #include <cctype>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <condition_variable>
@@ -24,6 +25,24 @@ std::atomic<bool> stopping{false};
 std::deque<int> commands; // 1 start, 2 invite
 std::atomic<HINTERNET> live_socket{nullptr};
 std::string ready_file;
+struct TestRoom { INTERNET_PORT port = 0; std::string id; };
+TestRoom test_target() {
+  if (!std::getenv("MELEE_LAUNCHER_TEST")) return {};
+  const char* port = std::getenv("MELEE_LAUNCHER_TEST_ROOM_PORT");
+  const char* id = std::getenv("MELEE_LAUNCHER_TEST_ROOM_ID");
+  if (!port || !id || !valid_code(id)) return {};
+  unsigned parsed = 0;
+  for (; *port; ++port) {
+    if (*port < '0' || *port > '9') return {};
+    parsed = parsed * 10 + (*port - '0');
+    if (parsed > 65535) return {};
+  }
+  if (parsed < 1024) return {};
+  return {static_cast<INTERNET_PORT>(parsed), id};
+}
+std::uint64_t clock_ms() {
+  return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+}
 struct Internet {
   HINTERNET handle = nullptr;
   ~Internet() { if (handle) WinHttpCloseHandle(handle); }
@@ -107,7 +126,11 @@ void run(bool public_room, bool creating) {
                  {"lobby", {{"version", 1}, {"minPlayers", 2}, {"maxLocalPlayers", 1},
                             {"compatibility", "mu-launcher-room-1"}}}};
     if (creating && public_room) request["public"] = true;
-    const json ticket = json::parse(yougame::sdk_request(request.dump(), callbacks.version));
+    const auto test = test_target();
+    // The fixture exercises WinHTTP against an isolated stand-in. It cannot supply a remote host,
+    // real bearer token, or production ticket. The normal client always requests its own TLS ticket.
+    const json ticket = test.port ? json{{"url", "wss://127.0.0.1"}, {"ticket", "tk-" + test.id}}
+                                 : json::parse(yougame::sdk_request(request.dump(), callbacks.version));
     if (stopping) return;
     std::string endpoint = ticket.value("url", std::string());
     if (endpoint.compare(0, 8, "https://") == 0) endpoint.replace(0, 8, "wss://");
@@ -126,9 +149,9 @@ void run(bool public_room, bool creating) {
                                  WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0)};
     if (!session.handle) throw std::runtime_error("Could not open the YouGame room connection.");
     WinHttpSetTimeouts(session.handle, 5000, 5000, 5000, 1000);
-    Internet connection{WinHttpConnect(session.handle, wide(host).c_str(), INTERNET_DEFAULT_HTTPS_PORT, 0)};
+    Internet connection{WinHttpConnect(session.handle, wide(host).c_str(), test.port ? test.port : INTERNET_DEFAULT_HTTPS_PORT, 0)};
     Internet upgrade{connection.handle ? WinHttpOpenRequest(connection.handle, L"GET", path.c_str(), nullptr,
-        WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE) : nullptr};
+        WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, test.port ? 0 : WINHTTP_FLAG_SECURE) : nullptr};
     if (!upgrade.handle || !WinHttpSetOption(upgrade.handle, WINHTTP_OPTION_UPGRADE_TO_WEB_SOCKET, nullptr, 0) ||
         !WinHttpSendRequest(upgrade.handle, WINHTTP_NO_ADDITIONAL_HEADERS, 0, nullptr, 0, 0, 0) ||
         !WinHttpReceiveResponse(upgrade.handle, nullptr))
@@ -184,8 +207,14 @@ void run(bool public_room, bool creating) {
       json frame;
       if (!reader.next(frame)) continue;
       bool configuration = false;
-      if (frame.value("t", std::string()) != "probe") rtrace("frame " + frame.dump().substr(0, 300));
-      { std::lock_guard<std::mutex> lock(mutex); configuration = state.receive(frame); }
+      const auto type = frame.value("t", std::string());
+      if (type != "probe") {
+        const auto d = frame.find("d");
+        const bool private_line = type == "msg" && d != frame.end() && d->is_object() &&
+            d->value("kind", std::string()) == "mu-launcher-party-chat";
+        rtrace(private_line ? "party chat received" : "frame " + frame.dump().substr(0, 300));
+      }
+      { std::lock_guard<std::mutex> lock(mutex); configuration = state.receive(frame, clock_ms()); }
       if (configuration) {
         const std::string reason = callbacks.available(current().variant);
         std::lock_guard<std::mutex> lock(mutex); state.ready(reason.empty(), reason);
@@ -199,6 +228,7 @@ void run(bool public_room, bool creating) {
 }
 }
 void init(Callbacks cb) { callbacks = std::move(cb); }
+bool test_loopback_room() { return test_target().port != 0; }
 State current() { std::lock_guard<std::mutex> lock(mutex); return state; }
 void leave() {
   stopping = true;
@@ -231,5 +261,11 @@ void open(const std::string& code, int variant, bool public_room) {
 }
 void start() { std::lock_guard<std::mutex> lock(mutex); commands.push_back(1); }
 void invite() { std::lock_guard<std::mutex> lock(mutex); commands.push_back(2); }
+bool chat_send(const std::string& expected_room_code, const std::string& text) {
+  bool sent;
+  { std::lock_guard<std::mutex> lock(mutex); sent = !expected_room_code.empty() && state.code == expected_room_code && state.party_say(text, clock_ms()); }
+  if (sent) notify();
+  return sent;
+}
 void shutdown() { leave(); }
 }

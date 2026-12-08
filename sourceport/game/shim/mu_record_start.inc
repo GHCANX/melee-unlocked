@@ -68,6 +68,7 @@ static void emit_game_start(const StartMeleeData* data, const u8* msrb)
     memset(b, 0, sizeof b);
     b[1] = 3; b[2] = 20; b[3] = 0;   /* replay version 3.20.0 */
     record_rules(b + 5, &data->rules);
+    mu_assist_record_info(b + 5);
     for (i = 0; i < 6; ++i) record_player(b + 5 + 0x60 + 0x24 * i, &data->players[i]);
     /* The recorded copy only: a human Zelda holding A starts as Sheik, and a costume the character
      * does not have records as the first one. */

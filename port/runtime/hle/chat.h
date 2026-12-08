@@ -16,6 +16,7 @@
 #include "chat_pad.h"
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -100,19 +101,22 @@ void end_session();
 void set_room(bool in_room, const std::string& self_name);
 // A YouGame Friends lobby or Doubles home with no match link up: its room carries the lines (Via::Room).
 void set_lobby_room(bool in_room, const std::string& self_name);
+using DesktopPartySend = std::function<bool(const std::vector<uint8_t>&)>;
+void desktop_party_tick(const std::string& room, unsigned generation, const DesktopPartySend& send);
 
 enum class Via : uint8_t { Match = 1, Room = 2 };
 // A message from a link. Match: `machine_port` is the port of the connection it came on (-1 not known);
 // the sender's name comes from the session. Room: the host has stamped the member, `name`/`key` are
 // the room's, `team` is unused.
 void receive_match(int machine_port, const uint8_t* data, size_t size);
-void receive_room(const std::string& name, const std::string& key, const uint8_t* data, size_t size);
+void receive_room(const std::string& name, const std::string& key, const uint8_t* data, size_t size, bool mirror = false);
 // Messages to send, each with the link it goes on.
 std::vector<std::pair<Via, std::vector<uint8_t>>> take_outgoing();
 
 // ---- typing ----
 bool available();                // someone to chat with and chat not turned off
 void set_scene(bool in_match);   // the online layer, once a frame: an online match is on
+void set_lobby_page(bool open);  // Y opens chat on the beta page; on CSS it remains a game/menu button
 // The PC keyboard (window procedure). True when the key is chat's (it does not reach the game).
 // `bound_live`: the key is bound to a keyboard-fed fighter; in a live match it then opens nothing.
 bool key_down(int vk, bool shift, bool ctrl, bool alt, bool bound_live);
@@ -120,7 +124,7 @@ bool char_in(uint32_t code_point);
 void paste(const std::string& utf8);
 bool keyboard_open();
 // A line typed for something else than chat (the lobby page's Join bar): opened with the PC keyboard's line, read by
-// the caller. capture_event: 0 none, 1 Enter, 2 Escape, 3 Down (the line is closed then; its text in *text).
+// the caller. capture_event: 0 none, 1 Enter, 2 Escape, 3 Down, 4 pad canceled back to the Join field.
 void capture_open(const std::string& initial);
 void capture_close();
 // The same line typed with controller `socket`'s keyboard at once (Send logs' note): START done, B on empty closes.
@@ -163,7 +167,8 @@ enum Channel : int { kChAll = 0, kChTeam = 1, kChParty = 2, kChDm = 3, kChPublic
 struct Typer {
   bool open = false;
   bool pad = false;          // a controller's keyboard (else the PC keyboard)
-  bool capture = false;      // typing the Join box's line (capture_open), not a chat line: START joins, B on empty backs out
+  bool capture = false;      // typing a form field, not a chat line
+  bool join_capture = false; // Join code field: START joins, B cancels and keeps the pre-open draft
   int socket = -1;
   std::string name;
   int colour = -1;
@@ -172,7 +177,7 @@ struct Typer {
   // kChAll the match, kChTeam the team, kChParty a room's people (an arena room or a lobby), kChDm the last direct
   // message's YouGame thread (channel_name: its sender), kChPublic YouGame's public chat (menus, no room).
   int channel = 0;
-  std::string channel_name;
+  std::string channel_name, channel_user;
   std::string text;
   pad::Keyboard keys;        // a controller's keyboard state
   bool picker = false;       // the PC keyboard's emoji / fighter picker (Ctrl+E)

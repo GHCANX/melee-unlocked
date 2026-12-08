@@ -21,6 +21,7 @@ struct Options {
   // --open-mode: start on that YouGame mode's select (ranked, unranked, doubles, ranked-doubles, friends), as its
   // online menu row opens it. Walter's "someone is searching" posts reach it through meleeunlocked://play/<mode>.
   std::string open_mode;
+  std::string watch_room;
   // --open-char: the character a Ranked or Unranked --open-mode searches with at once (owner 12-01: the Play
   // buttons must start searching, not stop on the select); -1 none, the select waits for a pick as before.
   int open_char = -1;
@@ -218,6 +219,7 @@ void request_exit(int code);
 constexpr int kViewerClosedExit = 4;
 void request_user_exit();
 void set_replay_viewing(bool on);
+bool replay_viewing();
 // Local launcher mailbox for an explicitly accepted lobby Direct match.
 // Only a normal completed game with one known winner contributes to W/L history.
 // Also YouGame's word that an online game ended (yougame::game_ended): `lras` is the port a No

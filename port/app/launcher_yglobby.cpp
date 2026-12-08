@@ -7,7 +7,9 @@
 #define NOMINMAX
 #endif
 #include "../runtime/hle/lobby_code.h"
+#include "../runtime/hle/party_desktop.h"
 #include "launcher_yglobby.h"
+#include "launcher_friend_reply.h"
 #include "launcher_room.h"
 #include "launcher_room_directory.h"
 #include "launcher_identity_resolver.h"
@@ -47,6 +49,7 @@
 #include <string>
 #include <vector>
 #include <cmath>
+#include <deque>
 #include <cwchar>
 #include <ctime>
 #include <cstring>
@@ -92,7 +95,7 @@ Data preview_data() {
       }
     }
   d.rooms = {
-    {L"hero's room", L"hero", L"Standard", {2}, 0, 1, 2, false, 0, 0, L"k7q2md"},
+    {L"hero's room", L"hero", L"Tap jump off", {2}, 0, 1, 2, false, 0, 0, L"k7q2md"},
     {L"Doubles warmup", L"Kirbo", L"Standard", {20, 9, 15}, 1, 3, 4, false, 0, 1, L"zp4wqx"},
     {L"Luna's Friends room", L"Luna", L"Standard", {12, 13, 9, 15}, 2, 4, 6, false, 0, 0, L"l6fr4m"},   // the owner's RS7 sample: six seats
     {L"falcon dittos only", L"knee", L"No items", {0}, 0, 1, 2, false, 0, 0, L"m2rt8b"},
@@ -100,6 +103,11 @@ Data preview_data() {
     {L"netplay sets", L"Lucky Duck", L"Standard", {16, 5}, 0, 2, 2, true, 4, 0, L"q6wn1e"},
     {L"teams bo5", L"Sandy", L"Standard", {2, 20, 9, 12}, 1, 4, 4, true, 9, 1, L"t5bo5x"},
   };
+  // Preview rows go through the same native Join contract as rooms returned by YouGame.
+  for (auto& r : d.rooms) {
+    r.native_mode = r.mode == 1 ? L"teams" : r.mode == 2 ? L"ffa" : L"singles";
+    r.supported = r.mode != 1;
+  }
   d.live = {
     {{{20, L"Kirbo"}}, {{9, L"wavedash_wendy"}}, 0, L"Gold vs Silver", L"Game 2 \u00B7 1-0", 12, 0, L"k7q2md"},
     {{{0, L"knee"}}, {{2, L"shine4days"}}, 3, L"Weekly #12 \u00B7 Winners semis", L"Game 3 \u00B7 2-0", 31, 0, L"zp4wqx"},
@@ -108,9 +116,21 @@ Data preview_data() {
     {{{2, L"Sandy"}, {20, L"Jo"}}, {{9, L"Moon"}, {12, L"pk"}}, 2, L"Teams", L"Game 3 \u00B7 1-1", 9, 0, L"q6wn1e"},
     {{{24, L"Pichu4L"}}, {{23, L"Moonwalker"}}, 1, L"Unranked", L"Game 1", 2, 1, L"w3ka9p"},
   };
+  if (std::getenv("MELEE_LAUNCHER_TEST") && std::getenv("MELEE_LAUNCHER_TEST_WATCH")) {
+    for (auto& p : d.players) if (p.code == L"KIRB#221") p.watch_room = L"mftestwatch";
+    d.live = {{{{-1, L"Kirbo"}}, {}, 1, L"Friends match", L"2 players", -1, 0, L"mftestwatch"}};
+  }
   // Test runs only (MELEE_LAUNCHER_TEST_LOBBY_STATE): "crowd" is a busy night with long names, "empty" a dead hour.
   if (const char* t = std::getenv("MELEE_LAUNCHER_TEST") ? std::getenv("MELEE_LAUNCHER_TEST_LOBBY_STATE") : nullptr) {
     const std::string st = t;
+    if (st == "friend-inbox") {
+      Player incoming{L"Rowan", L"rowan-fixture", 2, false, false, -1, 0};
+      incoming.link = friend_reply::Incoming;
+      Player outgoing{L"Nori", L"nori-fixture", 12, false, false, -1, 0};
+      outgoing.link = friend_reply::Requested;
+      d.players.push_back(std::move(incoming));
+      d.players.push_back(std::move(outgoing));
+    }
     if (st.find("empty") != std::string::npos) {
       d.online = 1; d.in_match = 0; d.in_rooms = 0; for (int i = 0; i < 3; ++i) d.waiting[i] = d.playing[i] = 0;
       d.players.clear(); d.rooms.clear(); d.live.clear();
@@ -226,10 +246,12 @@ std::map<std::string, std::string> g_searching;    // username -> "Ranked" etc. 
 std::map<std::string, std::string> g_member_lobby;  // folded username -> the host code of the lobby they are in
 std::map<std::string, int> g_member_lobby_size;     // folded username -> the room's native Friends capacity
 std::map<std::string, std::string> g_member_lobby_mode; // folded username -> the room mode
+std::map<std::string, launcher::room_sharing::Room> g_member_lobby_attributes;
 std::string lobby_now_host();                       // this PC's game: the host code of its open lobby, "" when none
 int lobby_now_size();
 std::string lobby_now_mode();
 bool lobby_now_public(const std::string& code);
+int lobby_now_attributes(const std::string& code);
 int room_member_join_seats(const std::string& code) {
   std::lock_guard<std::mutex> lock(g_mains_mx);
   for (const auto& entry : g_member_lobby)
@@ -261,7 +283,26 @@ void add_shared_room_members(Data& data) {
     if (!room.host.empty()) {
       std::string host;
       for (wchar_t c : room.host) host += c < 128 ? (char)c : '?';
-      if (!host.empty()) { room.member_names.push_back(room.host); seen.insert(lobby_code::fold(host)); }
+      if (!host.empty()) {
+        room.member_names.push_back(room.host);
+        const std::string owner = lobby_code::fold(host);
+        std::string account = owner;
+        if (!names.count(account)) {
+          std::string unique;
+          for (const auto& [key, name] : names) if (name == room.host) {
+            if (!unique.empty()) { unique.clear(); break; }
+            unique = key;
+          }
+          if (!unique.empty()) account = unique;
+        }
+        seen.insert(account);
+        const auto shared = g_member_lobby_attributes.find(account);
+        if (shared != g_member_lobby_attributes.end() &&
+            lobby_code::fold(shared->second.code) == folded_code &&
+            std::time(nullptr) - shared->second.updated < 180 &&
+            public_room_listed(code))
+          room.attributes = shared->second.attributes;
+      }
     }
     for (const auto& member : g_member_lobby) {
       if (lobby_code::fold(member.second) != folded_code || !seen.insert(member.first).second) continue;
@@ -401,6 +442,7 @@ bool visit_mains_world(bool staging, const std::string& version) {
         std::map<std::string, std::string> in;
         std::map<std::string, int> seats;
         std::map<std::string, std::string> modes;
+        std::map<std::string, launcher::room_sharing::Room> attributes;
         if (st.is_object()) for (auto e = st.begin(); e != st.end(); ++e) {
           if (e.key().rfind("lobby:", 0) != 0) continue;
           launcher::room_sharing::Room shared;
@@ -409,24 +451,36 @@ bool visit_mains_world(bool staging, const std::string& version) {
           in[user] = shared.code;
           seats[user] = shared.size;
           modes[user] = shared.mode;
+          if (room_attributes::known(shared.attributes)) attributes[user] = shared;
         }
         if (!me.empty()) {
           const std::string room = lobby_now_host(), key = "lobby:" + me;
           const int size = lobby_now_size();
           const std::string mode = lobby_now_mode();
-          const json want = launcher::room_sharing::make_entry(!room.empty(), lobby_now_public(room), room, unix_s, size, mode);
+          const int options = lobby_now_attributes(room);
+          const json want = launcher::room_sharing::make_entry(!room.empty(), lobby_now_public(room), room, unix_s, size, mode, options);
           const json have = st.is_object() && st.count(key) ? st[key] : json();
           const bool stale = have.is_array() && have.size() >= 2 && have[1].is_number_integer() && unix_s - have[1].get<long long>() > 60;
-          const bool same = have.is_array() && have.size() >= 5 && !want.empty() && have[0] == want[0] && have[2] == want[2] && have[3] == want[3] && have[4] == true;
+          const bool same = have.is_array() && have.size() >= 5 && have.size() == want.size() &&
+              have[0] == want[0] && have[2] == want[2] && have[3] == want[3] && have[4] == true &&
+              (want.size() == 5 || want[5] == have[5]);
           if (want.empty() ? have.is_array() && !have.empty() : !same || stale) {
             const std::string out = json{{"t", "set"}, {"d", {{key, want}}}, {"id", 6}}.dump();
             if (WinHttpWebSocketSend(ws, WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE, (PVOID)out.data(), (DWORD)out.size()) == NO_ERROR)
               for (int i = 0; i < 20 && receive(msg); ++i) { const json m = json::parse(msg, nullptr, false); if (m.is_object() && m.value("t", std::string()) == "ack") break; }
           }
-          if (want.empty()) { in.erase(lobby_code::fold(me)); seats.erase(lobby_code::fold(me)); modes.erase(lobby_code::fold(me)); }
-          else { in[lobby_code::fold(me)] = room; seats[lobby_code::fold(me)] = size; modes[lobby_code::fold(me)] = mode; }
+          const std::string owner = lobby_code::fold(me);
+          attributes.erase(owner);
+          if (want.empty()) { in.erase(owner); seats.erase(owner); modes.erase(owner); }
+          else {
+            in[owner] = room; seats[owner] = size; modes[owner] = mode;
+            launcher::room_sharing::Room shared;
+            if (launcher::room_sharing::parse_entry(want, unix_s, &shared) && room_attributes::known(shared.attributes))
+              attributes[owner] = std::move(shared);
+          }
         }
         std::lock_guard<std::mutex> lock(g_mains_mx); g_member_lobby = std::move(in); g_member_lobby_size = std::move(seats); g_member_lobby_mode = std::move(modes);
+        g_member_lobby_attributes = std::move(attributes);
       }
       // Signed in through the app, the list's own row may carry no username: the account's code is the same key,
       // so your last character still reaches everyone's list (it was never written then).
@@ -537,6 +591,23 @@ bool lobby_now_public(const std::string& code) {
   std::ifstream f(path);
   const json j = f ? json::parse(f, nullptr, false) : json();
   return launcher::room_snapshot::bool_value(j, "active") && launcher::room_snapshot::bool_value(j, "public");
+}
+int lobby_now_attributes(const std::string& code) {
+  if (code.empty()) return -1;
+  std::wstring file; { std::lock_guard<std::mutex> lk(g_board_mx); file = g_board_file; }
+  const size_t slash = file.find_last_of(L"\\/");
+  if (slash == std::wstring::npos) return -1;
+  const std::filesystem::path path(file.substr(0, slash + 1) + L"lobby-now.json");
+  std::error_code ec;
+  const auto age = std::filesystem::file_time_type::clock::now() - std::filesystem::last_write_time(path, ec);
+  if (ec || age > std::chrono::seconds(10)) return -1;
+  std::ifstream f(path);
+  const json j = f ? json::parse(f, nullptr, false) : json();
+  if (!launcher::room_snapshot::bool_value(j, "active") || !launcher::room_snapshot::bool_value(j, "hosting") ||
+      !launcher::room_snapshot::bool_value(j, "public") || str(j, "code") != code) return -1;
+  const auto raw = j.find("room_attributes");
+  if (raw == j.end() || !raw->is_number_integer() || raw->get<double>() < 0 || raw->get<double>() > MU_ROOM_RULE_FLAGS) return -1;
+  return room_attributes::known(raw->get<int>()) ? raw->get<int>() : -1;
 }
 std::string g_join_lobby;          // the board lobby Join was pressed on (the host's code)
 std::string g_join_friends_room;
@@ -673,6 +744,65 @@ void merge_friend_lobbies(Data& d, bool signed_in) {
     for (const auto& [user, room] : g_flob)
       if (p.party.empty() && (_wcsicmp(p.code.c_str(), wide(user).c_str()) == 0 || _wcsicmp(p.name.c_str(), wide(user).c_str()) == 0)) { p.party = wide(room); break; }
 }
+void merge_friend_watches(Data& d, const launcher::yougame::Account& account) {
+  struct Match { std::wstring username; Live live; };
+  // Only the worker owns these. A sign-out or a different account drops the private list immediately.
+  static std::vector<Match> cached;
+  static std::string account_key;
+  static ULONGLONG next = 0;
+  const std::string key = account.signed_in ? account.code : std::string();
+  if (key != account_key) { account_key = key; cached.clear(); next = 0; }
+  d.live.clear();
+  for (auto& player : d.players) player.watch_room.clear();
+  if (key.empty()) return;
+  const ULONGLONG now = GetTickCount64();
+  if (now >= next) {
+    next = now + 20000;  // YouGame asks for at least 15 seconds between polls.
+    const std::string path = std::string("/api/friends/live?slug=") + kSlug;
+    std::string body;
+    int status = launcher::yougame::site_get(path, &body);
+    if (status != 200 && account.app) {
+      const auto result = launcher::yougame::app::social(launcher::yougame::staging_env(), MELEE_PORT_VERSION,
+                                                        {{{"type", "friendsLive"}}});
+      const auto it = result.answers.find("friendsLive");
+      if (it != result.answers.end() && it->second.is_object() && it->second.value("ok", false)) {
+        body = it->second.value("result", json()).dump(); status = 200;
+      }
+    }
+    cached.clear();  // a failed/expired permission check never keeps old Watch buttons visible
+    const auto document = status == 200 ? json::parse(body, nullptr, false) : json();
+    if (document.is_object() && document.count("matches") && document["matches"].is_array()) {
+      for (const auto& m : document["matches"]) {
+        if (cached.size() >= 20) break;
+        const std::string code = str(m, "room");
+        if (!::yougame::friends_room_contract::valid_code(code) || !m.count("friend") || !m["friend"].is_object()) continue;
+        const std::wstring username = wide(str(m["friend"], "username")), name = wide(str(m["friend"], "name"));
+        if (username.empty()) continue;
+        Live live; live.code = wide(code); live.what = L"Friends match"; live.kind = 1; live.viewers = -1;
+        const std::string mode = str(m, "mode");
+        if (mode == "squad") live.what = L"Squad Strike";
+        else if (mode == "doubles" || mode == "teams") { live.what = L"Teams"; live.kind = 2; }
+        const int seats = num(m, "players");
+        if (seats > 0) live.game = std::to_wstring(seats) + (seats == 1 ? L" player" : L" players");
+        live.a.push_back({-1, name.empty() ? username : name});
+        cached.push_back({username, std::move(live)});
+      }
+    }
+    trace("friend matches: status %d, %d watchable", status, (int)cached.size());
+  }
+  for (const auto& match : cached) {
+    Live live = match.live;
+    for (auto& player : d.players) {
+      if (!player.you && player.watch_room.empty() && _wcsicmp(player.code.c_str(), match.username.c_str()) == 0) {
+        player.watch_room = match.live.code;
+        player.in_match = true;
+        if (!live.a.empty()) live.a.front().main = player.main;
+      }
+    }
+    if (std::none_of(d.live.begin(), d.live.end(), [&](const Live& v) { return v.code == live.code; }))
+      d.live.push_back(std::move(live));
+  }
+}
 void publish_view();
 // From the worker, every round: a visit when due (first open, every 5 minutes, or your mains changed), never blocking it.
 void maybe_visit_mains(bool staging, const std::string& version) {
@@ -715,7 +845,7 @@ void parse_players(const json& players, Data& d) {
     if (x.name.empty()) continue;
     x.main = -1; x.in_match = str(q, "status") == "in_match";
     const std::string f = str(q, "friend"); x.friend_ = f == "friends";
-    x.link = f == "friends" ? 1 : f == "requested" ? 2 : f == "incoming" ? 3 : 0;
+    x.link = friend_reply::link(f);
     x.rating = q.count("rating") && q["rating"].is_number() ? (int)q["rating"].get<double>() : -1; x.build = build_of(q);
     // YouGame's rank board names the picture avatar_url (owner 11-30: the online list showed only grey heads).
     for (const char* key : {"avatar_url", "avatar", "image", "picture"}) {
@@ -739,12 +869,21 @@ void merge_friends(const json& j, Data& d) {
     if (!f.is_object()) continue;
     const std::wstring user = wide(str(f, "username"));
     if (user.empty()) continue;
+    const auto relation = friend_reply::link(str(f, "friend"));
+    const bool pending = relation == friend_reply::Incoming || relation == friend_reply::Requested;
+    const int rating = f.count("rating") && f["rating"].is_number() && f["rating"].get<double>() >= 0
+        ? (int)f["rating"].get<double>() : -1;
     bool found = false;
-    for (auto& p : d.players) if (_wcsicmp(p.code.c_str(), user.c_str()) == 0) { p.friend_ = true; p.link = 1; found = true; ++marked; }
+    for (auto& p : d.players) if (_wcsicmp(p.code.c_str(), user.c_str()) == 0) {
+      if (pending) { p.friend_ = false; p.link = relation; }
+      else if (p.link != friend_reply::Incoming && p.link != friend_reply::Requested) { p.friend_ = true; p.link = friend_reply::Friends; }
+      if (p.rating < 0) p.rating = rating;
+      found = true; ++marked;
+    }
     const bool on = f.value("online", false) || f.value("here", false);
-    if (found || !on) continue;
+    if (found || (!on && !pending)) continue;
     Player x; x.code = user; x.name = wide(str(f, "name")); if (x.name.empty()) x.name = user;
-    x.friend_ = true; x.link = 1; x.main = -1;
+    x.friend_ = !pending; x.link = pending ? relation : friend_reply::Friends; x.main = -1; x.rating = rating;
     d.players.push_back(x); ++added;
   }
   trace("friends: %d added from YouGame, %d marked in the list", added, marked);
@@ -1066,22 +1205,25 @@ void work(std::string version) {
     trace("round: start");
     // 1. the public lobby read
     if (now >= next_lobby) {
-      std::wstring site = wide(launcher::yougame::site_url()); if (site.empty()) site = L"https://yougame.co";
-      std::wstring host = site.substr(site.find(L"//") == std::wstring::npos ? 0 : site.find(L"//") + 2);
-      if (const size_t slash = host.find(L'/'); slash != std::wstring::npos) host.resize(slash);
-      const std::wstring base = L"/api/games/" + wide(kSlug) + L"/social?part=";
-      std::string body; const int st = https_get(host, base + L"counts", &body);
+      const std::string base = std::string("/api/games/") + kSlug + "/social?part=";
+      std::string body;
+      const int st = launcher::yougame::site_public_get(base + "counts", &body);
       trace("round: public counts status %d", st);
       const json c = st == 200 ? json::parse(body, nullptr, false) : json();
-      if (c.is_object()) {
-        parse_counts(c, l.data); l.data.known = true; l.lobby = SRC_OK;
-        std::string rb;
-        int rs = acc.signed_in ? launcher::yougame::site_get(std::string("/api/games/") + kSlug + "/social?part=rooms", &rb)
-                               : https_get(host, base + L"rooms", &rb);
-        if (rs != 200 && acc.signed_in) rs = https_get(host, base + L"rooms", &rb);
-        trace("round: public rooms status %d", rs);
-        if (const json r = rs == 200 ? json::parse(rb, nullptr, false) : json(); r.is_object()) parse_rooms(r.value("rooms", json()), l.data);
-      } else { l.lobby = st == 0 ? SRC_OFFLINE : SRC_NOT_YET; next_lobby = now + kBackoff; }
+      if (c.is_object()) parse_counts(c, l.data);
+
+      std::string rows;
+      int rs = acc.signed_in ? launcher::yougame::site_get(base + "rooms", &rows) : 0;
+      if (rs != 200) rs = launcher::yougame::site_public_get(base + "rooms", &rows);
+      trace("round: public rooms status %d", rs);
+      const auto directory = rs == 200 ? json::parse(rows, nullptr, false) : json();
+      const auto list = directory.is_object() ? directory.find("rooms") : directory.end();
+      if (list != directory.end() && list->is_array()) {
+        parse_rooms(*list, l.data); l.lobby = SRC_OK;
+      } else {
+        l.lobby = rs == 0 ? SRC_OFFLINE : SRC_NOT_YET;
+        next_lobby = now + kBackoff;
+      }
     }
     // 2. you, your rank and your friends, with the launcher's own sign-in
     trace("round: account?");
@@ -1176,6 +1318,9 @@ void work(std::string version) {
     }
     merge_board(l.data, version);
     merge_friend_lobbies(l.data, acc.signed_in);
+#ifndef MELEE_NO_SLIPPI
+    merge_friend_watches(l.data, acc);
+#endif
     trace("round: publish lobby %d", l.lobby);
     maybe_visit_mains(staging, version);
     add_shared_room_members(l.data);
@@ -1243,8 +1388,7 @@ Data data() {
   std::stable_sort(d.live.begin(), d.live.end(), [](const Live& a, const Live& b) { return a.viewers > b.viewers; });
   // You, first in the Online list while signed in, with the launcher open whether or not the game is (YouGame lists
   // players only while their game is open, owner 11-27: "I want to see myself here").
-  // When YouGame's own list leaves you out (your game closed, or "show others when I'm online" off in YouGame's
-  // Settings, Privacy), your row says "Hidden from others" and is not counted: nobody else sees you (Report #1655).
+  // A locally signed-in account absent from the service roster is not counted as confirmed online.
   if (d.me_known && !d.me.name.empty() && !g_preview) {
     Player you = d.me;
     you.you = true; you.friend_ = false; you.link = 0; you.hidden = d.players_known && !d.me_listed;
@@ -1515,10 +1659,13 @@ void online_list(HDC dc, const Data& d, RECT p) {
       draw_tag(dc, rc(px, ny + S(2), tagW, S(14)), *tag, g_f.tiny, C_BG_BOT);
     }
     const int t = tier_of(q.rating);
-    runs(dc, {{q.hidden ? L"Hidden from others" : !q.party.empty() ? L"In a party" : q.in_match ? L"In match" : !q.searching.empty() ? L"Searching " + q.searching : L"Online", g_f.sm, q.hidden ? C_DIM : !q.party.empty() ? C_OK : q.in_match ? C_AMBER : C_OK}, {L" \u00B7 ", g_f.sm, C_DIM},
-              {t >= 0 ? kTierName[t] : L"No rank yet", g_f.sm, t >= 0 ? kTierColor[t] : RGB(0xAE, 0xB8, 0xC8)}}, x0 + S(38), ny + S(18), S(16), nameR);
+    const COLORREF rank_color = t >= 0 ? kTierColor[t] : RGB(0xAE, 0xB8, 0xC8);
+    const wchar_t* rank = t >= 0 ? kTierName[t] : L"No rank yet";
+    if (q.hidden) text(dc, rank, RECT{x0 + S(38), ny + S(18), nameR, ny + S(34)}, g_f.sm, rank_color);
+    else runs(dc, {{!q.party.empty() ? L"In a party" : q.in_match ? L"In match" : !q.searching.empty() ? L"Searching " + q.searching : L"Online", g_f.sm, !q.party.empty() ? C_OK : q.in_match ? C_AMBER : C_OK}, {L" \u00B7 ", g_f.sm, C_DIM},
+                   {rank, g_f.sm, rank_color}}, x0 + S(38), ny + S(18), S(16), nameR);
     if (q.build) text(dc, kBuildName[q.build], RECT{x0 + S(38), ny + S(34), nameR, ny + S(50)}, g_f.sm, kBuildColor[q.build]);
-    if (false && q.in_match && !q.you) {   // owner 12-05: no Watch eye until YouGame's watch list exists
+    if (!q.watch_room.empty() && !q.you) {
       RECT e = rc(eyeX, midY, S(20), S(24)); text(dc, kEye, e, g_f.icon, C_WATCH, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
       hit(e, A_PLAYER_WATCH, index);
     }
@@ -1757,7 +1904,7 @@ void rooms_panel(HDC dc, const Data& d, RECT p) {
     text(dc, L"Most watched first", rc(x1 - S(120), y, S(120), S(20)), g_f.sm, C_DIM, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
     y += S(30);
     if (!d.known || d.live.empty()) {
-      text(dc, d.known ? (d.in_match > 0 ? std::to_wstring(d.in_match) + (d.in_match == 1 ? L" player is" : L" players are") + L" in a match. YouGame doesn't list matches to watch yet; they show here once it does." : std::wstring(L"No matches being played right now.")) : status_line(L"matches being played"), rc(x0, y + S(20), x1 - x0, S(60)), g_f.body, C_DIM, DT_CENTER | DT_WORDBREAK);
+      text(dc, d.known ? L"No friends' matches are available to watch right now." : status_line(L"matches being played"), rc(x0, y + S(20), x1 - x0, S(60)), g_f.body, C_DIM, DT_CENTER | DT_WORDBREAK);
       return;
     }
     const int want[5] = {-1, 0, 1, 2, 3};
@@ -1895,13 +2042,16 @@ void act(int a, int arg) {
       if (code.empty()) { toast(L"Type a Friends room code or the username of someone in that room."); return; }
       join(code, seats); return;
     }
-    case A_LIVE_WATCH: case A_LIVE_ROW: {   // YouGame's own watch page for that match
+    case A_LIVE_WATCH: case A_LIVE_ROW: {
       if (repeat_press()) return;
       const int i = a == A_LIVE_WATCH ? 0 : arg;
-      if (i >= 0 && i < (int)d.live.size() && !d.live[i].code.empty()) { open_yougame(L"/g/" + wide(kSlug) + L"/watch/" + d.live[i].code); toast(L"Opening the match in YouGame..."); }
+      if (i >= 0 && i < (int)d.live.size()) toast(watch(d.live[i].code));
       return;
     }
-    case A_PLAYER_WATCH: toast(L"Watching in the game needs YouGame's match list and watch tickets. Not out yet."); InvalidateRect(g_window, nullptr, FALSE); return;
+    case A_PLAYER_WATCH:
+      if (arg >= 0 && arg < (int)d.players.size() && !repeat_press())
+        toast(watch(d.players[arg].watch_room));
+      InvalidateRect(g_window, nullptr, FALSE); return;
     case A_MY_MAIN: { POINT p{}; GetCursorPos(&p); pick_main(g_window, p); InvalidateRect(g_window, nullptr, FALSE); return; }
     case A_SIGN_IN: if (code_sign_in(nullptr) == CodeSignIn::kWaiting) open_code_link(); else start_code_sign_in(); break;
   }
@@ -2047,12 +2197,20 @@ std::string resolve_name(const std::string& input, bool* lobby) {
       if ((f.size() == 3 && lobby_code::short_code(code) == f) || lobby_code::fold(narrow(r.host)) == f) { if (lobby) *lobby = true; return code; }
     }
   }
-  if (const std::wstring direct = room_code(wide(typed)); !direct.empty()) {
+  {
+    const std::wstring requested = wide(typed), direct = room_code(requested);
     const Data snapshot = current();
-    for (const Room& room : snapshot.rooms) if (room.code == direct) {
-      std::string code; for (wchar_t c : direct) code += static_cast<char>(c);
-      return code;
+    for (const Room& room : snapshot.rooms) if (!direct.empty() && room.code == direct) return narrow(direct);
+    const Room* named = nullptr;
+    for (const Room& room : snapshot.rooms) {
+      if (room.code.empty()) continue;
+      const bool has_name = _wcsicmp(room.name.c_str(), requested.c_str()) == 0 || _wcsicmp(room.host.c_str(), requested.c_str()) == 0;
+      const bool has_room_alias = f.size() == 3 && lobby_code::short_code(narrow(room.code)) == f;
+      if (!has_name && !has_room_alias) continue;
+      if (named && named->code != room.code) { named = nullptr; break; }
+      named = &room;
     }
+    if (named) { if (lobby) *lobby = true; return narrow(named->code); }
   }
   const auto people = launcher::identity_resolver::matches(typed, known_players());
   if (people.size() == 1) {
@@ -2067,8 +2225,19 @@ std::string resolve_name(const std::string& input, bool* lobby) {
   // Anyone in a lobby (owner 12-01): their name goes to that lobby, not to them.
   if (auto it = g_member_lobby.find(f); it != g_member_lobby.end()) { if (lobby) *lobby = true; return it->second; }
   if (auto it = g_name_codes.find(f); it != g_name_codes.end()) return it->second;
-  if (f.size() == 3)
-    for (const auto& [name, code] : g_name_codes) if (lobby_code::short_code(code) == f) return code;
+  if (f.size() == 3) {
+    std::string invite_target;
+    bool targets_room = false;
+    for (const auto& [name, code] : g_name_codes) if (lobby_code::short_code(code) == f) {
+      const auto active = g_member_lobby.find(name);
+      const bool in_room = active != g_member_lobby.end();
+      const std::string& target = in_room ? active->second : code;
+      if (!invite_target.empty() && invite_target != target) return {};
+      invite_target = target;
+      targets_room = in_room;
+    }
+    if (!invite_target.empty()) { if (lobby) *lobby = targets_room; return invite_target; }
+  }
   return lobby_code::is_connect_code(typed) ? typed : std::string();
 }
 std::string resolve_online_name(const std::string& typed, bool* lobby) {
@@ -2419,17 +2588,83 @@ bool repeat_press() {
   const bool repeat = last && now - last < 1000; if (!repeat) last = now; return repeat;
 }
 void refresh() { publish_view(); }
-void join(const std::wstring& code_in, int players) {
+static void queue_room_join(std::string code, int players, void (*feedback)(const std::wstring&)) {
+  if (repeat_press()) return;
+  { std::lock_guard<std::mutex> lk(g_board_mx); g_join_friends_room = std::move(code); g_join_friends_players = players; }
+  if (g_cb.play) g_cb.play(8);
+  feedback(L"Joining the Friends room...");
+}
+
+static std::string utf8_room_label(const std::wstring& value) {
+  if (value.empty()) return {};
+  const int size = WideCharToMultiByte(CP_UTF8, 0, value.data(), (int)value.size(), nullptr, 0, nullptr, nullptr);
+  if (size <= 0) return {};
+  std::string bytes(size, '\0');
+  WideCharToMultiByte(CP_UTF8, 0, value.data(), (int)value.size(), bytes.data(), size, nullptr, nullptr);
+  return bytes;
+}
+
+void join_text(const std::wstring& input, void (*feedback)(const std::wstring&)) {
+  namespace directory = launcher::room_directory;
+  const auto say = feedback ? feedback : toast;
+  const std::string typed = lobby_code::typed_text(utf8_room_label(input));
+  if (typed.empty()) { say(L"Type a room name, code or invite link first."); return; }
+  const std::string lower = directory::room_fold(typed);
+  const bool link = lower.rfind("https://", 0) == 0 || lower.rfind("http://", 0) == 0;
+  const Data snapshot = current();
+  std::vector<directory::Listing> rooms;
+  for (const auto& room : snapshot.rooms) {
+    directory::Listing r;
+    r.code = utf8_room_label(room.code); r.name = utf8_room_label(room.name);
+    r.mode = narrow_ascii(room.native_mode); r.players = room.players;
+    r.size = room.size; r.supported = room.supported;
+    rooms.push_back(std::move(r));
+  }
+  const std::string own = launcher::yougame::account().code;
+  // Bare, unknown text must not create a room. Exact directory titles and codes take
+  // precedence over fuzzy player aliases. No URL is visited, only its room code is used.
+  auto target = directory::select_join(typed, rooms, own, 0);
+  if (!link && target.error == directory::JoinError::Invalid) {
+    const auto normalized = room_code(wide(typed));
+    if (!normalized.empty() && narrow_ascii(normalized) != lower)
+      target = directory::select_join(narrow_ascii(normalized), rooms, own, 0);
+  }
+  if (link && target.error == directory::JoinError::Invalid) {
+    const auto token = directory::select_join(typed, {}, own, 6);
+    if (token.error == directory::JoinError::None) {
+      const int known = room_member_join_seats(token.code);
+      if (::yougame::friends_room_contract::valid_seats(known)) target = {token.code, known, directory::JoinError::None};
+    }
+  }
+  switch (target.error) {
+    case directory::JoinError::None: queue_room_join(std::move(target.code), target.seats, say); return;
+    case directory::JoinError::Ambiguous: say(L"Several rooms have that name. Choose a room in the list or use its code."); return;
+    case directory::JoinError::Full: say(L"That Friends room is full."); return;
+    case directory::JoinError::OwnCode: say(L"That is your own code. Your friend can type it to join you."); return;
+    case directory::JoinError::Unsupported: say(L"This Friends room's mode is not supported by this build yet."); return;
+    case directory::JoinError::Invalid: break;
+  }
+  if (!link) {
+    // The shared name resolver also handles friends' names and the lobby's three-letter short code.
+    const auto identities = launcher::identity_resolver::matches(typed, known_players());
+    if (!identities.empty() || !resolve_name(typed).empty()) { join(wide(typed), 0, say); return; }
+  }
+  say(link ? L"That invite does not point to a currently listed Friends room. For a private room, ask the host for their connect code."
+           : L"No matching room or player. Try the room list, a connect code or an invite link.");
+}
+
+void join(const std::wstring& code_in, int players, void (*feedback)(const std::wstring&)) {
+  const auto say = feedback ? feedback : toast;
   std::string typed;
   for (wchar_t c : code_in) {
-    if (c > 127) { toast(L"Use a YouGame username or Friends room code."); return; }
+    if (c > 127) { say(L"Use a YouGame username or Friends room code."); return; }
     typed += (char)c;
   }
   const auto matches = launcher::identity_resolver::matches(typed, known_players());
   if (matches.size() > 1) {
     const int selected = choose_player(matches);
-    if (selected < 0) { toast(L"Several players match that name. Enter a unique YouGame username or connect code."); return; }
-    join(wide(matches[(size_t)selected].username), players);
+    if (selected < 0) { say(L"Several players match that name. Enter a unique YouGame username or connect code."); return; }
+    join(wide(matches[(size_t)selected].username), players, feedback);
     return;
   }
   bool in_room = false;
@@ -2443,17 +2678,17 @@ void join(const std::wstring& code_in, int players) {
     const std::string mine = launcher::yougame::account().code;
     std::string mine_upper = mine;
     for (char& ch : mine_upper) ch = (char)std::toupper((unsigned char)ch);
-    if (!mine_upper.empty() && upper == mine_upper) { toast(L"That is your own code. Your friend types it to join you."); return; }
+    if (!mine_upper.empty() && upper == mine_upper) { say(L"That is your own code. Your friend types it to join you."); return; }
     code = ::yougame::friends_room_contract::home_room(upper);
     players = 6;
   }
   const std::wstring normalized = room_code(wide(code));
-  if (normalized.empty()) { toast(L"A Friends room code is 6 to 12 letters or numbers."); return; }
+  if (normalized.empty()) { say(L"A Friends room code is 6 to 12 letters or numbers."); return; }
   code.clear(); for (wchar_t c : normalized) code += static_cast<char>(c);
   if (!::yougame::friends_room_contract::valid_seats(players)) {
     const Data snapshot = current();
     for (const auto& room : snapshot.rooms) if (room.code == normalized) {
-      if (!room.supported) { toast(L"This Friends room's mode is not supported by this build yet."); return; }
+      if (!room.supported) { say(L"This Friends room's mode is not supported by this build yet."); return; }
       players = ::yougame::friends_room_contract::launcher_join_seats(narrow_ascii(room.native_mode), room.size);
       break;
     }
@@ -2461,15 +2696,19 @@ void join(const std::wstring& code_in, int players) {
   if (!::yougame::friends_room_contract::valid_seats(players))
     players = room_member_join_seats(code);
   if (!::yougame::friends_room_contract::valid_seats(players)) {
-    toast(L"Room details are not available yet. Choose a listed Friends room or join from the game's Friends menu.");
+    say(L"Room details are not available yet. Choose a listed Friends room or join from the game's Friends menu.");
     return;
   }
-  if (repeat_press()) return;
-  { std::lock_guard<std::mutex> lk(g_board_mx); g_join_friends_room = code; g_join_friends_players = players; }
-  if (g_cb.play) g_cb.play(8);
-  toast(L"Joining the Friends room...");
+  queue_room_join(std::move(code), players, say);
 }
-void watch(const std::wstring& code) { if (!code.empty()) open_yougame(L"/g/" + wide(kSlug) + L"/watch/" + code); }
+void set_watch(std::function<std::wstring(const std::string&)> fn) { g_cb.watch = std::move(fn); }
+std::wstring watch(const std::wstring& code) {
+  const std::string room = narrow_ascii(code);
+  if (!::yougame::friends_room_contract::valid_code(room) || !g_cb.watch)
+    return L"That match is no longer available.";
+  const std::wstring failure = g_cb.watch(room);
+  return failure.empty() ? L"Opening the match in Melee Unlocked..." : failure;
+}
 // Create a native YouGame Friends room through the same game coordinator used by game-side Friends rooms.
 int g_public_want = 0;
 int take_public_want() { return std::exchange(g_public_want, 0); }
@@ -2519,6 +2758,54 @@ GameLobby game_lobby() {
   }
   cached = out;
   return cached;
+}
+static std::filesystem::path game_party_directory() {
+  std::lock_guard<std::mutex> lk(g_board_mx);
+  return std::filesystem::path(g_board_file).parent_path();
+}
+static json read_game_party(const std::string& code, const std::filesystem::path& directory) {
+  namespace ipc = ::chat::desktop_party;
+  if (code.empty() || directory.empty()) return {};
+  auto state = ipc::read(directory / ipc::kState, 128 * 1024, 4);
+  if (ipc::field(state, "room") != code || !ipc::session_id(ipc::field(state, "session"))) return {};
+  return state;
+}
+room::State game_party() {
+  namespace ipc = ::chat::desktop_party;
+  const auto lobby = game_lobby();
+  if (!lobby.active || lobby.in_match) return {};
+  static ULONGLONG at = 0;
+  static std::string code;
+  static room::State cached;
+  const auto now = GetTickCount64();
+  if (code == lobby.code && now - at < 200) return cached;
+  at = now; code = lobby.code; cached = {};
+  const auto state = read_game_party(lobby.code, game_party_directory());
+  if (state.is_null()) return cached;
+  cached.connected = true;
+  cached.code = "game:" + ipc::field(state, "session");
+  const auto entries = state.find("lines");
+  if (entries == state.end() || !entries->is_array() || entries->size() > ipc::kMaxLines) return cached;
+  for (const auto& entry : *entries) {
+    auto name = ipc::field(entry, "name");
+    auto body = ipc::field(entry, "body");
+    if (name.empty() || name.size() > 160 || body.empty() || body.size() > 480) continue;
+    const auto at_ms = entry.find("at");
+    const auto when = at_ms != entry.end() && at_ms->is_number_unsigned() ? at_ms->get<uint64_t>() : 0;
+    cached.chat.push_back({{}, std::move(name), std::move(body), when, launcher::room_snapshot::bool_value(entry, "self")});
+  }
+  return cached;
+}
+bool game_party_send(const std::string& scope, const std::string& text) {
+  namespace ipc = ::chat::desktop_party;
+  if (scope.rfind("game:", 0) != 0 || text.size() > 2000) return false;
+  const std::string session = scope.substr(5), body = ::chat::wire::sanitize(text);
+  if (!ipc::session_id(session) || body.empty()) return false;
+  const auto lobby = game_lobby();
+  if (!lobby.active || lobby.in_match) return false;
+  const auto directory = game_party_directory();
+  if (ipc::field(read_game_party(lobby.code, directory), "session") != session) return false;
+  return ipc::publish(directory / ipc::kSend, {{"session", session}, {"body", body}}, false);
 }
 std::string take_join_lobby() { std::lock_guard<std::mutex> lk(g_board_mx); return std::exchange(g_join_lobby, std::string()); }
 std::string take_join_friends_room(int* players) {
@@ -2704,6 +2991,11 @@ void start_code_sign_in() {
 void open_code_link() { device::open_link(); }
 void friend_action(const std::string& username, bool accept, std::function<void(const std::wstring&)> done) {
   std::thread([username, accept, done] {
+    const auto finish = [&](int status, const std::string& body) {
+      const auto result = friend_reply::interpret(status, body, accept);
+      if (result.ok) g_reopened.store(true);
+      done(wide(result.message));
+    };
     const std::string token = device::token();
     if (token.empty()) {
       // No code sign-in: the launcher's own YouGame sign-in sends it (YouGame's friendAction), no browser and no
@@ -2712,21 +3004,16 @@ void friend_action(const std::string& username, bool accept, std::function<void(
         int st = 0; std::string out, why;
         const json body{{"action", accept ? "accept" : "request"}, {"username", username}};
         if (launcher::yougame::site_call("POST", "/api/friends", body.dump(), &st, &out, &why)) {
-          const json a = json::parse(out, nullptr, false);
-          const std::string err = a.is_object() ? a.value("error", std::string()) : std::string();
           trace("friends: site status %d", st);
-          if (st >= 200 && st < 300) { g_reopened.store(true); done(accept ? L"You're friends now." : L"Friend request sent."); }
-          else done(err.empty() ? std::wstring(L"YouGame didn't take that. Try again.") : wide(err));
+          finish(st, out);
           return;
         }
       }
       if (launcher::yougame::account().signed_in) {
         try {
-          const json r = json::parse(launcher::yougame::sdk_request(json{{"type", "friendAction"}, {"action", accept ? "accept" : "add"},
-                                                                         {"username", username}}.dump(), g_cb.version, 15000), nullptr, false);
-          trace("friends: friendAction answered %d", r.is_object() ? 1 : 0);
-          g_reopened.store(true);
-          done(accept ? L"You're friends now." : L"Friend request sent.");
+          const auto r = launcher::yougame::sdk_request(json{{"type", "friendAction"}, {"action", accept ? "accept" : "add"},
+                                                               {"username", username}}.dump(), g_cb.version, 15000);
+          finish(200, r);
         } catch (const std::exception& e) {
           const std::string why = e.what();
           done(why.empty() ? std::wstring(L"YouGame didn't take that. Try again.") : wide(why));
@@ -2740,10 +3027,8 @@ void friend_action(const std::string& username, bool accept, std::function<void(
     const json body{{"action", accept ? "accept" : "request"}, {"username", username}};
     std::string out; const int st = https_req(L"POST", device::host(), L"/api/friends", body.dump(), L"Authorization: Bearer " + wide(token) + L"\r\n", &out, nullptr);
     trace("friends: status %d", st);
-    const json a = json::parse(out, nullptr, false); const std::wstring err = a.is_object() ? wide(a.value("error", std::string())) : std::wstring();
-    if (st >= 200 && st < 300) { g_reopened.store(true); done(accept ? L"You're friends now." : L"Friend request sent."); }
-    else if (st == 401) { device::expire(); done(L"YouGame wants you to sign in again."); }
-    else done(err.empty() ? std::wstring(L"YouGame didn't take that. Try again.") : err);
+    if (st == 401) device::expire();
+    finish(st, out);
   }).detach();
 }
 void sign_out_code() {
@@ -2961,6 +3246,16 @@ std::vector<DmChat> dm_chats() {
         DmMessage m; m.text = t; m.mine = mine; a.messages.push_back(m);
       }
       DmChat b; b.user = "kirbo"; b.name = L"Kirbo"; b.code = L"KIRB#42"; b.expanded = false; b.unread = 2;
+      if (const char* st = std::getenv("MELEE_LAUNCHER_TEST_DM"); st && st[0] == '3') {
+        SYSTEMTIME t{}; GetSystemTime(&t);
+        char stamp[40];
+        std::snprintf(stamp, sizeof stamp, "%04u-%02u-%02uT%02u:%02u:%02u.001Z",
+                      unsigned(t.wYear), unsigned(t.wMonth), unsigned(t.wDay),
+                      unsigned(t.wHour), unsigned(t.wMinute), unsigned(t.wSecond));
+        a.messages.back().at = stamp;
+        b.messages.push_back({"kirbo", "Join my party in Melee Unlocked (party code mfkirbo0001)", stamp, false});
+        b.messages.back().at.replace(20, 3, "002");  // newest, even though its chat is second
+      }
       dm::g_chats = {a, b};
       if (const char* st = std::getenv("MELEE_LAUNCHER_TEST_DM"); st && st[0] == '2') dm::g_style.store(1);
     }
@@ -3025,38 +3320,74 @@ namespace pubchat {
 std::mutex g_mx;
 PublicChat g_chat;
 std::set<std::string> g_ids;
+std::deque<std::string> g_id_order;
 std::string g_newer;
 long long g_game_from = 0;   // public lines at or after this time (ms) go to the game; 0 the game has not asked yet
 std::atomic<bool> g_started{false};
 std::wstring refusal(int status, const std::string& body) {
   const json a = json::parse(body, nullptr, false);
-  if (a.is_object()) {
-    const std::string msg = a.value("message", a.value("error", std::string()));
-    if (!msg.empty()) return wide(msg);
-    if (a.value("code", std::string()) == "sign_in") return L"Sign in to YouGame to chat.";
-  }
-  if (status == 401) return L"Sign in to YouGame to chat.";
+  if (status == 401 || str(a, "code") == "sign_in") return L"Sign in to YouGame to chat.";
+  if (const auto msg = launcher::friend_reply::detail(a); !msg.empty()) return wide(msg);
+  if (status == 429) return L"Chat is busy. Wait a moment and try again.";
   return status ? L"YouGame didn't take that message." : L"No connection to YouGame.";
 }
+long long timestamp(const json& entry) {
+  const auto it = entry.find("at");
+  if (it == entry.end()) return 0;
+  constexpr long long max_epoch = 253402300799999LL;
+  if (it->is_number_unsigned()) {
+    const auto n = it->get<uint64_t>(); return n <= max_epoch ? (long long)n : 0;
+  }
+  if (it->is_number_integer()) {
+    const auto n = it->get<long long>(); return n > 0 && n <= max_epoch ? n : 0;
+  }
+  if (!it->is_string()) return 0;
+  const auto& s = it->get_ref<const std::string&>();
+  if (s.empty() || s.size() > 32) return 0;
+  if (s.size() <= 15 && s.find_first_not_of("0123456789") == std::string::npos) {
+    const auto n = std::stoll(s); return n <= max_epoch ? n : 0;
+  }
+  if (s.size() < 20 || s.back() != 'Z' || s[4] != '-' || s[7] != '-' || s[10] != 'T' || s[13] != ':' || s[16] != ':') return 0;
+  if (s.size() > 20 && (s.size() < 22 || s[19] != '.' || s.find_first_not_of("0123456789", 20) != s.size()-1)) return 0;
+  const auto number = [&s](int at, int count) {
+    int n = 0;
+    for (int i = at; i < at + count; ++i) { if (s[i] < '0' || s[i] > '9') return -1; n = n * 10 + s[i] - '0'; }
+    return n;
+  };
+  const int yr = number(0,4), mo = number(5,2), day = number(8,2), hr = number(11,2), min = number(14,2), sec = number(17,2);
+  if (yr < 1970 || mo < 1 || mo > 12 || day < 1 || day > 31 || hr < 0 || hr > 23 || min < 0 || min > 59 || sec < 0 || sec > 59) return 0;
+  std::tm t{}; t.tm_year = yr - 1900; t.tm_mon = mo - 1; t.tm_mday = day; t.tm_hour = hr; t.tm_min = min; t.tm_sec = sec;
+  const auto unix_sec = _mkgmtime64(&t);
+  return t.tm_mday == day && unix_sec > 0 ? unix_sec : 0;
+}
 void take(const json& j) {
-  if (!j.is_object()) return;
+  if (!j.is_object() || !j.count("messages") || !j["messages"].is_array()) return;
   std::lock_guard<std::mutex> lock(g_mx);
   g_chat.loaded = true;
-  if (j.count("newer") && j["newer"].is_string()) g_newer = j["newer"].get<std::string>();
-  else if (j.count("newer") && j["newer"].is_number()) g_newer = std::to_string(j["newer"].get<long long>());
-  if (!j.count("messages") || !j["messages"].is_array()) return;
+  if (const auto cursor = j.find("newer"); cursor != j.end()) {
+    if (cursor->is_string() && cursor->get_ref<const std::string&>().size() <= 128) g_newer = cursor->get<std::string>();
+    else if (cursor->is_number_integer()) g_newer = cursor->dump();
+  }
   for (const auto& m : j["messages"]) {
     if (!m.is_object()) continue;
     const std::string id = str(m, "id");
-    if (id.empty() || g_ids.count(id)) continue;
+    const std::string body = str(m, "body");
+    if (id.empty() || id.size() > 128 || body.empty() || body.size() > 2000 || g_ids.count(id)) continue;
     g_ids.insert(id);
-    PublicLine l; l.id = id; l.body = wide(str(m, "body")); l.mine = m.value("mine", false);
+    g_id_order.push_back(id);
+    if (g_id_order.size() > 1024) { g_ids.erase(g_id_order.front()); g_id_order.pop_front(); }
+    PublicLine l; l.id = id; l.body = wide(body); l.mine = launcher::room_snapshot::bool_value(m, "mine");
+    l.sender = wide(str(m, "from"));
+    if (l.sender.empty()) l.sender = wide(str(m, "username"));
+    const int main = launcher::room_snapshot::int_value(m, "main", -1);
+    if (main >= 0 && main < 26) l.main = main;
     std::wstring n = wide(str(m, "name").empty() ? str(m, "username") : str(m, "name"));
     if (const size_t h = n.find(L'#'); h != std::wstring::npos && h > 0) n.resize(h);
     l.name = n.empty() ? L"Player" : n;
-    l.at = m.count("at") && m["at"].is_number() ? m["at"].get<long long>() : 0;
+    l.at = timestamp(m);
     // owner 12-06, one chat: what others say in public reaches the game while it runs (its own lines are already there)
-    if (!l.mine && g_game_from && g_game_running.load() && (l.at == 0 || l.at >= g_game_from)) {
+    const auto millis = l.at > 0 && l.at < 100000000000LL ? l.at * 1000 : l.at;
+    if (!l.mine && g_game_from && g_game_running.load() && (millis == 0 || millis >= g_game_from)) {
       std::lock_guard<std::mutex> dl(dm::g_mx);
       if (dm::g_inbox.size() < 200) dm::g_inbox.push_back({true, str(m, "from"), to_utf8(l.name), str(m, "body")});
     }
@@ -3070,13 +3401,13 @@ void start() {
     for (;;) {
       int wait = 5;
       std::string path = std::string("/api/games/") + kSlug + "/chat";
-      { std::lock_guard<std::mutex> lock(g_mx); if (!g_newer.empty()) path += "?after=" + g_newer; }
+      { std::lock_guard<std::mutex> lock(g_mx); if (!g_newer.empty()) path += "?after=" + device::form_part(g_newer); }
       std::string body;
-      const int st = launcher::yougame::site_get(path, &body);
-      if (st != 200) { body.clear(); const std::wstring url = L"/api/games/" + wide(kSlug) + L"/chat"; if (https_get(device::host(), url, &body) != 200) body.clear(); }
+      int st = launcher::yougame::site_get(path, &body);
+      if (st != 200) { body.clear(); st = launcher::yougame::site_public_get(path, &body); }
       const json j = json::parse(body, nullptr, false);
-      take(j);
-      if (j.is_object() && j.count("wait") && j["wait"].is_number()) wait = std::clamp(j["wait"].get<int>(), 2, 60);
+      if (st == 200) take(j);
+      if (st == 200) wait = std::clamp(launcher::room_snapshot::int_value(j, "wait", 5), 2, 60);
       { std::lock_guard<std::mutex> lock(g_mx); g_chat.signed_in = launcher::yougame::account().signed_in; }
       trace("public chat: read status %d", st);
       publish_view();
@@ -3088,14 +3419,17 @@ void start() {
 PublicChat public_chat() { pubchat::start(); std::lock_guard<std::mutex> lock(pubchat::g_mx); return pubchat::g_chat; }
 void public_chat_send(const std::wstring& text) {
   std::string utf8 = to_utf8(text);
+  const auto first = utf8.find_first_not_of(" \t\r\n");
+  if (first == std::string::npos) return;
+  utf8 = utf8.substr(first, utf8.find_last_not_of(" \t\r\n") - first + 1);
   if (utf8.empty() || utf8.size() > 2000) return;
   std::thread([utf8] {
     int status = 0; std::string body, why;
     const bool ok = launcher::yougame::site_call("POST", std::string("/api/games/") + kSlug + "/chat", json{{"body", utf8}}.dump(), &status, &body, &why);
     trace("public chat: send status %d", status);
-    if (ok && status >= 200 && status < 300) {
+    const auto a = json::parse(body, nullptr, false);
+    if (ok && status >= 200 && status < 300 && !launcher::friend_reply::declined(a) && (body.empty() || !a.is_discarded())) {
       { std::lock_guard<std::mutex> lock(pubchat::g_mx); pubchat::g_chat.note.clear(); }
-      const json a = json::parse(body, nullptr, false);
       if (a.is_object() && a.count("id")) pubchat::take(json{{"messages", json::array({a})}});
       else if (a.is_object() && a.count("message") && a["message"].is_object()) pubchat::take(json{{"messages", json::array({a["message"]})}});
     } else { std::lock_guard<std::mutex> lock(pubchat::g_mx); pubchat::g_chat.note = pubchat::refusal(ok ? status : 0, body); }

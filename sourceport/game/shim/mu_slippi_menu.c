@@ -145,6 +145,8 @@ static void lobby_desc_free(void);
 static void lobby_desc_frame(MainMenuData* data, int row);
 /* The lobby beta's YouGame page (mu_yg_panel.inc, included at the end of this file). */
 static void yg_beta_frame(MainMenuData* data, int idle);
+static void yg_root_frame(HSD_GObj* menu, int idle);
+static void yg_forget(void);
 static int yg_beta_think(u32 buttons);
 static float yg_row_sy[8];   /* each row's centre on screen (mu_slippi_menu_rows), for the mouse */
 static int yg_row_n;
@@ -1829,6 +1831,7 @@ static struct {
     int ls_open, ls_cell, ls_change;   /* LS2: the Lobby settings panel, its cell, a change asked (-1, +1) */
     int ls_from_rules;    /* VR3: L / R on the Rules screen asked for the Room tab: the panel opens on the select */
     int ls_rules_sent;    /* VR3: the host was told the Rules screen's tabs are up (told again when they go) */
+    int ls_rules_active;  /* VR3: native Rules owns the pads until it returns to the select. */
     int ls_to_rules;      /* VR3: L / R on the panel asked for the Rules tab (the select opens its Rules screen) */
     u16 ls_held;
     int ls_stick;
@@ -1853,37 +1856,53 @@ static int lobby_read_into(MuLobbyView* out) { return lobby_view_op(MU_LOBBY_OP_
 /* Beta (owner 12-04): on the character select the mouse is the player's own hand. The host says where the pointer is
  * (a 1440 x 1080 capture place) and which port its clicks press; online in a room that player's hand is their seat's.
  * Measured on hidden captures: the hand's units are 18.9 capture pixels each, (0, 0) at (776, 652): the coin spot under the hand's P1, where Melee picks. */
-int mu_css_mouse(int port, float* x, float* y)
+static int css_mouse_have, css_mouse_port, css_mouse_back;
+static float css_mouse_x, css_mouse_y;
+static void css_mouse_poll(void)
 {
-    static int cached_frame = -1, have, want;
-    static float hx, hy;
+    static int cached_frame = -1;
     const int frame = (int) VIGetRetraceCount();
     if (frame != cached_frame) {
         static unsigned char r[4096];   /* the host's minimum response capacity */
         unsigned char ask[1] = { 0x76 };
         unsigned int got = 0;
         cached_frame = frame;
-        have = 0;
+        css_mouse_have = css_mouse_back = 0;
         if (mu_online_abi_command(CMD_YOUGAME_MENU, ask, 1, r, sizeof r, &got) == 0 && got >= 6 && r[0] == 1) {
             const int cx = (short) ((r[2] << 8) | r[3]), cy = (short) ((r[4] << 8) | r[5]);
-            have = 1;
-            want = r[1];
-            if (mu_lobby_css() && lobby.view_ok && lobby.view.my_seat < lobby.view.seat_count) want = lobby.view.my_seat;
-            hx = ((float) cx - 776.0f) / 18.9f;
-            hy = (652.0f - (float) cy) / 18.9f;
-            if (hx < -37.0f) hx = -37.0f; if (hx > 37.0f) hx = 37.0f;
-            if (hy < -26.0f) hy = -26.0f; if (hy > 31.0f) hy = 31.0f;   /* owner 12-05: up to BACK (y 28) */
+            css_mouse_have = 1;
+            css_mouse_back = got >= 7 && r[6] != 0;
+            css_mouse_port = r[1];
+            if (mu_lobby_css() && lobby.view_ok && lobby.view.my_seat < lobby.view.seat_count) css_mouse_port = lobby.view.my_seat;
+            css_mouse_x = ((float) cx - 776.0f) / 18.9f;
+            css_mouse_y = (652.0f - (float) cy) / 18.9f;
+            if (css_mouse_x < -37.0f) css_mouse_x = -37.0f; if (css_mouse_x > 37.0f) css_mouse_x = 37.0f;
+            if (css_mouse_y < -26.0f) css_mouse_y = -26.0f; if (css_mouse_y > 31.0f) css_mouse_y = 31.0f;   /* owner 12-05: up to BACK (y 28) */
         }
     }
     {
         static int logged_have = -1, logged_want = -1;
-        if (have != logged_have || want != logged_want) {
-            logged_have = have; logged_want = want;
-            OSReport("css mouse (beta): %s, port %d, hand %.1f,%.1f\n", have ? "on" : "off", want, hx, hy);
+        if (css_mouse_have != logged_have || css_mouse_port != logged_want) {
+            logged_have = css_mouse_have; logged_want = css_mouse_port;
+            OSReport("css mouse (beta): %s, port %d, hand %.1f,%.1f\n", css_mouse_have ? "on" : "off", css_mouse_port, css_mouse_x, css_mouse_y);
         }
     }
-    if (!have || port != want) return 0;
-    *x = hx; *y = hy;
+}
+
+int mu_css_mouse_back(void)
+{
+    int back;
+    css_mouse_poll();
+    back = css_mouse_back;
+    css_mouse_back = 0;
+    return back;
+}
+
+int mu_css_mouse(int port, float* x, float* y)
+{
+    css_mouse_poll();
+    if (!css_mouse_have || port != css_mouse_port) return 0;
+    *x = css_mouse_x; *y = css_mouse_y;
     return 1;
 }
 
@@ -2114,6 +2133,7 @@ static void mu_lobby_settings_think(PADStatus* mine)
     const int stick_x = mine->stickX > 40 ? 1 : mine->stickX < -40 ? -1 : 0;
     const int stick = stick_y * 2 + stick_x;
     lobby.ls_held = now;
+    if (lobby.ls_rules_active) return;
     if (lobby.ls_rules_sent) {   /* back from the Rules screen: its tabs go (VR3) */
         unsigned char m[10] = { MU_LOBBY_OP_SETTINGS, 0 };
         if (mu_lobby_send(m, sizeof m)) lobby.ls_rules_sent = 0;
@@ -2144,7 +2164,7 @@ static void mu_lobby_settings_think(PADStatus* mine)
         if ((press & PAD_BUTTON_LEFT) || (stick_x == -1 && stick_y == 0 && lobby.ls_stick != -1)) change = -1;
         if ((press & (PAD_BUTTON_RIGHT | PAD_BUTTON_A)) || (stick_x == 1 && stick_y == 0 && lobby.ls_stick != 1)) change = 1;
         lobby.ls_stick = stick;
-        if (move && lobby.ls_cell + move >= 0 && lobby.ls_cell + move <= 4) { lobby.ls_cell += move; sfxMove(); }
+        if (move && lobby.ls_cell + move >= 0 && lobby.ls_cell + move <= ((lobby.view.mode & (MU_LOBBY_M_SQUAD | MU_LOBBY_M_MELEEVS)) ? 4 : 10)) { lobby.ls_cell += move; sfxMove(); }
         if (change) {
             if ((lobby.view.flags & MU_LOBBY_F_HOST) && lobby.ls_cell >= 2) { lobby.ls_change = change; sfxMove(); }
             else lbAudioAx_80024030(3);   /* privacy and the room limit are the room's own; guests see the host's */
@@ -2165,11 +2185,13 @@ int mu_lobby_rules_tabs(void)
 void mu_lobby_rules_frame(void)
 {
     if (!mu_lobby_rules_tabs()) return;
+    lobby.ls_rules_active = 1;
     if (!lobby.ls_rules_sent) {
         unsigned char m[10] = { MU_LOBBY_OP_SETTINGS, 2 };
         if (mu_lobby_send(m, sizeof m)) { lobby.ls_rules_sent = 1; OSReport("friends lobby: Rules screen: Rules | Room tabs\n"); }
     }
 }
+void mu_lobby_rules_leave(void) { lobby.ls_rules_active = 0; }
 void mu_lobby_rules_to_room(void) { lobby.ls_from_rules = 1; OSReport("friends lobby: Rules screen: L / R, the Room tab\n"); }
 int mu_lobby_rules_take(void) { const int r = lobby.ls_to_rules; lobby.ls_to_rules = 0; return r; }
 int mu_lobby_settings_take(void) { const int c = lobby.ls_change; lobby.ls_change = 0; return c; }
@@ -2207,7 +2229,8 @@ static void mu_lobby_menu_think(PADStatus* mine)
     /* owner 12-04 "disable what isn't working yet": no Promote until YouGame's rooms can give host */
     /* PC1: profile, tap jump, C-stick, shield, rumble; IN1: YouGame friend, Invite link; IN2: the friends */
     /* PC1's sixth row (owner 12-07): the eye, sit out and watch the room's match */
-    const int rows = lobby.menu_kind == 1 ? 6 : lobby.menu_kind == 2 ? 2 : lobby.menu_kind == 3 ? lobby.menu_count : host ? 2 : 1;
+    const int personal = mu_lobby_beta() && !(lobby.view.mode & (MU_LOBBY_M_SQUAD | MU_LOBBY_M_MELEEVS | MU_LOBBY_M_DOUBLES));
+    const int rows = lobby.menu_kind == 1 ? (personal ? 9 : 6) : lobby.menu_kind == 2 ? 2 : lobby.menu_kind == 3 ? lobby.menu_count : host ? 2 : 1;
     const u16 now = mine->err == 0 ? mine->button : 0, press = (u16) (now & ~lobby.menu_held);
     const int stick = mine->stickY > 40 ? 1 : mine->stickY < -40 ? -1 : 0;
     int move = 0;
@@ -2246,13 +2269,12 @@ static void mu_lobby_menu_think(PADStatus* mine)
         mu_lobby_menu_close();
     }
     else if (lobby.menu_kind >= 2) { }
-    else if (lobby.menu_own && lobby.menu_row == 5) {   /* the eye: give up the seat, watch the room's match */
+    else if (lobby.menu_own && lobby.menu_row == (personal ? 8 : 5)) {   /* the eye: give up the seat, watch the room's match */
         if (press & PAD_BUTTON_A) {
             const unsigned char op = MU_LOBBY_OP_SIT_OUT;
             if (mu_lobby_send(&op, 1)) {
                 sfxForward();
-                OSReport("friends lobby: sat out to watch; back to the menus
-");
+                OSReport("friends lobby: sat out to watch; back to the menus\n");
                 mu_lobby_menu_close();
                 mu_slippi_css_request_back();   /* the major's unload leaves the seat */
             } else lbAudioAx_80024030(3);
@@ -2260,7 +2282,10 @@ static void mu_lobby_menu_think(PADStatus* mine)
     }
     else if (lobby.menu_own) {   /* the controller panel: A, Left or Right flips the row's setting */
         if (press & (PAD_BUTTON_A | PAD_BUTTON_LEFT | PAD_BUTTON_RIGHT)) {
-            const unsigned char flip[2] = { MU_LOBBY_OP_CONTROLS, (unsigned char) lobby.menu_row };
+            unsigned char action = (unsigned char)(lobby.menu_row >= 5 ? lobby.menu_row + 2 : lobby.menu_row);
+            if (action == 8 && !(press & PAD_BUTTON_A))
+                action = (press & PAD_BUTTON_LEFT) ? MU_ASSIST_BUFFER_LEFT : MU_ASSIST_BUFFER_RIGHT;
+            const unsigned char flip[2] = { MU_LOBBY_OP_CONTROLS, action };
             if (mu_lobby_send(flip, sizeof flip)) sfxForward(); else lbAudioAx_80024030(3);
         }
     }
@@ -2393,6 +2418,14 @@ static void lobby_open(void)
     lobby.view = v;
     lobby.view_ok = 1;
     lobby.arm = v.arm;
+    /* Keep room choices on return from a match or Rules, but opt in anew on a different room. */
+    {
+        static int assists_arm = -1;
+        if (assists_arm != v.arm) {
+            assists_arm = v.arm;
+            mu_assist_set_room_options(MU_ROOM_RULES_DEFAULT);
+        }
+    }
     lobby.rules = *gmMainLib_GetGameRules();
     OSReport("friends lobby: the %s select (%s)\n", (v.mode & MU_LOBBY_M_DOUBLES) ? "Doubles 2-door" : "4-door",
              (v.flags & MU_LOBBY_F_GUEST) ? "guest" : "host");
@@ -3141,8 +3174,10 @@ void mu_slippi_menu_soon(int canvas, int idle)
     if (canvas < 0) {
         soon_text = NULL;
         pages_texts_forget();
+        yg_forget();
         return;
     }
+    yg_root_frame(HSD_GObj_CurrentInvokedProcGObj, idle);
     if (mu_slippi_online_pages()) pages_frame(HSD_GObj_CurrentInvokedProcGObj, canvas, idle);
     /* Not shown yet: the owner keeps the sticker until a native look is approved. MELEE_TEST_SOON shows it. */
     show = idle && mu_test_getenv("MELEE_TEST_SOON") != NULL && yougame_soon() && split_page == 0 && mn_804A04F0.cur_menu == MENU_KIND_8;

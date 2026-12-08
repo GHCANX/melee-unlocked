@@ -48,6 +48,7 @@ struct RenderOptions {
   bool native_source = false;
   RenderApi api = RenderApi::D3D12;   // --backend d3d11|d3d12, or "backend" in port-settings.ini
   bool api_chosen = false;            // the player picked the backend in the settings: kept as is, never switched for them
+  int shffl_online_dpad = 0;  // Game sees all directions, only Up, or none. SHFFL always reads raw input.
   int audio_mode = 0;              // 0 Auto (adaptive, remembered per device), 1 Low latency (fixed), 2 Exclusive, 3 ASIO
   std::string audio_asio_driver;   // ASIO driver name (HKLM\SOFTWARE\ASIO); used in mode 3 only
   int audio_asio_buffer = 0;       // ASIO buffer in frames; 0 = the driver's preferred size

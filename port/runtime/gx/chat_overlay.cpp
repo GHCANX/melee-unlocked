@@ -4,6 +4,7 @@
 // Nothing here has a window of its own: it is drawn on the foreground list like the game's HUD.
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "chat_overlay.h"
+#include "../abi/mu_movement_assists.h"
 
 #include "chat.h"
 #include "practice_menu.h"
@@ -448,14 +449,17 @@ void input_line(float x0, float y0, float x1, float y1, float u, float px, const
     return;
   }
   float x = x0 + pad;
-  if (g_input_plain) {   // N1 / N2: "[All] name: text", the channel first, as the lines read
+  const int ch = t->channel;
+  const std::string channel_name = ch == chat::kChTeam ? "Team" : ch == chat::kChParty ? "Party" :
+      ch == chat::kChDm ? t->channel_name : ch == chat::kChPublic ? "Public" : "All";
+  const ImU32 tc = ch == chat::kChTeam ? kTagTeam : ch == chat::kChParty ? kTagParty : ch == chat::kChDm ? kTagDm
+                 : ch == chat::kChPublic ? kTagPublic : kTagAll;
+  if (t->join_capture) {
+    practice_menu::text(dl(), x, ty, px, kHint, "Code or name:", 0.0f, true);
+    x += practice_menu::text_width(px, "Code or name:") + px * 0.65f;
+  } else if (g_input_plain) {   // N1 / N2: "[All] name: text", the channel first, as the lines read
     // N2: the channel the line goes to, in the colour the lines' tags use (Tab / D-pad Up steps it)
-    const int ch = t->channel;
-    const std::string tag = ch == chat::kChTeam ? std::string("[Team]") : ch == chat::kChParty ? std::string("[Party]")
-                          : ch == chat::kChDm ? "[" + t->channel_name + "]" : ch == chat::kChPublic ? std::string("[Public]")
-                          : std::string("[All]");
-    const ImU32 tc = ch == chat::kChTeam ? kTagTeam : ch == chat::kChParty ? kTagParty : ch == chat::kChDm ? kTagDm
-                   : ch == chat::kChPublic ? kTagPublic : kTagAll;
+    const std::string tag = "[" + channel_name + "]";
     practice_menu::text(dl(), x, ty, px, tc, tag.c_str(), 0.0f, true);
     x += practice_menu::text_width(px, tag.c_str()) + px * 0.35f;
     if (!t->name.empty()) {
@@ -468,25 +472,47 @@ void input_line(float x0, float y0, float x1, float y1, float u, float px, const
     practice_menu::text(dl(), x, ty, px, port_colour(t->colour), t->name.c_str(), 0.0f, true);
     x += practice_menu::text_width(px, t->name.c_str()) + px * 0.45f;
   }
-  const char* who = t->team ? "Team:" : "All:";
-  practice_menu::text(dl(), x, ty, px, t->team ? kGold : IM_COL32(214, 218, 226, 255), who, 0.0f, true);
-  x += practice_menu::text_width(px, who) + px * 0.45f;
+  const std::string who = channel_name + ":";
+  practice_menu::text(dl(), x, ty, px, tc, who.c_str(), 0.0f, true);
+  x += practice_menu::text_width(px, who.c_str()) + px * 0.45f;
   }
-  // The emoji button at the end (the picker opens on it); N1's plate has none (Ctrl+E and the controller's D open it).
+  // Show the input that opens the picker, including on the compact chat plate.
   const float eb = px * 1.1f, ex = x1 - pad - eb;
-  if (ImTextureData* e = g_input_plain ? nullptr : emoji_texture("\xF0\x9F\x99\x82")) dl()->AddImage(e->GetTexRef(), ImVec2(ex, cy - eb * 0.5f), ImVec2(ex + eb, cy + eb * 0.5f),
+  if (ImTextureData* e = (g_input_plain || t->join_capture) ? nullptr : emoji_texture("\xF0\x9F\x99\x82")) dl()->AddImage(e->GetTexRef(), ImVec2(ex, cy - eb * 0.5f), ImVec2(ex + eb, cy + eb * 0.5f),
                                                                            ImVec2(0, 0), ImVec2(1, 1), alpha(kWhite, t->picker ? 1.0f : 0.8f));
-  // The text, its tail when it is longer than the field, then the caret.
-  const float room = ex - px * 0.4f - x;
   std::vector<Piece> ps;
   pieces_of(t->text, kWhite, px, ps);
   float total = 0;
   for (const auto& p : ps) total += p.w;
+  float text_end = (g_input_plain || t->join_capture) ? x1 - pad : ex;
+  if (!t->capture && !t->picker && !t->mute_list) {
+    const char* full = g_input_plain ? (t->pad ? "D-pad Down: Emoji" : "Ctrl+E: Emoji")
+                                     : (t->pad ? "D-pad Down" : "Ctrl+E");
+    const char* short_hint = t->pad && g_input_plain ? "Down: Emoji" : full;
+    const float hint_px = px * 0.8f, gap = px * 0.45f;
+    for (const char* shortcut : {full, short_hint}) {
+      const float hint_w = practice_menu::text_width(hint_px, shortcut);
+      // A shortcut must not hide text that otherwise fits in the composer.
+      if (text_end - x < hint_w + 2 * gap + std::max(px * 4, total + px)) continue;
+      const float hint_x = text_end - gap - hint_w;
+      practice_menu::text(dl(), hint_x, cy - hint_px * 0.5f, hint_px, kHint, shortcut, 0.0f, true);
+      text_end = hint_x - gap;
+      break;
+    }
+  }
+  // The text, its tail when it is longer than the field, then the caret.
+  const float room = text_end - px * 0.4f - x;
   size_t first = 0;
   while (first < ps.size() && total > room - px * 0.3f) total -= ps[first++].w;
   std::vector<Piece> tail(ps.begin() + (long)first, ps.end());
-  dl()->PushClipRect(ImVec2(x, y0), ImVec2(ex, y1), true);
+  dl()->PushClipRect(ImVec2(x, y0), ImVec2(text_end, y1), true);
   draw_row(tail, x, ty, px, 1.0f);
+  if (t->text.empty() && !t->capture && !t->picker && !t->mute_list) {
+    const char* hint = t->pad ? "D-pad Up: channel" : "Tab: channel";
+    const float hint_width = practice_menu::text_width(px * 0.85f, hint);
+    if (room > hint_width + px * 2.0f)
+      practice_menu::text(dl(), text_end - hint_width - px * 0.4f, ty, px * 0.85f, IM_COL32(161, 174, 193, 255), hint);
+  }
   if (g_input_plain) {   // N1: an underline caret after the text (18 x 3 at 1080 lines), always on
     const float cx = x + total + px * 0.2f;
     dl()->AddRectFilled(ImVec2(cx, cy + px * 0.5f), ImVec2(cx + 18 * u, cy + px * 0.5f + 3 * u), kWhite);
@@ -723,7 +749,11 @@ float pad_keyboard(const chat::View& v, const chat::Typer& t, float x0, float x1
   const float h = pad * 2 + chips_h + 6 * u + body_h + 6 * u + legend_h;
   const float y0 = bottom - h;
   if (picks()) melee_plate(x0, y0, x1, bottom, u, 0.97f); else navy_plate(x0, y0, x1, bottom, u, 0.97f);
-  float y = chips(chat::pad::word_bar(t.text), x0 + pad, y0 + pad, x1 - pad, u, cpx) + 6 * u;
+  float y = y0 + pad + 6 * u;
+  if (t.join_capture) {
+    practice_menu::text(dl(), x0 + pad, y0 + pad, cpx, kHint, t.name.c_str(), 0.0f, true);
+    y += chips_h;
+  } else y = chips(chat::pad::word_bar(t.text), x0 + pad, y0 + pad, x1 - pad, u, cpx) + 6 * u;
   if (grid) keys_grid(k, x0 + pad, x1 - pad, y, u, px);
   else {
     const float r = body_h * 0.36f;
@@ -735,7 +765,7 @@ float pad_keyboard(const chat::View& v, const chat::Typer& t, float x0, float x1
     practice_menu::legend(dl(), lx, y + body_h * 0.75f, u * 0.75f, "Z:123|D:Emoji", 1.0f, true);
   }
   y += body_h + 6 * u;
-  practice_menu::legend(dl(), x0 + pad, y + legend_h * 0.5f, u * 0.7f, grid ? (k.nk4() ? "A:Type|X:Delete|Y:Space|S:Send|Z:123|D:Emoji" : "R:Space|L:Del|Z:123|S:Send|Y:Wheel|D:Emoji") : "R:Space|L:Del|S:Send|D:Team", 1.0f, true);
+  practice_menu::legend(dl(), x0 + pad, y + legend_h * 0.5f, u * 0.7f, t.join_capture ? "A:Type|X:Delete|Y:Space|Z:123|S:Join|B:Back" : grid ? (k.nk4() ? "A:Type|X:Delete|Y:Space|S:Send|Z:123|D:Emoji" : "R:Space|L:Del|Z:123|S:Send|Y:Wheel|D:Emoji") : "R:Space|L:Del|S:Send|D:Team", 1.0f, true);
   return y0;
 }
 
@@ -1017,6 +1047,13 @@ void door_voice_icons(const Frame& f) {
   }
 }
 
+constexpr int kInviteRowsOnScreen = 4;
+constexpr int invite_first_row(int row, int count) {
+  return std::clamp(row - kInviteRowsOnScreen + 1, 0, std::max(0, count - kInviteRowsOnScreen));
+}
+static_assert(invite_first_row(0, 2) == 0 && invite_first_row(3, 6) == 0 &&
+              invite_first_row(4, 6) == 1 && invite_first_row(5, 6) == 2);
+
 // The owner's pick KP2 (kick1204.py KP2r): the menu on another person's door, in PC1's look: rows on dark plates
 // (10, 10, 14) with a grey edge, the selected row orange (255, 144, 0) with dark letters; Message, then for the host
 // Promote and Kick. Its place, in the 1280 x 960 capture of the mockup (KP2r): right under the door's HMN tag, rows
@@ -1029,31 +1066,48 @@ void door_menu(const Frame& f) {
   practice_menu::font_ensure();
   const float k = gh / 960.0f;   // the mockup's pixels
   auto X = [&](float x) { return f.game_x0 + (x - 64.0f * 1280.0f / 1440.0f) * k; };   // its picture 1168 wide from x 56
-  auto Y = [&](float y) { return f.game_y0 + y * k; };
-  // Doors measured on the game's own captures: six from x 135, 158 wide, 171.5 apart; four from x 135, 240 wide, 257.5 apart.
-  const float left = f.six_doors ? 135.0f + 171.5f * door : 135.0f + 257.5f * door, w = f.six_doors ? 158.0f : 240.0f;
+  auto Y = [&](float y) { return f.game_y0 + (y + 15.6f) * k; };
+  // Use the same capture-calibrated origin and spacing as the Controls and Invite badges.
+  const float left = f.six_doors ? 131.6f + 174.0f * door : 133.7f + 259.5f * door, w = f.six_doors ? 158.0f : 240.0f;
   if (f.menu_own) {   // PC1 / CM9v1: this player's own controller panel, inside the door above the name plate
     // The owner's finalized pick PC1, at the generator's own numbers (mu991/friends-mockups/more1204.py card(1) + rows(), a
-    // 1280 x 960 capture of six doors, 158 wide): the door darkened to 25% over x+6..x+152, y 556..780; five rows at x+10
-    // from y 566, 138 wide, 40 apart, 34 tall, radius 6, fill (26,22,34) with a 2 px (70,66,90) edge; the selected row
-    // (255,144,0) with a (165,108,25) edge and dark letters; the name size 14 at +14, the value in gold right at -14.
+    // 1280 x 960 capture of six doors, 158 wide): five rows from y 566, 40 apart, 34 tall. Draw them
+    // directly over the portrait with no backing strip, scroll line, or outer frame.
     // Four doors (240 wide) take the same numbers scaled by the door's width.
-    // Sixth row (owner 12-07): the eye, sit out and watch the room's match (picture in picture and warm up from its
-    // window). Six rows fit the same panel at 36 apart, 30 tall.
-    const char* const labels[6] = {"Profile", "Tap jump", "C-stick", "Shield", "Rumble", "Sit out & watch"};
+    // PC1 stays on the portrait. More entries scroll under its unchanged first five rows.
+    const char* const labels[] = {"Profile", "Tap jump", "C-stick", "Shield", "Rumble",
+                                  f.six_doors ? "Wavedash" : "Wavedash Assist",
+                                  f.six_doors ? "Buffer" : "Input Buffer",
+                                  f.six_doors ? "Wall Jump" : "Rivals Wall Jump",
+                                  f.six_doors ? "Watch" : "Sit out & watch"};
     const std::string name = f.user_name.empty() ? std::string("You") : f.user_name;
-    const char* const values[6] = {name.c_str(), f.own_tap_off ? "Off" : "On", f.own_tilt ? "Tilt" : "Smash", "R", f.own_rumble ? "On" : "Off", ""};
+    const auto on_off = [](bool value) { return value ? "On" : "Off"; };
+    const char* const buffer_values[] = {"Off", "1f", "2f", "3f"};
+    const char* const values[] = {name.c_str(), on_off(!f.own_tap_off), f.own_tilt ? "Tilt" : "Smash", "R", on_off(f.own_rumble),
+                                  on_off(f.own_movement & 1), buffer_values[mu_assist_buffer_frames(f.own_movement)], on_off(f.own_movement & 4), ""};
+    const int row_count = f.own_room_options ? 9 : 6, shown = f.own_room_options ? 5 : 6;
+    const int first = std::clamp(row - shown + 1, 0, row_count - shown);
     const float sx = w / 158.0f;   // the mockup's door is 158 wide
-    dl()->AddRectFilled(ImVec2(X(left + 6 * sx), Y(556)), ImVec2(X(left + 152 * sx), Y(780)), IM_COL32(0, 0, 0, 191));
-    for (int r = 0; r < 6; ++r) {
-      const float x0 = X(left + 10 * sx), x1 = X(left + (10 + 138) * sx);
-      const float y0 = Y(564 + r * 36), y1 = Y(564 + r * 36 + 30);
-      const bool on = r == row, dim = f.own_locked && (r == 1 || r == 2), eye = r == 5;
-      dl()->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y1), on ? IM_COL32(255, 144, 0, 255) : eye ? IM_COL32(40, 30, 64, 255) : IM_COL32(26, 22, 34, 255), 6 * k);
-      dl()->AddRect(ImVec2(x0, y0), ImVec2(x1, y1), on ? IM_COL32(165, 108, 25, 255) : eye ? IM_COL32(139, 92, 246, 255) : IM_COL32(70, 66, 90, 255), 6 * k, 0, 2 * k);
+    for (int r = first; r < first + shown; ++r) {
+      const float x0 = X(left + 10 * sx), x1 = X(left + 148 * sx);
+      const float y = (f.own_room_options ? 566.0f : 564.0f) + (f.own_room_options ? 40.0f : 36.0f) * (r - first);
+      const int item = r == row_count - 1 ? 8 : r;
+      const float y0 = Y(y), y1 = Y(y + (f.own_room_options ? 34.0f : 30.0f));
+      const bool on = r == row, eye = item == 8;
+      const bool gameplay = item == 1 || item == 2 || (item >= 5 && item < 8);
+      const bool allowed = !gameplay || mu_room_control_available(f.room_modifiers, item >= 5 ? item + 2 : item);
+      const bool dim = gameplay && (f.own_locked || !allowed);
+      char adj[16] = {};
+      const char* value = !dim ? values[item] : item == 1 ? (allowed ? "On" : "Off") : item == 2 ? "Smash" : "Off";
+      if (on && item == 6 && !dim) {
+        std::snprintf(adj, sizeof adj, "< %s >", value);
+        value = adj;
+      }
+      dl()->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y1),
+                         on ? IM_COL32(255, 154, 23, 255) : eye ? IM_COL32(40, 30, 64, 250) : IM_COL32(26, 22, 34, 248), 5 * k);
       const float cy = (y0 + y1) / 2;
       const ImU32 dark = IM_COL32(20, 12, 6, 255);
-      float lx = x0 + 14 * k;
+      float lx = x0 + (f.six_doors ? 7 : 11) * k;
       if (eye) {   // the eye: an almond outline and its pupil, Rivals 2's sit-out sign
         const ImU32 c = on ? dark : IM_COL32(205, 184, 255, 255);
         const float ex = x0 + 20 * k, ew = 9 * k, eh = 5.5f * k;
@@ -1064,13 +1118,24 @@ void door_menu(const Frame& f) {
         dl()->AddCircleFilled(ImVec2(ex, cy), 2.6f * k, c, 12);
         lx = ex + ew + 7 * k;
       }
-      float px = 13 * k;
-      const float need = (lx - x0) + practice_menu::text_width(px, labels[r]) + practice_menu::text_width(px, values[r]) + 20 * k;
-      if (need > x1 - x0) px *= (x1 - x0) / need;
-      practice_menu::text(dl(), lx, cy - px * 0.55f, px, on ? dark : dim ? IM_COL32(168, 175, 192, 255) : IM_COL32(255, 255, 255, 255),
-                          labels[r], 0.0f, true);
-      const float vw = practice_menu::text_width(px, values[r]);
-      if (*values[r]) practice_menu::text(dl(), x1 - 14 * k - vw, cy - px * 0.55f, px, on ? dark : IM_COL32(248, 216, 28, 255), values[r], 0.0f, true);
+      const float label_nominal = (f.six_doors ? 15.0f : 16.0f) * k;
+      const float value_px = (f.six_doors ? 12.0f : 14.0f) * k;
+      const float xr = x1 - (f.six_doors ? 7.0f : 12.0f) * k;
+      const float vw = practice_menu::text_width(value_px, value);
+      const float label_w = practice_menu::text_width(label_nominal, labels[item]);
+      const float label_r = std::max(lx, item == 0 ? lx + label_w + k : *value ? xr - vw - 6 * k : xr);
+      const float label_px = label_w > label_r - lx ? label_nominal * (label_r - lx) / label_w : label_nominal;
+      dl()->PushClipRect(ImVec2(lx, y0), ImVec2(label_r, y1), true);
+      practice_menu::text(dl(), lx, cy - label_px * 0.55f, label_px, on ? dark : IM_COL32(255, 255, 255, 255),
+                          labels[item], 0.0f, true);
+      dl()->PopClipRect();
+      if (*value) {
+        const float value_l = item == 0 ? label_r + 6 * k : lx;
+        dl()->PushClipRect(ImVec2(value_l, y0), ImVec2(xr + k, y1), true);
+        practice_menu::text(dl(), xr - vw, cy - value_px * 0.55f, value_px,
+                            on ? dark : dim ? IM_COL32(184, 185, 200, 255) : IM_COL32(248, 216, 28, 255), value, 0.0f, true);
+        dl()->PopClipRect();
+      }
     }
     return;
   }
@@ -1092,15 +1157,51 @@ void door_menu(const Frame& f) {
         practice_menu::text(dl(), x0 + 14 * k, (y0 + y1) / 2 - px * 0.55f, px, on ? dark : IM_COL32(255, 255, 255, 255), names2[r], 0.0f, true);
       }
     } else {
-      for (int r = 0; r < (int)f.invite_friends.size() && r < 4; ++r) {
-        const float x0 = X(left + 10 * sx), x1 = X(left + 148 * sx), y0 = Y(566 + r * 50), y1 = Y(566 + r * 50 + 44);
+      const int count = (int)f.invite_friends.size(), first = invite_first_row(row, count);
+      const int end = std::min(count, first + kInviteRowsOnScreen);
+      for (int r = first; r < end; ++r) {
+        const int line = r - first;
+        const float x0 = X(left + 10 * sx), x1 = X(left + 148 * sx);
+        const float y0 = Y(566 + line * 50), y1 = Y(566 + line * 50 + 44);
         const bool on = r == row;
         dl()->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y1), on ? IM_COL32(255, 144, 0, 255) : IM_COL32(26, 22, 34, 255), 6 * k);
         dl()->AddRect(ImVec2(x0, y0), ImVec2(x1, y1), on ? IM_COL32(165, 108, 25, 255) : IM_COL32(70, 66, 90, 255), 6 * k, 0, 2 * k);
-        const bool busy = f.invite_friends[r].second == "In a match";
-        practice_menu::text(dl(), x0 + 12 * k, y0 + 4 * k, 14 * k, on ? dark : IM_COL32(255, 255, 255, 255), f.invite_friends[r].first.c_str(), 0.0f, true);
-        practice_menu::text(dl(), x0 + 12 * k, y0 + 23 * k, 11 * k, on ? IM_COL32(60, 30, 0, 255) : busy ? IM_COL32(255, 190, 90, 255) : IM_COL32(150, 230, 150, 255),
-                            f.invite_friends[r].second.c_str(), 0.0f, true);
+        const auto& [name, status] = f.invite_friends[r];
+        const bool busy = status == "In a match";
+        const ImU32 presence = busy ? IM_COL32(255, 190, 90, 255) : IM_COL32(150, 230, 150, 255);
+        const float cy = (y0 + y1) / 2, text_x = x0 + 40 * k, right = x1 - 10 * k;
+        // The friends feed has presence but no fighter portrait. Use a small status tile in
+        // the mockup's leading-icon slot rather than showing an unrelated fighter.
+        dl()->AddRectFilled(ImVec2(x0 + 10 * k, cy - 11 * k), ImVec2(x0 + 32 * k, cy + 11 * k),
+                            on ? IM_COL32(62, 35, 15, 255) : IM_COL32(43, 36, 57, 255), 4 * k);
+        dl()->AddCircleFilled(ImVec2(x0 + 21 * k, cy), 4 * k, presence, 12);
+        auto fit_line = [&](const std::string& value, float y, float size, ImU32 colour) {
+          const float max_width = right - text_x;
+          float px = size * k;
+          if (const float width = practice_menu::text_width(px, value.c_str()); width > max_width)
+            px = std::max(9 * k, px * max_width / width);
+          std::string shown = value;
+          if (practice_menu::text_width(px, shown.c_str()) > max_width) {
+            size_t i = 0, last = 0;
+            while (i < value.size()) {
+              wire::next_code_point(value, i);
+              if (practice_menu::text_width(px, (value.substr(0, i) + "...").c_str()) > max_width) break;
+              last = i;
+            }
+            shown = value.substr(0, last) + "...";
+          }
+          dl()->PushClipRect(ImVec2(text_x, y0), ImVec2(right, y1), true);
+          practice_menu::text(dl(), text_x, y, px, colour, shown.c_str(), 0.0f, true);
+          dl()->PopClipRect();
+        };
+        fit_line(name, y0 + 4 * k, 14, on ? dark : kWhite);
+        fit_line(status, y0 + 23 * k, 11, on ? IM_COL32(60, 30, 0, 255) : presence);
+      }
+      if (count > kInviteRowsOnScreen) {
+        char range[24];
+        std::snprintf(range, sizeof range, "%d-%d of %d", first + 1, end, count);
+        const float px = 11 * k, tw = practice_menu::text_width(px, range);
+        practice_menu::text(dl(), X(left + w / 2) - tw / 2, Y(766), px, kHint, range, 0.0f, true);
       }
     }
     return;
@@ -1128,55 +1229,55 @@ void door_menu(const Frame& f) {
 // right; the row the cursor is on orange with dark letters and arrows round its value. Only what the room really has.
 // "Ready" across a locked-in player's card (owner 12-05: "I like how Brawl Online shows Ready on the player card"): big
 // white letters with a dark outline on a soft dark band across the portrait's middle (1280 x 960: y 640 to 712).
-// The owner's pick PZ2 (lobby1203.py z_box(2)): on this player's own door's bottom box, a purple Z pill (96,84,236), 30 x 18,
-// radius 9, a white "Z" size 15, 8 px, then "Controls" size 18 in gold; the pair centred in the box (141,844)-(290,878) of
-// the six-door capture (door 0 at x 135, 158 wide; the box is the door's x+6..x+155). Four doors scale by width.
+// Invite and Z Controls share the same door footer. Grid geometry is measured on the
+// native four- and six-door layouts in 1280 x 960 picture units.
+struct DoorFooter { float x0, y0, x1, y1; };
+static DoorFooter door_footer(const Frame& f, int door, float k) {
+  auto X = [&](float x) { return f.game_x0 + (x - 64.0f * 1280.0f / 1440.0f) * k; };
+  auto Y = [&](float y) { return f.game_y0 + y * k; };
+  const float left = f.six_doors ? 131.6f + 174.0f * door : 133.7f + 259.5f * door;
+  const float width = f.six_doors ? 158.0f : 240.0f;
+  return {X(left + 6), Y((f.six_doors ? 845.0f : 836.9f) + 15.6f),
+          X(left + width - 6), Y((f.six_doors ? 876.0f : 867.9f) + 15.6f)};
+}
+static void draw_door_footer(const DoorFooter& b, float k) {
+  dl()->AddRectFilled(ImVec2(b.x0, b.y0), ImVec2(b.x1, b.y1), IM_COL32(16, 16, 22, 255), 3 * k);
+}
+
 void own_door_mark(const Frame& f) {
-  if (!f.css || !f.many_doors || f.own_door < 0) return;
+  if (!f.css || !f.many_doors || f.own_door < 0 || f.own_door >= (f.six_doors ? 6 : 4) ||
+      f.menu_door == f.own_door) return;
   const float gw = f.game_x1 - f.game_x0, gh = f.game_y1 - f.game_y0;
   if (gw < 100 || gh < 100) return;
   practice_menu::font_ensure();
   const float k = gh / 960.0f;
-  auto X = [&](float x) { return f.game_x0 + (x - 64.0f * 1280.0f / 1440.0f) * k; };
-  auto Y = [&](float y) { return f.game_y0 + y * k; };
-  const int door = f.own_door;
-  // owner 12-05 (text in its box, measured on 1440 x 1080 captures, textcheck/check.py): this overlay's Y() drew 17 px over
-  // the doors' bars (the select's picture starts 15.6 of these units above game_y0's line), the four doors' box under the
-  // name plate is y 837..868 here (the bars' 844..878 is the six doors'), and the doors are 259.5 apart from 133.7 (six: 174 from 131.6; 171.5 drew door 6's bar 10 px left)
-  const float left = f.six_doors ? 131.6f + 174.0f * door : 133.7f + 259.5f * door, w = f.six_doors ? 158.0f : 240.0f;
-  const float bx0 = X(left + 6 * w / 158.0f), bx1 = X(left + 155 * w / 158.0f);
-  const float by0 = Y((f.six_doors ? 844.0f : 836.9f) + 15.6f), by1 = Y((f.six_doors ? 878.0f : 867.9f) + 15.6f);
-  // six doors: 0.9 the size, so the pair keeps 4 px inside its 152 px bar (at full size: 3 px)
+  const DoorFooter bar = door_footer(f, f.own_door, k);
+  draw_door_footer(bar, k);
+  // The owner's PZ2 purple Z pill and gold Controls text stay centered as a pair.
   const float s6 = f.six_doors ? 0.9f : 1.0f;
   const float px = 18 * k * s6, zp = 15 * k * s6, pw = 30 * k * s6, ph = 18 * k * s6, gap = 8 * k * s6;
   const float tw = practice_menu::text_width(px, "Controls");
-  // the letters draw 12 px wider than text_width says (bold): the pair's middle measured 7 px right of the box's
-  const float total = pw + gap + tw + (f.six_doors ? 5.0f : 12.4f) * k * s6, sx = (bx0 + bx1) / 2 - total / 2, cy = (by0 + by1) / 2;
-  dl()->AddRectFilled(ImVec2(sx, cy - ph / 2), ImVec2(sx + pw, cy + ph / 2), IM_COL32(96, 84, 236, 255), 9 * k);
+  const float total = pw + gap + tw + (f.six_doors ? 5.0f : 12.4f) * k * s6;
+  const float sx = (bar.x0 + bar.x1 - total) / 2, cy = (bar.y0 + bar.y1) / 2;
+  dl()->AddRectFilled(ImVec2(sx, cy - ph / 2), ImVec2(sx + pw, cy + ph / 2), IM_COL32(96, 84, 236, 255), ph / 2);
   const float zw = practice_menu::text_width(zp, "Z");
   practice_menu::text(dl(), sx + pw / 2 - zw / 2, cy - zp * 0.55f, zp, IM_COL32(235, 235, 245, 255), "Z", 0.0f, false);
   practice_menu::text(dl(), sx + pw + gap, cy - px * 0.55f, px, IM_COL32(248, 216, 28, 255), "Controls", 0.0f, true);
 }
 
-// The owner's pick IV2 (lobby1203.py iv2 + bar_box): every open door's bottom bar the same dark bar, "Invite" centred, size 20,
-// white; the bar is the door's x+6..x+W-6, y 845..876 of the 1280 x 960 capture.
 void open_door_bars(const Frame& f) {
   if (!f.css || !f.many_doors || !f.open_doors) return;
   const float gw = f.game_x1 - f.game_x0, gh = f.game_y1 - f.game_y0;
   if (gw < 100 || gh < 100) return;
   practice_menu::font_ensure();
   const float k = gh / 960.0f;
-  auto X = [&](float x) { return f.game_x0 + (x - 64.0f * 1280.0f / 1440.0f) * k; };
-  auto Y = [&](float y) { return f.game_y0 + y * k; };
   for (int door = 0; door < (f.six_doors ? 6 : 4); ++door) {
-    if (!(f.open_doors & (1u << door)) || (f.menu_door == door)) continue;
-    // owner 12-05: on the bar's middle (as own_door_mark: 15.6 units lower, the four doors' box and spacing)
-    const float left = f.six_doors ? 131.6f + 174.0f * door : 133.7f + 259.5f * door, w = f.six_doors ? 158.0f : 240.0f;
-    const float x0 = X(left + 6), x1 = X(left + w - 6);
-    const float y0 = Y((f.six_doors ? 845.0f : 836.9f) + 15.6f), y1 = Y((f.six_doors ? 876.0f : 867.9f) + 15.6f);
-    dl()->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y1), IM_COL32(16, 16, 22, 255), 3 * k);
+    if (!(f.open_doors & (1u << door)) || f.menu_door == door || f.own_door == door) continue;
+    const DoorFooter bar = door_footer(f, door, k);
+    draw_door_footer(bar, k);
     const float px = 20 * k, tw = practice_menu::text_width(px, "Invite");
-    practice_menu::text(dl(), (x0 + x1) / 2 - tw / 2, (y0 + y1) / 2 - px * 0.55f, px, IM_COL32(255, 255, 255, 255), "Invite", 0.0f, true);
+    practice_menu::text(dl(), (bar.x0 + bar.x1 - tw) / 2, (bar.y0 + bar.y1) / 2 - px * 0.55f,
+                        px, IM_COL32(255, 255, 255, 255), "Invite", 0.0f, true);
   }
 }
 
@@ -1229,6 +1330,10 @@ void settings_panel(const Frame& f) {
     practice_menu::font_ensure();
     const float k = gh / 1080.0f;
     rules_tabs(f, f.game_x0 + (968 - 63) * k, f.game_y0 + 169 * k, k, true);
+    const char* help = "L / R: Room rules.";
+    const float px = 33 * k, half = practice_menu::text_width(px, help) * 0.5f;
+    practice_menu::text(dl(), f.game_x0 + gw * 0.5f - half, f.game_y0 + 910 * k,
+                        px, IM_COL32(255, 255, 255, 255), help, 0.0f, true);
     return;
   }
   if (!f.css || !f.many_doors || !f.settings_open) return;
@@ -1249,49 +1354,186 @@ void settings_panel(const Frame& f) {
   const char* mode_text = (mode & 0x10) ? "Squad Strike" : (mode & 0x80) ? "MeleeVS" : teams ? "Teams" : "Free-for-all";
   const char* items = s[6] == 0xFE ? "Host's" : s[6] == 0xFF ? "Off" : s[6] <= 4 ? freq[s[6]] : "Off";
   struct Row { const char* name; const char* value; bool edit; };
-  const Row rows[5] = {{"Privacy", f.settings_public ? "Public" : "Friends", false},
+  const bool special = (mode & 0x90) != 0;
+  const auto by_room = [](bool on) { return on ? "Allowed" : "Off"; };
+  const Row rows[11] =  {{"Privacy", f.settings_public ? "Public" : "Friends", false},
                        {"Room limit", limit, false},
                        {"Mode", mode_text, f.settings_host && !(mode & 0x90)},
                        {time ? "Time" : "Stocks", count, f.settings_host && !(mode & 0x90)},
-                       {"Items", items, f.settings_host && !(mode & 0x90)}};
-  // the panel: as tall as its rows (12-06: the mockup's rows the room has; the rows it lacks are left out, not left as
-  // empty space), the footer 38 under the last row, the edge 40 under the footer
-  const float bottom = 316 + 2 * 42 + 32 + 38 + 18 + 40;
-  dl()->AddRectFilled(ImVec2(X(215), Y(199)), ImVec2(X(1065), Y(bottom)), IM_COL32(0, 0, 0, 240), 14 * k);
-  dl()->AddRect(ImVec2(X(215), Y(199)), ImVec2(X(1065), Y(bottom)), IM_COL32(255, 255, 255, 255), 14 * k, 0, 4 * k);
-  {
-    const float px = 32 * k, tw = practice_menu::text_width(px, "Lobby settings");
-    practice_menu::text(dl(), (X(215) + X(1065)) / 2 - tw / 2, Y(212), px, IM_COL32(255, 210, 60, 255), "Lobby settings", 0.0f, true);
+                       {"Items", items, f.settings_host && !(mode & 0x90)},
+                       {"Allow Wavedash Assist", by_room(s[9] & MU_ASSIST_WAVEDASH), f.settings_host},
+                       {"Allow Input Buffer", by_room(s[9] & MU_ASSIST_BUFFER), f.settings_host},
+                       {"Allow Rivals Wall Jump", by_room(s[9] & MU_ASSIST_WALLJUMP), f.settings_host},
+                       {"Allow 20XX Melee 1.03", by_room(s[9] & MU_ROOM_ALLOW_20XX), f.settings_host},
+                       {"Allow Tap Jump", by_room(!(s[9] & MU_ROOM_DENY_TAP)), f.settings_host},
+                       {"Allow Tilt Stick", by_room(!(s[9] & MU_ROOM_DENY_TILT)), f.settings_host}};
+  const float left = special ? 215 : 152, right = special ? 1065 : 1128;
+  const float top = special ? 199 : 175, bottom = special ? 507 : 728;
+  const float footer = special ? 460 : 681;
+  const auto trim = IM_COL32(123, 126, 155, 255), steel = IM_COL32(198, 202, 220, 255);
+  const auto gold = IM_COL32(255, 219, 109, 255), ink = IM_COL32(250, 248, 255, 255);
+  dl()->AddRectFilled(ImVec2(X(left + 3), Y(top + 8)), ImVec2(X(right + 3), Y(bottom + 8)),
+                      IM_COL32(0, 0, 0, 135), 16 * k);
+  dl()->AddRectFilled(ImVec2(X(left), Y(top)), ImVec2(X(right), Y(bottom)), IM_COL32(15, 17, 31, 250), 15 * k);
+  dl()->AddRect(ImVec2(X(left), Y(top)), ImVec2(X(right), Y(bottom)), trim, 15 * k, 0, 2 * k);
+  dl()->AddRectFilled(ImVec2(X(left + 1), Y(top + 1)), ImVec2(X(right - 1), Y(top + (special ? 53 : 81))),
+                      IM_COL32(29, 30, 53, 255), 14 * k, ImDrawFlags_RoundCornersTop);
+  dl()->AddLine(ImVec2(X(left + 24), Y(top + (special ? 53 : 81))), ImVec2(X(right - 24), Y(top + (special ? 53 : 81))),
+                IM_COL32(76, 77, 106, 255), k);
+  practice_menu::text(dl(), X(left + 30), Y(top + 13), 31 * k, gold, "Lobby Settings", 0.0f, true);
+  if (!special)
+    practice_menu::text(dl(), X(left + 31), Y(top + 51), 15 * k, steel,
+                        "Set the rules and choose which options players can use.", 0.0f, true);
+  const float cols[2][2] = {{left + 31, 625}, {655, right - 31}};
+  const auto section = [&](int column, float y, const char* label) {
+    const float px = 20 * k;
+    const float label_x = X(cols[column][0]);
+    practice_menu::text(dl(), label_x, Y(y), px, steel, label, 0.0f, true);
+    const float from = label_x + practice_menu::text_width(px, label) + 18 * k;
+    if (from < X(cols[column][1]))
+      dl()->AddLine(ImVec2(from, Y(y + 12)), ImVec2(X(cols[column][1]), Y(y + 12)), IM_COL32(71, 74, 98, 255), k);
+  };
+  section(0, 275, "Room");
+  section(1, 275, "Match");
+  if (!special) {
+    section(0, 452, "Player Controls");
+    section(1, 452, "Movement Assists");
   }
-  const float hx[2] = {438, 843};
-  const char* const heads[2] = {"Room", "Match"};
-  for (int c = 0; c < 2; ++c) {
-    const float px = 22 * k, tw = practice_menu::text_width(px, heads[c]);
-    practice_menu::text(dl(), X(hx[c]) - tw / 2, Y(262), px, IM_COL32(200, 200, 205, 255), heads[c], 0.0f, true);
+  const int visible = special ? 5 : 11;
+  for (int r = 0; r < visible; ++r) {
+    const int col = r < 3 || r >= 8 ? 0 : 1;
+    const int line = r < 3 ? r : r < 5 ? r - 3 : r < 8 ? r - 5 : r - 8;
+    const float y = (r < 5 ? 308.0f : 483.0f) + static_cast<float>(line) * 44.0f;
+    const float x0 = X(cols[col][0]), x1 = X(cols[col][1]);
+    const bool selected = r == cell, editable = rows[r].edit;
+    const ImU32 selected_ink = IM_COL32(26, 19, 14, 255);
+    const ImU32 bg = selected ? IM_COL32(248, 167, 59, 255) : IM_COL32(29, 30, 49, 255);
+    const ImU32 edge = selected ? IM_COL32(255, 213, 143, 255) : IM_COL32(77, 79, 104, 255);
+    dl()->AddRectFilled(ImVec2(x0, Y(y)), ImVec2(x1, Y(y + 37)), bg, 5 * k);
+    dl()->AddRect(ImVec2(x0, Y(y)), ImVec2(x1, Y(y + 37)), edge, 5 * k, 0, k);
+    const float px = 19 * k;
+    const float text_y = Y(y + 8);
+    practice_menu::text(dl(), x0 + 13 * k, text_y, px, selected ? selected_ink : ink, rows[r].name, 0.0f, true);
+    if (r >= 5) {
+      // Same width, same baseline, every permission. Horizontal arrows use
+      // reserved space, so selection never changes how large the words are.
+      const float state_x = x1 - 70 * k;
+      const bool permitted = std::strcmp(rows[r].value, "Allowed") == 0;
+      const ImU32 fill = selected ? IM_COL32(114, 68, 26, 255) : permitted ? IM_COL32(52, 44, 68, 255) : IM_COL32(40, 41, 58, 255);
+      dl()->AddRectFilled(ImVec2(state_x - 45 * k, Y(y + 5)), ImVec2(state_x + 45 * k, Y(y + 32)), fill, 6 * k);
+      const float vpx = 16 * k, vw = practice_menu::text_width(vpx, rows[r].value);
+      practice_menu::text(dl(), state_x - vw / 2, Y(y + 9), vpx,
+                          selected || permitted ? IM_COL32(255, 230, 152, 255) : steel, rows[r].value, 0.0f, true);
+      if (selected && editable) {
+        practice_menu::text(dl(), x1 - 131 * k - practice_menu::text_width(px, "<") / 2, text_y, px, selected_ink, "<", 0.0f, true);
+        practice_menu::text(dl(), x1 - 13 * k - practice_menu::text_width(px, ">") / 2, text_y, px, selected_ink, ">", 0.0f, true);
+      }
+    } else {
+      char value[40];
+      std::snprintf(value, sizeof value, selected && editable ? "<  %s  >" : "%s", rows[r].value);
+      const float vw = practice_menu::text_width(px, value);
+      practice_menu::text(dl(), x1 - vw - 13 * k, text_y, px, selected ? selected_ink : gold, value, 0.0f, true);
+    }
   }
-  for (int r = 0; r < 5; ++r) {
-    const int col = r < 3 ? 0 : 1, line = r < 3 ? r : r - 3;
-    const float x0 = X(col ? 651 : 246), x1 = X(col ? 1036 : 630), y0 = Y(316 + line * 42), y1 = Y(316 + line * 42 + 32);
-    const bool on = r == cell;
-    const ImU32 orange = IM_COL32(255, 144, 0, 255);
-    dl()->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y1), on ? orange : IM_COL32(10, 10, 14, 255), 3 * k);
-    dl()->AddRect(ImVec2(x0, y0), ImVec2(x1, y1), on ? IM_COL32(255, 190, 90, 255) : IM_COL32(120, 120, 128, 255), 3 * k, 0, 1.5f * k);
-    const float px = 20 * k, cy = (y0 + y1) / 2;
-    practice_menu::text(dl(), x0 + 12 * k, cy - px / 2, px, on ? IM_COL32(24, 14, 4, 255) : IM_COL32(255, 255, 255, 255), rows[r].name, 0.0f, true);
-    char v[40];
-    if (on && rows[r].edit) std::snprintf(v, sizeof v, "<  %s  >", rows[r].value); else std::snprintf(v, sizeof v, "%s", rows[r].value);
-    const float vw = practice_menu::text_width(px, v);
-    const ImU32 vc = on ? IM_COL32(24, 14, 4, 255) : rows[r].edit || !f.settings_host ? IM_COL32(255, 210, 60, 255) : IM_COL32(200, 170, 80, 255);
-    practice_menu::text(dl(), x1 - 12 * k - vw, cy - px / 2, px, vc, v, 0.0f, true);
+  const bool tabs = f.settings_host && !special;
+  if (tabs) rules_tabs(f, X(right - 253), Y(top + 15), k * 960.0f / 1080.0f, false);
+  const bool editable = cell >= 0 && cell < visible && rows[cell].edit;
+  if (!special) {
+    const float y = 636, detail_px = 16 * k;
+    dl()->AddLine(ImVec2(X(left + 31), Y(y)), ImVec2(X(right - 31), Y(y)), IM_COL32(76, 77, 106, 255), k);
+    practice_menu::text(dl(), X(left + 31), Y(y + 13), detail_px, steel,
+                        "Z Controls: each player chooses their own options. 20XX requires everyone to agree.", 0.0f, true);
   }
-  {
-    const bool tabs = f.settings_host && !(mode & 0x90);   // VR3: the host's Rules tab, L / R
-    if (tabs) rules_tabs(f, X(812), Y(212), k * 960.0f / 1080.0f, false);
-    const char* foot = tabs ? "Left  Right  change     L / R  Rules     B  close"
-                     : f.settings_host ? "Left  Right  change        B  close" : "The host sets these        B  close";
-    const float px = 18 * k, tw = practice_menu::text_width(px, foot);
-    practice_menu::text(dl(), (X(215) + X(1065)) / 2 - tw / 2, Y(316 + 2 * 42 + 32 + 38), px, IM_COL32(170, 170, 178, 255), foot, 0.0f, true);
+  const float foot_x = X(left + 31), px = 17 * k;
+  const char* footer_text = tabs ? (editable ? "Left / Right  Change      L / R  Rules" : "L / R  Rules")
+                     : !f.settings_host ? "The host sets these rules" : editable ? "Left / Right  Change" : "Read only";
+  practice_menu::text(dl(), foot_x, Y(footer), px, gold, footer_text, 0.0f, true);
+  const char* back = "B  Close";
+  practice_menu::text(dl(), X(right - 31) - practice_menu::text_width(px, back), Y(footer), px, gold, back, 0.0f, true);
+}
+
+// The waiting and consent mockups use Melee's right-hand status column, not a centered dialog.
+// Waiting uses the live ring and queue; the separate consent card never accepts input itself.
+void room_select_status(const Frame& f) {
+  using controls::Css;
+  if (!f.css || f.settings_open || f.menu_door >= 0 || chat::keyboard_open() || chat::typing_ports()) return;
+  if (f.room_wait.title.empty() && f.room_consent.state == Css::None) return;
+  const float gh = f.game_y1 - f.game_y0, gw = f.game_x1 - f.game_x0;
+  if (gh < 100 || gw < 100) return;
+  practice_menu::font_ensure();
+  const float k = gh / 960.0f, w = std::min(gw * 0.37f, 430.0f * k), x1 = f.game_x1 - gw * 0.055f, x0 = x1 - w;
+  const ImU32 white = IM_COL32(246, 249, 255, 255), muted = IM_COL32(174, 181, 201, 255),
+              cyan = IM_COL32(99, 211, 240, 255), green = IM_COL32(105, 224, 146, 255);
+  const auto line = [&](float x, float y, float size, float width, ImU32 colour, const std::string& text) {
+    const float px = size * k;
+    dl()->PushClipRect(ImVec2(x, y - k), ImVec2(x + width, y + px * 1.7f), true);
+    const float tw = px_text_w(px, text);
+    practice_menu::text(dl(), x, y, std::max(px * 0.78f, tw > width ? px * width / tw : px), colour, text.c_str(), 0.0f, true);
+    dl()->PopClipRect();
+  };
+  const auto status = [&](float y, bool ok, const std::string& text) {
+    if (text.empty()) return;
+    const float x = x0 + 4 * k, h = y + 11 * k;
+    if (ok) {
+      dl()->AddLine(ImVec2(x, h), ImVec2(x + 5 * k, h + 5 * k), green, 2.6f * k);
+      dl()->AddLine(ImVec2(x + 5 * k, h + 5 * k), ImVec2(x + 15 * k, h - 6 * k), green, 2.6f * k);
+    } else dl()->AddLine(ImVec2(x, h), ImVec2(x + 14 * k, h), muted, 2.0f * k);
+    line(x0 + 29 * k, y, 23, w - 29 * k, white, text);
+  };
+  if (!f.room_wait.title.empty()) {
+    const auto& wait = f.room_wait;
+    const float y = f.game_y0 + gh * 0.545f;
+    line(x0, y, 37, w, white, wait.title);
+    const size_t n = wait.playing.size();
+    const float col = (w - 18 * k) * 0.5f;
+    for (size_t i = 0; i < n; ++i) {
+      const auto& [character, name] = wait.playing[i];
+      const float x = x0 + (i % 2) * (col + 18 * k), iy = y + (49 + (i / 2) * 29) * k;
+      if (ImTextureData* t = stock_icon(character))
+        dl()->AddImage(t->GetTexRef(), ImVec2(x, iy - 2 * k), ImVec2(x + 25 * k, iy + 23 * k));
+      else dl()->AddCircleFilled(ImVec2(x + 12 * k, iy + 10 * k), 5 * k, muted);
+      line(x + 32 * k, iy, 21, col - 32 * k, white, name);
+    }
+    const float note_y = y + (57 + ((n + 1) / 2) * 29) * k;
+    line(x0, note_y, 21, w, muted, wait.note);
+    status(note_y + 36 * k, wait.picked, wait.selection);
+    status(note_y + 67 * k, wait.locked, wait.next);
   }
+
+  const auto& c = f.room_consent;
+  if (c.state == Css::None) return;
+  std::string title, detail, action;
+  const std::string theirs = controls::describe(c.theirs);
+  switch (c.state) {
+    case Css::Asked:
+      title = "Allow " + theirs + "?";
+      detail = f.consent_peer.empty() ? "Opponent" : f.consent_peer;
+      action = "Press X to allow, Y to decline";
+      break;
+    case Css::AllowedOwn:
+      title = theirs;
+      detail = "Allowed because you use it too";
+      action = "Press Y for default controls";
+      break;
+    case Css::Waiting:
+      title = "Waiting for control consent";
+      detail = c.mine ? "Your offer: " + controls::describe(c.mine) : "Waiting for the other players";
+      break;
+    case Css::Agreed: title = "Controls agreed"; detail = theirs; break;
+    case Css::Defaults: title = "Default controls this match"; break;
+    case Css::None: break;
+  }
+  if (!action.empty() && c.seconds > 0) action += " (" + std::to_string(c.seconds) + ")";
+  const float y0 = f.game_y0 + gh * (action.empty() ? 0.871f : 0.840f);
+  const float bottom = y0 + (action.empty() ? detail.empty() ? 40 : 64 : 91) * k;
+  dl()->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, bottom), IM_COL32(9, 20, 38, 245), 5 * k);
+  dl()->AddRect(ImVec2(x0, y0), ImVec2(x1, bottom), IM_COL32(68, 92, 123, 255), 5 * k, 0, k);
+  const float center_x = x0 + 19 * k, center_y = y0 + 21 * k;
+  dl()->AddLine(ImVec2(center_x - 6 * k, center_y), ImVec2(center_x + 6 * k, center_y), cyan, 2 * k);
+  dl()->AddLine(ImVec2(center_x, center_y - 6 * k), ImVec2(center_x, center_y + 6 * k), cyan, 2 * k);
+  line(x0 + 34 * k, y0 + 9 * k, 24, w - 44 * k, white, title);
+  if (!detail.empty()) line(x0 + 34 * k, y0 + 36 * k, 19, w - 44 * k, muted, detail);
+  if (!action.empty()) line(x0 + 34 * k, y0 + 61 * k, 18, w - 44 * k, white, action);
 }
 
 void frame(const Frame& f) {
@@ -1299,6 +1541,19 @@ void frame(const Frame& f) {
   const float gw = f.game_x1 - f.game_x0, gh = f.game_y1 - f.game_y0;
   if (gw < 100 || gh < 100) return;
   const float u = gh / 1080.0f;
+  for (const auto& t : v.typers) {
+    if (!t.join_capture) continue;
+    // Join is a form field, so its keyboard stays usable even with Chat Off or the chat HUD hidden.
+    practice_menu::font_ensure();
+    const float cx = (f.game_x0 + f.game_x1) * 0.5f;
+    const float hw = std::min(240 * u, gw * 0.4f);
+    const float bottom = f.game_y1 - 94 * u;
+    const float input_top = bottom - 46 * u;
+    pad_keyboard(v, t, cx - hw, cx + hw, input_top - 8 * u, u, 21 * u);
+    input_line(cx - hw, input_top, cx + hw, bottom, u, 21 * u, &t, f.time, false);
+    g_drawn.ok = false;
+    return;
+  }
   // The select's "User <name>" block is the game's own on YouGame selects too (1.0.40 on): never drawn here.
   if (f.css && !v.settings.css_show) return;   // the player hid chat on the select
   if (v.settings.mode == chat::kOff) return;

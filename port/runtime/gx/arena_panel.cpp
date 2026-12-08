@@ -17,6 +17,7 @@
 #include "slippi_online.h"
 #include "native_practice.h"
 #include "yougame_link.h"
+#include "yougame_mode_policy.h"
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "user_texture.h"
@@ -963,7 +964,7 @@ void page_box(float x, float y, float w, const View& v) {
     glow(x, y, x + w, y + h, px(6), IM_COL32(243, 194, 46, 90), px(10));
     steel(x, y, x + w, y + h, kGold);
     const bool lobby = !v.my_code.empty();
-    const bool yg = yougame::session();   // yg_join(), below
+    const bool yg = yougame::mode_policy::arena_uses_yougame(yougame::menu_service(), yougame::session());
     text(small, x + px(8), y + px(8), yg ? "FRIENDS" : lobby ? "LOBBY" : "ROOM");
     text(head, x + px(8), y + px(20), yg || lobby ? "JOIN A FRIEND" : "ADD A FRIEND");
     const Ink dim{Face::Body, 10, kDimText};
@@ -1006,9 +1007,9 @@ void page_box(float x, float y, float w, const View& v) {
 
 // Z's word: under YouGame with its app, friends come in through the app's invite; with no app (the launcher
 // alone), by connect code as on Slippi (slippi_arena.cpp yg_by_code).
-bool app_invites() { return yougame::session() && yougame::friends_flow(); }
+bool app_invites() { return yougame::mode_policy::arena_uses_yougame(yougame::menu_service(), yougame::session()) && yougame::friends_flow(); }
 // Under YouGame (owner 12-03: no Arena there) this card is the way to a friend's Friends room: their code or name.
-bool yg_join() { return yougame::session(); }
+bool yg_join() { return yougame::mode_policy::arena_uses_yougame(yougame::menu_service(), yougame::session()); }
 const char* add_label() { return yg_join() ? "Type a code or name" : app_invites() ? "Invite a friend" : "Add a friend's code"; }
 
 // ---------------------------------------------------------------- input
@@ -1102,7 +1103,7 @@ void press(Do what, const View& v) {
       // app (launcher only), a connect code. On the Friends lobby's select the arena first takes the player to
       // its home, the online select.
       if (yg_join()) open_code_page();   // YouGame: their code or name, to their Friends room
-      else if (yougame::session() && !v.active && ar::css_friends_lobby()) send_act(Act::FromFriends);
+      else if (yougame::menu_service() != 0 && yougame::session() && !v.active && ar::css_friends_lobby()) send_act(Act::FromFriends);
       else if (!v.invite_from.empty()) { host::log("arena panel: join %s's lobby (invite)", v.invite_from.c_str()); send_act(Act::JoinInvite); }
       else if (app_invites()) send_act(Act::AddCode, 0, {});
       else open_code_page();

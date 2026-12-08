@@ -232,6 +232,7 @@ std::vector<std::pair<std::string, std::string>> room_invite_friends();   // thi
 bool take_lobby_controls_changed();
 // LS2: the Lobby settings panel while open {open, cell, teams, time, stocks, minutes, items, seats, mode bits}.
 bool lobby_settings_panel(std::vector<uint8_t>* out);
+unsigned lobby_room_modifiers();
 // Under YouGame's launcher sign-in: a typed code, name or room code joins that person's Friends room (their own
 // room when they are in none). False when this is not that route (Slippi, or the YouGame app's own flow).
 bool join_friends_typed(const std::string& typed);
@@ -245,6 +246,7 @@ bool friends_lobby_between_matches();   // armed, on its select: no match runnin
 struct FriendsRoomView {
   bool active = false, hosting = false, in_match = false, stage_select = false, public_room = false;
   int capacity = 0;
+  int room_attributes = -1;
   std::string code, host_name, mode, native_mode, rules, status;
   struct Member {
     int seat = -1, local_index = 0, team = 0;

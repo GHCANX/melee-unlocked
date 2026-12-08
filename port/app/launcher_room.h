@@ -13,6 +13,8 @@ void init(Callbacks callbacks);
 void open(const std::string& code, int variant, bool public_room);
 void start();
 void invite();
+bool chat_send(const std::string& expected_room_code, const std::string& text);
+bool test_loopback_room();  // isolated launcher fixture, never a production login override
 void leave();
 void shutdown();
 State current();

@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "launcher_yougame.h"
 #include "launcher_yougame_app.h"
+#include "launcher_friend_reply.h"
 #include "../runtime/hle/yougame_friends.h"
 #include <nlohmann/json.hpp>
 #include <cstdio>
@@ -55,9 +56,14 @@ struct Fake {
 };
 
 json call(Fake& f, const HttpRequest& r, int* status = nullptr) {
-  const BridgeReply reply = handle(r, {"old", "tok"}, kPort, f.backend(), R"({"version":"1.0.0","exe_sha256":"aa","game_sha256":"bb"})");
-  if (status) *status = reply.status;
-  return json::parse(reply.body);
+  try {
+    const BridgeReply reply = handle(r, {"old", "tok"}, kPort, f.backend(), R"({"version":"1.0.0","exe_sha256":"aa","game_sha256":"bb"})");
+    if (status) *status = reply.status;
+    return json::parse(reply.body);
+  } catch (const std::exception& e) {
+    std::fprintf(stderr, "bridge fixture exception: %s\n", e.what());
+    std::exit(1);
+  }
 }
 }  // namespace
 
@@ -180,7 +186,19 @@ int serve_web(int argc, char** argv) {
   return 0;
 }
 
-int main(int argc, char** argv) {
+int main(int argc, char** argv) try {
+  {
+    using namespace launcher::friend_reply;
+    CHECK(link("incoming") == Incoming && link("requested") == Requested && link("friends") == Friends);
+    CHECK(interpret(201, R"({"ok":true})", false).ok);
+    CHECK(interpret(204, "", true).ok);
+    CHECK(!interpret(200, R"({"ok":false,"error":"Invalid target"})", false).ok);
+    CHECK(!interpret(200, R"({"success":false})", true).ok);
+    CHECK(!interpret(200, R"({"error":{"code":"invalid_target"}})", false).ok);
+    CHECK(!interpret(200, "<html>Sign In</html>", false).ok);
+    CHECK(interpret(401, "", false).message == "YouGame wants you to sign in again.");
+    CHECK(interpret(409, R"({"error":"Request already pending"})", false).message == "YouGame: Request already pending");
+  }
   if (argc > 1 && std::string(argv[1]) == "--serve-web") return serve_web(argc, argv);
   // --ask-app staging|production VERSION: asks the running YouGame app over its channel, as Connect does
   // (never opens it). Prints the state and which parts of the account came back, not the account itself.
@@ -433,14 +451,31 @@ int main(int argc, char** argv) {
     CHECK(sent["mode"] == "doubles" && sent["players"] == 6 && sent["queue"] == "private");
     CHECK(sent["lobby"]["friends"] == ::yougame::lobby::friends_declaration_json() && !sent.count("public"));
     for (bool ranked : {false, true}) {
-      const auto search = ::yougame::friends::search_ticket(compatibility, "doubles", ranked, "generation", 2, true, 1);
+      const std::string mode = ranked ? "teams" : "doubles";
+      const auto search = ::yougame::friends::search_ticket(compatibility, mode, ranked, "generation", 2, !ranked, 1);
       CHECK(call(f, post(search.dump()))["ok"] == true);
       sent = json::parse(f.last_ticket);
-      for (const char* key : {"friends_mode", "party", "local_players", "game_seats", "queue"}) CHECK(sent[key] == search[key]);
-      CHECK(sent["lobby"] == search["lobby"] && sent["mode"] == "doubles");
+      for (const char* key : {"friends_mode", "party", "local_players", "game_seats", "queue"}) {
+        CHECK(sent.count(key) == search.count(key));
+        if (search.count(key)) CHECK(sent.at(key) == search.at(key));
+      }
+      CHECK(sent["lobby"] == search["lobby"] && sent["mode"] == mode);
     }
+    bool rejected_ranked_couch = false;
+    try { ::yougame::friends::search_ticket(compatibility, "teams", true, "generation", 2, true); }
+    catch (const std::runtime_error&) { rejected_ranked_couch = true; }
+    CHECK(rejected_ranked_couch);
     CHECK(call(f, post(::yougame::friends::lobby_v2_ticket(compatibility, "abcdefghjkmn").dump()))["ok"] == true);
-    CHECK(!json::parse(f.last_ticket).count("mode"));
+    CHECK(json::parse(f.last_ticket).value("mode", "") == "ffa");
+    // Friends room admission compares the hold and the invite's entire lobby profile.
+    // Staging refused the guest when the launcher held the home with two local players.
+    const auto held = ::yougame::friends::lobby_v2_hold(compatibility, 0, "abcdefghjkmn");
+    CHECK(call(f, post(held.dump()))["ok"] == true);
+    const auto host_ticket = json::parse(f.last_ticket);
+    CHECK(call(f, post(::yougame::friends::lobby_v2_ticket(compatibility, "abcdefghjkmn").dump()))["ok"] == true);
+    const auto guest_ticket = json::parse(f.last_ticket);
+    CHECK(host_ticket["lobby"] == guest_ticket["lobby"]);
+    CHECK(host_ticket["players"] == guest_ticket["players"] && host_ticket["mode"] == guest_ticket["mode"]);
     const std::string friends_v2 = R"({"teams":3,"fighters":4,"modes":[{"id":"ffa","min":2,"max":6,"teams":true},{"id":"squad","min":2,"max":2,"teams":true,"squad":true}]})";
     const json v2_hold = call(f, post(std::string(R"({"type":"mpFriend","hold":true,"players":6,"compatibility":"friends-lobby-2:mu","public":false,"friends":)") + friends_v2 + "}"));
     CHECK(v2_hold["ok"] == true);
@@ -458,4 +493,7 @@ int main(int argc, char** argv) {
   }
   std::printf("launcher_yougame: ok\n");
   return 0;
+} catch (const std::exception& e) {
+  std::fprintf(stderr, "launcher_yougame: %s\n", e.what());
+  return 1;
 }

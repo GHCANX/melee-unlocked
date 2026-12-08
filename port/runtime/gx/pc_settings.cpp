@@ -7,6 +7,7 @@
 #include "settings_search.h"
 #include "gecko_session.h"
 #include "test_env.h"
+#include "squad_stage_rules.h"
 #include "pc_settings.h"
 #include "settings_imgui_input.h"
 #include "settings_page_navigation.h"
@@ -167,6 +168,8 @@ constexpr bool kLabViewAvailable = true;
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
 #endif
 namespace gx {
+static std::atomic<int> g_offline_movement_assists{0};
+int offline_movement_assists() { return g_offline_movement_assists.load(std::memory_order_relaxed); }
 
 // Video > Ray tracing presets: the look, brightness and strengths each sets (every effect on).
 static void apply_rtx_preset(RenderOptions& o) {
@@ -2346,11 +2349,13 @@ void load_pc_settings(RenderOptions& options, int& volume) {
   options.settings_open = false;
   options.cpu_20xx = false;   // a file without the key: off
   options.freeze_fd = false;
+  squad_stage_rules::enabled.store(true, std::memory_order_relaxed);
   for (int& b : options.tag_bind) b = 0;
   options.hide_ko_explosions = false;
   options.hide_hud_emblems = false;
   options.hide_percents = false;
   options.community_codes = 0;
+  g_offline_movement_assists.store(0, std::memory_order_relaxed);
   options.pro_ai_stronger = 0;   // a file without the key: ask
   options.pro_ai_extra_delay = 0;
   options.unlock_all = true;   // a file without the key: on
@@ -2433,8 +2438,18 @@ void load_pc_settings(RenderOptions& options, int& volume) {
     while (!value.empty() && (value.back() == '\r' || value.back() == ' ' || value.back() == '\t')) value.pop_back();
     if (key == "truewsfit") { truewsfit_seen = true; continue; }
     if (chat::settings_read(key, value)) continue;   // chat's own lines (hle/chat.h)
+    if (key == "squad_stage_expansion") {
+      if (value == "0" || value == "1")
+        squad_stage_rules::enabled.store(value == "1", std::memory_order_relaxed);
+      continue;
+    }
     // Read outside the long else-if chain below: one more branch there is past MSVC's nesting limit (C1061).
     if (key == "triples") { options.triples_flags = std::atoi(value.c_str()) & 7; continue; }   // five and six players
+    if (key == "offlinemovementassists") {
+      g_offline_movement_assists.store(mu_assist_prefs(std::clamp(std::atoi(value.c_str()), 0, (int)(MU_ASSIST_MASK | MU_ASSIST_DEPTH_MASK))),
+                                       std::memory_order_relaxed);
+      continue;
+    }
     if (key == "proaireaction") { options.pro_ai_extra_delay = std::clamp(std::atoi(value.c_str()), 0, phillip_ai::kMaxExtraDelay); continue; }
     if (key == "practicechord") {
       const int chord = (int)std::strtol(value.c_str(), nullptr, 16);
@@ -2663,7 +2678,14 @@ void load_pc_settings(RenderOptions& options, int& volume) {
       else if (key == "lcancel_flash_mode") saved_lcancel_flash = std::clamp(std::stoi(value), 0, 6);
       else if (key == "lcancel_success_flash") saved_lcancel_success = std::clamp(std::stoi(value), 0, 2);
       else if (key == "autolcancel") lcancel::set_automatic(value == "1");
-      else if (key == "melee103") { controls::Settings c = controls::settings(); c.melee103 = std::atoi(value.c_str()) != 0; controls::set_settings(c); }
+      else if (key == "melee103" || key == "roommovementassists") {
+        controls::Settings c = controls::settings();
+        c.melee103 = key == "melee103" ? std::atoi(value.c_str()) != 0 : c.melee103;
+        if (key == "roommovementassists") {
+          c.room_movement = mu_assist_prefs(std::clamp(std::atoi(value.c_str()), 0, (int)(MU_ASSIST_MASK | MU_ASSIST_DEPTH_MASK)));
+        }
+        controls::set_settings(c);
+      }
       else if (key == "tapjumpoff" || key == "tiltstick" || key == "tiltdash" || key == "tiltitem") {
         controls::Settings c = controls::settings();
         const bool on = value == "1";
@@ -2695,7 +2717,10 @@ void load_pc_settings(RenderOptions& options, int& volume) {
       else if (key == "unlock_all") options.unlock_all = value != "0";
       else if (key == "zelda_as_sheik") options.zelda_as_sheik = value == "1";
       else if (key == "results_screen") options.results_screen = value != "0";
-      else if (key == "training_hud") options.training_hud = value != "0";
+      else if (key == "training_hud" || key == "shffl_online_dpad") {
+        if (key == "training_hud") options.training_hud = value != "0";
+        else options.shffl_online_dpad = value == "1" ? 1 : value == "2" ? 2 : 0;
+      }
 #ifndef MELEE_NO_SLIPPI
       else if (key == "slippi_spectator") options.slippi_spectator = value != "0";
       else if (key == "online_return_training") options.online_return_training = value == "1";
@@ -2996,6 +3021,7 @@ void load_pc_settings(RenderOptions& options, int& volume) {
   RenderOptions::live_zelda_as_sheik() = options.zelda_as_sheik;
   RenderOptions::live_results_screen() = options.results_screen;
   RenderOptions::live_training_hud() = options.training_hud;
+  host::window_set_shffl_online_dpad(options.shffl_online_dpad);
   RenderOptions::live_offline_delay() = options.offline_delay;
   // Old files used the online slider for offline play. Preserve that value once, independent
   // of key order, then save separate values so future online changes leave offline play alone.
@@ -5321,12 +5347,60 @@ static void draw_chat(RenderOptions& options) {
       f.settings_host = room.hosting;
     }
   }
+  if (f.settings_open && f.settings[0] == 2) {
+    // Rules is a sub-screen of the same scene. Do not paint the select's door cards over it.
+    chat_overlay::settings_panel(f);
+    return;
+  }
   if (f.menu_door >= 0) { f.menu_kind = f.menu_row >> MU_LOBBY_MENU_KIND_SHIFT; f.menu_row &= 15; }
+  if (f.css && host::lobby_beta() && !f.settings_open && f.menu_door < 0 && yougame::session()) {
+    const auto arena = friends_lobby ? slippi::arena::View{} : slippi::arena::view();
+    if (slippi::arena::waiting_select_card(arena)) {
+      namespace ar = slippi::arena;
+      const auto& r = arena.room;
+      const auto& first = r.members.front();  // first member is the host, as the native Lobby header uses
+      f.room_wait.title = first.name.empty() ? "Lobby" : first.name + "'s Lobby";
+      for (const uint8_t id : r.ring) if (const ar::Member* m = ar::find(r, id))
+        f.room_wait.playing.emplace_back(m->character, m->name.empty() ? "Player" : m->name);
+      const auto next = std::find(r.line.begin(), r.line.end(), arena.self);
+      const bool first_in_line = next == r.line.begin() && next != r.line.end();
+      const bool play_winner = r.mode == ar::Mode::WinnerStays || r.play_winner_next;
+      f.room_wait.note = first_in_line && play_winner ? "Now playing. You play the winner."
+                         : first_in_line ? "Now playing. You are next." : "Now playing.";
+      f.room_wait.locked = arena.self < 16 && (arena.ready & (1u << arena.self));
+      uint8_t character = 0, costume = 0;
+      f.room_wait.picked = f.room_wait.locked || ar::css_pick(&character, &costume);
+      f.room_wait.selection = f.room_wait.picked ? "Character selected" : "Select your character";
+      if (f.room_wait.locked) f.room_wait.next = first_in_line ? "Locked in: you are next" : "Locked in";
+      else if (first_in_line) f.room_wait.next = "You are next";
+      else if (next != r.line.end()) f.room_wait.next = "Number " + std::to_string(next - r.line.begin() + 1) + " in line";
+      else f.room_wait.next = "Spectating";
+    }
+    if (f.room_wait.title.empty() && (friends_lobby || (arena.active && arena.lobby))) {
+      f.room_consent = controls::css_line();
+      if (f.room_consent.port >= 0) {
+        const auto agreement = controls::view();
+        const auto peer = std::find_if(agreement.peers.begin(), agreement.peers.end(), [&](const controls::PeerView& p) {
+          return p.port == f.room_consent.port;
+        });
+        if (peer != agreement.peers.end()) f.consent_peer = peer->name;
+      }
+    }
+  }
   if (f.menu_kind == 3) f.invite_friends = slippi::online::room_invite_friends();
   if (f.menu_door >= 0 && f.menu_kind == 1) {   // PC1: this player's own controller panel
     f.menu_own = true;
     const controls::Settings c = controls::settings();
     f.own_tap_off = c.tapjump_off; f.own_tilt = c.tilt_stick;
+    f.own_movement = c.room_movement;
+    f.room_modifiers = slippi::online::lobby_room_modifiers();
+    // Use the same room shape as the controller. A legacy host or a rules
+    // snapshot still arriving shows locked choices rather than hiding rows.
+    const auto own_room = slippi::online::friends_room_view();
+    f.own_room_options = host::lobby_beta() && own_room.active && own_room.mode != "squad" &&
+                         own_room.native_mode != "squad" && own_room.native_mode != "doubles" &&
+                         own_room.native_mode != "meleevs";
+    if (!(f.room_modifiers & MU_ROOM_PERSONAL)) f.room_modifiers = 0;
     f.own_rumble = host::g_rumble_enabled.load(std::memory_order_relaxed);
     f.own_locked = !controls::engine_supported() || host::gameplay::vanilla_only();
     { const yougame::Identity id = yougame::identity(); f.user_name = id.ok ? (id.name.empty() ? id.code : id.name) : std::string("You"); }
@@ -5350,6 +5424,7 @@ static void draw_chat(RenderOptions& options) {
   chat_overlay::own_door_mark(f);     // owner's pick PZ2
   chat_overlay::open_door_bars(f);    // owner's pick IV2
   chat_overlay::door_ready(f);         // owner 12-05: "Ready" on a locked-in player's card
+  chat_overlay::room_select_status(f); // waiting and consent live in the select's right column, behind modal panels
   chat_overlay::frame(f);              // 12-06: the chat plate and the controller's keyboard over the door marks, never under them
   chat_overlay::door_menu(f);          // owner 12-04: KP2, the menu on another person's door
   chat_overlay::settings_panel(f);     // owner 12-04: LS2, the Lobby settings panel
@@ -5534,6 +5609,7 @@ static bool write_settings_file_impl(const SettingsState& state, const RenderOpt
        << "\nlook_colours " << options.look_colours << "\nlook_background " << options.look_background
        << "\nlook_background_rgb " << std::hex << options.look_background_rgb << std::dec
        << "\nstadium_frozen " << (options.stadium_frozen ? 1 : 0)
+       << "\nsquad_stage_expansion " << (squad_stage_rules::enabled.load(std::memory_order_relaxed) ? 1 : 0)
        << "\nlook_lab_fighters " << options.look_lab_fighters << "\nlook_lab_stage " << options.look_lab_stage
        << "\nlab_colour_p1 " << lab_colour_text(options.lab_colour[0]) << "\nlab_colour_p2 " << lab_colour_text(options.lab_colour[1])
        << "\nlab_colour_p3 " << lab_colour_text(options.lab_colour[2]) << "\nlab_colour_p4 " << lab_colour_text(options.lab_colour[3])
@@ -5571,6 +5647,7 @@ static bool write_settings_file_impl(const SettingsState& state, const RenderOpt
        << "\ntiltdash " << (controls::settings().tilt_dash_attack ? 1 : 0)
        << "\ntiltitem " << (controls::settings().tilt_item_tilt_throw ? 1 : 0)
        << "\nmelee103 " << (controls::settings().melee103 ? 1 : 0)
+       << "\nroommovementassists " << controls::settings().room_movement
        << "\npalstockicons " << (gecko::option_pal_stock_icons ? 1 : 0)
        << "\n" << chat::settings_lines()
        << "\nnoscreenshake " << (gecko::option_no_screen_shake ? 1 : 0)
@@ -5589,6 +5666,7 @@ static bool write_settings_file_impl(const SettingsState& state, const RenderOpt
        << "\nhide_hud_emblems " << (options.hide_hud_emblems ? 1 : 0)
        << "\nhide_percents " << (options.hide_percents ? 1 : 0)
        << "\ncommunity_codes " << std::hex << options.community_codes << std::dec
+       << "\nofflinemovementassists " << offline_movement_assists()
        << "\nproaistronger " << options.pro_ai_stronger
        << "\nproaireaction " << options.pro_ai_extra_delay
        << "\nvspro " << options.vs_pro[0] << "," << options.vs_pro[1] << "," << options.vs_pro[2] << "," << options.vs_pro[3]
@@ -5596,6 +5674,7 @@ static bool write_settings_file_impl(const SettingsState& state, const RenderOpt
        << "\nzelda_as_sheik " << (options.zelda_as_sheik ? 1 : 0)
        << "\nresults_screen " << (options.results_screen ? 1 : 0)
        << "\ntraining_hud " << (options.training_hud ? 1 : 0)
+       << "\nshffl_online_dpad " << options.shffl_online_dpad
 #ifndef MELEE_NO_SLIPPI
        << "\nslippi_spectator " << (options.slippi_spectator ? 1 : 0)
        << "\nslippi_spectator_port " << options.slippi_spectator_port
@@ -9569,6 +9648,13 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
     if (media_plugin) {   // the SHFFL plugin's own rows (host/mu_plugin.h)
       ImGui::Spacing();
       media_plugin->settings_section();
+      static const char* const kDpadModes[] = {"All directions", "Up only", "Disabled"};
+      if (settings_combo("SHFFL: D-pad sent to online matches", &options.shffl_online_dpad, kDpadModes, 3)) {
+        host::window_set_shffl_online_dpad(options.shffl_online_dpad);
+        changed = true;
+      }
+      if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("SHFFL still reads the D-pad for music and volume. This only changes what the game receives in an online match.");
       if (media_plugin->panel_open()) state.open = false;   // one of its rows opened the panel
     }
     const char* audio_modes[] = {"Auto: Windows shared (recommended)", "Low latency: Windows shared", "WASAPI exclusive", "ASIO\xC2\xAE (audio interface)"};
@@ -11079,6 +11165,29 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
     {
       // VS Mode CPU slots can be a Pro AI (owner 11-23: "vs mode slots and people add them in, not during
       // unranked or ranked"). Offline VS only; the game library and the host both refuse it online.
+      if (options.native_source) {
+        ImGui::SeparatorText("Movement Assists");
+        ImGui::TextUnformatted("Training and local VS only. Applies next match.");
+        static const char* const names[] = {"Wavedash Assist", "Input Buffer", "Button Wall Jump"};
+        int flags = offline_movement_assists();
+        for (int i = 0; i < 3; ++i) {
+          const int bit = 1 << i;
+          bool on = (flags & bit) != 0;
+          if (settings_toggle(names[i], &on)) {
+            flags = on ? flags | bit : flags & ~bit;
+            g_offline_movement_assists.store(flags, std::memory_order_relaxed);
+            state.dirty = true;
+          }
+          if (i == 1 && on) {
+            uint8_t depth = (uint8_t)mu_assist_preferred_depth(flags);
+            if (practice_ui::number_row("Buffer length", &depth, 1, 3, "%df", "Default is two frames. Applies next match.")) {
+              flags = (int)mu_assist_buffer_depth(flags, depth);
+              g_offline_movement_assists.store(flags, std::memory_order_relaxed);
+              state.dirty = true;
+            }
+          }
+        }
+      }
       ImGui::SeparatorText("Pro AI in VS Mode");
       struct Choice { int pro; std::string name; };
       static std::vector<Choice> choices;
@@ -11709,6 +11818,27 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
       }
     }
     settings_section("Stages");
+#if MU_SQUAD
+    if (options.native_source) {
+      const bool override_active = squad_stage_rules::environment_override() >= 0;
+      bool online_locked = false;
+#ifndef MELEE_NO_SLIPPI
+      online_locked = slippi::online::friends_lobby_armed() || slippi::online::session_mode() >= 0;
+#endif
+      bool expanded = squad_stage_rules::configured();
+      ImGui::BeginDisabled(override_active || online_locked || host::gameplay::vanilla_only());
+      if (settings_toggle("Stage Expansion", &expanded)) {
+        squad_stage_rules::enabled.store(expanded, std::memory_order_relaxed);
+        changed = true;
+      }
+      ImGui::EndDisabled();
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+        if (override_active) ImGui::SetTooltip("Controlled by MELEE_STAGE_EXPANSION for this launch.");
+        else ImGui::SetTooltip("Use the hazard-free stage layouts in Squad Strike. Applies from the next match.\n"
+                               "Everyone online must use the same selection. Leave the room before changing it.");
+      }
+    }
+#endif
     if (settings_toggle("Freeze Final Destination", &options.freeze_fd)) {
       RenderOptions::live_freeze_fd() = options.freeze_fd;
       host::g_freeze_fd.store(options.freeze_fd, std::memory_order_relaxed);

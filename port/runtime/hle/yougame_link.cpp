@@ -2148,14 +2148,14 @@ std::string compatibility(int mode
 }
 
 // The declared lobby room key shares the game's compatibility identity.
-std::string lobby_room_key(lobby::Profile profile = lobby::Profile::FriendsV2) {
+std::string lobby_room_key() {
   const auto& build = slippi::online::local_build();
   const std::string tag = compat_tag_with_test_timer(compat_tag, std::getenv("MELEE_ONLINE_TEST_TIMER"));
   return lobby::compatibility(room_version(), [&](const std::string& version) {
     return compatibility_key(version, build.mod_view, build.fingerprint,
-                             build.static_engine && profile == lobby::Profile::Doubles,   // Friends: both engines
+                             false,  // One Friends v2 home key, shared by both engines.
                              slippi::online::ranked_rules_digest(1), tag);
-  }, profile);
+  }, lobby::Profile::FriendsV2);
 }
 
 thread_local bool g_friend_search = false;
@@ -5223,7 +5223,9 @@ Match find_match(const Search& search_in, const std::function<bool()>& cancel_re
     std::unique_ptr<Room> other;
     {
       std::lock_guard<std::mutex> lock(g_mutex);
-      if (g_parked_lobby && (lobby_room.empty() || g_parked_lobby->code == lobby_room)) parked = std::move(g_parked_lobby);
+      if (g_parked_lobby && (lobby_room.empty() ||
+          friends_room_contract::same_admission_home(g_parked_lobby->code, lobby_room, lobby_key)))
+        parked = std::move(g_parked_lobby);
       else other = std::move(g_parked_lobby);
     }
     if (other) std::thread([old = std::move(other)]() mutable { shutdown_room(std::move(old)); }).detach();
@@ -5587,7 +5589,10 @@ Match find_match(const Search& search_in, const std::function<bool()>& cancel_re
   // home is refused that way tries the keyed copy with their own key (friends_room_contract::keyed_home_room).
   if (!opened && !adopted && lobby_route && lobby_profile == lobby::Profile::FriendsV2 && !cancelled() &&
       room->socket->lobby_mismatch()) {
-    const std::string keyed = friends_room_contract::keyed_home_room(room_code, lobby_key);
+    // Old launcher holds advertised maxLocalPlayers=2 rather than the Friends v2
+    // join ticket's 1. Some of their keyed copies are also pinned to the old profile.
+    // Both the host and guest compute the same copy for the corrected admission profile.
+    const std::string keyed = friends_room_contract::admission_home(room_code, lobby_key);
     if (!keyed.empty()) {
       const bool own = search.lobby_room.empty();
       const std::string first_error = error;
@@ -6331,7 +6336,7 @@ Match find_match(const Search& search_in, const std::function<bool()>& cancel_re
         lobby_plan.reset();
       }
     }
-    if (lobby_match && lobby_session && !doubles_room && !lobby_plan && lobby_session->setup_unplayed()) {
+    if (lobby_match && lobby_session && !queued_room && !lobby_plan && lobby_session->setup_unplayed()) {
       // A frozen setup from a match nobody in the room is playing (its players left mid-match): never this player's
       // match. The host ends it by the room's match id so the room can start a fresh one; a guest waits for that.
       if (!unplayed_logged) {
@@ -7262,9 +7267,10 @@ FriendsLobby friends_lobby() {
   return out;
 }
 
-bool lobby_chat_room(std::string* my_name) {
+bool lobby_chat_room(std::string* my_name, std::string* code) {
   std::lock_guard<std::mutex> lock(g_mutex);
   if (!g_room || !g_room->lobby_session || g_room->lobby_session->my_seat() < 0) return false;
+  if (code) *code = g_room->code;
   if (my_name) {
     my_name->clear();
     const int me = g_room->lobby_session->my_seat();
@@ -7276,10 +7282,16 @@ void lobby_chat_send(const std::vector<uint8_t>& bytes) {
   std::lock_guard<std::mutex> lock(g_mutex);
   if (g_room && g_room->lobby_session) g_room->lobby_session->send_chat(bytes);
 }
-std::vector<LobbyChatLine> lobby_chat_take() {
+bool lobby_chat_send_scoped(const std::string& room, const std::vector<uint8_t>& bytes) {
+  std::lock_guard<std::mutex> lock(g_mutex);
+  return !room.empty() && g_room && g_room->code == room && g_room->lobby_session &&
+         g_room->lobby_session->send_chat(bytes);
+}
+std::vector<LobbyChatLine> lobby_chat_take(std::string* code) {
   std::lock_guard<std::mutex> lock(g_mutex);
   std::vector<LobbyChatLine> out;
   if (!g_room || !g_room->lobby_session) return out;
+  if (code) *code = g_room->code;
   const auto& seats = g_room->lobby_session->state().seats;
   for (auto& l : g_room->lobby_session->take_chat_lines()) {
     int seat = -1;
@@ -7534,10 +7546,10 @@ bool live_publish_wanted() {
   std::lock_guard<std::mutex> lock(g_mutex);
   return g_room && g_room->lobby_session && !g_room->arena && g_room->socket && !g_room->socket->closed();
 }
-void live_publish_begin() {
+void live_publish_begin(bool squad) {
   std::lock_guard<std::mutex> lock(g_live_mutex);
-  g_live_pub.begin();
-  host::log("friends lobby: watch stream: this game's match goes out for friends who watch");
+  g_live_pub.begin(squad);
+  host::log("friends lobby: watch stream: this game's%s match goes out for friends who watch", squad ? " Squad Strike" : "");
 }
 void live_publish_message(const uint8_t* data, uint32_t size) {
   std::lock_guard<std::mutex> lock(g_live_mutex);
@@ -7583,7 +7595,13 @@ void watch_loop(std::shared_ptr<std::atomic<bool>> stop, std::string room, LiveF
     if (!socket.open_watch(url, path, ticket, &error, 10000, cancelled)) throw std::runtime_error(error.empty() ? "Could not open the match" : error);
     host::log("friends lobby: watching room %s", room.c_str());
     watch_say(stop, "Waiting for the match to start");
-    live_stream::Reader reader;
+    live_stream::Reader reader(
+#if MU_SQUAD
+        true
+#else
+        false
+#endif
+    );
     uint64_t ping_at = now_ms() + 20000;
     while (!stop->load()) {
       json m;

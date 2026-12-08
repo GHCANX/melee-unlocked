@@ -260,6 +260,9 @@ Reply web_site(const Env& e, const std::string& method, const std::string& path,
   if (r.status == 0) throw std::runtime_error("|YouGame is not answering. Check your connection.");
   if (r.status == 401) {
     // The site says this browser view is signed out (signed out on the site, or the session ended).
+    // A chat, rank or friends endpoint can refuse the request while the identity is still signed in.
+    if (path != "/api/multiplayer/code" && web::request(e.site, "GET", "/api/multiplayer/code", "").status != 401)
+      return Reply{403, r.body};
     bool was;
     { std::lock_guard<std::mutex> lock(g_mutex); was = g_session.web; if (was) g_session = Session{}; }
     if (was) { g_expired = true; changed(); }
@@ -279,6 +282,8 @@ std::string current_token(bool force) {
 }
 // A request with the code sign-in's token. 401: the token is renewed once; still 401, the sign-in has ended.
 Reply token_site(const Env& e, const std::string& method, const std::string& path, const std::string& body) {
+  std::string rejected_token;
+  Reply rejected{};
   for (int attempt = 0; attempt < 2; ++attempt) {
     const std::string t = current_token(attempt == 1);
     if (t.empty()) break;
@@ -287,7 +292,14 @@ Reply token_site(const Env& e, const std::string& method, const std::string& pat
     const Reply r = http(method, e.site + path, h, body);
     if (r.status == 0) throw std::runtime_error("|YouGame is not answering. Check your connection.");
     if (r.status != 401) return r;
+    rejected_token = t;
+    rejected = r;
   }
+  if (!rejected_token.empty() && path != "/api/multiplayer/code") {
+    const Reply identity = http("GET", e.site + "/api/multiplayer/code", {"Authorization: Bearer " + rejected_token, "Accept: application/json"}, "");
+    if (identity.status != 401) { rejected.status = 403; return rejected; }
+  }
+  if (rejected_token.empty()) throw std::runtime_error("|YouGame sign-in could not be checked. Try again in a moment.");
   bool was;
   { std::lock_guard<std::mutex> lock(g_mutex); was = g_session.token && !g_session.web; if (was) g_session = Session{}; }
   if (was) { g_expired = true; changed(); }
@@ -908,7 +920,7 @@ int site_public_get(const std::string& path, std::string* body) {
   } catch (...) { return 0; }
 }
 bool staging_env() { std::lock_guard<std::mutex> lock(g_mutex); return g_env.id == "staging"; }
-std::string site_url() { std::lock_guard<std::mutex> lock(g_mutex); return g_env.site; }
+std::string site_url() { std::lock_guard<std::mutex> lock(g_mutex); return effective_env(g_env).site; }
 
 AppSignIn sign_in_app(bool may_start, const std::string& version, std::string* detail) {
   // Every step goes into *detail ("; " between), for the launcher's log.
@@ -1611,9 +1623,11 @@ BridgeReply handle(const HttpRequest& request, const std::vector<std::string>& t
       const std::string asked = friends_v2 && q.count("room") && q["room"].is_string() ? q["room"].get<std::string>() : std::string();
       const std::string code = ::yougame::friends_room_contract::valid_code(asked) ? asked
                              : backend.room_code ? backend.room_code() : new_room_code();
+      // This must match friends::lobby_v2_ticket: the room admits one network seat per
+      // computer. Additional local fighters are represented inside the shared game setup.
       json body{{"slug", kSlug}, {"player_id", backend.player_id()}, {"name", a.name}, {"anonymous", false},
                 {"players", players}, {"mode", q.value("mode", std::string("ffa"))}, {"queue", "private"}, {"room", code},
-                {"lobby", {{"version", 1}, {"minPlayers", 2}, {"maxLocalPlayers", 2}, {"compatibility", compatibility}}},
+                {"lobby", {{"version", 1}, {"minPlayers", 2}, {"maxLocalPlayers", 1}, {"compatibility", compatibility}}},
                 {"build", parse_or_empty(build_json)}};
       if (const std::string nb = listed_build_id(parse_or_empty(build_json).value("version", std::string())); !nb.empty())
         body["native_build"] = nb;

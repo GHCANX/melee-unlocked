@@ -11,6 +11,7 @@
 #include "controls.h"   // tap jump off and tilt stick (MuHostApi.control_flags)
 #include "../runtime/host/mu_plugin.h"
 #include "test_env.h"
+#include "squad_stage_rules.h"
 #include "layer_fingerprint.h"
 #ifdef YOUGAME_AGENT_TEST_HOOK
 #include "yougame_agent_paths.h"
@@ -18,6 +19,7 @@
 #include "handoff_state.h"
 #endif
 #include "source_host.h"
+#include "replay_exit.h"
 #include "yougame_update.h"
 #include "yougame_console_card.h"
 #include "friends_handoff_join.h"
@@ -68,6 +70,7 @@
 #include "audio_core.h"
 #include "ax_ucode.h"
 #include "gx_core.h"
+#include "pc_settings.h"
 #include "gx_retro.h"
 #include "gx_shader.h"
 #include "render_options.h"
@@ -84,6 +87,7 @@
 #if MU_SQUAD
 // Based on Squad Strike by Chris (x9x9x9x9x9), https://github.com/x9x9x9x9x9/squad-strike v1.0.0, used with the author's permission (11-03-2026)
 #include "mu_squad_wire.h"
+#include "mu_squad_replay_wire.h"
 #include "squad_costume_rule.h"
 #endif
 #include "../runtime/abi/mu_tourney.h"
@@ -141,7 +145,7 @@ namespace {
 slippi::arena_feed::Sender g_friends_feed;
 std::vector<uint8_t> g_friends_feed_table;
 bool g_friends_feeding = false;
-void friends_feed_event(const uint8_t* data, uint32_t size) {
+void friends_feed_event(const uint8_t* data, uint32_t size, bool squad = false) {
   if (!data || !size) return;
   if (data[0] == 0x35) { g_friends_feed_table.assign(data, data + size); return; }
   if (data[0] == 0x36) {
@@ -152,7 +156,8 @@ void friends_feed_event(const uint8_t* data, uint32_t size) {
     if (g_friends_feeding) {
       g_friends_feed = slippi::arena_feed::Sender{};
       g_friends_feed.set_out([](const uint8_t* d, uint32_t n) { yougame::live_publish_message(d, n); });
-      yougame::live_publish_begin();
+      g_friends_feed.set_full_post(squad);   // keep the active character and stocks through each swap
+      yougame::live_publish_begin(squad);
       if (!g_friends_feed_table.empty()) g_friends_feed.event(g_friends_feed_table.data(), (uint32_t)g_friends_feed_table.size());
     }
   }
@@ -2060,8 +2065,12 @@ uint32_t h_game_options2() {
   if (yougame::tournament_active()) return 0; // Ranked-style play, no offline CPU/TE modifiers
   if (host::gameplay::vanilla_only()) return 0;
   if (g_replaying) return g_replay_feature_options2;
-  return (gx::RenderOptions::live_te_options2() & te_words_mask2() & ~(MU_GAME_OPTION2_STADIUM_FROZEN | MU_GAME_OPTION2_ARCADE_PACK)) |
+  return (gx::RenderOptions::live_te_options2() & te_words_mask2() &
+          ~(MU_GAME_OPTION2_STADIUM_FROZEN | MU_GAME_OPTION2_ARCADE_PACK | MU_GAME_OPTION2_SQUAD_STAGE_EXP)) |
          cpu_20xx_bit() |
+#if MU_SQUAD
+         (squad_stage_rules::effective() ? MU_GAME_OPTION2_SQUAD_STAGE_EXP : 0u) |
+#endif
          (gx::RenderOptions::live_stadium_frozen() ? MU_GAME_OPTION2_STADIUM_FROZEN : 0u) |   // a plain option, like 20XX CPUs
          (mods::status().arcade ? MU_GAME_OPTION2_ARCADE_PACK : 0u);   // the recognised 2D-style build's codes
 }
@@ -3072,6 +3081,8 @@ void plan_voice_banks(const uint8_t* p, std::vector<uint8_t>& reply) {
 // Based on Squad Strike by Chris (x9x9x9x9x9), https://github.com/x9x9x9x9x9/squad-strike v1.0.0, used with the author's permission (11-03-2026)
 // Match setup precedes 0x36. Keep this separate from the recording still being saved.
 bool g_squad_replay_pending = false;
+std::vector<uint8_t> g_squad_replay_pending_desc;
+std::vector<uint8_t> g_squad_playback_desc;
 #endif
 
 int32_t h_slippi_command(uint8_t command, const uint8_t* payload, uint32_t payload_size,
@@ -3082,7 +3093,23 @@ int32_t h_slippi_command(uint8_t command, const uint8_t* payload, uint32_t paylo
   if (command == MU_SQUAD_COMMAND && payload && payload_size == 2 &&
       payload[0] == MU_SQUAD_OP_REPLAY_MATCH && payload[1] <= 1) {
     g_squad_replay_pending = payload[1] != 0;
+    g_squad_replay_pending_desc.clear();
     if (response_size) *response_size = 0;
+    return 0;
+  }
+  if (command == MU_SQUAD_COMMAND && payload && payload_size && payload[0] == MU_SQUAD_OP_REPLAY_DESC) {
+    MuSquadReplay desc{};
+    if (response_size) *response_size = 0;
+    if (!g_squad_replay_pending || !mu_squad_replay_decode(payload + 1, payload_size - 1, &desc)) return -1;
+    g_squad_replay_pending_desc.assign(payload + 1, payload + payload_size);
+    return 0;
+  }
+  if (command == MU_SQUAD_COMMAND && payload && payload_size == 1 && payload[0] == MU_SQUAD_OP_REPLAY_SETUP) {
+    if (response_size) *response_size = 0;
+    if (g_squad_playback_desc.size() != MU_SQUAD_REPLAY_SIZE || !response_size || !response ||
+        response_capacity < g_squad_playback_desc.size()) return -1;
+    std::memcpy(response, g_squad_playback_desc.data(), g_squad_playback_desc.size());
+    *response_size = (uint32_t)g_squad_playback_desc.size();
     return 0;
   }
   // The squadLineup agent-test key, for the online squad CSS. Builds without the hook answer
@@ -4081,6 +4108,20 @@ int32_t h_disc_entrynum(const char* path) {
 }
 int32_t resolve_disc_entrynum(const std::string& p) {
   auto it = g_paths.find(p);
+#if MU_SQUAD
+  // The dedicated Squad selector uses the retail grid even over an ACE disc layer.
+  // Only these two private names take the base file. Stage archives still use the mod view.
+  if (it == g_paths.end() && (p == "/mnslmap-squad.usd" || p == "/mnslmap-squad.dat")) {
+    const auto disc = g_disc_paths.find(p == "/mnslmap-squad.usd" ? "/mnslmap.usd" : "/mnslmap.dat");
+    if (disc == g_disc_paths.end() || (size_t)disc->second * 12 + 12 > g_fst_raw.size()) return -1;
+    const uint8_t* raw = g_fst_raw.data() + (size_t)disc->second * 12;
+    if (raw[0]) return -1;
+    const int32_t entry = (int32_t)g_fst.size();
+    g_fst.push_back({be32(raw + 4), be32(raw + 8), false});
+    g_paths.emplace(p, entry);
+    return entry;
+  }
+#endif
   if (it != g_paths.end() && g_retail_view) {
     // The retail copy, or -1 for a file the retail game does not have. A pack costume that only
     // changes looks keeps its own entry, so it is the same file (and the same cached copy) in both views.
@@ -5491,6 +5532,7 @@ void h_pad_read_extra(MuPadStatus out[2]) {
 // Based on Squad Strike by Chris (x9x9x9x9x9), https://github.com/x9x9x9x9x9/squad-strike v1.0.0, used with the author's permission (11-03-2026)
 // Applies only to the recording begun by the last Game Start.
 bool g_replay_squad = false;
+bool g_squad_replay_has_desc = false;
 #endif
 // The current recording goes to the spectator server only (an offline match with MELEE_SOURCE_RECORD
 // "2"): write_replay_recording leaves it unwritten.
@@ -5726,9 +5768,9 @@ uint32_t replay_codes(const Slippi::GameSettings& s, uint8_t* ps_frozen_toggle) 
 void write_replay_recording(bool in_background) {
 #if MU_SQUAD
   // Based on Squad Strike by Chris (x9x9x9x9x9), https://github.com/x9x9x9x9x9/squad-strike v1.0.0, used with the author's permission (11-03-2026)
-  if (g_replay_squad && !g_replay_written && g_replay_stream.active()) {
+  if (g_replay_squad && !g_squad_replay_has_desc && !g_replay_written && g_replay_stream.active()) {
     g_replay_written = true; // handled: later flushes must not log this recording again
-    host::log("replay: not kept: Squad Strike swaps cannot be played back yet");
+    host::log("replay: not kept: Squad Strike lineup is missing or invalid");
     return;
   }
 #endif
@@ -5977,6 +6019,22 @@ void h_replay_event(uint8_t command, const uint8_t* payload, uint32_t size) {
     // online match id, 0x2F0 the game number.
     std::vector<uint8_t> start(payload, payload + size);
     const bool online = size >= 0x2F8 && (start[0x1A3] == 0x08 || start[0x2BD] != 0);
+#if MU_SQUAD
+    g_squad_replay_has_desc = g_replay_squad && g_squad_replay_pending_desc.size() == MU_SQUAD_REPLAY_SIZE;
+    if (g_squad_replay_has_desc) {
+      // Native replay metadata in Game Start. This match can be saved, but the legacy live viewer cannot load it.
+      if (start.size() >= 0x2F8 && (g_squad_replay_pending_desc[5] & MU_SQUAD_REPLAY_FROZEN))
+        start[0x1A1] = 1;  // Slippi's isFrozenPS field, before Stadium's native scene has latched it
+      start.insert(start.end(), g_squad_replay_pending_desc.begin(), g_squad_replay_pending_desc.end());
+      std::string fingerprint;
+      for (const uint8_t b : g_squad_replay_pending_desc) {
+        static constexpr char hex[] = "0123456789abcdef";
+        fingerprint += hex[b >> 4]; fingerprint += hex[b & 15];
+      }
+      host::log("squad replay: Game Start v1 descriptor %s", fingerprint.c_str());
+    }
+    g_squad_replay_pending_desc.clear();
+#endif
     std::vector<uint8_t> codes;
     if (online) {
       codes.assign(std::begin(native_online_recording_codes), std::end(native_online_recording_codes));
@@ -6008,8 +6066,11 @@ void h_replay_event(uint8_t command, const uint8_t* payload, uint32_t size) {
 #if MU_SQUAD
     // Based on Squad Strike by Chris (x9x9x9x9x9), https://github.com/x9x9x9x9x9/squad-strike v1.0.0, used with the author's permission (11-03-2026)
     if (g_replay_squad) {
-      g_replay_stream.set_event_sink(nullptr);
-      host::log("spectate: not streamed: Squad Strike swaps cannot be watched yet");
+      // Use only the versioned native Friends stream, never the legacy Slippi/Dolphin server.
+      if (g_squad_replay_has_desc) g_replay_stream.set_event_sink([](const uint8_t* data, uint32_t size) {
+        friends_feed_event(data, size, true);
+      });
+      else g_replay_stream.set_event_sink(nullptr);
     } else {
 #endif
     slippi::spectate::start_game();
@@ -6181,6 +6242,11 @@ MuHostApi make_host() {
   h.costume_visual = h_costume_visual; h.costume_visual_reset = h_costume_visual_reset;   // version 36: skins drawn online
   h.player_badge = h_player_badge;   // version 37: the developer's DEV tag
   h.player_voice = h_player_voice;   // version 38: the speaker over a talking player's tag
+  h.offline_movement_assists = []() -> int32_t {
+    if (host::gameplay::vanilla_only() || slippi::online::warmup_parked() ||
+        yougame::console::console_active() || yougame::tournament_active()) return 0;
+    return gx::offline_movement_assists();
+  };
   h.control_flags64 = h_control_flags64;   // version 39: six-port Triples control options
   h.player_tag = h_player_tag;   // version 40: the player tag code's name as the game's own name tag
   controls::set_engine_supported(true);   // the Source Port runs them (the Static Recomp never sets this)
@@ -6513,7 +6579,7 @@ bool set_match(const char* spec) {
 }
 
 #ifdef MELEE_NO_SLIPPI
-void check_replay_content() {}
+bool check_replay_content() { return true; }
 bool set_replay(const char*) { return false; }   // main refuses --replay before it gets here
 #else
 // --replay <file.slp>: play a Slippi replay and record it again (see h_replay_start above).
@@ -6557,15 +6623,18 @@ std::string read_replay_mod_profile(const char* path) {
 
 // A replay must play with the content it was recorded with: different fighter or stage files
 // play a different game from the same inputs.
-void check_replay_content() {
-  if (!g_replay) return;
-  if (!g_replay_mod_profile.empty() && g_replay_mod_profile != g_mod_fingerprint)
-    host::die("replay: %s was recorded with mod content %s, but this run has %s; enable the same mods to play it",
+bool check_replay_content() {
+  if (!g_replay) return true;
+  if (!g_replay_mod_profile.empty() && g_replay_mod_profile != g_mod_fingerprint) {
+    host::log("replay: %s was recorded with mod content %s, but this run has %s; enable the same mods to play it",
               g_replay_path.c_str(), g_replay_mod_profile.substr(0, 16).c_str(),
               g_mod_fingerprint.empty() ? "the retail game" : g_mod_fingerprint.substr(0, 16).c_str());
+    return false;
+  }
   if (g_replay_mod_profile.empty() && !g_mod_fingerprint.empty())
     host::log("replay: %s records no mod content but mods are enabled; it may not play back as recorded",
               g_replay_path.c_str());
+  return true;
 }
 
 bool set_replay(const char* path) {
@@ -6595,6 +6664,24 @@ bool set_replay(const char* path) {
   }
   g_replay_path = path;
   g_replay_game_start = read_replay_event(path, 0x36);
+#if MU_SQUAD
+  g_squad_playback_desc.clear();
+  if (g_replay_game_start.size() >= 0x2F8 + MU_SQUAD_REPLAY_SIZE) {
+    const auto* desc = g_replay_game_start.data() + g_replay_game_start.size() - MU_SQUAD_REPLAY_SIZE;
+    if (std::memcmp(desc, "MUQS", 4) == 0) {
+      MuSquadReplay decoded{};
+      if (!mu_squad_replay_decode(desc, MU_SQUAD_REPLAY_SIZE, &decoded) || host::gameplay::vanilla_only() ||
+          ((decoded.stage_flags & MU_SQUAD_REPLAY_FROZEN) && g_replay->GetSettings()->stage != 3)) {
+        host::log("replay: invalid or unsupported Squad Strike setup");
+        g_replay.reset();
+        return false;
+      }
+      g_squad_playback_desc.assign(desc, desc + MU_SQUAD_REPLAY_SIZE);
+      g_replay_squad = g_squad_replay_has_desc = true;
+      host::log("squad replay: loaded Game Start roster for %u stocks", decoded.stocks);
+    }
+  }
+#endif
   {
     // The coach's tips from the file itself, before anything plays (host/replay_scan.h).
     const double started = host::now_seconds();
@@ -6899,7 +6986,7 @@ int run(void (*shutdown)(int)) {
   load_mod_overlay();
   index_music_paths();
   slippi::jukebox::set_music_pack_reader(jukebox_music_pack_read);
-  check_replay_content();
+  if (!check_replay_content()) return replay_exit::kContentMismatch;
   load_cosmetics(g_replay || g_online_test_mode >= 0);
   {
     std::vector<gx::texpack::CosmeticCompanion> companions;

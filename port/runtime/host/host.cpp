@@ -1379,6 +1379,7 @@ bool exit_requested() { return g_exit; }
 void request_exit(int code) { g_exit_code.store(code); g_exit.store(true); }
 static std::atomic<bool> g_replay_viewing{false};
 void set_replay_viewing(bool on) { g_replay_viewing.store(on); }
+bool replay_viewing() { return g_replay_viewing.load(); }
 // The player closed the window. If the game is stuck and never gets to its own exit, the process stayed
 // in the background holding the controllers and the adapter (a replay that froze, tyler631 11-23: the
 // adapter read "in use by another program" until Task Manager ended it). A closed window ends the

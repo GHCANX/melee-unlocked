@@ -1,3 +1,6 @@
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
 #include "../app/launcher_room_directory.h"
 #include "../app/launcher_room_sharing.h"
 #include "../app/launcher_room_snapshot.h"
@@ -41,6 +44,45 @@ int main() {
   assert(!valid_code("short") && !valid_code("room#123"));
   assert(::yougame::friends_room_contract::valid_join("room123456", 6));
   assert(!::yougame::friends_room_contract::valid_join("room123456", 5));
+  const auto lookup = [&](const std::string& text, int seats = 4) {
+    return select_join(text, parsed, "SELF#11", seats);
+  };
+  const auto check = [](const JoinTarget& found, const std::string& code, int seats) {
+    if (found.error != JoinError::None || found.code != code || found.seats != seats)
+      std::cerr << "Expected " << code << " / " << seats << ", got " << found.code << " / "
+                << found.seats << ", error " << static_cast<int>(found.error) << '\n';
+    assert(found.error == JoinError::None && found.code == code && found.seats == seats);
+  };
+  check(lookup("  ROOM12345678\r\n"), "room12345678", 4);
+  check(lookup("Friends V2 ROOM", 2), "room13572468", 6);
+  check(lookup("Squad room", 2), "room97531864", 6);
+  check(lookup("https://example.test/invite/ROOM97531864/?from=chat#copy", 4), "room97531864", 6);
+  check(lookup("http://example.test/invite/newcode5123", 2), "newcode5123", 2);
+  check(lookup("  fox#123 ", 2), ::yougame::friends_room_contract::home_room("FOX#123"), 6);
+  check(lookup(u8"\uFF26\uFF2F\uFF38\uFF03\uFF11\uFF12\uFF13", 2), ::yougame::friends_room_contract::home_room("FOX#123"), 6);
+  assert(lookup("self#11").error == JoinError::OwnCode);
+  assert(lookup("https://room12345678").error == JoinError::Invalid);
+  assert(lookup("https://example.test?redirect=/room12345678").error == JoinError::Invalid);
+  assert(lookup("https://example.test/invite/").error == JoinError::Invalid);
+  assert(lookup("https://example.test/invite/abc!de1234").error == JoinError::Invalid);
+  assert(lookup("short").error == JoinError::Invalid);
+  assert(lookup("room23456789").error == JoinError::Unsupported);
+  assert(lookup("othercode12", 5).error == JoinError::Invalid);
+  auto duplicates = parsed;
+  duplicates[1].name = duplicates[0].name;
+  assert(select_join("Friends room", duplicates, {}, 4).error == JoinError::Ambiguous);
+  check(select_join("room12345678", duplicates, {}, 2), "room12345678", 4);
+  duplicates[0].players = duplicates[0].size;
+  assert(select_join("room12345678", duplicates, {}, 4).error == JoinError::Full);
+  const auto home = ::yougame::friends_room_contract::home_room("FOX#779");
+  const std::string key = "friends-lobby-2:test";
+  const auto recovered = ::yougame::friends_room_contract::admission_home(home, key);
+  const auto same = ::yougame::friends_room_contract::same_admission_home;
+  assert(!recovered.empty() && recovered != home);
+  assert(same(home, home, key) && same(recovered, home, key));
+  assert(!same(recovered, home, key + "other") && !same(recovered, "", key));
+  assert(!same("", home, key) && !same(recovered, "publicroom12", key));
+  assert(recovered != ::yougame::friends_room_contract::keyed_home_room(home, key));
   using launcher::room_sharing::Room;
   Room shared;
   const auto public_room = launcher::room_sharing::make_entry(true, true, "public1234", 1000, 4, "singles");
@@ -64,6 +106,24 @@ int main() {
   assert(!launcher::room_sharing::parse_entry({"public1234", 1000, 8, "singles", true}, 1050, &shared));
   assert(!launcher::room_sharing::parse_entry(public_room, 1180, &shared));
   assert(!launcher::room_sharing::parse_entry(public_room, 940, &shared));
+  const int allows = MU_ROOM_PERSONAL | MU_ROOM_ALLOW_20XX | MU_ASSIST_WAVEDASH | MU_ASSIST_BUFFER | MU_ASSIST_WALLJUMP;
+  const auto advertised = launcher::room_sharing::make_entry(true, true, "public1234", 1000, 4, "singles", allows);
+  assert(advertised.size() == 6);
+  assert(launcher::room_sharing::parse_entry(advertised, 1050, &shared) && shared.attributes == allows);
+  const std::vector<std::string> expected = {
+    "20XX 1.03 allowed", "Tap jump off allowed", "Tilt stick allowed",
+    "Wavedash Assist allowed", "Input buffer allowed", "Rivals wall jump allowed"};
+  assert(room_attributes::labels(shared.attributes) == expected);
+  const std::vector<std::string> blocked = {"Tap jump required", "Smash stick only"};
+  assert(room_attributes::labels(MU_ROOM_PERSONAL | MU_ROOM_DENY_TAP | MU_ROOM_DENY_TILT) == blocked);
+  assert(launcher::room_sharing::parse_entry(public_room, 1050, &shared) && shared.attributes == -1);
+  assert(launcher::room_sharing::make_entry(true, false, "private1234", 1000, 4, "singles", allows).empty());
+  assert(launcher::room_sharing::make_entry(true, true, "public1234", 1000, 4, "singles", 0xFF).size() == 5);
+  auto invalid = advertised;
+  invalid[5] = uint64_t{0x100000000ull} + allows;
+  assert(launcher::room_sharing::parse_entry(invalid, 1050, &shared) && shared.attributes == -1);
+  invalid[5] = MU_ASSIST_WAVEDASH;
+  assert(launcher::room_sharing::parse_entry(invalid, 1050, &shared) && shared.attributes == -1);
   const auto room = launcher::room_snapshot::parse({
       {"active", true}, {"hosting", true}, {"in_match", true}, {"size", 6},
       {"public", true},

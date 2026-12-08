@@ -1,12 +1,14 @@
 // Chat: the lines, who may send and see them, the PC keyboard and the controller keyboards (chat.h).
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "chat.h"
+#include "chat_command.h"
 
 #include "chat_hidden_words.h"   // generated from chat_hidden_words.txt (port/CMakeLists.txt)
 #include "../host/host.h"
 #include "../host/test_env.h"
 #include "../host/lobby_beta.h"
 #include "yougame_link.h"
+#include "party_desktop.h"
 #include <thread>
 
 #include <algorithm>
@@ -17,6 +19,7 @@
 #include <deque>
 #include <map>
 #include <mutex>
+#include <random>
 #include <set>
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -56,6 +59,8 @@ bool g_session_on = false;
 bool g_room = false;          // in a room that carries lines: an arena room or a lobby's (g_room_arena || g_room_lobby)
 bool g_room_arena = false, g_room_lobby = false;
 std::string g_room_name;
+std::string g_desktop_party_session;
+std::deque<Entry> g_desktop_party_lines;
 std::deque<Entry> g_lines;
 std::vector<std::pair<Via, std::vector<uint8_t>>> g_out;
 wire::RateLimit g_send_limit(3, 5000);
@@ -67,6 +72,8 @@ pad::In g_prev[4];
 int g_guard[4] = {};                  // after a controller's keyboard closes: neutral until its buttons are up
 uint32_t g_last_frame = 0xFFFFFFFFu;
 bool g_in_match = false;
+bool g_lobby_page = false;
+unsigned g_lobby_chat_ports = 0;
 bool g_skip_char = false;             // the WM_CHAR of the key that opened the line
 std::set<std::string> g_words;
 bool g_words_loaded = false;
@@ -118,15 +125,16 @@ const Player* player_at(uint8_t port) {
   for (const auto& p : g_session.players) if (p.port == port) return &p;
   return nullptr;
 }
+bool match_chat_locked() {
+  if (g_session_on && g_session.match)
+    for (const auto& p : g_session.players) if (!p.local && p.takes_chat) return true;
+  return false;
+}
 
 bool available_locked() {
   if (g_settings.mode == kOff || g_offer_off) return false;
   if (!g_in_match && !g_settings.css_show) return false;   // hidden on the select (Settings > Online)
-  if (g_room) return true;
-  if (g_session_on && g_session.match)
-    for (const auto& p : g_session.players) if (!p.local && p.takes_chat) return true;
-  // the menus outside a match: YouGame's public chat and DMs through the launcher (Friends and Lobby: DMs only)
-  return g_launcher_chat && !g_in_match;
+  return g_room || match_chat_locked() || g_launcher_chat;
 }
 // What a line typed now goes to: the match or room, else (the menus, the launcher there) YouGame's public chat.
 bool public_target_locked() {
@@ -205,13 +213,18 @@ void pivot_done(void* ctx, const char* text) {
   }
 }
 
-void add_line(Entry e, const char* via) {
+void add_line(Entry e, const char* via, bool mirror = true) {
   e.ms = now_ms();
   e.id = g_next_id++;
   if (const int to = translate_target(g_settings.translate); !e.self && !e.system && !e.blocked && to != 0 && !e.text.empty() && pivot_load())
     g_pivot.translate(e.text.c_str(), to, pivot_done, (void*)(uintptr_t)e.id);
   e.wall = std::time(nullptr);
   if (std::strcmp(via, "room") == 0) e.party = true;
+  if (mirror && e.party && !g_desktop_party_session.empty()) {
+    if (g_desktop_party_lines.size() >= desktop_party::kMaxLines)
+      g_desktop_party_lines.pop_front();
+    g_desktop_party_lines.push_back(e);
+  }
   if (e.dm && e.dm_with.empty()) e.dm_with = e.name;
   host::log("chat: %s%s%s [%s] %s: %s", via, e.team ? " team" : "", e.self ? " sent" : e.system ? " note" : "",
             g_in_match ? "match" : "menus", e.name.empty() ? "-" : e.name.c_str(), e.text.c_str());
@@ -242,20 +255,34 @@ void set_mute(const std::string& key, const std::string& name, bool on) {
 }
 
 // "/mute name" and "/unmute name": by the name as the mute list shows it, any case.
-void dm_reply_locked(const std::string& text);
+bool dm_say_locked(const std::string& user, const std::string& name, const std::string& text);
 void public_say_locked(const std::string& text);
-bool command(const std::string& text) {
-  if (text.rfind("/r ", 0) == 0 || text.rfind("/reply ", 0) == 0) {   // owner 12-06: answer the last DM in its YouGame thread
-    dm_reply_locked(text.substr(text[2] == ' ' ? 3 : 7));
-    return true;
+void selected_channel_locked(int channel, const std::string& text, int socket);
+bool command_locked(const commands::Line& line, int socket) {
+  using commands::Kind;
+  switch (line.kind) {
+    case Kind::Plain: return false;
+    case Kind::All: selected_channel_locked(kChAll, line.args, socket); return true;
+    case Kind::Team: selected_channel_locked(kChTeam, line.args, socket); return true;
+    case Kind::Party: selected_channel_locked(kChParty, line.args, socket); return true;
+    case Kind::Public: selected_channel_locked(kChPublic, line.args, socket); return true;
+    case Kind::Reply:
+      if (line.args.empty()) note("Usage: /reply message");
+      else dm_say_locked(g_last_dm_user, g_last_dm_name, line.args);
+      return true;
+    case Kind::Direct:
+      if (line.user.empty() || line.args.empty()) note("Usage: /msg YouGameUsername message");
+      else if (dm_say_locked(line.user, line.user, line.args)) { g_last_dm_user = line.user; g_last_dm_name = line.user; }
+      return true;
+    case Kind::Help:
+    case Kind::Unknown:
+      note("Tab switches channels. /all, /team, /party, /public, /msg username message, /reply, /mute, /unmute");
+      return true;
+    default: break;
   }
-  if (text.rfind("/p ", 0) == 0 || text.rfind("/public ", 0) == 0) {   // YouGame's public chat from anywhere
-    public_say_locked(text.substr(text[2] == ' ' ? 3 : 8));
-    return true;
-  }
-  const bool mute = text.rfind("/mute ", 0) == 0, unmute = text.rfind("/unmute ", 0) == 0;
-  if (!mute && !unmute) return false;
-  std::string who = text.substr(mute ? 6 : 8);
+  const bool mute = line.kind == Kind::Mute;
+  const auto& who = line.args;
+  if (who.empty()) { note(mute ? "Usage: /mute player" : "Usage: /unmute player"); return true; }
   const auto low = [](std::string s) { for (char& c : s) c = (char)std::tolower((unsigned char)c); return s; };
   for (const auto& r : g_recent)
     if (low(r.second) == low(who)) { set_mute(r.first, r.second, mute); return true; }
@@ -275,21 +302,22 @@ void sender_of(int socket, uint8_t* port, std::string* name) {
       if (p.local) { *port = p.port; *name = p.name; break; }
 }
 
-void dm_reply_locked(const std::string& text_in) {
+bool dm_say_locked(const std::string& user, const std::string& name, const std::string& text_in) {
   const std::string text = wire::sanitize(text_in, 200);
-  if (text.empty()) return;
-  if (g_settings.mode == kOff) return;
-  if (g_last_dm_user.empty()) { note("No message to answer yet"); return; }
-  if (!g_send_limit.allow(now_ms())) { note("Slow down"); return; }
+  if (text.empty() || g_settings.mode == kOff) return false;
+  if (!g_launcher_chat) { note("Direct messages need the launcher open"); return false; }
+  if (user.empty()) { note("No message to answer yet. Use /msg username message."); return false; }
+  if (!g_send_limit.allow(now_ms())) { note("Slow down"); return false; }
   Entry e;
   e.self = true; e.dm = true;
-  e.name = "To " + g_last_dm_name;
-  e.dm_with = g_last_dm_name;
+  e.name = "To " + name;
+  e.dm_with = name;
   e.text = text;
   add_line(std::move(e), "dm");
-  std::thread([user = g_last_dm_user, text] {
+  std::thread([user, text] {
     if (!yougame::dm_send(user, text)) chat::system_note("The launcher did not take that message");
   }).detach();
+  return true;
 }
 void public_say_locked(const std::string& text_in) {
   const std::string text = wire::sanitize(text_in, 200);
@@ -307,46 +335,56 @@ void public_say_locked(const std::string& text_in) {
   }).detach();
 }
 
-void send_locked(std::string text, bool team, int socket) {
+void send_locked(std::string text, bool team, int socket, const DesktopPartySend* desktop = nullptr) {
   text = wire::sanitize(text);
   if (text.empty()) return;
-  if (command(text)) return;
+  if (desktop && (!g_room_lobby || g_room_arena || g_settings.mode == kOff || g_offer_off)) return;
   if (!available_locked()) { note("Nobody here can read chat"); return; }
-  if (public_target_locked()) { public_say_locked(text); return; }
+  if (public_target_locked() && !team) { public_say_locked(text); return; }
+  uint8_t port = 0xFF;
+  std::string name;
+  sender_of(socket, &port, &name);
+  const Player* me = port == g_session.local_port ? nullptr : player_at(port);   // the local partner typing
+  const uint8_t my_team = me ? me->team : g_session.local_team;
+  const uint8_t my_fighter = me ? me->character : g_session.local_character;
+  const Via via = g_room ? Via::Room : Via::Match;
+  uint8_t team_to = 0;
+  if (team) {
+    // Do not treat a Team line as All if the match ended or this player no longer has a team.
+    if (via != Via::Match || !g_session_on || !g_session.teams || my_team >= wire::kPorts || port >= wire::kPorts) {
+      note("Team chat is unavailable. Message not sent.");
+      return;
+    }
+    for (const auto& p : g_session.players)
+      if (p.team == my_team && p.port < wire::kPorts && p.port != port) team_to |= (uint8_t)(1u << p.port);
+    if (g_session.local_team == my_team && g_session.local_port < wire::kPorts && g_session.local_port != port)
+      team_to |= (uint8_t)(1u << g_session.local_port);
+    if (!team_to) { note("Nobody else is on your team"); return; }
+  }
   const uint64_t now = now_ms();
   if (!g_send_limit.allow(now)) {
     const uint64_t wait = (g_send_limit.wait_ms(now) + 999) / 1000;
     note("Slow down: wait " + std::to_string(wait) + " s");
     return;
   }
-  uint8_t port = 0xFF;
-  std::string name;
-  sender_of(socket, &port, &name);
   wire::Message m;
   m.text = text;
   m.seq = ++g_seq;
   m.sender = port < wire::kPorts ? port : 0;
-  Via via = g_room ? Via::Room : Via::Match;
-  if (team && via == Via::Room) { note("Team chat is for teams matches"); team = false; }
-  if (team && !(g_session.teams && g_session.local_team != 0xFF)) { note("Team chat is for teams matches"); team = false; }
   m.team = team;
-  if (team)
-    for (const auto& p : g_session.players)
-      if (p.team == g_session.local_team && p.port < wire::kPorts) m.to |= (uint8_t)(1u << p.port);
-  g_out.emplace_back(via, wire::encode(m));
+  m.to = team_to;
+  if (desktop) {
+    if (!(*desktop)(wire::encode(m))) return;
+  } else g_out.emplace_back(via, wire::encode(m));
   Entry e;
   e.self = true;
   e.name = name;
-  {
-    const Player* me = port == g_session.local_port ? nullptr : player_at(port);   // the local partner typing
-    const uint8_t my_team = me ? me->team : g_session.local_team, my_fighter = me ? me->character : g_session.local_character;
-    e.colour = via == Via::Room ? -1 : name_colour(port, my_team);
-    e.fighter = via == Via::Room ? -1 : fighter_of(my_fighter);
-  }
+  e.colour = via == Via::Room ? -1 : name_colour(port, my_team);
+  e.fighter = via == Via::Room ? -1 : fighter_of(my_fighter);
   e.port = via == Via::Room ? -1 : port;
   e.text = text;
   e.team = team;
-  e.team_colour = team ? team_colour(g_session.local_team) : -1;
+  e.team_colour = team ? team_colour(my_team) : -1;
   add_line(std::move(e), via == Via::Room ? "room" : "match");
 }
 
@@ -354,15 +392,21 @@ void send_locked(std::string text, bool team, int socket) {
 // every line is the room's people (the party); in the menus with no room, YouGame's public chat; else the match.
 std::vector<int> channels_locked() {
   std::vector<int> c;
-  c.push_back(g_room ? kChParty : public_target_locked() ? kChPublic : kChAll);
-  if (!g_room && g_session_on && g_session.teams && g_session.local_team != 0xFF) c.push_back(kChTeam);
-  if (!g_last_dm_user.empty() && g_settings.mode != kOff) c.push_back(kChDm);
+  if (g_room) c.push_back(kChParty);
+  else if (match_chat_locked()) {
+    c.push_back(kChAll);
+    if (g_session.teams && g_session.local_team != 0xFF) c.push_back(kChTeam);
+  }
+  if (g_launcher_chat && g_settings.mode == kEveryone) c.push_back(kChPublic);
+  if (g_launcher_chat && g_settings.mode != kOff && (!g_last_dm_user.empty() || c.empty())) c.push_back(kChDm);
+  if (c.empty()) c.push_back(kChAll);
   return c;
 }
 void set_channel_locked(Typer& t, int ch) {
   t.channel = ch;
   t.team = ch == kChTeam;
-  t.channel_name = ch == kChDm ? g_last_dm_name : std::string();
+  t.channel_name = ch == kChDm ? (g_last_dm_name.empty() ? "DM" : g_last_dm_name) : std::string();
+  t.channel_user = ch == kChDm ? g_last_dm_user : std::string();
 }
 // Opening: the default, or Team when asked (U) and there is one.
 void open_channel_locked(Typer& t, bool want_team) {
@@ -370,20 +414,32 @@ void open_channel_locked(Typer& t, bool want_team) {
   set_channel_locked(t, want_team && std::find(c.begin(), c.end(), (int)kChTeam) != c.end() ? (int)kChTeam : c.front());
 }
 // Tab (or the controller's D-pad Up): the next channel there is.
-void next_channel_locked(Typer& t) {
+void next_channel_locked(Typer& t, bool reverse = false) {
   const auto c = channels_locked();
-  auto it = std::find(c.begin(), c.end(), t.channel);
-  set_channel_locked(t, it == c.end() || ++it == c.end() ? c.front() : *it);
+  const auto it = std::find(c.begin(), c.end(), t.channel);
+  const auto index = it == c.end() ? 0 : (static_cast<size_t>(it - c.begin()) + (reverse ? c.size() - 1 : 1)) % c.size();
+  set_channel_locked(t, c[index]);
   host::log("chat: channel %s", t.channel == kChTeam ? "team" : t.channel == kChParty ? "party" : t.channel == kChDm ? "dm"
                                                                    : t.channel == kChPublic ? "public" : "all");
 }
 // A typed line to its channel (a command, "/r" or "/mute", is one whatever the channel).
+void selected_channel_locked(int channel, const std::string& text, int socket) {
+  if (text.empty()) { note("Type a message after the channel command"); return; }
+  if (channel == kChPublic) { public_say_locked(text); return; }
+  const auto channels = channels_locked();
+  if ((channel == kChAll && (g_room || !match_chat_locked())) ||
+      std::find(channels.begin(), channels.end(), channel) == channels.end()) {
+    note("That chat channel isn't available here. Use Tab to see available channels."); return;
+  }
+  send_locked(text, channel == kChTeam, socket);
+}
 void send_channel_locked(const std::string& text, const Typer& t, int socket) {
   const std::string s = wire::sanitize(text);
   if (s.empty()) return;
-  if (s[0] != '/' && t.channel == kChDm) { dm_reply_locked(s); return; }
-  if (s[0] != '/' && t.channel == kChPublic) { public_say_locked(s); return; }
-  send_locked(s, t.channel == kChTeam, socket);
+  const auto line = commands::parse(s);
+  if (command_locked(line, socket)) return;
+  if (t.channel == kChDm) { dm_say_locked(t.channel_user, t.channel_name, line.args); return; }
+  selected_channel_locked(t.channel, line.args, socket);
 }
 
 void neutral(PadView& p) {
@@ -585,10 +641,16 @@ void set_session(const Session& s) {
   Session next = s;
   if (g_session_on && s.serial == g_session.serial) {
     if (next.local_character == 0xFF) next.local_character = g_session.local_character;
+    const bool keep_teams = g_in_match && s.teams && g_session.teams;
+    if (keep_teams && next.local_port == g_session.local_port && next.local_team == 0xFF)
+      next.local_team = g_session.local_team;
     for (auto& p : next.players)
-      if (p.character == 0xFF)
-        for (const auto& q : g_session.players)
-          if (q.port == p.port && q.key == p.key) { p.character = q.character; break; }
+      for (const auto& q : g_session.players)
+        if (q.port == p.port && q.key == p.key) {
+          if (p.character == 0xFF) p.character = q.character;
+          if (keep_teams && p.team == 0xFF) p.team = q.team;
+          break;
+        }
   }
   g_session = std::move(next);
   g_session_on = true;
@@ -614,6 +676,54 @@ void set_lobby_room(bool in_room, const std::string& self_name) {
   if (in_room && !g_room_arena) g_room_name = self_name;
 }
 
+void desktop_party_tick(const std::string& room, unsigned generation, const DesktopPartySend& send) {
+  namespace ipc = desktop_party;
+  static std::string current_room;
+  static unsigned current_generation = 0;
+  static uint64_t next = 0, published = 0;
+  static ipc::json last;
+  std::lock_guard<std::mutex> lk(g_mu);
+  const bool enabled = !room.empty() && g_room_lobby && !g_room_arena && !g_offer_off && g_settings.mode != kOff;
+  if (!enabled && current_room.empty()) return;
+  const uint64_t now = now_ms();
+  if (enabled && current_room == room && current_generation == generation && now < next) return;
+  const ipc::fs::path dir("User");
+  const auto state = dir / ipc::kState;
+  if (!enabled || current_room != room || current_generation != generation) {
+    g_desktop_party_session.clear();
+    g_desktop_party_lines.clear();
+    last = nullptr;
+    if (!current_room.empty()) {
+      std::error_code ec;
+      ipc::fs::remove(state, ec);
+    }
+    current_room = enabled ? room : std::string();
+    current_generation = generation;
+    if (!enabled) return;
+    try {
+      std::random_device draw;
+      static constexpr char hex[] = "0123456789abcdef";
+      for (int i = 0; i < 16; ++i) { const auto b = draw() & 255u; g_desktop_party_session += hex[b >> 4]; g_desktop_party_session += hex[b & 15]; }
+    } catch (...) { g_desktop_party_session.clear(); }
+  }
+  next = now + 150;
+  if (g_desktop_party_session.empty()) return;
+  const auto body = ipc::take(dir, g_desktop_party_session);
+  if (!body.empty()) send_locked(body, false, -1, &send);
+  auto lines = ipc::json::array();
+  for (const auto& e : g_desktop_party_lines) {
+    if (!e.self && !e.key.empty() && muted(e.key)) continue;
+    lines.push_back({{"name", e.name}, {"body", g_settings.hide_words ? wire::mask_words(e.text, words()) : e.text},
+                     {"self", e.self}, {"at", static_cast<uint64_t>(e.wall) * 1000}});
+  }
+  ipc::json view{{"room", room}, {"session", g_desktop_party_session}, {"lines", std::move(lines)}};
+  if (view != last || now - published >= 1500) {
+    std::error_code ec;
+    ipc::fs::create_directories(dir, ec);
+    if (ipc::publish(state, view, true)) { last = std::move(view); published = now; }
+  }
+}
+
 void receive_match(int machine_port, const uint8_t* data, size_t size) {
   wire::Message m;
   if (!wire::decode(data, size, &m)) { host::log("chat: a match message was refused (%zu bytes)", size); return; }
@@ -627,7 +737,7 @@ void receive_match(int machine_port, const uint8_t* data, size_t size) {
     return;
   }
   if (m.to && g_session.local_port < wire::kPorts && !(m.to & (1u << g_session.local_port))) return;
-  if (m.team && (!g_session.teams || p->team != g_session.local_team)) return;
+  if (m.team && (!m.to || !g_session.teams || g_session.local_team >= wire::kPorts || p->team != g_session.local_team)) return;
   const std::string key = p->key.empty() ? "name:" + p->name : p->key;
   if (muted(key)) { host::log("chat: a muted player's line was not shown"); return; }
   if (!g_recv_limit.try_emplace(key, 5, 5000).first->second.allow(now_ms())) {
@@ -648,7 +758,7 @@ void receive_match(int machine_port, const uint8_t* data, size_t size) {
   add_line(std::move(e), "match");
 }
 
-void receive_room(const std::string& name, const std::string& key_in, const uint8_t* data, size_t size) {
+void receive_room(const std::string& name, const std::string& key_in, const uint8_t* data, size_t size, bool mirror) {
   wire::Message m;
   if (!wire::decode(data, size, &m) || m.team) { host::log("chat: a room message was refused (%zu bytes)", size); return; }
   std::lock_guard<std::mutex> lk(g_mu);
@@ -664,7 +774,7 @@ void receive_room(const std::string& name, const std::string& key_in, const uint
   e.name = clean_name(name);
   e.key = key;
   e.text = m.text;
-  add_line(std::move(e), "room");
+  add_line(std::move(e), "room", mirror);
 }
 
 std::vector<std::pair<Via, std::vector<uint8_t>>> take_outgoing() {
@@ -682,21 +792,59 @@ bool keyboard_open() { std::lock_guard<std::mutex> lk(g_mu); return g_kb.open; }
 // ---- A line typed for something else (the lobby page's Join bar): the PC keyboard's line with every rule it has
 // (typed keys never reach the game, paste, backspace), its text read by the caller instead of sent as chat.
 bool g_capture = false;
-int g_capture_event = 0;          // 1 Enter, 2 Escape, 3 Down
+bool g_capture_join = false;
+int g_capture_pad = -1;
+int g_capture_event = 0;          // 1 Enter, 2 Escape, 3 Down, 4 back to Join field
 std::string g_capture_done;
+std::string g_capture_draft;
+void capture_finish_locked(int event, std::string text) {
+  g_capture_done = std::move(text);
+  g_capture_event = event;
+  if (g_capture_pad >= 0) {
+    g_pads[g_capture_pad].open = false;
+    g_guard[g_capture_pad] = 1;
+    g_capture_pad = -1;
+  }
+  g_capture = false;
+  g_capture_join = false;
+  g_kb.open = false;
+}
+void leave_lobby_page_locked() {
+  g_lobby_page = false;
+  for (int s = 0; s < 4; ++s) {
+    if (!(g_lobby_chat_ports & (1u << s))) continue;
+    g_pads[s].open = false;
+    g_guard[s] = 1;
+  }
+  g_lobby_chat_ports = 0;
+  if (g_capture_join) capture_finish_locked(2, g_capture_pad >= 0 ? g_capture_draft : g_kb.text);
+}
+void set_lobby_page(bool open) {
+  std::lock_guard<std::mutex> lk(g_mu);
+  if (open) g_lobby_page = true;
+  else leave_lobby_page_locked();
+}
 void capture_open(const std::string& initial) {
   std::lock_guard<std::mutex> lk(g_mu);
+  if (g_capture_pad >= 0) capture_finish_locked(0, {});
   g_kb = Typer{}; g_kb.open = true; g_kb.text = initial; g_capture = true; g_capture_event = 0; g_skip_char = false;
+  g_capture_join = true;
 }
 void capture_open_pad(const std::string& initial, int socket) {
   std::lock_guard<std::mutex> lk(g_mu);
+  if (g_capture_pad >= 0) capture_finish_locked(0, {});
   g_kb = Typer{}; g_kb.open = true; g_kb.text = initial; g_capture = true; g_capture_event = 0; g_skip_char = false;
+  g_capture_join = false;
   if (socket < 0 || socket > 3) socket = 0;
+  g_capture_pad = socket;
   open_pad(socket, g_prev[socket]);
   g_pads[socket].capture = true; g_pads[socket].text = initial; g_pads[socket].name = "Note";
   host::log("chat: controller %d keyboard opened on a typed line", socket + 1);
 }
-void capture_close() { std::lock_guard<std::mutex> lk(g_mu); if (g_capture) { g_capture = false; g_kb.open = false; } }
+void capture_close() {
+  std::lock_guard<std::mutex> lk(g_mu);
+  if (g_capture) capture_finish_locked(0, g_capture_pad >= 0 && g_capture_join ? g_capture_draft : g_kb.text);
+}
 bool capture_active() { std::lock_guard<std::mutex> lk(g_mu); return g_capture && g_kb.open; }
 std::string capture_text() { std::lock_guard<std::mutex> lk(g_mu); return g_capture ? g_kb.text : g_capture_done; }
 int capture_event(std::string* text) {
@@ -716,6 +864,10 @@ bool key_down(int vk, bool shift, bool ctrl, bool alt, bool bound_live) {
   if (!g_kb.open) {
     if (ctrl || alt || (bound_live && g_in_match) || !available_locked()) return false;
     if (vk != 'Y' && vk != 'U' && vk != kVkReturn) return false;
+    if (vk == 'U' && g_in_match && !g_room && (!g_session.teams || g_session.local_team >= wire::kPorts)) {
+      note("Team chat is unavailable in this match");
+      return true;
+    }
     g_kb = Typer{};
     g_kb.open = true;
     open_channel_locked(g_kb, vk == 'U');
@@ -728,9 +880,12 @@ bool key_down(int vk, bool shift, bool ctrl, bool alt, bool bound_live) {
   }
   if (vk >= kVkF1 && vk <= kVkF24) return false;   // F1 (settings) and the other function keys stay the game's
   if (g_capture) {
+    if (g_capture_pad >= 0 && g_capture_join) {
+      if (vk == kVkEscape) capture_finish_locked(4, g_capture_draft);
+      return true;
+    }
     if (vk == kVkReturn || vk == kVkEscape || vk == kVkDown) {
-      g_capture_done = g_kb.text; g_capture_event = vk == kVkReturn ? 1 : vk == kVkEscape ? 2 : 3;
-      g_capture = false; g_kb.open = false;
+      capture_finish_locked(vk == kVkReturn ? 1 : vk == kVkEscape ? 2 : 3, g_kb.text);
     } else if (vk == kVkBack) wire::pop_char(g_kb.text);
     return true;
   }
@@ -765,7 +920,7 @@ bool key_down(int vk, bool shift, bool ctrl, bool alt, bool bound_live) {
     return true;
   }
   if (vk == kVkBack) { wire::pop_char(g_kb.text); return true; }
-  if (vk == kVkTab) { next_channel_locked(g_kb); return true; }
+  if (vk == kVkTab) { next_channel_locked(g_kb, shift); return true; }
   if (ctrl && vk == 'E') { g_kb.picker = true; g_kb.picker_index = 0; return true; }
   if (ctrl && vk == 'M') { g_kb.mute_list = true; g_kb.mute_row = 0; return true; }
   return true;   // every other key types (WM_CHAR) or does nothing, and never reaches the game
@@ -774,6 +929,7 @@ bool key_down(int vk, bool shift, bool ctrl, bool alt, bool bound_live) {
 bool char_in(uint32_t cp) {
   std::lock_guard<std::mutex> lk(g_mu);
   if (!g_kb.open) return false;
+  if (g_capture_pad >= 0 && g_capture_join) return true;
   if (g_skip_char) {
     g_skip_char = false;
     if (cp == 'y' || cp == 'Y' || cp == 'u' || cp == 'U') return true;
@@ -789,6 +945,7 @@ bool char_in(uint32_t cp) {
 void paste(const std::string& utf8) {
   std::lock_guard<std::mutex> lk(g_mu);
   if (!g_kb.open) return;
+  if (g_capture_pad >= 0 && g_capture_join) return;
   const std::string clean = wire::sanitize(utf8);
   for (size_t i = 0; i < clean.size() && wire::char_count(g_kb.text) < wire::kMaxChars;) {
     const size_t from = i;
@@ -811,7 +968,8 @@ void fold_locked() {
 void neutralize_pads(PadView pads[4], unsigned keyboard_ports) {
   std::lock_guard<std::mutex> lk(g_mu);
   for (int s = 0; s < 4; ++s)
-    if (g_pads[s].open || g_guard[s] || (g_kb.open && (keyboard_ports & (1u << s)))) neutral(pads[s]);
+    if ((g_capture_pad >= 0 && g_capture_join) || g_pads[s].open || g_guard[s] ||
+        (g_kb.open && (keyboard_ports & (1u << s)))) neutral(pads[s]);
 }
 
 void system_note(const std::string& text) {
@@ -879,6 +1037,13 @@ void filter_pads(PadView pads[4], unsigned keyboard_ports, uint32_t frame) {
   std::lock_guard<std::mutex> lk(g_mu);
   const bool step = frame != g_last_frame;
   g_last_frame = frame;
+  if (step && g_lobby_page) {
+    // The online/main menu is scene 01. A bridge handoff can go straight to
+    // Friends CSS before the previous guest menu gets to send its close.
+    uint32_t major, minor, match_frame;
+    host::current_scene(&major, &minor, &match_frame);
+    if (major != 0x01) leave_lobby_page_locked();
+  }
   const bool can = available_locked();
   for (int s = 0; s < 4; ++s) {
     PadView& p = pads[s];
@@ -887,6 +1052,8 @@ void filter_pads(PadView pads[4], unsigned keyboard_ports, uint32_t frame) {
     in.sx = p.stick_x; in.sy = p.stick_y; in.cx = p.sub_x; in.cy = p.sub_y; in.l = p.trig_l; in.r = p.trig_r;
     if (p.err != 0) {
       if (g_pads[s].open) host::log("chat: controller %d unplugged, its keyboard closed", s + 1);
+      if (g_capture_pad == s) capture_finish_locked(g_capture_join ? 4 : 2, g_capture_join ? g_capture_draft : g_kb.text);
+      g_lobby_chat_ports &= ~(1u << s);
       g_pads[s].open = false;
       g_guard[s] = 0;
       g_prev[s] = {};
@@ -906,11 +1073,20 @@ void filter_pads(PadView pads[4], unsigned keyboard_ports, uint32_t frame) {
                           : nullptr;
         if (react && frame - last[s] >= 120) { last[s] = frame; send_locked(react, false, s); }
       }
-      // The Join box with a controller only (owner 12-06: a player could not find how to type a code): A while the box
-      // is focused opens this controller's keyboard on the box's line; START joins, B on an empty line backs out.
-      if (!t.open && g_capture && g_kb.open && g_kb.text.empty() && (in.buttons & pad::kA) && !(g_prev[s].buttons & pad::kA)) {
+      const uint16_t pressed = in.buttons & ~g_prev[s].buttons;
+      const bool pad_input = !(keyboard_ports & (1u << s));
+      if (g_capture_pad >= 0 && g_capture_join && g_capture_pad != s) {
+        g_guard[s] = 1;
+      } else if (!t.open && pad_input && g_capture_join && g_capture_pad < 0 && (pressed & (pad::kA | pad::kStart))) {
+        // A/Start selects the field without sending a partial draft. Start
+        // inside the modal is the only gamepad action that submits it.
+        g_capture_pad = s;
+        g_capture_draft = g_kb.text;
         open_pad(s, in);
-        t.capture = true; t.text = g_kb.text; t.name = "Join a friend";
+        t.capture = t.join_capture = true;
+        t.text = g_capture_draft;
+        t.name = "Join by name or code";
+        t.keys.set_layout(pad::Layout::Grid);
         host::log("chat: controller %d keyboard opened on the Join box", s + 1);
         // tests only (hidden runs): MELEE_TEST_JOIN_PAD=<code> stands for the letters picked on this keyboard; the
         // script's own START then joins through the same path a player's does
@@ -919,8 +1095,14 @@ void filter_pads(PadView pads[4], unsigned keyboard_ports, uint32_t frame) {
           host::log("chat: test: controller %d typed \"%s\" on the Join box", s + 1, tj);
         }
       } else if (!t.open) {
-        if ((in.buttons & pad::kZ) && (in.buttons & pad::kDown) && !(g_prev[s].buttons & pad::kDown) && can_fold_locked()) fold_locked();
-        else if (can && (keyboard_ports & (1u << s)) == 0) {
+        if (can && pad_input && !g_in_match && (pressed & pad::kY) && host::lobby_beta() &&
+            g_settings.pad_open != 2 && g_settings.hud_chat && !g_settings.hud_hide_all && g_lobby_page &&
+            (!g_capture || (g_capture_join && g_capture_pad < 0))) {
+          if (g_capture_join) capture_finish_locked(2, g_kb.text);
+          open_pad(s, in);
+          g_lobby_chat_ports |= 1u << s;
+        } else if ((in.buttons & pad::kZ) && (in.buttons & pad::kDown) && !(g_prev[s].buttons & pad::kDown) && can_fold_locked()) fold_locked();
+        else if (can && pad_input && !g_capture) {
           // In a match the keyboard needs Z + D-pad Up held together for half a second (1.0.51, a player: spamming
           // taunt with Z opened it mid-fight and the fighter stood still); on the select it opens at once.
           static int held[4] = {};
@@ -932,7 +1114,7 @@ void filter_pads(PadView pads[4], unsigned keyboard_ports, uint32_t frame) {
           if (g_in_match ? held[s] == 30 : edge) open_pad(s, in);
         }
       } else {
-        const pad::Result r = t.keys.step(in, t.text, t.team, (int)g_recent.size());
+        const pad::Result r = t.keys.step(in, t.text, t.team, (int)g_recent.size(), t.join_capture);
         if (r.team_toggled) next_channel_locked(t);   // D-pad Up: the next channel (N2), as Tab
         if (r.layout_changed) {
           g_settings.pad_layout = t.keys.layout() == pad::Layout::Grid ? 1 : 0;
@@ -944,8 +1126,8 @@ void filter_pads(PadView pads[4], unsigned keyboard_ports, uint32_t frame) {
           else {
             g_kb.text = t.text;
             if (r.send || r.close) {
-              g_capture_done = t.text; g_capture_event = r.send && !t.text.empty() ? 1 : 2;
-              g_capture = false; g_kb.open = false; t.open = false;
+              capture_finish_locked(r.send && !t.text.empty() ? 1 : t.join_capture ? 4 : 2,
+                                    r.close && t.join_capture ? g_capture_draft : t.text);
               host::log("chat: controller %d Join box %s", s + 1, g_capture_event == 1 ? "entered" : "closed");
             }
           }
@@ -957,10 +1139,12 @@ void filter_pads(PadView pads[4], unsigned keyboard_ports, uint32_t frame) {
         if (r.close && !t.capture) { t.open = false; host::log("chat: controller %d keyboard closed", s + 1); }
         if (!t.open) g_guard[s] = 1;
       }
+      if (!t.open) g_lobby_chat_ports &= ~(1u << s);
       if (g_guard[s] && !t.open && (in.buttons & 0x1F7F) == 0) g_guard[s] = 0;
       g_prev[s] = in;
     }
-    if (g_pads[s].open || g_guard[s] || (g_kb.open && (keyboard_ports & (1u << s)))) neutral(p);
+    if ((g_capture_pad >= 0 && g_capture_join) || g_pads[s].open || g_guard[s] ||
+        (g_kb.open && (keyboard_ports & (1u << s)))) neutral(p);
   }
 }
 

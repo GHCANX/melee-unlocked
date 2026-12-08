@@ -41,7 +41,7 @@ int main() {
     CHECK(units.size() >= 2);
     CHECK(!std::memcmp(units[0].data(), "YGRS", 4));
     for (const auto& u : units) CHECK(u.size() <= kChunkPayloadMax + 100);
-    for (size_t cut : {1, 7, 4096, 1u << 20}) {
+    for (size_t cut : {1u, 7u, 4096u, 1u << 20}) {
       Reader r;
       auto got = read_all(r, units, cut);
       CHECK(!r.bad() && r.ours());
@@ -57,6 +57,18 @@ int main() {
     auto got = read_all(r, all, 13);
     auto want = sent; want.push_back(m);
     CHECK(!r.bad() && got == want);
+  }
+  {  // A worker's exact 32-byte preamble, split inside its final reserved bytes.
+    const std::vector<uint8_t> bytes = {
+      'Y','G','R','C', 0,0,0,0, 1,0,0,0, 0,0,0,0, 0,0,0,0,
+      5,0,0,0, 0,0,0,0, 0,0,0,0, 1,0,0,0, 42
+    };
+    Reader r;
+    const auto h = header_unit();
+    CHECK(r.bytes(h.data(), h.size()).empty());
+    CHECK(r.bytes(bytes.data(), 30).empty() && !r.bad());
+    const auto got = r.bytes(bytes.data() + 30, bytes.size() - 30);
+    CHECK(!r.bad() && got == std::vector<std::vector<uint8_t>>{{42}});
   }
   {  // the rate: a long backlog sent again goes out at most kRateMessages messages and kRateBytes a second, all of it
     Publisher p;
@@ -133,6 +145,25 @@ int main() {
     std::vector<uint8_t> junk(40, 'x');
     j.bytes(junk.data(), junk.size());
     CHECK(j.bad() != nullptr);
+  }
+  {  // Squad data is never mistaken for a supported feed by an older viewer.
+    Publisher p;
+    Reader modern(true), legacy;
+    p.begin(true);
+    auto a = msg(1, 33); p.message(a.data(), uint32_t(a.size()));
+    auto u = p.due(0);
+    CHECK(read_all(legacy, u, 5).empty() && legacy.header() && !legacy.ours());
+    auto from_squad = read_all(modern, u, 3);
+    CHECK(modern.ours() && from_squad.size() == 1 && from_squad[0] == a);
+    p.restart(); modern.reset(); legacy.reset();
+    u = p.due(100);
+    CHECK(read_all(legacy, u, 5).empty() && !legacy.ours());
+    CHECK(read_all(modern, u, 3) == from_squad);
+    p.begin(); modern.reset(); legacy.reset();
+    p.message(a.data(), uint32_t(a.size()));
+    u = p.due(200);
+    CHECK(read_all(legacy, u, 5) == from_squad);
+    CHECK(read_all(modern, u, 3) == from_squad);
   }
   {  // a stream near the room's 8 MiB stops taking messages instead of ending the room's stream
     Publisher p;

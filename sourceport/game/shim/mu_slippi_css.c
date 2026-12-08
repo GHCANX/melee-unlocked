@@ -1700,7 +1700,7 @@ static const char* plain_team_word(int team, const GXColor** ink)
 }
 /* Names, then one team byte per row: 0 none, 1 red, 2 blue, 3 green. */
 static unsigned char plain_room_raw[1 + 96 + 24 + 8 * 96 + 8];
-static int plain_room_on, plain_room_conn = -1, plain_room_chosen = -1;
+static int plain_room_on, plain_room_conn = -1, plain_room_chosen = -1, plain_room_wait_card;
 static u8 plain_room_seen;
 static int plain_room_seen_set;
 static int plain_scroll_tick = -1;
@@ -1708,7 +1708,7 @@ static int plain_names_scroll;
 static unsigned plain_scroll_frame;
 /* The scrolling name lines. A scroll step updates these in place. Destroying them every step blinked the column. */
 static HSD_Text* plain_name_line[9];
-static int plain_room_frame(int room_on, int conn)
+static int plain_room_frame(int room_on, int conn, int wait_card)
 {
     static unsigned char buf[sizeof plain_room_raw];
     const int chosen = char_chosen != NULL && *char_chosen != 0;
@@ -1738,7 +1738,7 @@ static int plain_room_frame(int room_on, int conn)
     /* Same room, new scroll step: move the letters. The text objects stay, so the column does not blink. */
     if (plain_room_on && plain_names_scroll && plain_name_line[0] && tick != plain_scroll_tick &&
         memcmp(buf, plain_room_raw, sizeof buf) == 0 && conn == plain_room_conn &&
-        chosen == plain_room_chosen && dt.team_idx == plain_room_seen) {
+        chosen == plain_room_chosen && wait_card == plain_room_wait_card && dt.team_idx == plain_room_seen) {
         char shown[96], seat[4], line[96];
         int any_guest = 0, teams_on = 0;
         const int rows = buf[0] > 8 ? 8 : buf[0];
@@ -1767,11 +1767,12 @@ static int plain_room_frame(int room_on, int conn)
         return plain_room_on;
     }
     changed = memcmp(buf, plain_room_raw, sizeof buf) != 0 || conn != plain_room_conn ||
-              chosen != plain_room_chosen || dt.team_idx != plain_room_seen ||
+              chosen != plain_room_chosen || wait_card != plain_room_wait_card || dt.team_idx != plain_room_seen ||
               (plain_names_scroll && tick != plain_scroll_tick);
     if (!changed) return plain_room_on;
     memcpy(plain_room_raw, buf, sizeof buf);
     plain_room_conn = conn; plain_room_chosen = chosen;
+    plain_room_wait_card = wait_card;
     plain_room_on = buf[0] > 0;
     rv_free_words();
     memset(plain_name_line, 0, sizeof plain_name_line);
@@ -1808,9 +1809,9 @@ static int plain_room_frame(int room_on, int conn)
         rv_put(left, 60.0f, 0.32f, "Connect Code", &color_gray);
         plain_fit(shown, (int) sizeof shown, buf + 97, 12);
         rv_put(left, 78.0f, 0.44f, shown, &color_white);
-        rv_put(right, 62.0f, 0.36f, chosen ? "Character selected" : "Select your character", &color_white);
-        rv_put(right, 86.0f, 0.32f, "In your room", &color_gray);
-        {
+        if (!wait_card) {
+            rv_put(right, 62.0f, 0.36f, chosen ? "Character selected" : "Select your character", &color_white);
+            rv_put(right, 86.0f, 0.32f, "In your room", &color_gray);
             /* "Green" is the longest colour. It ends before the names.
              * The guest tag, when anyone has one, keeps a fixed column so
              * every name stops short of it. */
@@ -1884,12 +1885,13 @@ static void text_think(HSD_GObj* gobj)
     /* In a Lobby (owner's pick L1, 11-29): the status block names it, says who fights now and the room's own
      * line for this player (host CMD_YOUGAME_MENU 0x68, asked twice a second; empty out of a room). */
     static char room_head[32], room_fight[48], room_note[64];
-    static int room_on;
+    static int room_on, room_wait_card;
     if (dt.frame_counter % 30 == 0) {
         static u8 room_buf[144];
         u8 ask = 0x68;
         unsigned int got = 0;
         room_on = mu_slippi_cmd(0xEF, &ask, 1, room_buf, sizeof room_buf, &got) == 0 && got == sizeof room_buf && room_buf[0] != 0;
+        room_wait_card = room_on && room_buf[143] == 1;
         if (room_on) {
             memcpy(room_head, room_buf, 31); room_head[31] = 0;
             memcpy(room_fight, room_buf + 32, 47); room_fight[47] = 0;
@@ -1977,7 +1979,7 @@ static void text_think(HSD_GObj* gobj)
         case MU_SLP_MODE_PARTY: set_header(header_service(conn), "Party"); break;
         default: set_text(ST_HEADER, "Error"); break;
         }
-        if (room_on) set_text(ST_HEADER, room_head);
+        if (room_on) set_text(ST_HEADER, room_wait_card ? "" : room_head);
     }
 
 #if MU_SQUAD
@@ -2219,7 +2221,7 @@ spinners:
         if (st_controls >= 0) set_text(st_controls, "");
     }
 
-    if (plain_room_frame(room_on, conn)) {
+    if (plain_room_frame(room_on, conn, room_wait_card)) {
         for (idx = ST_LINE1; idx <= ST_PRESS_D; ++idx) set_text(idx, "");
         set_text(ST_PLAYING_LABEL, ""); set_text(ST_PLAYING_OPP, "");
         if (st_opp_picks >= 0) set_text(st_opp_picks, "");
@@ -2253,7 +2255,7 @@ void mu_slippi_css_text_init(void)
     dt.text = t;
     rv_reset();   /* a new select: the list's texts are made again */
     memset(plain_room_raw, 0, sizeof plain_room_raw);
-    plain_room_on = 0; plain_room_conn = plain_room_chosen = -1;
+    plain_room_on = plain_room_wait_card = 0; plain_room_conn = plain_room_chosen = -1;
 
     create_subtext(t, &color_white, 0.5f, 70.0f, 23.0f);                  /* header */
     {

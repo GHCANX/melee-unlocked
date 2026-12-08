@@ -9,6 +9,12 @@
 
 #define CHECK(x) do { if (!(x)) { std::fprintf(stderr, "line %d: %s\n", __LINE__, #x); std::exit(1); } } while (0)
 
+static_assert(!yougame::mode_policy::arena_uses_yougame(0, true), "Slippi with YouGame signed in");
+static_assert(!yougame::mode_policy::arena_uses_yougame(0, false), "Slippi without YouGame");
+static_assert(yougame::mode_policy::arena_uses_yougame(1, true), "YouGame Friends without Arena");
+static_assert(!yougame::mode_policy::arena_uses_yougame(1, false), "signed-out YouGame");
+static_assert(yougame::mode_policy::arena_uses_yougame(-1, true), "preserve default YouGame behavior");
+
 int main() {
   using namespace yougame::mode_policy;
   int route_cases = 0;

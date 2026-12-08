@@ -112,6 +112,7 @@ bool window_take_fullscreen_toggle();   // true once per Alt+Enter press in the 
 // True once each time the game window comes back to the front: exclusive fullscreen, which Windows
 // leaves on Alt+Tab, is entered again then.
 bool window_take_activation();
+void window_set_shffl_online_dpad(int mode);
 bool window_take_escape();              // true once per game Esc press (also F1 under YouGame; Shift+Esc is app-only)
 // Host-specific menu shortcut hint. Plain Esc also opens/backs the embedded game menu;
 // Shift+Esc belongs to the app.

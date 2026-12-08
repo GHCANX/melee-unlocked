@@ -8,7 +8,7 @@
 
 namespace yg_page {
 bool on();                          // the lobby beta (host::lobby_beta) with a launcher to ask
-uint32_t poll();                    // once a frame while the page shows: the images' serial (0: none yet)
+uint32_t poll(bool main_menu);      // once a frame while the page shows: the images' serial (0: none yet)
 const yg_panel::Image& image(int which);   // 0 the panel, 1 the players-online line, 2 the party chip (empty: none)
 void tab(int to);                   // 0 All, 1 Friends' rooms; -1 the other one
 // The cursor in the room list: -1 back on the menu's rows; `step` moves it (clamped). Returns the focus now.
@@ -45,5 +45,5 @@ bool join_typed_pending();          // Enter was pressed on the Join bar
 // joins or turns the carousel or switches the tab, the wheel turns or scrolls. What the page did not take is left
 // for the menu's own rows (as its A, B, Up and Down); sound: 1 move, 2 forward, 3 back; joined: the area joined from.
 struct MouseResult { int sound = 0, joined = -1, left = 0, right = 0, wheel = 0; };
-MouseResult mouse(float cx, float cy, bool have, bool moved, int left, int right, int wheel);
+MouseResult mouse(float cx, float cy, bool have, bool moved, int left, int right, int wheel, bool main_menu);
 }  // namespace yg_page

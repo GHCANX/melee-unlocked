@@ -269,7 +269,7 @@ void lobby_invite(const std::string& room, const std::function<bool()>& cancelle
 // sends them. Watching: live_watch asks YouGame for a watch ticket for `room` and hands every feed message to
 // `sink` on its own thread (`reset`: the publisher started over, drop what you have).
 bool live_publish_wanted();
-void live_publish_begin();
+void live_publish_begin(bool squad = false);
 void live_publish_message(const uint8_t* data, uint32_t size);
 void live_publish_finish();   // the game ended: the rest goes out, then the room's pump slows down again
 void live_publish_stop();
@@ -387,15 +387,16 @@ std::shared_ptr<const lobby::Plan> code_plan_now();
 void lobby_refuse_setup();
 // Chat on a Friends lobby or Doubles home (chat.h): in such a room now, this player's name there; send a line to
 // everyone in it; take the lines that came (the sender's name and room id from the room's seats).
-bool lobby_chat_room(std::string* my_name);
+bool lobby_chat_room(std::string* my_name, std::string* code = nullptr);
 void lobby_chat_send(const std::vector<uint8_t>& bytes);
+bool lobby_chat_send_scoped(const std::string& room, const std::vector<uint8_t>& bytes);
 struct LobbyChatLine { std::string id, name; std::vector<uint8_t> bytes; int seat = -1; };   // seat: the sender's, from the room
 // The party (a Friends lobby or Doubles home): this player's seat in it, and the name on a seat. SHFFL Together's
 // party link (owner 12-04: in sync with the party the same way as over a match connection, through rematches and
 // requeues while the room holds).
 bool lobby_my_seat(int* seat);
 bool lobby_seat_name(int seat, std::string* name);
-std::vector<LobbyChatLine> lobby_chat_take();
+std::vector<LobbyChatLine> lobby_chat_take(std::string* code = nullptr);
 // The Friends lobby's key: friends-lobby-2 ahead of this build's own compatibility key (64 at most).
 std::string friends_lobby_compatibility();
 

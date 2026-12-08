@@ -1,3 +1,4 @@
+#include "mu_movement_assists.h"
 /* Slippi replay playback, the game side: the native form of Slippi's playback codes
  * (Playback/Core and the Common codes they use). Each function is called from the decomp site the
  * matching code patches, under MU_NATIVE; run-source/slp-playback-20260925/design.md maps every
@@ -190,6 +191,7 @@ void mu_replay_prepare_scene(void)
         scene->game_cache.entries[i].color = p[3];
     }
 #if MU_SQUAD
+    if (mu_replay_on() && gmSquad_PrepareReplay()) mask |= gmSquad_SoundMask();
     /* Based on Squad Strike by Chris (x9x9x9x9x9), https://github.com/x9x9x9x9x9/squad-strike v1.0.0, used with the author's permission (11-03-2026)
      * The harness skips SplashSceneInit; import the same exchanged setup before any preload. */
     if (mu_online_pending() && mu_online_harness() && gmSquad_OnlineChosen()) {
@@ -384,10 +386,14 @@ void mu_replay_start_melee(StartMeleeData* data)
         return;
     } else {
         *HSD_RandSeedPtr = seed;
+        mu_assist_set_port_info(info);
         convert_rules(&data->rules, info);
         for (i = 0; i < 6; i++) {
             convert_player(&data->players[i], info + 0x60 + 0x24 * i);
         }
+#if MU_SQUAD
+        gmSquad_ApplyLiveStart(data);
+#endif
 #if MU_MAKER
         /* Melee Maker: the builds the replay carries (maker/platform/replay_builds.c). */
         if (mu_bm_maker()) {

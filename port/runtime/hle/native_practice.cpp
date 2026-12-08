@@ -2301,6 +2301,7 @@ void tick() {
     // after two minutes.
     static std::chrono::steady_clock::time_point next_request_poll{}, request_since{};
     static bool request_pending = false;
+    static std::chrono::steady_clock::time_point watch_requested{};
     const auto now_tp = std::chrono::steady_clock::now();
     if (now_tp >= next_request_poll) {
       next_request_poll = now_tp + std::chrono::seconds(1);
@@ -2335,7 +2336,11 @@ void tick() {
                                   std::strlen(room) <= 12 && ::yougame::friends_room_contract::valid_seats(seats) &&
                                   std::strspn(room, "abcdefghijklmnopqrstuvwxyz0123456789") == std::strlen(room);
         const bool friends_create = request_action == "friends-create";
-        if ((friends_join || friends_create) && age >= -60 && age <= 60) {
+        if (request_action == "watch-room" && age >= -60 && age <= 60 &&
+            ::yougame::friends_room_contract::valid_code(room)) {
+          host::options.watch_room = room;
+          watch_requested = now_tp;
+        } else if ((friends_join || friends_create) && age >= -60 && age <= 60) {
           if (friends_join) submit_launcher_friends_join(room, seats);
           else { if (rt >= 0) set_launch_room_rules(rt, rs, ri); submit_launcher_friends_create(public_room); }
           request_pending = false;
@@ -2352,6 +2357,30 @@ void tick() {
           host::log("open mode: a launcher request was ignored (%s, %lld s old)",
                     (known || friends_join || friends_create) ? "too old or invalid" : "unknown action", age);
         }
+      }
+    }
+    if (!host::options.watch_room.empty()) {
+      if (watch_requested == std::chrono::steady_clock::time_point{}) watch_requested = now_tp;
+      const uint64_t notice_at = (uint64_t)std::chrono::duration_cast<std::chrono::milliseconds>(now_tp.time_since_epoch()).count();
+      if (now_tp - watch_requested >= std::chrono::seconds(30)) {
+        host::options.watch_room.clear();
+        yougame::friends::events.notice("Couldn't start spectating. Connect YouGame and try again from the menus.", notice_at);
+      } else if (g_lifecycle.phase() == Phase::Idle && !slippi::online::is_online_match() &&
+                 !slippi::playback::enabled() && (yougame::friends::menu_safe(major, minor) || is_training()) &&
+                 yougame::identity().ok) {
+        const std::string room = std::exchange(host::options.watch_room, std::string());
+        if (slippi::online::start_watching_room(room, "launcher Watch"))
+          yougame::friends::events.notice("Opening your friend's live match...", notice_at);
+      }
+    } else watch_requested = {};
+    {
+      static std::string last_watch_status;
+      const auto view = yougame::live_watch_view();
+      if (view.status != last_watch_status) {
+        last_watch_status = view.status;
+        if (view.on && !view.live && !view.status.empty())
+          yougame::friends::events.notice(view.status, (uint64_t)std::chrono::duration_cast<std::chrono::milliseconds>(
+              now_tp.time_since_epoch()).count());
       }
     }
     if (request_pending) {

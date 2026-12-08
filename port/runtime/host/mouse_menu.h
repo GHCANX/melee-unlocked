@@ -34,6 +34,7 @@ void page_polled();                          // the YouGame page drew this frame
 // The character select asked where the pointer is this frame (owner 12-04: one hand, not two): the game's own hand
 // follows the mouse there, so the window hides its hand. The port the mouse's clicks press.
 void css_polled();
+bool take_css_back();                         // single click on the character-select Back sign
 bool css_hand();   // the select's own hand is the pointer: the Windows one hides
 int press_port();
 // Once a game poll, after the controllers were read: hides the hand on controller input, and presses what the mouse

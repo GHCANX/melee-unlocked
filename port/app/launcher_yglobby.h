@@ -15,6 +15,8 @@
 #include <string>
 #include <vector>
 
+namespace launcher::room { struct State; }
+
 namespace launcher::yglobby {
 
 // What YouGame says (or the sample data with lobbypreview=1). build: 0 vanilla, 1 Akaneia 1.0.1, 2 ACE 2.0.1, 3 another mod.
@@ -22,12 +24,14 @@ namespace launcher::yglobby {
 struct Player { std::wstring name, code; int main = -1; bool in_match = false, friend_ = false; int rating = -1; int build = 0; std::string avatar;
                 int link = 0;      // 0 not friends, 1 friends, 2 you asked them, 3 they asked you
                 bool you = false;
-                bool hidden = false;     // you, and YouGame does not list you (game closed, or "show others when I'm online" off)
+                bool hidden = false;     // this account is missing from the service's roster, not a privacy setting
                 std::wstring party;      // the host code of the public lobby they host (the board), or empty
-                std::wstring searching; };   // "Ranked" etc. while they search (search:<user>), empty otherwise
+                std::wstring searching;      // "Ranked" etc. while they search (search:<user>), empty otherwise
+                std::wstring watch_room; };  // supplied by YouGame's permission-filtered friends live list
 struct Room { std::wstring name, host, rules; std::vector<int> members; int mode = 0; int players = 1, size = 2;
               bool in_game = false; int viewers = 0; int build = 0; std::wstring code;
-              bool supported = true; std::wstring native_mode; std::vector<std::wstring> member_names; };
+              bool supported = true; std::wstring native_mode; std::vector<std::wstring> member_names;
+              int attributes = -1; };
 struct Side { int main; std::wstring name; };
 struct Live { std::vector<Side> a, b; int kind = 0; std::wstring what, game; int viewers = 0; int build = 0; std::wstring code; };
 struct Data {
@@ -51,6 +55,7 @@ struct Callbacks {
   std::function<void()> changed;         // a setting the launcher saves (Show Elo) changed
   std::string version;                   // this launcher's version, said in hello to the YouGame app
   std::function<void()> sign_in;          // the launcher's own YouGame sign-in window (set after init)
+  std::function<std::wstring(const std::string&)> watch;  // starts the game or hands the request to the one already open
 };
 void init(HWND owner, const Callbacks& callbacks);
 void open();    // shows the page over the content column (the launcher sizes the window for page 2)
@@ -96,6 +101,8 @@ std::string take_challenge();
 using GameLobbyMember = launcher::room_snapshot::Member;
 using GameLobby = launcher::room_snapshot::Lobby;
 GameLobby game_lobby();
+room::State game_party();
+bool game_party_send(const std::string& session, const std::string& body);
 int take_public_want();   // play(6): 1 public, 0 private
 void set_sign_in(std::function<void()> f);
 void set_board_file(const std::wstring& path);   // the game User/lobby-board.txt: the key of the public lobbies board
@@ -115,8 +122,11 @@ int source_state();
 void game_wants_view();
 void set_game_running(bool on);   // while a game this launcher started runs, the lobby stays fresh for its YouGame page   // the game's YouGame page asked for the lobby (muLobbyView): keep it fresh for 15 s
 void attach_view(HWND view);   // the worker also runs while this window is in view, and posts WM_APP + 1 to it
-void join(const std::wstring& code, int players = 0);
-void watch(const std::wstring& code);
+// Feedback belongs to the invoking view; absent a sink, it goes to the native lobby page.
+void join_text(const std::wstring& input, void (*feedback)(const std::wstring&) = nullptr);
+void join(const std::wstring& code, int players = 0, void (*feedback)(const std::wstring&) = nullptr);
+void set_watch(std::function<std::wstring(const std::string&)> fn);
+std::wstring watch(const std::wstring& code);
 void create_room(bool is_public);
 // The Create room dialog's rules for the next create (teams 0/1, stocks 1-99, items 0-4 or 0xFF off); taken once.
 void set_room_rules_want(int teams, int stocks, int items);
@@ -170,7 +180,8 @@ struct GameInboxLine { bool pub = false; std::string user, name, text; };
 std::vector<GameInboxLine> dm_take_inbox();
 // The game's public chat (YouGame's #general for Melee Unlocked, /api/games/<slug>/chat; owner 12-06). Polled while
 // the launcher is open; send answers YouGame's refusal as given ("sign_in", "muted", "banned").
-struct PublicLine { std::string id; std::wstring name, body; long long at = 0; bool mine = false; };
+struct PublicLine { std::string id; std::wstring name, body; long long at = 0; bool mine = false;
+                    std::wstring sender; int main = -1; };
 struct PublicChat { std::vector<PublicLine> lines; std::wstring note; bool signed_in = false, loaded = false; };
 PublicChat public_chat();
 void public_chat_send(const std::wstring& text);

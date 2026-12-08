@@ -990,6 +990,19 @@ struct Row { CatalogMod catalog; Installed installed; bool found = false; };
 constexpr const char* kBuiltin20xx = "builtin-20xx-melee-103";
 bool is_builtin(const Row& row) { return row.catalog.kind == "builtin"; }
 bool is_plugin(const Row& row) { return row.catalog.kind == "plugin"; }
+bool is_external_tool(const Row& row) { return row.catalog.kind == "external_tool"; }
+Row stage_builder_row() {
+  // This is an editor bundle, not an importable mod or a game plugin. GitHub resolves
+  // the latest published release when opened, so the row needs no version pins.
+  Row row;
+  row.catalog.id = "melee-stage-builder";
+  row.catalog.kind = "external_tool";
+  row.catalog.name = launcher::stage_builder::kName;
+  row.catalog.credits = launcher::stage_builder::kCredit;
+  row.catalog.page = launcher::stage_builder::kLatestRelease;
+  row.catalog.note = launcher::stage_builder::kNote;
+  return row;
+}
 bool builtin_20xx_on() {
   std::ifstream in(fs::u8path(settings_ini_path())); std::string line;
   bool on = false;
@@ -1119,6 +1132,7 @@ void refresh_window() {
     else if (!offered_here(m)) continue;   // nothing to Get for a mod this launcher cannot start
     g_rows.push_back(std::move(row));
   }
+  // Melee Stage Builder is deferred to the next patch. Leave the standalone card out of this beta.
   for (const auto& f : found) if (!listed.count(f.first)) {
     Row row; row.found = true; row.installed = f.second; row.catalog.id = f.first; row.catalog.name = f.second.name;
     g_rows.push_back(std::move(row));
@@ -1204,8 +1218,19 @@ void refresh_window() {
       p[0].label = launcher::lang::txw(on ? L"Turn off" : L"Turn on"); p[0].style = STYLE_ACCENT; p[0].enabled = !g_playing;
       p[3].label = launcher::lang::txw(on ? L"On" : L"Off"); p[3].style = on ? STYLE_ON : 0; p[3].enabled = !g_playing;
     }
+    const bool external = is_external_tool(row);
+    if (external) {
+      // Keep the normal catalog slots and styles. These actions are links, not mod installation.
+      p[0].label = launcher::lang::txw(L"Get");
+      p[0].style = STYLE_ACCENT;
+      p[0].enabled = !m.page.empty();
+      p[1].label = launcher::lang::txw(L"Project page");
+      p[1].style = 0;
+      p[1].enabled = true;
+    }
     for (int k = 0; k < 5; ++k) {
-      p[k].shown = builtin ? (k == 0 || k == 3) : !(k == 4 && !has_skins && !(m.id == "perfect-pivot" && row.found));
+      p[k].shown = external ? k <= 1 : builtin ? (k == 0 || k == 3) : !(k == 4 && !has_skins && !(m.id == "perfect-pivot" && row.found));
+      if (external && !p[k].shown) { p[k].enabled = false; p[k].label.clear(); }
       drawn += L"|" + std::to_wstring(i) + L":" + std::to_wstring(k) + L":" + std::to_wstring(p[k].place.left) + L"," + std::to_wstring(p[k].place.top) +
                L"," + std::to_wstring(p[k].place.right) + L"," + std::to_wstring(p[k].place.bottom) + L":" + p[k].label + L":" +
                (p[k].enabled ? L"1" : L"0") + std::to_wstring((long long)p[k].style) + (p[k].shown ? L"1" : L"0");
@@ -1248,6 +1273,15 @@ void draw_check(HDC dc, int x, int y, bool on) {
   HPEN pen = CreatePen(PS_SOLID, S(2), RGB(0x0E, 0x1A, 0x14));
   HGDIOBJ old = SelectObject(dc, pen);
   MoveToEx(dc, S(x + 5), S(y + 9), nullptr); LineTo(dc, S(x + 8), S(y + 12)); LineTo(dc, S(x + 13), S(y + 6));
+  SelectObject(dc, old); DeleteObject(pen);
+}
+void draw_external_tool(HDC dc, int x, int y, COLORREF ink) {
+  round_rect(dc, LR(x, y, 18, 18), 9, NO_FILL, NO_FILL, ink);
+  HPEN pen = CreatePen(PS_SOLID, S(1), ink);
+  const HGDIOBJ old = SelectObject(dc, pen);
+  MoveToEx(dc, S(x + 6), S(y + 12), nullptr); LineTo(dc, S(x + 13), S(y + 5));
+  MoveToEx(dc, S(x + 8), S(y + 5), nullptr); LineTo(dc, S(x + 13), S(y + 5));
+  LineTo(dc, S(x + 13), S(y + 11));
   SelectObject(dc, old); DeleteObject(pen);
 }
 // How many of a mod disc's costumes the game listed as skins (it writes Mods/.cache/disc-skins.txt
@@ -1308,7 +1342,12 @@ void paint_page(HDC dc) {
     if (bo) launcher::skin::card(dc, g_window, card); else round_rect(dc, card, 10, C_CARD, C_CARD, C_CARD_BORDER);
     const int x = units(card.left), y = units(card.top), text_w = units(card.right) - 16 - 100 - (x + 44);
     const bool builtin = is_builtin(row), builtin_on = builtin && builtin_20xx_on();
-    draw_check(dc, x + 16, y + 14, builtin ? builtin_on : row.found);
+    const bool external = is_external_tool(row);
+    if (external) {
+      draw_external_tool(dc, x + 16, y + 14, col(C_DIM));
+      draw_text(dc, launcher::lang::txw(L"External tool"), LR(units(card.right) - 116, y + 12, 100, 28),
+                g_font_small, C_DIM, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    } else draw_check(dc, x + 16, y + 14, builtin ? builtin_on : row.found);
     // Name, then the catalog's latest version beside it.
     RECT name = LR(x + 44, y + 10, text_w, 22);
     const std::wstring title = widen(m.name);
@@ -1344,6 +1383,8 @@ void paint_page(HDC dc) {
     } else if (builtin) {
       state = tx("Built in, nothing to download") + " | " + tx(builtin_on ? "On" : "Off");
       state_color = builtin_on ? C_OK : C_DIM;
+    } else if (external) {
+      state = tx(launcher::stage_builder::kSummary);
     } else state = tx(m.one_click ? "Not installed" : "Not installed. Download it from its page, then press Add file.");
     draw_text(dc, widen(state), LR(x + 44, y + 50, text_w, 18), g_font, state_color, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
     // Last line: what is happening now, else what runs this mod.
@@ -1556,6 +1597,14 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
       const int base = (id / 1000) * 1000, index = id - base;
       if (index < 0 || index >= (int)g_rows.size()) return 0;
       const Row row = g_rows[index];
+      if (is_external_tool(row)) {
+        const std::string url = base == ID_MOD_BUTTON ? row.catalog.page :
+                                base == ID_MOD_UPDATE ? launcher::stage_builder::kProject : "";
+        if (!url.empty() &&
+            reinterpret_cast<INT_PTR>(ShellExecuteW(w, L"open", widen(url).c_str(), nullptr, nullptr, SW_SHOWNORMAL)) <= 32)
+          set_status(row.catalog.id, base == ID_MOD_BUTTON ? "Could not open the release page." : "Could not open the project page.");
+        return 0;
+      }
       if (is_builtin(row)) {
         if ((base == ID_MOD_BUTTON || base == ID_MOD_TOGGLE) && !g_playing) {
           std::string error;

@@ -1,7 +1,7 @@
-/* The lobby beta's YouGame page (owner's pick NF4, 12-04), included at the end of mu_slippi_menu.c after the Lobbies
+/* The lobby beta's main-menu / YouGame page (owner's pick NF4), included at the end of mu_slippi_menu.c after the Lobbies
  * page (it shares that file's state and mu_lobby_page.inc's picture-point helpers r1_x / r1_y).
  *
- * On YouGame's page of the online menu, with the launcher's "Beta: new lobby system" on (host: MELEE_LOBBY_BETA), the
+ * On the in-game main menu and YouGame's page of the online menu, with the launcher's "Beta: new lobby system" on, the
  * glass preview card goes and pictures made by the host (port/runtime/hle/yg_panel.cpp, CMD_YOUGAME_MENU 0x70..0x75)
  * take the places NF4 gives them on a 1440 x 1080 screen: the panel on the right (friends, rooms on two tabs, chat
  * with a join card), the players-online line at the top left, the party chip at the top right, and with more than
@@ -12,6 +12,8 @@
  * the rooms, Left and Right turn the carousel, A joins (a friend's game, else their room; a room), B or X go back.
  * L and R switch All | Friends' rooms in the panel and on every row but Unranked (its L and R move its YouGame | Both |
  * Slippi slider). Y opens the chat as everywhere. */
+
+#include "mu_yg_menu_layout.h"
 
 enum { YG_IMAGES = 6 };
 static unsigned char yg_buf_panel[492 * 700 * 4] __attribute__((aligned(32)));
@@ -26,26 +28,27 @@ static struct {
     int w, h, ok;
     float x, y, qw, qh;   /* where on a 1440 x 1080 capture (the picture 1314 wide from x 63), NF4 measured */
 } yg_img[YG_IMAGES] = {
-    /* owner 12-04: "too big, overlaps the mode buttons": NF4's panel at 0.92, clear of the plates (Ranked's reaches x 885) */
-    /* owner 12-05: "still too big, not centered and aligned with the other mode options": the Join box and the panel
-     * as one block 290 wide, inside the frame (centred between Ranked's plate end, x 925, and the frame's inner edge,
-     * x 1258), centred up and down on the mode buttons (Ranked's top 283 to Squad Strike's bottom 835) */
-    { yg_buf_panel, sizeof yg_buf_panel, 0, 0, 0, 946.0f, 373.0f, 290.0f, 510.0f * 290.0f / 360.0f },
+    /* The panel, Join box and carousel bounds come from mu_yg_menu_layout.h (also used for input). */
+    { yg_buf_panel, sizeof yg_buf_panel, 0, 0, 0, 0, 0, 0, 0 },
     { yg_buf_top, sizeof yg_buf_top, 0, 0, 0, 108.0f, 32.0f, 409.0f, 36.5f },
     { yg_buf_party, sizeof yg_buf_party, 0, 0, 0, 987.0f, 26.0f, 336.0f, 50.6f },
-    /* the carousel: the panel's texels 39..155 (of 700) across its whole width */
-    { yg_buf_car, sizeof yg_buf_car, 0, 0, 0, 946.0f, 373.0f + 39.0f * (510.0f * 290.0f / 360.0f) / 700.0f, 290.0f,
-      116.0f * (510.0f * 290.0f / 360.0f) / 700.0f },
+    { yg_buf_car, sizeof yg_buf_car, 0, 0, 0, 0, 0, 0, 0 },
     /* NC3: every player online, over the menu's left side while open (its place in the owner's mockup) */
     { yg_buf_list, sizeof yg_buf_list, 0, 0, 0, 104.0f, 234.0f, 423.0f, 463.0f },
-    /* the Join box: the panel's width, directly over it (the panel starts at y 373) */
-    { yg_buf_join, sizeof yg_buf_join, 0, 0, 0, 946.0f, 303.0f, 290.0f, 290.0f * 112.0f / 492.0f },   /* 12-06: taller, labelled */
+    { yg_buf_join, sizeof yg_buf_join, 0, 0, 0, 0, 0, 0, 0 },
 };
+
+static void yg_place(int image, MuYgMenuRect rect)
+{
+    yg_img[image].x = rect.x; yg_img[image].y = rect.y;
+    yg_img[image].qw = rect.w; yg_img[image].qh = rect.h;
+}
 /* Capture pixels to the menu's units across: 38.1 a unit, measured on this page's own captures (the Lobbies page's
  * 39.7 drew the panel 4% wide); up and down mu_lobby_page.inc's r1_y is right. */
 static float yg_x(float px) { return (px - 720.0f) / 38.1f; }
 static u32 yg_serial, yg_car_serial;
 static int yg_active;        /* shown this frame */
+static int yg_root;          /* the panel belongs to MENU_KIND_MAIN rather than the Online Play page */
 static int yg_focus = -1;    /* the room under the cursor, -1 none */
 static int yg_area;          /* 0 the menu's rows, 1 the friends, 2 the rooms */
 static int yg_rooms;         /* rooms in the tab */
@@ -121,30 +124,44 @@ static void yg_hide(void)
     if (yg_folded) { lobby_panel_unfold(); yg_folded = 0; }
     if (yg_active) yg_ask(0x75, -1, NULL, 0);
     yg_active = 0;
+    yg_root = 0;
     yg_focus = -1;
     yg_area = 0;
 }
 
-/* Every frame of the online menu's drawing (mu_online_pages.inc): shown on YouGame's page only, while idle. */
+/* The menu canvas was destroyed. Forget the old scene's text and joints without dereferencing either. */
+static void yg_forget(void)
+{
+    if (yg_active) yg_ask(0x75, -1, NULL, 0);
+    if (yg_folded) lobby_folds = 0;
+    yg_text = NULL; yg_active = 0; yg_root = 0; yg_folded = 0;
+    yg_serial = 0; yg_car_serial = 0; yg_focus = -1; yg_area = 0;
+    yg_mouse_left = yg_mouse_right = yg_mouse_wheel = yg_mouse_hover = yg_mouse_sound = 0;
+    yg_typed_sound = 0;
+    { int i; for (i = 0; i < YG_IMAGES; ++i) yg_img[i].ok = 0; }
+}
+
+/* Both routes use the same panel, pictures and mouse hit boxes. The stock main-menu rows stay untouched. */
 static void yg_beta_frame(MainMenuData* data, int idle)
 {
     unsigned char poll[25];
     static unsigned char list_serial;
     int i, got;
-    const int want = idle && !lobby_page && !slippi_submenu && split_layout() && mn_804A04F0.cur_menu == MENU_KIND_8 &&
+    const int root = data->menu_kind == MENU_KIND_MAIN && mn_804A04F0.cur_menu == MENU_KIND_MAIN;
+    const int online = data->menu_kind == MENU_KIND_8 && mn_804A04F0.cur_menu == MENU_KIND_8 &&
+                       !lobby_page && !slippi_submenu && split_layout();
+    const int want = idle && (root || online) &&
                      data->state != MENU_STATE_EXIT_FROM && data->state != MENU_STATE_ENTER_FROM;
+    if (!root && yg_root && mn_804A04F0.cur_menu == MENU_KIND_MAIN) return;
     {   /* owner 12-04: back from a mode the page was empty. The menu's scene was torn down meanwhile (this ran no frame),
          * taking the text this panel draws with; start over as on a first visit (never free what the scene freed). */
         static u32 last_seen;
         const u32 now = VIGetRetraceCount();
-        if (now - last_seen > 4u && (yg_active || yg_text != NULL)) {
-            yg_text = NULL; yg_active = 0; yg_serial = 0; yg_car_serial = 0; yg_folded = 0;
-            for (i = 0; i < YG_IMAGES; ++i) yg_img[i].ok = 0;
-        }
+        if (now - last_seen > 4u && (yg_active || yg_text != NULL)) yg_forget();
         last_seen = now;
     }
     if (!want) { if (yg_active || yg_text != NULL) yg_hide(); return; }
-    got = yg_ask(0x70, -1, poll, sizeof poll);
+    got = yg_ask(0x70, root ? 1 : -1, poll, sizeof poll);
     if (got < 12 || poll[0] != 1) { if (yg_active || yg_text != NULL) yg_hide(); return; }   /* the beta is off */
     {
         const u32 serial = ((u32) poll[1] << 24) | ((u32) poll[2] << 16) | ((u32) poll[3] << 8) | poll[4];
@@ -164,9 +181,14 @@ static void yg_beta_frame(MainMenuData* data, int idle)
             /* The YouGame style (owner's OJ1F, a 400 x 484 panel): the same place and width, 500 tall; its players
              * line under the page's tab, inside the frame (96, 176 of the mockup's 1280 x 960). */
             yg_layout = poll[22];
-            yg_img[0].qh = (yg_layout ? 436.0f : 510.0f) * 290.0f / 360.0f;
             yg_img[1].y = yg_layout ? 198.0f : 32.0f;
             if (poll[23] != 0) yg_typed_sound = poll[23];
+        }
+        {
+            const MuYgMenuLayout placed = mu_yg_menu_layout(root, yg_layout);
+            yg_place(0, placed.panel);
+            yg_place(3, placed.carousel);
+            yg_place(5, placed.join);
         }
         if (got >= 25 && poll[24] != list_serial) {   /* only the players list changed: it alone comes again */
             list_serial = poll[24];
@@ -177,8 +199,8 @@ static void yg_beta_frame(MainMenuData* data, int idle)
             if (!yg_layout) yg_fetch(5); else yg_img[5].ok = 0;   /* the Join box (the Melee style) */
             if (yg_area == 3) yg_fetch(4); else yg_img[4].ok = 0;   /* the players list, while open */
             yg_serial = serial;
-            OSReport("online menu: YouGame page (beta): pictures %u (panel %d, players line %d, party %d)\n",
-                     (unsigned) serial, yg_img[0].ok, yg_img[1].ok, yg_img[2].ok);
+            OSReport("online menu: YouGame page (beta): pictures %u (panel %d, players line %d, party %d) on %s\n",
+                     (unsigned) serial, yg_img[0].ok, yg_img[1].ok, yg_img[2].ok, root ? "main menu" : "Online Play");
         }
         /* the carousel: only its own picture, each frame while it turns */
         if (car != yg_car_serial) { if (car == 0) yg_img[3].ok = 0; else yg_fetch(3); yg_car_serial = car; }
@@ -186,6 +208,7 @@ static void yg_beta_frame(MainMenuData* data, int idle)
     /* Settings > Online > Online HUD hides each picture on its own: the page shows whatever is left */
     if (!yg_img[0].ok && !yg_img[1].ok && !yg_img[2].ok) { if (yg_active || yg_text != NULL) yg_hide(); return; }
     yg_active = 1;
+    yg_root = root;
     if (!yg_img[0].ok && yg_folded) { lobby_panel_unfold(); yg_folded = 0; }   /* no panel: the glass card is back */
     /* NF4 has no glass card: the card and its "NEXT SCREEN" frame are put away while the panel shows */
     if (yg_img[0].ok && !yg_folded) {
@@ -205,6 +228,17 @@ static void yg_beta_frame(MainMenuData* data, int idle)
     }
 }
 
+static void yg_root_frame(HSD_GObj* menu, int idle)
+{
+    MainMenuData* data = menu != NULL ? menu->user_data : NULL;
+    if (data != NULL && data->menu_kind == MENU_KIND_MAIN && mn_804A04F0.cur_menu == MENU_KIND_MAIN &&
+        mu_slippi_menus_enabled()) {
+        yg_beta_frame(data, idle);
+    } else if (yg_root && (mn_804A04F0.cur_menu != MENU_KIND_MAIN || !mu_slippi_menus_enabled())) {
+        yg_hide();
+    }
+}
+
 /* The help line under the rows while the panel shows: the owner's words (12-04) "L / R: All | Friends rooms, A: join,
  * Y: chat". The slash and the bar are Melee's own glyphs (Shift-JIS 81 5E and 81 62 in the font table lbl_8040C8C0),
  * passed through as raw pairs by the description's encoder (HSD_SisLib_803A67EC). */
@@ -212,7 +246,7 @@ static void yg_beta_frame(MainMenuData* data, int idle)
 #define YG_BAR "\x81\x62"
 static const char* yg_beta_line(int row)
 {
-    if (!yg_active || slippi_submenu || !yg_img[0].ok) return NULL;   /* the rows' own words without the panel */
+    if (!yg_active || yg_root || slippi_submenu || !yg_img[0].ok) return NULL;   /* keep the main menu's stock row descriptions */
     if (yg_layout == 1) {   /* the owner's OJ1F / OJ2F lines; the brackets and the plus are the font's own glyphs */
         if (yg_area == 5) return "A: type, START: join\x81\x69" "pasted links work too\x81\x6A";
         if (yg_area == 2) return "Up: Join.  Type a name or code, or paste a link \x81\x69" "Ctrl\x81\x7B" "V\x81\x6A.";
@@ -220,7 +254,7 @@ static const char* yg_beta_line(int row)
         if (yg_area == 4) return "A: everyone online, B: back";
         return "X: lobbies and Join, Y: chat";
     }
-    if (yg_area == 5) return "A: type a code, START: join, Down: friends";   /* the Join box (owner 12-04) */
+    if (yg_area == 5) return "A: type a code, Down: friends, Y: chat";   /* START joins from inside the mini keyboard */
     if (yg_area == 3) return "Up " YG_SL " Down: players, A: invite, B: close";
     if (yg_area == 4) return "A: everyone online, Down: Join, B: back";
     if (yg_area == 1) return yg_img[3].ok ? "Left " YG_SL " Right: friends, Up: Join, A: join" : "Up: Join, A: join, B: back";
@@ -266,6 +300,9 @@ static u32 yg_mouse_buttons(void)
         yg_mouse_sound = 0;
         yg_mouse_joined = -1;
     }
+    /* On the main menu the host has already handled clicks inside this panel. Never route an
+     * outside click through the Online Play row table or consume the stock menu's own buttons. */
+    if (yg_root) { yg_mouse_left = yg_mouse_right = yg_mouse_wheel = yg_mouse_hover = 0; return 0; }
     if (yg_mouse_left > 0) {
         --yg_mouse_left;
         /* owner 12-05: a click on empty space (beside the panel, between rows) does nothing; it pressed A on the
@@ -335,7 +372,7 @@ static int yg_beta_think(u32 buttons)
             if (yg_ask(0x73, 0, back, sizeof back) >= 2) { yg_focus = (signed char) back[0]; yg_area = back[1]; } else { yg_focus = -1; yg_area = 0; }
             sfxBack();
         } else if (buttons & (MenuInput_LTrigger | MenuInput_RTrigger)) {
-            yg_ask(0x72, 0xFF, NULL, 0);
+            yg_ask(0x72, (buttons & MenuInput_LTrigger) ? 0 : 1, NULL, 0);
             sfxMove();
         }
         return 1;   /* the rows stay where they are while the cursor is in the panel */
@@ -348,11 +385,19 @@ static int yg_beta_think(u32 buttons)
         if (yg_area != 0) sfxMove(); else sfxBack();   /* a move, not a pick (owner 12-05) */
         return 1;
     }
-    if ((buttons & (MenuInput_LTrigger | MenuInput_RTrigger)) && mu_slippi_menu_option(mn_804A04F0.hovered_selection) != MU_SLP_MODE_UNRANKED &&
-        mn_804A04F0.hovered_selection != pages_ranked_row()) {
-        yg_ask(0x72, 0xFF, NULL, 0);
+    if ((buttons & (MenuInput_LTrigger | MenuInput_RTrigger)) &&
+        (yg_root || (mu_slippi_menu_option(mn_804A04F0.hovered_selection) != MU_SLP_MODE_UNRANKED &&
+                     mn_804A04F0.hovered_selection != pages_ranked_row()))) {
+        yg_ask(0x72, (buttons & MenuInput_LTrigger) ? 0 : 1, NULL, 0);
         sfxMove();
         return 1;
     }
     return 0;
+}
+
+int mu_yg_root_panel_input(unsigned int buttons)
+{
+    if (!yg_active || !yg_root || mn_804A04F0.cur_menu != MENU_KIND_MAIN) return 0;
+    yg_mouse_buttons();
+    return yg_beta_think(buttons);
 }

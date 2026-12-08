@@ -79,7 +79,7 @@
 #define MU_LOBBY_OP_SQUAD_ADMISSION 21 /* after the game passed the budget scan */
 /* Friends: the host's items and damage (its native Rules and Item Switch screens), MU_LOBBY_RULES_X_SIZE bytes:
  * {item frequency (0xFF off, 0-4), the match's item mask (8 bytes, big end, as StartMeleeRules x20), damage
- * ratio (5-20, tenths), 0}. They travel between the room's games (not Rooms), every game plays the host's. */
+ * ratio (5-20, tenths), movement-assist mask (0-7)}. They travel between the room's games (not Rooms), every game plays the host's. */
 #define MU_LOBBY_OP_RULES_X 22
 /* Friends (owner's pick KP2): the host removes the person in a seat {op, seat} (YouGame's room kick). */
 #define MU_LOBBY_OP_KICK 23
@@ -94,7 +94,8 @@
  * 2 the C-stick (tilt or smash), as PC1's rows 0 profile, 1 tap jump, 2 C-stick, 3 shield, 4 rumble (0 and 3 show only). This player's own settings, saved like Settings' (never part of the room). */
 #define MU_LOBBY_OP_CONTROLS 25
 /* The Lobby settings panel (owner's pick LS2), for the host to draw {op, open, cell (0 privacy, 1 room limit, 2 mode,
- * 3 stocks or time, 4 items), teams, time, stocks, minutes, items (0xFF off, 0-4), seats, the view's mode bits}. */
+ * 3 stocks or time, 4 items, 5-7 movement assists), teams, time, stocks, minutes, items (0xFF off, 0-4), seats, the view's mode bits}. */
+#include "mu_movement_assists.h"
 #define MU_LOBBY_OP_SETTINGS 26
 /* IN1's Invite link: the host copies what friends type in Join (this room's short code) and says so. {op} */
 #define MU_LOBBY_OP_INVITE_LINK 27
@@ -330,7 +331,7 @@ static inline int mu_lobby_rules_ok(const unsigned char* r)
 
 static inline int mu_lobby_rules_x_ok(const unsigned char* x)
 {
-    return (x[0] == 0xFF || x[0] <= 4) && x[9] >= 5 && x[9] <= 20 && x[10] == 0;
+    return (x[0] == 0xFF || x[0] <= 4) && x[9] >= 5 && x[9] <= 20 && mu_room_flags_ok(x[10]);
 }
 
 /* Melee's own costume counts by fighter (gm_1601.c lbl_803D51A0 ncolors), for a build that never said. */
@@ -374,10 +375,10 @@ static inline int mu_lobby_request_ok(const unsigned char* p, size_t n)
     case MU_LOBBY_OP_START: return mu_lobby_stage_ok(p[1]);
     case MU_LOBBY_OP_LOCAL_SEAT: case MU_LOBBY_OP_STAGE_SELECT: return p[1] <= 1;
     case MU_LOBBY_OP_KICK: return p[1] < MU_LOBBY_SEATS;
-    case MU_LOBBY_OP_DOOR_MENU: return (p[1] < MU_LOBBY_SEATS || p[1] == MU_LOBBY_NONE) && (p[2] & 15) <= 7 && (p[2] >> 4) <= 3;
+    case MU_LOBBY_OP_DOOR_MENU: return (p[1] < MU_LOBBY_SEATS || p[1] == MU_LOBBY_NONE) && (p[2] & 15) <= ((p[2] >> 4) == 1 ? 8 : 7) && (p[2] >> 4) <= 3;
     case MU_LOBBY_OP_INVITE_FRIEND: return p[1] < 8;
-    case MU_LOBBY_OP_CONTROLS: return p[1] <= 4;
-    case MU_LOBBY_OP_SETTINGS: return p[1] <= 2 && p[2] <= 4;   /* 2: VR3, the Rules screen's tabs */
+    case MU_LOBBY_OP_CONTROLS: return p[1] <= 4 || (p[1] >= 7 && p[1] <= MU_ASSIST_BUFFER_RIGHT);
+    case MU_LOBBY_OP_SETTINGS: return p[1] <= 2 && p[2] <= (p[1] == 1 ? 10 : 4);   /* 2: VR3 Rules tabs */
     case MU_LOBBY_OP_COSTUMES: return mu_lobby_costumes_ok(p + 1);
     default: return 1;
     }
