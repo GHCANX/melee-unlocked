@@ -849,6 +849,9 @@ int mu_test_vs_stage(void)
 {
     const char* v = mu_test_getenv("MELEE_TEST_VS_STAGE");
     int n = 0;
+    if (sb_session_active()) {
+        return sb_session_stage(); /* Stage Builder session: straight to its stage, as this test setting does */
+    }
     if (v == NULL || *v < '0' || *v > '9') {
         return -1;
     }

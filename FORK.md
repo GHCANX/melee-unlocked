@@ -14,11 +14,13 @@ upstream as it is:
 
 | Change | Files |
 |---|---|
-| The Stage Builder module, registered as a `MuGrStage` by the `MU_MEX_STAGES` glob | `sourceport/game/mexstages/stagebuilder/` (GPL-3.0) |
-| Battlefield's and Final Destination's init call `sb_attach_runtime` (`#ifdef MU_NATIVE`) | `sourceport/patches/stagebuilder-native.patch`, applied by `tools/prepare_native_sources.py` after `meleevs-native.patch` |
+| The Stage Builder module, registered as a `MuGrStage` by the `MU_MEX_STAGES` glob | `sourceport/game/mexstages/stagebuilder/` (GPL-3.0, copied from melee-stagebuilder's `native/stagebuilder/`) |
+| Decomp hooks (`#ifdef MU_NATIVE`): Battlefield's and Final Destination's init call `sb_attach_runtime`; VS Mode gets a **Stage Builder** row; a Stage Builder session plays 99 stocks, no time limit, pause allowed; `mu_stage_data` lets a stage slot hold a Stage Builder stage | `sourceport/patches/stagebuilder-native.patch`, applied by `tools/prepare_native_sources.py` after `meleevs-native.patch` |
+| The VS Mode row's label, description and session; stage slot detection | `sourceport/game/mexstages/stagebuilder_fork/` (`sb_menu.c`, `sb_menu_label_art.h` from `tools/bake_stagebuilder_label.py`, `sb_slots.c`) |
+| A Stage Builder session skips stage select (`mu_test_vs_stage` returns the session's stage) | `sourceport/game/shim/mu_lab.c`, `sourceport/game/include/mu_native.h` |
 | `--match` starts the match from the main menu by itself, with 99 stocks, no time limit, pause allowed and each fighter in its own port (release builds refuse `--boot-match`) | `sourceport/game/shim/mu_boot_match.c`, `mu_vi.c` |
-| CI that builds the game library for Linux and Windows and checks the editor is in it (upstream's `source-checks.yml` still runs its own checks) | `.github/workflows/stagebuilder.yml` |
-| A workflow that brings in each new upstream release | `.github/workflows/sync-upstream.yml` |
+| CI that builds the game library for Linux and Windows (AVX2 and SSE2 each) and checks the editor is in it (upstream's `source-checks.yml` still runs its own checks) | `.github/workflows/stagebuilder.yml` |
+| Automatic updates to each new upstream release, and release packages | `.github/workflows/sync-upstream.yml`, `release-stagebuilder.yml`, `tools/stagebuilder_publish.sh` |
 
 `VERSION` stays upstream's version: the host checks the game library's host API version (`MU_HOST_API_VERSION`
 in `port/runtime/abi/mu_host.h`), and YouGame matches builds by version.
@@ -26,17 +28,38 @@ in `port/runtime/abi/mu_host.h`), and YouGame matches builds by version.
 ## Using it
 
 The fork's game library is a drop-in for the one in the matching Melee Unlocked release: same version, same
-host API, built with the same switches as upstream's release (`--squad-strike --doubles`). Until the fork has
-its own release packages, take the `melee_game` artifact of the CI run for your Melee Unlocked version and
-either replace `melee_game.so` / `melee_game.dll` in the install, or point the Stage Builder at it with
-`--game-dll`.
+host API, built with the same switches as upstream's release (`--squad-strike --doubles`). Download the zip for
+your system from the `stagebuilder-vX.Y.Z` release that matches your Melee Unlocked version (`-compat` = for
+processors without AVX2) and either replace `melee_game.so` / `melee_game.dll` in the install (keep the
+originals), or point the Stage Builder at it with `--game-dll`.
+
+In the game:
+
+- **VS Mode > Stage Builder**: pick fighters, and the match starts straight away on the Stage Builder stage with
+  the in-game editor open (no stage select, 99 stocks, no clock). The stage is the one in
+  `Mods/StageBuilder/session_stage.txt` (written by the browser editor's Bake & Launch; Battlefield if missing).
+  Leaving to the menus ends the session.
+- **Any stage slot**: a Stage Builder stage baked into another stage's file (`mu_export.py --slot GrXx`, or
+  *Stage slot* in the browser editor) is played in that stage's slot. Offline only: online play keeps the retail
+  stages.
+- **Export** in the editor's stage menu writes `Mods/StageBuilder/exports/<name>.sbstage`, the shareable format.
 
 ## Keeping up with upstream
 
-`sync-upstream.yml` checks hero88go/melee-unlocked's newest `vX.Y.Z` tag every hour. For a new one it merges the
-tag into a `sync/vX.Y.Z` branch, refreshes `sourceport/game/mexstages/stagebuilder/` from melee-stagebuilder's
-main, and opens a pull request, where `stagebuilder.yml` builds and checks it. A merge conflict opens an issue
-instead.
+`sync-upstream.yml` checks hero88go/melee-unlocked's newest `vX.Y.Z` tag every hour. For a new one it:
+
+1. merges the tag into a `sync/vX.Y.Z` branch, refreshes `sourceport/game/mexstages/stagebuilder/` from
+   melee-stagebuilder's main, and opens a pull request;
+2. builds the game library for Linux and Windows (`stagebuilder.yml`);
+3. if the merge conflicts or the build fails, lets Claude Code fix the branch and builds again (needs the
+   `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` secret);
+4. when a build passes, merges the pull request into main and publishes the **pre-release**
+   `stagebuilder-vX.Y.Z`. Mark it final once it has been played in game;
+5. otherwise opens an issue. Fix `sync/vX.Y.Z` by hand and run the workflow again with `version=vX.Y.Z`.
+
+GitHub refuses pushes that change `.github/workflows` from the workflow's own token. Add a `SYNC_TOKEN` secret
+(a personal access token with `workflow` scope) so releases that change upstream's workflows go through too.
+`release-stagebuilder.yml` (run by hand) builds and publishes any branch or commit.
 
 By hand:
 
@@ -46,9 +69,10 @@ git fetch upstream tag vX.Y.Z
 git merge vX.Y.Z
 ```
 
-If `stagebuilder-native.patch` no longer applies after a decomp update, regenerate it: prepare the sources with
-upstream's two patches, make the two `sb_attach_runtime` edits, and save `git -C sourceport/extern/melee diff`
-over against the prepared tree.
+If `stagebuilder-native.patch` no longer applies after a decomp update, regenerate it: in
+`sourceport/extern/melee`, apply upstream's two patches and commit that as a base, apply the old Stage Builder
+patch with `git apply -3` (or redo its edits by hand), then save `git -C sourceport/extern/melee diff` against the
+base as the new patch.
 
 ## License
 
