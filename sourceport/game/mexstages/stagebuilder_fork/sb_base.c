@@ -362,10 +362,10 @@ void sb_base_prepare(int stage)
 }
 
 /* shim/mu_dvd.c: the bytes to serve for disc path `path` now, or NULL for the disc's own. Only while a Stage Builder
- * session is on, offline. */
+ * session is on or a custom stage is being played (sb_play.c), offline. */
 const void* sb_dvd_override(const char* path, unsigned int* size)
 {
-    if (path == NULL || !sb_session_active() || mu_online_active() || mu_online_pending() ||
+    if (path == NULL || (!sb_session_active() && !sb_play_active()) || mu_online_active() || mu_online_pending() ||
         mu_console_rollback_active())
     {
         return NULL;
