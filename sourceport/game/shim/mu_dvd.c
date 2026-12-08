@@ -15,8 +15,10 @@ s32 DVDGetDriveStatus(void) { mu_poll(); return mu_host->disc_status(); }
 
 /* Stage Builder fork: a file the game library supplies from memory while a Stage Builder session is on (the
  * editor's base stage, mexstages/stagebuilder_fork/sb_base.c). It gets an entry number past the disc's, and a file
- * opened under it reads from that memory, completing through the event queue like a disc read. */
-#define MU_DVD_SB_ENTRY 0x7F000000
+ * opened under it reads from that memory, completing through the event queue like a disc read. The number must fit
+ * the preload cache's s16 PreloadEntry.entry_num (lb/types.h): a larger one came back as 0 there, and opening entry
+ * 0 stopped the game in lbFile_8001634C. The disc and its mods have far fewer files than 0x7FF0. */
+#define MU_DVD_SB_ENTRY 0x7FF0
 #define MU_DVD_SB_FILES 4
 static struct { const void* data; uint32_t size; } s_sb_files[MU_DVD_SB_FILES];
 static DVDFileInfo* s_sb_open[16];

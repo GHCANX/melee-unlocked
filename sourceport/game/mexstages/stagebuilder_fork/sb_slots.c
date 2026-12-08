@@ -23,6 +23,8 @@
 #endif
 #include <mu_shim.h>
 
+int snprintf(char* buffer, __SIZE_TYPE__ size, const char* format, ...); /* the host's (as sb_base.c) */
+
 enum { SB_SLOT_UNKNOWN = 0, SB_SLOT_NONE = -1, SB_SLOT_BATTLEFIELD = 1, SB_SLOT_FINALDESTINATION = 2 };
 
 static signed char s_slot_host[MU_MEX_STAGE_RETAIL];
@@ -63,10 +65,17 @@ static int sb_probe_file(const char* path)
     unsigned int file_size, data_size, relocs, publics, externs, tail, length, strings, i;
     int result = SB_SLOT_NONE;
     const char* base = path[0] == '/' ? path + 1 : path;
-    const s32 entry = DVDConvertPathToEntrynum(lbFileGetFullName(base));
-    if (entry < 0 || !DVDFastOpen(entry, &info)) {
+    /* The host's own table, not DVDConvertPathToEntrynum: during a session that can name the base stage held in
+     * memory (shim/mu_dvd.c), whose start address means nothing to the disc reads below. */
+    char full[64];
+    uint32_t start = 0, flen = 0;
+    snprintf(full, sizeof(full), "/%s", lbFileGetFullName(base));
+    const int32_t entry = mu_host->disc_entrynum(full);
+    if (entry < 0 || !mu_host->disc_file(entry, &start, &flen)) {
         return SB_SLOT_NONE;
     }
+    info.startAddr = start;
+    info.length = flen;
     if (!sb_probe_read(&info, 0x20, 0)) {
         goto done;
     }
