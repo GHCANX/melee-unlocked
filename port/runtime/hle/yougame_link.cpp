@@ -2218,8 +2218,8 @@ Match fail(const std::string& reason, bool retry = false, bool update_required =
 // the Join box asks for the password and joins again (owner 12-08).
 std::mutex g_locked_room_mutex;
 std::string g_locked_room;
-std::string locked_room() { std::lock_guard<std::mutex> lock(g_locked_room_mutex); return g_locked_room; }
-void set_room_join_password(const std::string& room, const std::string& pass) {
+std::string locked_room_now() { std::lock_guard<std::mutex> lock(g_locked_room_mutex); return g_locked_room; }
+void set_join_password_now(const std::string& room, const std::string& pass) {
   { std::lock_guard<std::mutex> lock(g_join_pass_mutex); g_join_pass[room] = pass.substr(0, 24); }
   std::lock_guard<std::mutex> lock(g_locked_room_mutex);
   if (g_locked_room == room) g_locked_room.clear();
@@ -4016,6 +4016,8 @@ void set_friends_lobby_public(bool public_room) { g_next_friends_visibility = pu
 std::mutex g_create_settings_mutex;
 int g_create_size = 0;
 std::string g_create_password;
+std::string locked_room() { return locked_room_now(); }
+void set_room_join_password(const std::string& room, const std::string& pass) { set_join_password_now(room, pass); }
 void set_friends_room_settings(int privacy, int size, const std::string& password) {
   g_next_friends_visibility = privacy == 0 ? 1 : privacy == 2 ? 0 : -1;
   std::lock_guard<std::mutex> lock(g_create_settings_mutex);
