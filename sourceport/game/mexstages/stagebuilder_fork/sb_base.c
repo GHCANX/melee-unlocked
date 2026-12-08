@@ -42,7 +42,35 @@ void* sb_b_malloc(size_t n) __asm__("malloc");
 void sb_b_free(void* p) __asm__("free");
 #ifdef _WIN32
 int sb_b_mkdir(const char* path) __asm__("_mkdir");
-intptr_t sb_b_spawnv(int mode, const char* path, const char* const* argv) __asm__("_spawnv");
+/* kernel32, by name (windows.h does not mix with the decomp headers). x64 layouts: STARTUPINFOA 104 bytes,
+ * PROCESS_INFORMATION 24. CreateProcess (not _spawnv) so the helper gets no console window of its own and the game
+ * window keeps answering while it works. */
+typedef struct SbStartupInfo {
+    unsigned int cb;
+    char* reserved;
+    char* desktop;
+    char* title;
+    unsigned int x, y, x_size, y_size, x_chars, y_chars, fill, flags;
+    unsigned short show_window, reserved2_size;
+    unsigned char* reserved2;
+    void* std_in;
+    void* std_out;
+    void* std_err;
+} SbStartupInfo;
+typedef struct SbProcessInfo {
+    void* process;
+    void* thread;
+    unsigned int process_id, thread_id;
+} SbProcessInfo;
+_Static_assert(sizeof(void*) != 8 || sizeof(SbStartupInfo) == 104, "STARTUPINFOA layout");
+_Static_assert(sizeof(void*) != 8 || sizeof(SbProcessInfo) == 24, "PROCESS_INFORMATION layout");
+int sb_w_create_process(const char* app, char* cmd, void* pa, void* ta, int inherit, unsigned int flags, void* env,
+                        const char* dir, SbStartupInfo* si, SbProcessInfo* pi) __asm__("CreateProcessA");
+unsigned int sb_w_wait(void* handle, unsigned int ms) __asm__("WaitForSingleObject");
+int sb_w_exit_code(void* process, unsigned int* code) __asm__("GetExitCodeProcess");
+int sb_w_close(void* handle) __asm__("CloseHandle");
+#define SB_CREATE_NO_WINDOW 0x08000000u
+#define SB_WAIT_TIMEOUT 0x102u
 #define SB_HELPER SB_KIT_DIR "\\hsdtool.exe"
 #else
 int sb_b_mkdir_m(const char* path, unsigned int mode) __asm__("mkdir");
@@ -194,8 +222,24 @@ static void sb_base_status(const char* text)
 static int sb_base_run_helper(const char* retail, const char* plan, const char* out)
 {
 #ifdef _WIN32
-    const char* argv[] = { SB_HELPER, "bake", retail, plan, out, NULL };
-    return sb_b_spawnv(0 /* _P_WAIT */, SB_HELPER, argv) == 0 ? 0 : -1;
+    char cmd[512];
+    SbStartupInfo si;
+    SbProcessInfo pi;
+    unsigned int code = 1;
+    snprintf(cmd, sizeof(cmd), "\"%s\" bake \"%s\" \"%s\" \"%s\"", SB_HELPER, retail, plan, out);
+    memset(&si, 0, sizeof(si));
+    memset(&pi, 0, sizeof(pi));
+    si.cb = sizeof(si);
+    if (!sb_w_create_process(SB_HELPER, cmd, NULL, NULL, 0, SB_CREATE_NO_WINDOW, NULL, NULL, &si, &pi)) {
+        return -1;
+    }
+    while (sb_w_wait(pi.process, 10u) == SB_WAIT_TIMEOUT) { /* keep the window answering (a second or two, once) */
+        mu_host->poll();
+    }
+    const int got = sb_w_exit_code(pi.process, &code);
+    sb_w_close(pi.thread);
+    sb_w_close(pi.process);
+    return got && code == 0 ? 0 : -1;
 #else
     char* argv[] = { (char*) SB_HELPER, (char*) "bake", (char*) retail, (char*) plan, (char*) out, NULL };
     int pid = 0, status = 0;

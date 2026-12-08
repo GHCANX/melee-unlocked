@@ -39,9 +39,10 @@ stage plans and `VERSION`, built by `stagebuilder.yml`'s `kit` job from the mele
 In the game:
 
 - **VS Mode > Stage Builder**: pick fighters, and the match starts straight away on the Stage Builder stage with
-  the in-game editor open (no stage select, 99 stocks, no clock). The stage is the one in
-  `Mods/StageBuilder/session_stage.txt` (written by the browser editor's Bake & Launch and by `mu_export.py --install`;
-  Battlefield if missing). The baked stage's shapes can be edited there.
+  the in-game editor open (no stage select, 99 stocks, no clock). The stage is the host the editor saved
+  (Battlefield or Final Destination: change it with the stage menu's Host row, then restart the session), or a stage
+  installed in another slot when `Mods/StageBuilder/session_stage.txt` names one (`mu_export.py --install --slot`).
+  Battlefield if neither. The baked stage's shapes can be edited there.
   Leaving to the menus ends the session.
 - **Any stage slot**: a Stage Builder stage baked into another stage's file (`mu_export.py --slot GrXx`, or
   *Stage slot* in the browser editor) is played in that stage's slot. The baker pads the file to the slot's count of
@@ -49,7 +50,8 @@ In the game:
   stages.
 - **No commands, no baking.** The first session makes the editor's base stage (Battlefield or Final Destination
   from your own disc with the editor's live pool) using `StageBuilder/hsdtool` from the release, in
-  `Mods/StageBuilder/base/`, and every later session uses it. It is served from memory during Stage Builder sessions
+  `Mods/StageBuilder/base/`, and every later session uses it (a second or two, once; no console window opens and
+  the game window keeps answering). It is served from memory during Stage Builder sessions
   only: normal and online matches keep the retail stage, and nothing goes into `Mods/Files`. If it cannot be made,
   `Mods/StageBuilder/base/status.txt` says why.
 - **Export** in the editor's stage menu writes `Mods/StageBuilder/exports/<name>.sbstage`, the shareable format.
