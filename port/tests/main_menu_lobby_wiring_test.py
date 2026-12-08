@@ -70,11 +70,11 @@ class MainMenuLobbyTest(unittest.TestCase):
 int main(void) {
     MuYgMenuLayout original = mu_yg_menu_layout(0, 0), online_oj = mu_yg_menu_layout(0, 1);
     MuYgMenuLayout root = mu_yg_menu_layout(1, 0), root_oj = mu_yg_menu_layout(1, 1);
-    CHECK(original.panel.x == 946 && original.panel.y == 373 && original.panel.w == 290);
-    CHECK(original.panel.h == 510.0f * 290.0f / 360.0f);
-    CHECK(online_oj.panel.h == 436.0f * 290.0f / 360.0f);
+    CHECK(original.panel.x == 946 && original.panel.y == 373 && original.panel.w == 312);
+    CHECK(original.panel.h == 510.0f * 290.0f / 360.0f * 1.075f);
+    CHECK(online_oj.panel.h == 436.0f * 290.0f / 360.0f * 1.075f);
     CHECK(online_oj.carousel.y == original.carousel.y && online_oj.carousel.h == original.carousel.h);
-    CHECK(original.join.y == 303 && original.join.h == 290.0f * 112.0f / 492.0f);
+    CHECK(original.join.h == 312.0f * 112.0f / 492.0f && original.panel.y - original.join.y - original.join.h > 3.9f);
     CHECK(root.panel.x == original.panel.x && root.panel.y == original.panel.y);
     CHECK(root.panel.w == 332 && root_oj.panel.w == root.panel.w);
     CHECK(root.panel.h > 459 && root.panel.y + root.panel.h < 850);

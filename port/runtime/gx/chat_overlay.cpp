@@ -12,6 +12,7 @@
 #include "../host/cosmetic_mods.h"
 #include "../host/host.h"
 #include "../host/lobby_beta.h"
+#include "../host/mouse_menu.h"
 #include "../host/test_env.h"
 #include "../host/voice.h"
 #include "yougame_link.h"
@@ -1088,11 +1089,13 @@ void door_menu(const Frame& f) {
     const int row_count = f.own_room_options ? 9 : 6, shown = f.own_room_options ? 5 : 6;
     const int first = std::clamp(row - shown + 1, 0, row_count - shown);
     const float sx = w / 158.0f;   // the mockup's door is 158 wide
+    std::vector<host::mouse_menu::CardRow> clickable;   // the rows the mouse can click (owner 12-08)
     for (int r = first; r < first + shown; ++r) {
       const float x0 = X(left + 10 * sx), x1 = X(left + 148 * sx);
       const float y = (f.own_room_options ? 566.0f : 564.0f) + (f.own_room_options ? 40.0f : 36.0f) * (r - first);
       const int item = r == row_count - 1 ? 8 : r;
       const float y0 = Y(y), y1 = Y(y + (f.own_room_options ? 34.0f : 30.0f));
+      clickable.push_back({r, x0, y0, x1, y1});
       const bool on = r == row, eye = item == 8;
       const bool gameplay = item == 1 || item == 2 || (item >= 5 && item < 8);
       const bool allowed = !gameplay || mu_room_control_available(f.room_modifiers, item >= 5 ? item + 2 : item);
@@ -1137,6 +1140,7 @@ void door_menu(const Frame& f) {
         dl()->PopClipRect();
       }
     }
+    host::mouse_menu::set_door_card(clickable, row);
     return;
   }
   if (f.menu_kind == 2 || f.menu_kind == 3) {

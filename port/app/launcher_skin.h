@@ -53,6 +53,9 @@ void set_chat_times(bool enabled);
 // with that version (the launcher switches to it, getting it first when needed). Returns the words to show.
 void set_play_listed(std::function<std::wstring(const std::string& version)> handler);
 void set_busy(std::function<bool()> busy);   // Callbacks::busy, set after init
+// The lobby beta's switch, under the sidebar's pages where everyone sees it (owner 12-08: "it needs to be very
+// obvious"): toggle() saves the pick and starts the launcher again; set_beta says which way it reads.
+void set_beta_switch(std::function<void()> toggle);
 void toast_text(const std::wstring& s);   // a short line over the page for 4 s
 // The lobby beta's party: invite a player from any thread (the game's players list); the players invited and not
 // in yet, with the seconds each has left (for the game's party chip).

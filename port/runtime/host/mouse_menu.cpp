@@ -28,6 +28,9 @@ bool g_shown = false;                   // the hand: after the mouse moved, unti
 bool g_moved = false;
 uint32_t g_page_at = 0;                // the retrace the YouGame page last drew on
 uint32_t g_css_back_at = 0;            // one direct click on the CSS Back sign
+std::vector<CardRow> g_card;          // set_door_card: the open card's rows, this frame
+int g_card_row = 0;
+uint32_t g_card_at = 0;
 uint32_t g_css_at = 0;                 // the retrace the character select last asked for the pointer
 int g_press_port = 0;                  // the controller port the clicks press (the first plugged one)
 bool g_match = false;                   // a match is on: no hand, no presses
@@ -142,6 +145,11 @@ int press_port() { std::lock_guard<std::mutex> lock(g_mx); return g_press_port; 
 Events take() { std::lock_guard<std::mutex> lock(g_mx); const Events e = g_events; g_events = {}; return e; }
 void page_polled() { std::lock_guard<std::mutex> lock(g_mx); g_page_at = host::retrace_count(); }
 
+void set_door_card(const std::vector<CardRow>& rows, int current) {
+  std::lock_guard<std::mutex> lock(g_mx);
+  g_card = rows; g_card_row = current; g_card_at = host::retrace_count();
+}
+
 void apply(PadState out[4]) {
   if (!on()) return;
   load_test();
@@ -183,6 +191,29 @@ void apply(PadState out[4]) {
       if (on_back && g_events.left > 0) {
         g_css_back_at = now;
         g_events.left = 0;  // do not drop a coin or undo a Squad pick
+      }
+      // The door card open (drawn in the last few frames): a click on a row goes there and presses A; a click off
+      // the card closes it first, so the click reaches what is under it (another door's N/A, the Back sign).
+      const bool card = !g_card.empty() && now - g_card_at <= 4 && g_shown && !g_test_pointer;
+      if (card && g_events.left > 0) {
+        const CardRow* hit = nullptr;
+        float cx0 = 1e9f, cy0 = 1e9f, cx1 = -1e9f, cy1 = -1e9f;
+        for (const auto& r : g_card) {
+          cx0 = std::min(cx0, r.x0); cy0 = std::min(cy0, r.y0); cx1 = std::max(cx1, r.x1); cy1 = std::max(cy1, r.y1);
+          if (g_x >= r.x0 && g_x < r.x1 && g_y >= r.y0 && g_y < r.y1) hit = &r;
+        }
+        g_events.left = 0;
+        if (hit) {
+          const int d = hit->row - g_card_row;
+          for (int i = 0; i < std::abs(d); ++i) g_queue.push_back(d > 0 ? 0x0004u : 0x0008u);   // D-pad Down / Up
+          g_queue.push_back(0x0100u);   // A
+          host::log("mouse (beta): door card row %d clicked (from %d)", hit->row, g_card_row);
+        } else if (!(g_x >= cx0 && g_x < cx1 && g_y >= cy0 && g_y < cy1)) {
+          g_queue.push_back(0x0200u);   // B: the card closes
+          g_queue.push_back(0x0100u);   // then the click, where the hand is
+          host::log("mouse (beta): click off the door card: closed, then clicked");
+        }
+        g_card.clear();
       }
       for (; g_events.left > 0; --g_events.left) g_queue.push_back(0x0100u);
     }

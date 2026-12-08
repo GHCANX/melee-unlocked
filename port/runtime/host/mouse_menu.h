@@ -40,6 +40,11 @@ int press_port();
 // Once a game poll, after the controllers were read: hides the hand on controller input, and presses what the mouse
 // asked on the first controller (outside a match and the YouGame page).
 void apply(PadState out[4]);
+// The door card open on the select (the Friends room's Controls card, PC1), as the overlay drew it this frame, in
+// client pixels: each shown row's box with its row number, the card's box and the highlighted row. A click on a row
+// moves the highlight there and presses A; a click off the card closes it (B) and then clicks (owner 12-08).
+struct CardRow { int row; float x0, y0, x1, y1; };
+void set_door_card(const std::vector<CardRow>& rows, int current);
 // The hand for WM_SETCURSOR (pose 0 pointing, 1 grab while held, 2 open over something to click); null when the disc
 // has no hand (the arrow shows).
 void* cursor(int pose);

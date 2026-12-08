@@ -163,6 +163,11 @@ bool beta_create_showing();   // the Create room dialog is open (below)
 double kRoomsL = 244, kRoomsW = 425, kChatL = 681, kChatW = 283;
 double g_split = 425;
 bool g_split_drag = false;
+void picker_button(HDC dc, double x, double y, bool pub = false);
+// The open chat windows where the last paint drew them (beta_dms): the page's text boxes are windows of their own and
+// showed through them (owner 12-08), so a box under one hides.
+std::vector<RECT> g_dm_rects;
+bool under_dm_window(const RECT& r) { for (const auto& w : g_dm_rects) { RECT x; if (IntersectRect(&x, &w, &r)) return true; } return false; }
 void split_to(double pointer_x) {
   g_split = std::clamp(pointer_x - 6 - kRoomsL, 360.0, 478.0);
 }
@@ -184,9 +189,16 @@ void beta_rooms(HDC dc, const launcher::yglobby::Data& d, double rt, double rb) 
   // Join belongs to the room directory, not to the public conversation.
   const double jy = rt + 69, jx = kRoomsL + kRoomsW - 77;
   box(dc, kRoomsL + 15, jy, kRoomsW - 30, 32, 7, &P.page, &P.line_strong);
-  outline_button(dc, jx, jy + 3, 57, 26, L"Join", true, false, A_JOIN_CODE, 0);
+  // The same Melee plate as Create room (owner 12-08: the outlined Join did not match the other buttons).
+  frame_button(dc, jx, jy + 3, 57, 26, L"Join", 15, A_JOIN_CODE);
   if (g_code) {
-    if (beta_create_showing()) { if (IsWindowVisible(g_code)) ShowWindow(g_code, SW_HIDE); }
+    // While the divider is dragged the box hides and its words are drawn (owner 12-08: the moving box left trails by
+    // Join), as a dragged chat window's box does; it comes back where the drag ends.
+    if (beta_create_showing() || g_split_drag || under_dm_window(R(kRoomsL + 15, jy, kRoomsW - 30, 32))) {
+      if (IsWindowVisible(g_code)) ShowWindow(g_code, SW_HIDE);
+      if (g_split_drag) { wchar_t typed[256] = {}; GetWindowTextW(g_code, typed, 255);
+        tx(dc, typed[0] ? std::wstring(typed) : L10(L"Name, code or invite link"), kRoomsL + 25, jy + 8, g_f13, typed[0] ? P.text : P.dim, jx - 7 - kRoomsL - 25); }
+    }
     else place_edit(g_code, RECT{X(kRoomsL + 25), X(jy + 8), X(jx - 7), X(jy + 8) + X(17)});
     SendMessageW(g_code, EM_SETCUEBANNER, TRUE, (LPARAM)L10(L"Name, code or invite link").c_str());
   }
@@ -313,8 +325,11 @@ void beta_chat(HDC dc, const launcher::yglobby::Data& d, double rt, double rb) {
   const double channel_w = text_w(dc, g_f13b, L"[All]") * 96.0 / dpi() + 8;
   if (pc.signed_in) tx(dc, L"[All]", editor_x, iy - line_h + 8, g_f13b, P.text);
   if (g_pub_edit) {
-    if (beta_create_showing() || !pc.signed_in) { if (IsWindowVisible(g_pub_edit)) ShowWindow(g_pub_edit, SW_HIDE); }
-    else { place_edit(g_pub_edit, RECT{X(editor_x + channel_w), X(iy - line_h + 8), X(kChatL + kChatW - 21), X(iy - line_h + 8) + X(17)}); g_pub_drawn = true; }
+    // A docked chat window over this box hides it: the box is a window of its own and showed through (owner 12-08).
+    const bool covered = under_dm_window(R(editor_x, iy - line_h, kChatL + kChatW - 21 - editor_x, line_h));
+    if (beta_create_showing() || !pc.signed_in || covered || g_split_drag) { if (IsWindowVisible(g_pub_edit)) ShowWindow(g_pub_edit, SW_HIDE); }
+    else { place_edit(g_pub_edit, RECT{X(editor_x + channel_w), X(iy - line_h + 8), X(kChatL + kChatW - 21 - 28), X(iy - line_h + 8) + X(17)}); g_pub_drawn = true;
+           picker_button(dc, kChatL + kChatW - 11 - 28, iy - line_h + 3, true); }
   }
   if (!pc.signed_in) tx(dc, L10(L"Sign in to YouGame to chat with everyone."), kChatL + 21, iy - line_h + 8, g_f13, P.dim, kChatW - 42);
   double msg_bottom = iy - line_h - 6;
@@ -580,7 +595,24 @@ double beta_party(HDC dc, const launcher::yglobby::Data& d, double x0, double y)
     if (g_party_error_shown != error) { g_party_error_shown = error; toast(w(room.error)); }
   } else g_party_error_shown = {};
   const auto lobby = party_lobby();
-  if (!lobby.active) return y;
+  if (!lobby.active) {
+    // Not in a party (owner 12-08: the party is always up top): you alone, and Invite, which starts one (Create room;
+    // the party is your room until YouGame's parties are live).
+    if (!d.me_known) return y;
+    const double bx = x0, bw = 247, bh = 122, sw = 76, my = y + 44;
+    pf13_panel(dc, bx, y, bw, bh);
+    tx(dc, L"Your party", bx + 13, y + 15, g_f13b, kOk);
+    tx(dc, L"1/6", bx + 13 + text_w(dc, g_f13b, L"Your party") * 96.0 / dpi() + 6, y + 16, g_f11, P.dim);
+    double mx = bx + 10;
+    avatar(dc, d.me.main, mx + (sw - 32) / 2, my, 32, d.me.avatar, d.me.name);
+    party_name(dc, bare_name(d.me.name), mx, my + 36, sw, 0, P.text);
+    tx(dc, L"Leader", mx, my + 52, g_f11, kOk, sw, DT_CENTER);
+    mx += sw;
+    open_seat(dc, mx + (sw - 32) / 2, my, 32); tx(dc, L"+", mx + (sw - 32) / 2, my + 6, g_f15, P.accent, 32, DT_CENTER);
+    tx(dc, L"Invite", mx, my + 36, g_f12, P.accent, sw, DT_CENTER);
+    hit(R(mx + 4, my - 2, sw - 8, 54), A_CREATE, 0);
+    return y + bh + 10;
+  }
   const double bx = x0, bw = 247, bh = 122;
   pf13_panel(dc, bx, y, bw, bh);
   tx(dc, L"Your party", bx + 13, y + 15, g_f13b, kOk);
@@ -927,12 +959,13 @@ const wchar_t* const kPickEmoji[] = {L"\U0001F602", L"\U0001F923", L"\U0001F62D"
                                      L"\U0001F389", L"\U0001F440", L"\U0001F633", L"\U0001F91D", L"\U0001F624", L"\U0001F9C2"};
 bool g_pick_open = false;
 double g_pick_x = 0, g_pick_y = 0;   // the button the panel opens over (mockup units)
-void picker_button(HDC dc, double x, double y) {
-  const bool hot = is_hot(A_DM_PICK, 0) || g_pick_open;
+bool g_pick_pub = false;   // the picker was opened from the public chat's box (owner 12-08), else a direct message's
+void picker_button(HDC dc, double x, double y, bool pub) {
+  const bool hot = is_hot(A_DM_PICK, pub ? 1 : 0) || (g_pick_open && g_pick_pub == pub);
   if (hot) fill_box(dc, x, y, 24, 24, 12, P.raised);
   ctext::draw(dc, L"\U0001F642", (float)X(x + 4), (float)X(y + 3), (float)X(15), 1000.0f, P.dim);
-  hit(R(x, y, 24, 24), A_DM_PICK, 0);
-  g_pick_x = x; g_pick_y = y;
+  hit(R(x, y, 24, 24), A_DM_PICK, pub ? 1 : 0);
+  if (!g_pick_open || g_pick_pub == pub) { g_pick_x = x; g_pick_y = y; }
 }
 void picker_panel(HDC dc) {
   if (!g_pick_open) return;
@@ -976,9 +1009,10 @@ void picker_insert(int item) {
     const std::string code = std::string(":") + chat::wire::icon_codes()[item - 100].code + ":";
     add = std::wstring(code.begin(), code.end());
   }
-  if (add.empty() || !g_dm_edit) return;
-  SendMessageW(g_dm_edit, EM_REPLACESEL, TRUE, (LPARAM)add.c_str());
-  SetFocus(g_dm_edit);
+  HWND box = g_pick_pub ? g_pub_edit : g_dm_edit;
+  if (add.empty() || !box) return;
+  SendMessageW(box, EM_REPLACESEL, TRUE, (LPARAM)add.c_str());
+  SetFocus(box);
 }
 
 // ---------------------------------------------------------------- Messages (owner 12-04, Brawl Online's chat windows)
@@ -1106,7 +1140,7 @@ void dm_bubbles(HDC dc, const launcher::yglobby::DmChat& c, double x, double top
         tx(dc, joined ? L10(L"Joined") : L10(L"Expired"), x + 8 + cw - 76, y + 30, g_f12, joined ? P.accent : P.dim, 64);
       } else if (!m.mine) {
         g_dm_join_codes.push_back(code);
-        outline_button(dc, x + 8 + cw - 76, y + 26, 64, 24, L"Join", true, false, A_DM_JOIN, (int)g_dm_join_codes.size() - 1);
+        frame_button(dc, x + 8 + cw - 76, y + 26, 64, 24, L"Join", 15, A_DM_JOIN, (int)g_dm_join_codes.size() - 1);
       }
       continue;
     }
@@ -1276,13 +1310,19 @@ void beta_dms(HDC dc, const launcher::yglobby::Data& d, int W, int H) {
         wy = std::clamp(wy + off->second.second, 0.0, bottom - win_h);
       }
       box(dc, x + 2, wy + 3, win_w, win_h, 10, &P.shell, nullptr);   // shadow
+      g_dm_rects.push_back(R(x, wy, win_w + 2, win_h + 3));
       box(dc, x, wy, win_w, win_h, 10, &kDmWin, &P.line_strong);
       hit(R(x, wy, win_w, win_h), A_DM_FOCUS, idx);
       hit(R(x, wy, win_w, 40), A_DM_DRAG, idx);   // the header drags (its buttons, hit later, win)
       avatar(dc, pl ? pl->main : c.main, x + 10, wy + 8, 24, pl ? pl->avatar : c.avatar, c.name);
-      tx(dc, c.name, x + 42, wy + 11, g_f13b, RGB(255, 255, 255), 120);
-      if (!c.code.empty()) tx(dc, c.code, x + 42 + std::min(120.0, text_w(dc, g_f13b, c.name) * 96.0 / dpi()) + 6, wy + 12, g_f12, P.dim, 80);
       double hx = x + win_w - 30;
+      // The name, then the code, only in the room left of the header's buttons (owner 12-08: the code ran under + Add).
+      const double buttons_left = x + win_w - 30 - 26 - 26 - ((pl && pl->link == 0) ? 56 : 0) - 6;
+      const double name_room = std::max(40.0, buttons_left - (x + 42));
+      const double name_w = std::min(name_room, text_w(dc, g_f13b, c.name) * 96.0 / dpi());
+      tx(dc, c.name, x + 42, wy + 11, g_f13b, RGB(255, 255, 255), name_room);
+      if (!c.code.empty() && name_room - name_w - 6 >= 44)
+        tx(dc, c.code, x + 42 + name_w + 6, wy + 12, g_f12, P.dim, std::min(80.0, name_room - name_w - 6));
       tx(dc, L"×", hx + 8, wy + 7, g_f15, P.dim); hit(R(hx, wy + 4, 26, 26), A_DM_CLOSE, idx);     // close
       hx -= 26;
       tx(dc, L"−", hx + 8, wy + 8, g_f15, P.dim); hit(R(hx, wy + 4, 26, 26), A_DM_TAB, idx);       // fold
@@ -1340,7 +1380,7 @@ void beta_dms(HDC dc, const launcher::yglobby::Data& d, int W, int H) {
     }
   }
   if (!edit_used && g_dm_edit && IsWindowVisible(g_dm_edit)) ShowWindow(g_dm_edit, SW_HIDE);
-  if (!edit_used) g_pick_open = false;
+  if (!edit_used && !g_pick_pub) g_pick_open = false;
   { static bool once = false;   // test runs only: MELEE_LAUNCHER_TEST_DM_PICK=1 shows the picker open for a capture
     if (!once && edit_used && g_party_chat_scope.empty() && std::getenv("MELEE_LAUNCHER_TEST") && std::getenv("MELEE_LAUNCHER_TEST_DM_PICK")) { once = true; g_pick_open = true; } }
   { static bool typed = false;   // test runs only: MELEE_LAUNCHER_TEST_DM_TYPED=1 puts a line with emoji in the Message box
@@ -1359,7 +1399,7 @@ void beta_dm_action(int a, int arg) {
         if (g_dm_edit && IsWindowVisible(g_dm_edit)) SetFocus(g_dm_edit);
       }
       return;
-    case A_DM_PICK: g_pick_open = !g_pick_open; return;
+    case A_DM_PICK: g_pick_open = !(g_pick_open && g_pick_pub == (arg == 1)); g_pick_pub = arg == 1; return;
     case A_DM_PICK_KEEP: return;
     case A_DM_PICK_ITEM: picker_insert(arg); return;
     case A_SPLIT: g_split_drag = true; SetCapture(g_window); return;

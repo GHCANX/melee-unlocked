@@ -1711,7 +1711,7 @@ void show_skin() {
 void apply_look(int look) {
   if (g_lobby_beta) {   // the beta keeps its look; the pick is saved for when the beta is off
     g_look_saved = look; save_ini();
-    launcher::skin::toast_text(L"Saved for when the lobby beta is off (Choose version > Beta: new lobby system).");
+    launcher::skin::toast_text(L"Saved for when the lobby beta is off (Leave the Beta, under the pages).");
     return;
   }
   if (look == launcher::melee_look::look()) return;
@@ -2008,7 +2008,15 @@ std::string lobby_view_json() {
                          {"rank", tier >= 0 ? kTiers[tier] : "Unranked"}, {"friend", p.friend_}, {"code", narrow(p.code)}, {"room", narrow(p.party)}});
     }
   const auto lobby = launcher::yglobby::game_lobby();
-  if (lobby.active) for (const auto& m : lobby.members) party.push_back({{"name", m.name}, {"ready", m.ready}});
+  // Each member with their main as the launcher's party card shows it (you included); alone, you first (owner 12-08:
+  // "I need to see my stock icon for first person in party like I do in launcher").
+  auto main_of = [&](const std::string& name) {
+    if (d.me_known && (narrow(d.me.name) == name || narrow(d.me.code) == name)) return d.me.main;
+    for (const auto& p : d.players) if (narrow(p.name) == name || narrow(p.code) == name) return p.main;
+    return -1;
+  };
+  if (lobby.active) for (const auto& m : lobby.members) party.push_back({{"name", m.name}, {"main", main_of(m.name)}, {"ready", m.ready}});
+  else if (d.me_known) party.push_back({{"name", narrow(d.me.name)}, {"main", d.me.main}, {"ready", true}});
   for (const auto& i : launcher::skin::invited_now()) {   // invited, not in yet: greyed in the game's party chip
     int main = -1;
     for (const auto& p : d.players) if (narrow(p.name) == i.name) main = p.main;
@@ -3084,6 +3092,18 @@ void show_changelog() {
   ShowWindow(window, SW_SHOW);
 }
 
+// The lobby beta switched (Choose version's item, and the sidebar's button: owner 12-08 "very obvious"): saved, then
+// the launcher starts again in that mode, as a language change does.
+void toggle_lobby_beta() {
+  if (!launcher::beta::kShips) return;
+  if (g_playing || g_building) { launcher::skin::toast_text(L"Close the running game first."); return; }
+  g_lobby_beta = !g_lobby_beta;
+  save_ini();
+  log_line("beta: new lobby system %s; the launcher starts again", g_lobby_beta ? "on" : "off");
+  wchar_t self[MAX_PATH]; GetModuleFileNameW(nullptr, self, MAX_PATH);
+  ShellExecuteW(nullptr, L"open", self, nullptr, widen(g_dir).c_str(), SW_SHOWNORMAL);
+  DestroyWindow(g_main);
+}
 void choose_version() {
   if (host::updater::rollback_state() == host::updater::RollbackState::Downloading) return;
   const auto catalog = host::updater::releases();
@@ -3146,15 +3166,7 @@ void choose_version() {
   SetTimer(g_main, ID_TIMER_STANDBY, 800, nullptr);
   if (picked == 1901) { g_auto_update = !g_auto_update; save_ini(); g_update_prompted = false; return; }
   // Beta: new lobby system (owner 12-04): saved, then the launcher starts again in that mode, as a language change does.
-  if (picked == 1903 && launcher::beta::kShips) {
-    g_lobby_beta = !g_lobby_beta;
-    save_ini();
-    log_line("beta: new lobby system %s; the launcher starts again", g_lobby_beta ? "on" : "off");
-    wchar_t self[MAX_PATH]; GetModuleFileNameW(nullptr, self, MAX_PATH);
-    ShellExecuteW(nullptr, L"open", self, nullptr, widen(g_dir).c_str(), SW_SHOWNORMAL);
-    DestroyWindow(g_main);
-    return;
-  }
+  if (picked == 1903 && launcher::beta::kShips) { toggle_lobby_beta(); return; }
   if (picked == 1902) {   // back to the current install, on the Source Port when it is there
     g_active_version.clear();
     if (source_available()) g_engine = ENGINE_SOURCE;
@@ -4225,6 +4237,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int show) {
       [hwnd] { PostMessageW(hwnd, WM_APP+57, 0, 0); },
       std::string(MELEE_PORT_VERSION), g_dir});
   launcher::skin::set_play_listed(play_yougame_on);   // YouGame has not listed this release: its button
+  if (launcher::beta::kShips) launcher::skin::set_beta_switch([] { toggle_lobby_beta(); });
   launcher::skin::set_busy([] { return g_playing || g_building || g_launch_after_compat || GetTickCount64() < g_start_pressed_until; });   // its Play buttons dark meanwhile
   launcher::yglobby::set_playing_probe(playing_now_character);   // "playing now" beside you in everyone's list
   launcher::yglobby::set_sign_in([] { yougame_connect(); });   // Add a friend while signed out: no browser

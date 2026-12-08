@@ -77,9 +77,10 @@ enum Act { A_BUILD_MENU, A_PLAYER_MENU, A_ADD_TYPED, A_SIGN_IN, A_STATUS, A_RAIL
            A_CHAT_TIMES, A_PMENU_CLOSE, A_PMENU_KEEP, A_PMENU_ITEM,
            A_DM_TAB, A_DM_FOCUS, A_DM_CLOSE, A_DM_STYLE, A_DM_ADD, A_DM_SEND, A_DM_JOIN, A_CHAT_PARTY, A_CHAT_RAIL_KEEP,
            A_DM_PICK, A_DM_PICK_ITEM, A_DM_PICK_KEEP, A_DM_DRAG, A_SPLIT,
-           A_CR_KEEP, A_CR_STEP, A_CR_CANCEL, A_CR_GO, A_INV_ACCEPT, A_INV_DECLINE };   // A_CR_*: the Create room dialog (launcher_skin_beta.inl)   // the last four: the lobby beta (launcher_skin_beta.inl)
+           A_CR_KEEP, A_CR_STEP, A_CR_CANCEL, A_CR_GO, A_INV_ACCEPT, A_INV_DECLINE, A_BETA };   // A_CR_*: the Create room dialog (launcher_skin_beta.inl)   // the last four: the lobby beta (launcher_skin_beta.inl)
 // The lobby beta (set_beta, launcher_beta.h): the RS7 Play page and the PF2 rail. Off: this look exactly as before.
 bool g_beta = false;
+std::function<void()> g_beta_toggle;   // set_beta_switch: the sidebar's beta button (launcher.cpp toggle_lobby_beta)
 bool g_chat_times = true;                              // the beta chat's Times switch
 int g_pmenu = -1; double g_pmenu_x = 0, g_pmenu_y = 0;
 std::wstring g_pmenu_user;
@@ -319,11 +320,18 @@ void sidebar(HDC dc, const launcher::yglobby::Data& d, int H, double sw = 216) {
     mt(dc, names[i], 56, y + 11.8, 21, sel ? RGB(255, 255, 255) : RGB(201, 201, 201), 120 + o);
     if (i == 1 && d.known && !d.live.empty()) tx(dc, std::to_wstring(d.live.size()), 150 + o, y + 12, g_f12, P.dim, 41, DT_RIGHT);
   }
+  // The lobby beta's switch, right under the pages (owner 12-08: very obvious, both ways).
+  double beta_h = 0;
+  if (g_beta_toggle) {
+    const bool on = g_beta;
+    frame_button(dc, 12, 52.5 + 40 * 6 + 8, 191 + o, 34, on ? L"Leave the Beta" : L"Try the Beta lobby", 16, A_BETA);
+    beta_h = 34 + 8;
+  }
   // you, then the tools row
   const double my = (H * 96.0 / dpi()) - 88.5;   // 622.5 in a 711 px window
   // Bailey between the pages and your card, whole, centred in that space (as on the Classic rail)
   if (g_art && g_art_w > 0 && g_art_h > 0) {
-    const double top = 52.5 + 40 * 6 + 10, bottom = my - 10, bw = 191 + o - 16, bh = bottom - 14 - top;   // she fits between the pages and the card
+    const double top = 52.5 + 40 * 6 + 10 + beta_h, bottom = my - 10, bw = 191 + o - 16, bh = bottom - 14 - top;   // she fits between the pages and the card
     if (bh >= 56) {   // too little room (a short page): no Bailey rather than over the pages
       const double k = std::min(bw / g_art_w, bh / g_art_h) * dpi() / 96.0, k2 = std::min(k, 1.0);   // never larger than the picture as loaded (it would blur)
       const int dw = (int)std::lround(g_art_w * k2), dh = (int)std::lround(g_art_h * k2);
@@ -383,7 +391,8 @@ bool g_pub_drawn = false;   // the public chat line was placed this paint
 void place_edit(HWND e, RECT r) {
   if (!e) return;
   RECT cur{}; GetWindowRect(e, &cur); MapWindowPoints(nullptr, g_window, (POINT*)&cur, 2);
-  if (!EqualRect(&cur, &r)) { MoveWindow(e, r.left, r.top, r.right - r.left, r.bottom - r.top, TRUE); InvalidateRect(e, nullptr, TRUE); }
+  // Moved without an erase (owner 12-08: the rail's buttons flashed a black box): the box paints itself once where it lands.
+  if (!EqualRect(&cur, &r)) { SetWindowPos(e, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS); InvalidateRect(e, nullptr, FALSE); }
   if (!IsWindowVisible(e)) ShowWindow(e, SW_SHOWNA);
 }
 std::wstring status_line(const wchar_t* what) {
@@ -1031,6 +1040,7 @@ void act(int a, int arg) {
     case A_ELO: g_elo = !g_elo; launcher::yglobby::set_elo(g_elo); launcher::yglobby::settings_changed(); break;
     case A_ME: launcher::yglobby::open_yougame_page(); return;
     case A_RAIL_ART: if (g_cb.rail_picture) g_cb.rail_picture(); return;
+    case A_BETA: if (g_beta_toggle) g_beta_toggle(); return;
     case A_STATUS:
       if (g_cb.status_click) g_cb.status_click(arg);
       InvalidateRect(g_window, nullptr, FALSE);
@@ -1335,6 +1345,7 @@ void hide() {
 bool shown() { return g_window && IsWindowVisible(g_window); }
 void repaint() { if (g_window) InvalidateRect(g_window, nullptr, FALSE); }
 void set_busy(std::function<bool()> busy) { g_cb.busy = std::move(busy); repaint(); }
+void set_beta_switch(std::function<void()> toggle) { g_beta_toggle = std::move(toggle); repaint(); }
 bool is_compact() { return g_compact; }
 namespace {
 // Draws for another window in its pixels: the skin's units at that window's own DPI while it lasts.
