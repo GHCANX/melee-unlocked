@@ -459,6 +459,8 @@ void mu_meleevs_vs_describe(struct HSD_Text* text, int menu_kind, int selection)
  * session: character select, then straight into an editing match on the session stage (no stage select). */
 void sb_menu_vs_label(struct HSD_JObj* label, int menu_kind, int selection);
 void sb_menu_vs_describe(struct HSD_Text* text, int menu_kind, int selection);
+void sb_menu_vs_layout(struct HSD_JObj** rows, int count, int menu_kind);
+int sb_slot_param_stkind(int grkind, int stkind);   /* mexstages/stagebuilder_fork/sb_slots.c */
 void sb_session_begin(void);
 void sb_session_end(void);
 int sb_session_active(void);

@@ -46,3 +46,30 @@ void sb_menu_vs_describe(HSD_Text* text, int menu_kind, int selection)
         mu_slippi_menu_description(text, "Pick fighters, then build your stage in a match.");
     }
 }
+
+/* The menu model lays out VS Mode's five rows (frame = the row count); MeleeVS's sixth row already sits closer, and
+ * a seventh landed on top of it, half hiding MeleeVS's label. With seven rows, draw the model's first five a little
+ * closer together (scaled about the first row, which keeps the model's own uneven gaps) and put the last two below
+ * them at the model's last gap, so all seven fit above the description box. The cursor is a child of each row, so
+ * it follows. */
+void sb_menu_vs_layout(HSD_JObj** rows, int count, int menu_kind)
+{
+    const float squeeze = 0.88f;
+    float y[SEL_VS_STAGEBUILDER + 1];
+    float gap;
+    int i;
+    if (menu_kind != MENU_KIND_VS || count != SEL_VS_STAGEBUILDER + 1 || count < 6) {
+        return;
+    }
+    for (i = 0; i < count; i++) {
+        if (rows[i] == NULL) {
+            return;
+        }
+        y[i] = HSD_JObjGetTranslationY(rows[i]);
+    }
+    gap = (y[4] - y[3]) * squeeze;
+    for (i = 1; i < count; i++) {
+        const float to = i <= 4 ? y[0] + (y[i] - y[0]) * squeeze : y[0] + (y[4] - y[0]) * squeeze + gap * (float) (i - 4);
+        HSD_JObjSetTranslateY(rows[i], to);
+    }
+}

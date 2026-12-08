@@ -9,6 +9,7 @@
  * swapped row would desync. Each slot is probed once per run, the first time a match asks for it offline; Melee
  * Unlocked applies installed mods at start-up, so a change needs a restart anyway. */
 #include <mu_native.h>
+#include <mu_shim.h>
 #include <dolphin/dvd.h>
 #include <melee/gr/forward.h>
 #include <melee/gr/types.h>
@@ -24,20 +25,22 @@ static StageData s_slot_rows[MU_MEX_STAGE_RETAIL];
 static u8 s_probe_buf[0x10000] __attribute__((aligned(32)));
 static volatile int s_probe_state;
 
-static void sb_probe_done(s32 result, DVDFileInfo* info)
+/* Straight from the host, not DVDReadAsyncPrio: its completion is queued (mu_post) and runs only when the game has
+ * interrupts on, and the stage table is asked for during a load, inside a disc callback. Waiting on that queue there
+ * spun mu_poll() until other completions (audio) filled it: "event queue full" on picking the slot. The host
+ * completes a disc read before disc_read returns (shim/mu_dolfill.c does the same at boot). */
+static void sb_probe_done(int32_t result, void* user)
 {
-    (void) info;
+    (void) user;
     s_probe_state = result < 0 ? -1 : 1;
 }
 
 static int sb_probe_read(DVDFileInfo* info, s32 length, s32 offset)
 {
     s_probe_state = 0;
-    if (!DVDReadAsyncPrio(info, s_probe_buf, length, offset, sb_probe_done, 2)) {
-        return 0;
-    }
+    mu_host->disc_read(info->startAddr + (u32) offset, s_probe_buf, (uint32_t) length, sb_probe_done, NULL);
     while (s_probe_state == 0) {
-        mu_poll();
+        mu_host->poll();
     }
     return s_probe_state > 0;
 }
@@ -125,4 +128,17 @@ StageData* sb_slot_stage_data(int grkind, StageData* retail)
     s_slot_rows[grkind] = *host;
     s_slot_rows[grkind].data1 = retail->data1;
     return &s_slot_rows[grkind];
+}
+
+/* The stage id to look up a ground param row (item rates, music) under: a Stage Builder stage in another slot is its
+ * host's file, whose rows are keyed by the host's own stage, 31 (Battlefield) or 32 (Final Destination). Only for a
+ * slot sb_slot_stage_data already handed the host's row this run. */
+int sb_slot_param_stkind(int grkind, int stkind)
+{
+    if (grkind < 0 || grkind >= MU_MEX_STAGE_RETAIL || s_slot_host[grkind] <= 0 || mu_online_active() ||
+        mu_online_pending() || mu_console_rollback_active())
+    {
+        return stkind;
+    }
+    return s_slot_host[grkind] == SB_SLOT_BATTLEFIELD ? 31 : 32;
 }
