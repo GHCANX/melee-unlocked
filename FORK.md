@@ -15,7 +15,7 @@ upstream as it is:
 | Change | Files |
 |---|---|
 | The Stage Builder module, registered as a `MuGrStage` by the `MU_MEX_STAGES` glob | `sourceport/game/mexstages/stagebuilder/` (GPL-3.0, copied from melee-stagebuilder's `native/stagebuilder/`) |
-| Decomp hooks (`#ifdef MU_NATIVE`): Battlefield's and Final Destination's init call `sb_attach_runtime`; VS Mode gets a **Stage Builder** row; a Stage Builder session plays 99 stocks, no time limit, pause allowed; `mu_stage_data` lets a stage slot hold a Stage Builder stage | `sourceport/patches/stagebuilder-native.patch`, applied by `tools/prepare_native_sources.py` after `meleevs-native.patch` |
+| Decomp hooks (`#ifdef MU_NATIVE`): Battlefield's and Final Destination's init call `sb_attach_runtime`; VS Mode gets a **Stage Builder** row (the seven rows are squeezed to fit, `sb_menu_vs_layout`); a Stage Builder session plays 99 stocks, no time limit, pause allowed; `mu_stage_data` lets a stage slot hold a Stage Builder stage, and the ground param lookups (item rates, music) use its host's rows (`sb_slot_param_stkind`) | `sourceport/patches/stagebuilder-native.patch`, applied by `tools/prepare_native_sources.py` after `meleevs-native.patch` |
 | The VS Mode row's label, description and session; stage slot detection | `sourceport/game/mexstages/stagebuilder_fork/` (`sb_menu.c`, `sb_menu_label_art.h` from `tools/bake_stagebuilder_label.py`, `sb_slots.c`) |
 | A Stage Builder session skips stage select (`mu_test_vs_stage` returns the session's stage) | `sourceport/game/shim/mu_lab.c`, `sourceport/game/include/mu_native.h` |
 | `--match` starts the match from the main menu by itself, with 99 stocks, no time limit, pause allowed and each fighter in its own port (release builds refuse `--boot-match`) | `sourceport/game/shim/mu_boot_match.c`, `mu_vi.c` |
@@ -37,10 +37,12 @@ In the game:
 
 - **VS Mode > Stage Builder**: pick fighters, and the match starts straight away on the Stage Builder stage with
   the in-game editor open (no stage select, 99 stocks, no clock). The stage is the one in
-  `Mods/StageBuilder/session_stage.txt` (written by the browser editor's Bake & Launch; Battlefield if missing).
+  `Mods/StageBuilder/session_stage.txt` (written by the browser editor's Bake & Launch and by `mu_export.py --install`;
+  Battlefield if missing). The baked stage's shapes can be edited there.
   Leaving to the menus ends the session.
 - **Any stage slot**: a Stage Builder stage baked into another stage's file (`mu_export.py --slot GrXx`, or
-  *Stage slot* in the browser editor) is played in that stage's slot. Offline only: online play keeps the retail
+  *Stage slot* in the browser editor) is played in that stage's slot. The baker pads the file to the slot's count of
+  map parts, which Melee Unlocked requires of a replacement stage file. Offline only: online play keeps the retail
   stages.
 - **Export** in the editor's stage menu writes `Mods/StageBuilder/exports/<name>.sbstage`, the shareable format.
 

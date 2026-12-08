@@ -1,5 +1,5 @@
 diff --git a/src/melee/gm/gm_1601.c b/src/melee/gm/gm_1601.c
-index 94f61ae..8e4af05 100644
+index 94f61aeb1..8e4af0565 100644
 --- a/src/melee/gm/gm_1601.c
 +++ b/src/melee/gm/gm_1601.c
 @@ -3873,6 +3873,16 @@ void gm_80167BC8(VsModeData* vs_data)
@@ -20,7 +20,7 @@ index 94f61ae..8e4af05 100644
      if ((rules->score_display != 0) && (rules->mode == 0)) {
          vs_data->start.rules.x3_0 = 1;
 diff --git a/src/melee/gr/grbattle.c b/src/melee/gr/grbattle.c
-index 70dd5e3..2c0a799 100644
+index 70dd5e3a6..2c0a7993c 100644
 --- a/src/melee/gr/grbattle.c
 +++ b/src/melee/gr/grbattle.c
 @@ -159,6 +159,12 @@ void grBattle_OnInit(void)
@@ -37,7 +37,7 @@ index 70dd5e3..2c0a799 100644
  
  void grBattle_OnLoad(void) {}
 diff --git a/src/melee/gr/grlast.c b/src/melee/gr/grlast.c
-index 97ded94..7174aa0 100644
+index 97ded9431..7174aa0b5 100644
 --- a/src/melee/gr/grlast.c
 +++ b/src/melee/gr/grlast.c
 @@ -257,6 +257,12 @@ static void grLast_OnInit(void)
@@ -54,7 +54,7 @@ index 97ded94..7174aa0 100644
  
  static void grLast_OnLoad(void) {}
 diff --git a/src/melee/gr/ground.c b/src/melee/gr/ground.c
-index 7bd89cc..1883f4d 100644
+index 7bd89cc89..d3e7055e1 100644
 --- a/src/melee/gr/ground.c
 +++ b/src/melee/gr/ground.c
 @@ -218,9 +218,17 @@ static StageData* stage_datas[] = {
@@ -75,8 +75,31 @@ index 7bd89cc..1883f4d 100644
      return stage_datas[grkind];
  }
  #define GR_STAGE(grkind) mu_stage_data(grkind)
+@@ -1445,6 +1453,8 @@ static const int BGM_Undefined = -1;
+ static bool Ground_801C24F8(StKind stkind, u32 arg1, s32* arg2)
+ {
+ #ifdef MU_NATIVE
++    /* Stage Builder fork: a Stage Builder stage in another slot carries its host's music rows. */
++    stkind = (StKind) sb_slot_param_stkind(stage_info.grkind, stkind);
+     /* m-ex (codes.gct, the code at Ground_801C24F8, 416 bytes), mod view only: for a stkind up to
+      * 0x20 (every VS stage) or from 0x120 (every added stage) the MxDt playlist of the internal id
+      * decides, when it has songs. One HSD_Randi(sum of the chances), then the first song whose
+@@ -1724,6 +1734,13 @@ void Ground_801C28CC(s32* arg0, StKind stkind)
+     ssize_t count = stage_info.param->stage_param_count;
+     ssize_t i;
+ 
++#ifdef MU_NATIVE
++    /* Stage Builder fork: a Stage Builder stage in another slot (Dream Land's GrOp.dat, say) is its host's file, whose
++     * item rows are keyed by the host's stage (31 or 32): with the slot's id no row matched and the game hung in
++     * panicMissingStageParam as the match loaded. */
++    stkind = (StKind) sb_slot_param_stkind(stage_info.grkind, stkind);
++#endif
++
+     for (i = 0; i < count; i++) {
+         if (param->stkind == stkind) {
+             s32 j;
 diff --git a/src/melee/mn/forward.h b/src/melee/mn/forward.h
-index ef91db0..19f224a 100644
+index ef91db081..19f224a93 100644
 --- a/src/melee/mn/forward.h
 +++ b/src/melee/mn/forward.h
 @@ -165,6 +165,14 @@ typedef enum VsMenuSelection {
@@ -95,7 +118,7 @@ index ef91db0..19f224a 100644
  
  typedef enum SpecialVsMenuSelection {
 diff --git a/src/melee/mn/mnmain.c b/src/melee/mn/mnmain.c
-index 0c03baa..f50b9f6 100644
+index 0c03baa98..548223a6d 100644
 --- a/src/melee/mn/mnmain.c
 +++ b/src/melee/mn/mnmain.c
 @@ -330,6 +330,9 @@ static AnimLoopSettings mn_803EB48C[] = {
@@ -174,7 +197,17 @@ index 0c03baa..f50b9f6 100644
  #endif
              if (i == hovered_selection) {
                  HSD_JObjReqAnimAll(
-@@ -2852,6 +2868,15 @@ void mn_8022D594(HSD_GObj* gp)
+@@ -1736,6 +1752,9 @@ HSD_GObj* mn_8022B3A0(u8 state)
+             HSD_JObjAddChild(option_jobjs[unlocked_index], cursor_jobj);
+         }
+     }
++#ifdef MU_NATIVE
++    sb_menu_vs_layout(option_jobjs, option_count, user_data->menu_kind);   /* mexstages/stagebuilder_fork/sb_menu.c */
++#endif
+     hover_jobj = user_data->tree[14];
+     if (user_data->menu_kind == MENU_KIND_MAIN &&
+         user_data->hovered_selection == SEL_MAIN_DATA &&
+@@ -2852,6 +2871,15 @@ void mn_8022D594(HSD_GObj* gp)
              data->pending_mode = GM_VS;
              gm_801A4B60();
              break;
@@ -190,7 +223,7 @@ index 0c03baa..f50b9f6 100644
  #endif
          }
      } else if (buttons & MenuInput_Back) {
-@@ -2871,7 +2896,9 @@ void mn_8022D594(HSD_GObj* gp)
+@@ -2871,7 +2899,9 @@ void mn_8022D594(HSD_GObj* gp)
      } else if (buttons & MenuInput_Up) {
          sfxMove();
          if ((VsMenuSelection) mn_804A04F0.hovered_selection == SEL_VS_MELEE) {
@@ -201,7 +234,7 @@ index 0c03baa..f50b9f6 100644
              mn_804A04F0.hovered_selection = SEL_VS_MELEEVS;
  #else
              mn_804A04F0.hovered_selection = SEL_VS_NAME;
-@@ -2882,7 +2909,9 @@ void mn_8022D594(HSD_GObj* gp)
+@@ -2882,7 +2912,9 @@ void mn_8022D594(HSD_GObj* gp)
      } else if (buttons & MenuInput_Down) {
          sfxMove();
          if ((VsMenuSelection) mn_804A04F0.hovered_selection ==
