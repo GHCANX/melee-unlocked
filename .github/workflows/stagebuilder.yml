@@ -9,6 +9,19 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  # sync-upstream.yml and release-stagebuilder.yml build a given branch or commit with it.
+  workflow_call:
+    inputs:
+      ref:
+        description: "Branch, tag or commit to build (empty: the one that triggered the run)"
+        type: string
+        required: false
+        default: ""
+      artifact_prefix:
+        description: "Put in front of the artifact names, so two builds in one run do not clash"
+        type: string
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -28,6 +41,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.ref }}
           submodules: recursive
 
       - uses: actions/setup-python@v5
@@ -64,19 +78,25 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: melee_game-linux-x86_64-${{ matrix.cpu }}
+          name: ${{ inputs.artifact_prefix }}melee_game-linux-x86_64-${{ matrix.cpu }}
           path: |
             build-game/melee_game.so
             build-game/melee_game.dbg
+            build-game/melee_game.snapexcl
 
   windows:
     runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        cpu: [AVX2, SSE2]
     defaults:
       run:
         shell: msys2 {0}
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.ref }}
           submodules: recursive
 
       # Upstream builds melee_game.dll with MinGW GCC (winlibs 15.x); it needs GCC 14 or newer.
@@ -98,7 +118,7 @@ jobs:
       - name: Build melee_game.dll
         run: |
           gcc --version | head -1
-          cmake -S sourceport/game -B build-game -G Ninja -DMELEE_CPU_BASELINE=AVX2 $GAME_FLAGS
+          cmake -S sourceport/game -B build-game -G Ninja -DMELEE_CPU_BASELINE=${{ matrix.cpu }} $GAME_FLAGS
           cmake --build build-game --target melee_game --parallel
 
       - name: Check the editor is in the library
@@ -112,5 +132,9 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: melee_game-win64-AVX2
-          path: build-game/melee_game.*
+          name: ${{ inputs.artifact_prefix }}melee_game-win64-${{ matrix.cpu }}
+          path: |
+            build-game/melee_game.dll
+            build-game/melee_game.dbg
+            build-game/melee_game.snapexcl
+          if-no-files-found: warn

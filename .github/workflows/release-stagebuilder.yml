@@ -1,0 +1,38 @@
+name: Release Stage Builder game libraries
+
+# Run by hand: builds main (or the given ref) for Linux and Windows with stagebuilder.yml and publishes the
+# pre-release stagebuilder-v<VERSION> (tools/stagebuilder_publish.sh). sync-upstream.yml does the same after
+# each automatic upstream update. Mark the release final once it has been checked in game.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Branch, tag or commit to build"
+        required: false
+        default: main
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    uses: ./.github/workflows/stagebuilder.yml
+    with:
+      ref: ${{ inputs.ref }}
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: melee_game-*
+          path: ${{ runner.temp }}/art
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/stagebuilder_publish.sh "$RUNNER_TEMP/art"
