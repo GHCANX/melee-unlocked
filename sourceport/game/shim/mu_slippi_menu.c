@@ -2243,7 +2243,7 @@ static void mu_lobby_menu_think(PADStatus* mine)
     /* PC1: profile, tap jump, C-stick, shield, rumble; IN1: YouGame friend, Invite link; IN2: the friends */
     /* PC1's sixth row (owner 12-07): the eye, sit out and watch the room's match */
     const int personal = mu_lobby_beta() && !(lobby.view.mode & (MU_LOBBY_M_SQUAD | MU_LOBBY_M_MELEEVS | MU_LOBBY_M_DOUBLES));
-    const int rows = lobby.menu_kind == 1 ? (personal ? 9 : 6) : lobby.menu_kind == 2 ? 2 : lobby.menu_kind == 3 ? lobby.menu_count : host ? 2 : 1;
+    const int rows = lobby.menu_kind == 1 ? (personal ? 8 : 5) :   /* 12-08: Watch is the door's eye */ lobby.menu_kind == 2 ? 2 : lobby.menu_kind == 3 ? lobby.menu_count : host ? 2 : 1;
     const u16 now = mine->err == 0 ? mine->button : 0, press = (u16) (now & ~lobby.menu_held);
     const int stick = mine->stickY > 40 ? 1 : mine->stickY < -40 ? -1 : 0;
     int move = 0;
@@ -2282,7 +2282,7 @@ static void mu_lobby_menu_think(PADStatus* mine)
         mu_lobby_menu_close();
     }
     else if (lobby.menu_kind >= 2) { }
-    else if (lobby.menu_own && lobby.menu_row == (personal ? 8 : 5)) {   /* the eye: give up the seat, watch the room's match */
+    else if (lobby.menu_own && lobby.menu_row == (personal ? 99 : 99)) {   /* no Watch row (the door's eye, 12-08) */   /* the eye: give up the seat, watch the room's match */
         if (press & PAD_BUTTON_A) {
             const unsigned char op = MU_LOBBY_OP_SIT_OUT;
             if (mu_lobby_send(&op, 1)) {

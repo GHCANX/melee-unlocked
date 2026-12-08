@@ -1747,6 +1747,22 @@ static void mu_f4_door_menu(int mine)
     struct CSSCursorData* hand = mnCharSel_804A0BC0[mine];
     int i;
     if (mu_f4_doubles() || !hand || mu_lobby_menu_door() >= 0) return;
+    /* Owner 12-08 (Rivals 2): Y with the hand on your own door, or A on its eye (top right), sits out and watches the
+     * room's match (the Controls card's Watch row before). */
+    if ((mu_f4.view.flags & MU_LOBBY_F_BETA) && !(mu_f4.view.flags & MU_LOBBY_F_STARTED) && mine < mu_f4_doors_open() &&
+        mu_f4.view.seats[mine].kind == MU_LOBBY_KIND_HUMAN && mu_f4_over_door(mine, hand->xC, hand->x10) != 0 &&
+        ((HSD_PadCopyStatus[mine].trigger & HSD_PAD_Y) ||
+         ((HSD_PadCopyStatus[mine].trigger & HSD_PAD_A) && hand->x5 != 1 && hand->x10 > -7.6f &&
+          hand->xC > mu_f4.toggle[mine][0] + (mu_f4_doors_built() == 6 ? 6.8f : 10.0f)))) {
+        extern void mu_slippi_css_request_back(void);
+        const unsigned char op = MU_LOBBY_OP_SIT_OUT;
+        if (mu_f4_send(&op, 1)) {
+            sfxForward();
+            OSReport("friends lobby: sat out to watch (the door's eye); back to the menus\n");
+            mu_slippi_css_request_back();
+        } else lbAudioAx_80024030(3);
+        return;
+    }
     /* The owner's pick PZ2: Z opens this player's own controller panel from anywhere on the select. */
     if ((HSD_PadCopyStatus[mine].trigger & HSD_PAD_Z) && (mu_f4.view.flags & MU_LOBBY_F_BETA) &&
         !(mu_f4.view.flags & MU_LOBBY_F_STARTED) && mine < mu_f4_doors_open() && mu_f4.view.seats[mine].kind == MU_LOBBY_KIND_HUMAN) {

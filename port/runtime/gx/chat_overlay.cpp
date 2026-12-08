@@ -1086,7 +1086,7 @@ void door_menu(const Frame& f) {
     const char* const buffer_values[] = {"Off", "1f", "2f", "3f"};
     const char* const values[] = {name.c_str(), on_off(!f.own_tap_off), f.own_tilt ? "Tilt" : "Smash", "R", on_off(f.own_rumble),
                                   on_off(f.own_movement & 1), buffer_values[mu_assist_buffer_frames(f.own_movement)], on_off(f.own_movement & 4), ""};
-    const int row_count = f.own_room_options ? 9 : 6, shown = f.own_room_options ? 5 : 6;
+    const int row_count = f.own_room_options ? 8 : 5, shown = 5;   // owner 12-08: sit out is the door's eye, not a row
     const int first = std::clamp(row - shown + 1, 0, row_count - shown);
     const float sx = w / 158.0f;   // the mockup's door is 158 wide
     std::vector<host::mouse_menu::CardRow> clickable;   // the rows the mouse can click (owner 12-08)
@@ -1267,6 +1267,23 @@ void own_door_mark(const Frame& f) {
   const float zw = practice_menu::text_width(zp, "Z");
   practice_menu::text(dl(), sx + pw / 2 - zw / 2, cy - zp * 0.55f, zp, IM_COL32(235, 235, 245, 255), "Z", 0.0f, false);
   practice_menu::text(dl(), sx + pw + gap, cy - px * 0.55f, px, IM_COL32(248, 216, 28, 255), "Controls", 0.0f, true);
+  // Owner 12-08 (Rivals 2's sit-out sign, top right of the door, beside HMN): Y on your door or a click on it sits out
+  // and watches. The door's top is 336 units over its footer (1280 x 960 measure, capture 12-08).
+  {
+    const float r = 18 * k * s6, ex = bar.x1 - 3 * k - r, ey = bar.y0 - 336 * k + 4 * k + r;
+    dl()->AddCircleFilled(ImVec2(ex, ey), r, IM_COL32(26, 22, 34, 235), 24);
+    dl()->AddCircle(ImVec2(ex, ey), r, IM_COL32(205, 184, 255, 255), 24, 1.6f * k);
+    const float ew = 11 * k * s6, eh = 6.5f * k * s6;
+    const ImU32 c = IM_COL32(235, 225, 255, 255);
+    dl()->PathClear();
+    for (int i = 0; i <= 12; ++i) { const float t = 3.14159265f * i / 12; dl()->PathLineTo(ImVec2(ex - ew * std::cos(t), ey - eh * std::sin(t))); }
+    for (int i = 1; i < 12; ++i) { const float t = 3.14159265f * i / 12; dl()->PathLineTo(ImVec2(ex + ew * std::cos(t), ey + eh * std::sin(t))); }
+    dl()->PathStroke(c, ImDrawFlags_Closed, 1.6f * k);
+    dl()->AddCircleFilled(ImVec2(ex, ey), 2.6f * k * s6, c, 12);
+    const float tx = practice_menu::text_width(12 * k * s6, "Y");
+    dl()->AddCircleFilled(ImVec2(ex + r * 0.8f, ey + r * 0.8f), 7 * k * s6, IM_COL32(96, 84, 236, 255), 12);
+    practice_menu::text(dl(), ex + r * 0.8f - tx / 2, ey + r * 0.8f - 12 * k * s6 * 0.55f, 12 * k * s6, IM_COL32(235, 235, 245, 255), "Y", 0.0f, false);
+  }
 }
 
 void open_door_bars(const Frame& f) {
