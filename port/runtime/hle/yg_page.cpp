@@ -224,6 +224,7 @@ int panel_up() {
   if (g_model.area == 3) { if (g_model.pick > 0) --g_model.pick; g_list_dirty = true; return g_model.area; }
   // the Melee style: over the friends is the Join box (owner 12-04), over it the players-online line
   if (g_model.area == 5) { chat::capture_close(); g_model.area = 4; g_dirty = true; return g_model.area; }
+  if (g_model.area == 2 && g_model.focus == -2 && !g_model.friends.empty()) { g_model.area = 1; g_model.focus = -1; g_dirty = true; return g_model.area; }
   if (g_model.area == 1 || (g_model.area == 2 && g_model.focus <= 0 && g_model.friends.empty())) {
     g_model.area = 5; g_model.focus = -1; chat::capture_open(g_model.join_text); g_dirty = true; return g_model.area;
   }
@@ -245,11 +246,11 @@ int panel_down() {
   if (g_model.area == 4) { g_model.area = 5; g_model.focus = -1; chat::capture_open(g_model.join_text); g_dirty = true; return g_model.area; }
   if (g_model.area == 5) {
     chat::capture_close();
-    g_model.area = g_model.friends.empty() ? (rooms > 0 ? 2 : 5) : 1; if (g_model.area == 2) g_model.focus = 0;
+    g_model.area = g_model.friends.empty() ? 2 : 1; g_model.focus = g_model.area == 2 ? (rooms > 0 ? 0 : -2) : -1;
     if (g_model.area == 5) chat::capture_open(g_model.join_text);
     g_dirty = true; return g_model.area;
   }
-  if (g_model.area == 1 && rooms > 0) { g_model.area = 2; g_model.focus = 0; }
+  if (g_model.area == 1) { g_model.area = 2; g_model.focus = rooms > 0 ? 0 : -2; }
   else if (g_model.area == 2 && g_model.focus + 1 < rooms) ++g_model.focus;
   g_dirty = true;
   return g_model.area;
@@ -393,18 +394,31 @@ static bool listed_join_result(const directory_join::JoinTarget& target) {
   return false;
 }
 
+static bool create_room_here() {   // the empty rooms' Create a room (owner 12-08): your own room, Friends privacy
+  host::log("yougame page (beta): Create a room from the empty room list");
+  yougame::set_launcher_session(true);
+  slippi::native_practice::submit_launcher_friends_create(false);
+  yougame::set_friends_room_settings(1, 6, std::string());
+  return true;
+}
 static bool join_room_at(int clicked_card) {
   yg_panel::Room chosen;
+  bool make = false;
   {
     std::lock_guard<std::mutex> lock(g_mx);
     const std::vector<int> list = yg_panel::tab_rooms(g_model);
+    if (clicked_card == -2 || (clicked_card < 0 && g_model.area == 2 && g_model.focus == -2 && list.empty())) {
+      g_model.area = 0; g_model.focus = -1; g_dirty = true; make = true;
+    } else {
     int room = clicked_card;
     if (room < 0) {
       if (g_model.focus < 0 || g_model.focus >= (int)list.size()) return false;
       room = list[g_model.focus];
     } else if (room != yg_panel::join_card_room(g_model)) return false;
     chosen = g_model.rooms[room];
+    }
   }
+  if (make) return create_room_here();
   if (chosen.in_game || chosen.players >= chosen.size || !chosen.supported) {
     if (chosen.in_game && chosen.players < chosen.size && chosen.supported) {
       chat::system_note("That room is in a match. Watch a friend or join between games.");
@@ -540,6 +554,8 @@ Hit hit_at(const yg_panel::Model& m, bool panel_shown, bool top_shown, float cx,
   for (const auto& room : layout.rows)
     if (ty >= room.y && ty < room.y + room.height && tx >= X(15) && tx < X(434))
       { h.kind = kHitRoom; h.index = room.focus; break; }
+  if (h.kind == kHitPanel && layout.rows.empty() && m.known && ty >= 252 && ty < 284 && tx >= 6 && tx < 260)
+    { h.kind = kHitRoom; h.index = -2; }   // the Create a room pill (yg_panel: L + 6, kNfRoomTop + 48)
   if (h.kind == kHitPanel && layout.join_room >= 0 && tx >= 395 && tx < 467 &&
       ty >= layout.join_button_y && ty < layout.join_button_y + 23)
     { h.kind = kHitJoinCard; h.index = layout.join_room; }
@@ -615,7 +631,7 @@ MouseResult mouse(float cx, float cy, bool have, bool moved, int left, int right
       case kHitCarRight: panel_turn(1); r.sound = 1; continue;
       case kHitCarRow: continue;
       case kHitTabs: tab(-1); r.sound = 1; continue;
-      case kHitRoom: ok = join_focus(); r.joined = 2; break;
+      case kHitRoom: ok = h.index == -2 ? join_room_at(-2) : join_focus(); r.joined = 2; break;
       case kHitJoinCard: ok = join_room_at(h.index); r.joined = 2; break;
       case kHitJoin: {   // the Join bar: the cursor goes there and the keyboard types into it
         std::lock_guard<std::mutex> lock(g_mx);

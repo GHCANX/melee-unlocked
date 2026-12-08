@@ -569,9 +569,17 @@ Image panel(const Model& m) {
     text(c, open_text, R, pill_letter_y, 17, kGreen, 0, true);
   }
   const auto layout = room_panel_layout(m);
-  if (layout.rows.empty())
+  if (layout.rows.empty()) {
     text(c, m.tab == 1 ? "No rooms from friends right now." : m.known ? "No rooms open right now." : "Connecting to YouGame...",
          L + 6, kNfRoomTop + 15, 21, kDim, R-L-12);
+    if (m.known) {   // owner 12-08: with none open, make one (the launcher's Create room, in your own room)
+      const bool on = m.area == 2 && m.focus == -2;
+      const float pw = text_w("Create a room", 21) + 34, px = L + 6, py = kNfRoomTop + 48;
+      if (on) fill_box(c, px, py, pw, 32, 16, kGold);
+      else line_box(c, px, py, pw, 32, 16, 2.2f, kGold);
+      text(c, "Create a room", px + 17, py + 4, 21, on ? rgb(0x1A1433) : kGold);
+    }
+  }
   for (const auto& row : layout.rows) {
     const Room& r = m.rooms[row.room];
     const bool hot = row.focus == m.focus;
