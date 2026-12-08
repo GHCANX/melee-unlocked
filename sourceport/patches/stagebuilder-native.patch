@@ -1,0 +1,34 @@
+diff --git a/src/melee/gr/grbattle.c b/src/melee/gr/grbattle.c
+index 70dd5e3..2c0a799 100644
+--- a/src/melee/gr/grbattle.c
++++ b/src/melee/gr/grbattle.c
+@@ -159,6 +159,12 @@ void grBattle_OnInit(void)
+     Ground_801C3BB4();
+     grLib_801C9A10();
+     isDemoFight = 0;
++#ifdef MU_NATIVE
++    {
++        extern void sb_attach_runtime(int mover_map_id);
++        sb_attach_runtime(6);
++    }
++#endif
+ }
+ 
+ void grBattle_OnLoad(void) {}
+diff --git a/src/melee/gr/grlast.c b/src/melee/gr/grlast.c
+index 97ded94..7174aa0 100644
+--- a/src/melee/gr/grlast.c
++++ b/src/melee/gr/grlast.c
+@@ -257,6 +257,12 @@ static void grLast_OnInit(void)
+     Ground_801C3BB4();
+     Camera_800311DC(1);
+     Camera_800311CC(30000);
++#ifdef MU_NATIVE
++    {
++        extern void sb_attach_runtime(int mover_map_id);
++        sb_attach_runtime(3);
++    }
++#endif
+ }
+ 
+ static void grLast_OnLoad(void) {}

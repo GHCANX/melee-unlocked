@@ -10,9 +10,10 @@ BASE = '039c4bf4ca33338c35d21901ad19b7ede19d19ad'
 
 def prepare(decomp, archive=None):
     # Applied in order. meleevs-native.patch holds MeleeVS's own edits (#if MU_MELEEVS), kept apart
-    # so they stay readable and rebase on their own.
+    # so they stay readable and rebase on their own. stagebuilder-native.patch (this fork) attaches the
+    # Stage Builder's in-game editor to Battlefield and Final Destination (#ifdef MU_NATIVE).
     patches = [ROOT / 'sourceport/patches' / name
-               for name in ('melee-native.patch', 'meleevs-native.patch')]
+               for name in ('melee-native.patch', 'meleevs-native.patch', 'stagebuilder-native.patch')]
     patches = [p for p in patches if p.exists()]
     def git(*args):
         return subprocess.run(['git', '-C', str(decomp), *args], capture_output=True, text=True)
@@ -24,7 +25,9 @@ def prepare(decomp, archive=None):
         print('Native Melee sources are already prepared.')
         return
     # A tree prepared before a later patch existed only needs the patches it lacks.
-    start = 1 if len(patches) > 1 and applied(patches[0]) else 0
+    start = 0
+    while start < len(patches) - 1 and applied(patches[start]):
+        start += 1
     if start:
         pass  # the tree checks below already ran when the earlier patches went on
     elif archive:
