@@ -53,12 +53,18 @@ struct DVDDiskID* DVDGetCurrentDiskID(void) { return (struct DVDDiskID*) (uintpt
 BOOL DVDFastOpen(s32 entrynum, DVDFileInfo* fileInfo)
 {
     uint32_t start, length;
+    /* A DVDFileInfo is often reused without DVDClose (devcom.c keeps one static one for every streamed read): forget
+     * what it named before, or a disc file opened on it later would read from the in-memory one (the audio heap
+     * overflow in synth.c, from a sound bank header read out of the base stage). */
+    for (int i = 0; i < 16; i++)
+        if (s_sb_open[i] == fileInfo) s_sb_open[i] = NULL;
     if (entrynum >= MU_DVD_SB_ENTRY && entrynum < MU_DVD_SB_ENTRY + MU_DVD_SB_FILES) {
         const int f = entrynum - MU_DVD_SB_ENTRY;
         int slot = -1;
         for (int i = 0; i < 16 && slot < 0; i++)
-            if (s_sb_open[i] == fileInfo || s_sb_open[i] == NULL) slot = i;
-        if (s_sb_files[f].data == NULL || slot < 0) return 0;
+            if (s_sb_open[i] == NULL) slot = i;
+        if (slot < 0) slot = 0; /* sixteen opened and never closed: reuse the oldest rather than fail */
+        if (s_sb_files[f].data == NULL) return 0;
         s_sb_open[slot] = fileInfo;
         s_sb_open_file[slot] = f;
         fileInfo->startAddr = 0;
