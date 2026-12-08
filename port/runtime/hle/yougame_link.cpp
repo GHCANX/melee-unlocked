@@ -3979,6 +3979,18 @@ void set_launcher_session(bool yougame) {
     host::log("yougame: %s row chosen", yougame ? "a YouGame" : "a Slippi");
 }
 void set_friends_lobby_public(bool public_room) { g_next_friends_visibility = public_room ? 1 : 0; }
+// Create room's privacy (0 public, 1 friends: YouGame's default, 2 private: invite only), size and password.
+std::mutex g_create_settings_mutex;
+int g_create_size = 0;
+std::string g_create_password;
+void set_friends_room_settings(int privacy, int size, const std::string& password) {
+  g_next_friends_visibility = privacy == 0 ? 1 : privacy == 2 ? 0 : -1;
+  std::lock_guard<std::mutex> lock(g_create_settings_mutex);
+  g_create_size = size >= 2 && size <= 6 ? size : 0;
+  g_create_password = password.substr(0, 24);
+  host::log("friends lobby: Create room's settings: %s, %d players, %s", privacy == 0 ? "public" : privacy == 2 ? "private" : "friends",
+            g_create_size, g_create_password.empty() ? "no password" : "a password");
+}
 void reset_friends_lobby_visibility() { g_next_friends_visibility = -1; g_friends_lobby_visibility = -1; }
 bool friends_lobby_public() { return g_friends_lobby_visibility.load() == 1; }
 uintptr_t pad_mirror_handle() { return g_pad_mirror.load(); }
@@ -6058,6 +6070,12 @@ Match find_match(const Search& search_in, const std::function<bool()>& cancel_re
             if (!queued_room) {
               o.settings_digest = lobby_settings; o.card_digest = lobby_card;
               o.call_off_id = carried_call_off.id; o.call_off_setup = carried_call_off.setup;
+            }
+            {   // the room this player made from Create room: its size and password, once
+              std::lock_guard<std::mutex> lock(g_create_settings_mutex);
+              if (!queued_room && (g_create_size || !g_create_password.empty())) {
+                o.room_size = std::exchange(g_create_size, 0); o.password = std::exchange(g_create_password, std::string());
+              }
             }
             lobby_session = std::make_unique<lobby::Session>(o);
           }

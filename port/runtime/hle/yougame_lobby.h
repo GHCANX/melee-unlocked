@@ -82,6 +82,10 @@ class Session {
     std::string call_off_id;
     json call_off_setup;                // that setup as the old state showed it (null: any frozen setup)
     std::string connection_id;          // owning socket, distinct from the participant id
+    // Create room's (owner 12-08): the room's size (2-6; 0 leaves every seat open) and its password (YouGame's lobby
+    // code: {"t":"setting","pass"}, sent once as host; empty: none).
+    int room_size = 0;
+    std::string password;
   };
   explicit Session(Options o) : opt_(std::move(o)) {
     pending_call_off_ = opt_.call_off_id;
@@ -458,6 +462,7 @@ class Session {
   }
   // Doubles: seat 0 owns the partner seat, whoever opened the home.
   bool is_host() const { return my_seat() >= 0 && state_.host == my_seat(); }
+  bool password_sent_ = false;   // Options::password went out (adopt, as host)
   bool doubles() const { return (known_ ? state_.mode : opt_.mode) == "doubles"; }
   Profile profile() const { return opt_.profile; }
   bool searching() const { return state_.searching; }
@@ -659,6 +664,16 @@ class Session {
     state_ = s;
     state_.error.clear(); state_.action.clear(); state_.has_refused_seat = false;
     known_ = true;
+    if (!doubles() && is_host() && state_.setup.is_null() && !state_.searching) {
+      if (!opt_.password.empty() && !password_sent_) {
+        queue_.push_back({{"t", "setting"}, {"pass", opt_.password}});
+        password_sent_ = true;
+        host::log("friends lobby: the room's password is set (%zu characters)", opt_.password.size());
+      }
+      if (opt_.room_size >= 2) for (int i = opt_.room_size; i < state_.size; ++i) if (state_.seats[i].kind == Kind::Open) {
+        json f = open_seat_frame(i, state_.rev); f["kind"] = "closed"; shared(f); break;   // one a state, as Doubles
+      }
+    }
     if (doubles() && is_host() && state_.setup.is_null() && !state_.searching) {
       bool configured = state_.rules == doubles_rules();
       if (!configured) shared(rules_frame(doubles_rules(), state_.rev, "doubles"));

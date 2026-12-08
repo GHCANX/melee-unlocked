@@ -112,6 +112,8 @@ void submit_launcher_friends_create(bool public_room);
 // The launcher's Create room dialog: the room's rules (teams 0/1, stocks 1-99, items 0-4 or 0xFF off), kept for the
 // host's Friends select to take once (MuHostApi.launch_room_rules); false: out of range, nothing kept.
 bool set_launch_room_rules(int teams, int stocks, int items);
+// The launcher's Create room: "privacy,size,passhex" (passhex "-" for none). False when malformed.
+bool set_launch_room_settings(const char* text);
 bool take_launch_room_rules(uint8_t out[3]);
 // The main menu's cleanup came (the online select was left, or the player is passing through): true
 // when a search the player chose to keep goes on (slippi_online.cpp skips that cleanup then).

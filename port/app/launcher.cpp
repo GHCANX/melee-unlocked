@@ -343,7 +343,8 @@ bool hand_link_to_running_game(const std::string& mode, int character) {
   log_line("link: %s handed to the game already open (no second game)", mode.c_str());
   return true;
 }
-bool hand_friends_room_to_running_game(bool join, const std::string& code, int seats, bool public_room, const std::string& rules) {
+bool hand_friends_room_to_running_game(bool join, const std::string& code, int seats, bool public_room, const std::string& rules,
+                                       const std::string& settings = {}) {
   if (join && !::yougame::friends_room_contract::valid_join(code, seats)) return false;
   HWND game = running_game_window();
   if (!game) return false;
@@ -354,8 +355,8 @@ bool hand_friends_room_to_running_game(bool join, const std::string& code, int s
   if (!f) return false;
   if (join) std::fprintf(f, "{\"action\":\"friends-join\",\"room\":\"%s\",\"seats\":%d,\"at\":%lld}\n",
                          code.c_str(), seats, (long long)std::time(nullptr));
-  else std::fprintf(f, "{\"action\":\"friends-create\",\"public\":%s,\"rules\":\"%s\",\"at\":%lld}\n",
-                    public_room ? "true" : "false", rules.c_str(), (long long)std::time(nullptr));
+  else std::fprintf(f, "{\"action\":\"friends-create\",\"public\":%s,\"rules\":\"%s\",\"settings\":\"%s\",\"at\":%lld}\n",
+                    public_room ? "true" : "false", rules.c_str(), settings.c_str(), (long long)std::time(nullptr));
   std::fclose(f);
   if (!MoveFileExA(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING)) return false;
   if (IsIconic(game)) ShowWindow(game, SW_RESTORE);
@@ -4206,13 +4207,15 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int show) {
     if (what == 6) {
       const bool public_room = launcher::yglobby::take_public_want() != 0;
       const std::string rules = launcher::yglobby::take_room_rules_want();   // the Create room dialog's (the beta)
+      const std::string settings = launcher::yglobby::take_room_settings_want();   // privacy, size, password (12-08)
       if (g_playing || running_game_window()) {
-        if (!hand_friends_room_to_running_game(false, {}, 4, public_room, rules))
+        if (!hand_friends_room_to_running_game(false, {}, 4, public_room, rules, settings))
           log_line("Friends room: couldn't hand Create to the game already open");
         return;
       }
       g_open_mode_args = public_room ? " --create-friends-room public" : " --create-friends-room private";
       if (!rules.empty()) g_open_mode_args += " --room-rules " + rules;
+      if (!settings.empty()) g_open_mode_args += " --room-settings " + settings;
     }
     if (what == 8) {
       int seats = 0;

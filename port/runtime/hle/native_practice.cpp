@@ -888,12 +888,10 @@ bool online_select_pick(PracticeConfig* out) {
   *out = {};
   uint8_t character = 0, costume = 0;
   const PracticeConfig css = capture_practice();
-  bool picked = slippi::online::local_css_selection(&character, &costume);
-  if (!picked && css.valid && css.players[css.local_slot].character < 26) {
-    character = (uint8_t)css.players[css.local_slot].character;
-    costume = css.players[css.local_slot].costume;
-    picked = true;
-  }
+  // Only a character this player picked: the select's own slot data holds a leftover with nothing picked, and warm-up
+  // pressed straight into Training as that (player report 12-08: "it goes straight to FD with Ness"). Without a pick,
+  // Training's own character and stage select come up and the player chooses.
+  const bool picked = slippi::online::local_css_selection(&character, &costume);
   if (!picked) return false;
   out->valid = true;
   out->local_slot = 0;
@@ -1947,6 +1945,24 @@ bool take_launch_room_rules(uint8_t out[3]) {
   host::log("launcher Friends room: the host's select takes the Create dialog's rules");
   return true;
 }
+bool set_launch_room_settings(const char* text) {
+  int privacy = -1, size = -1; char hex[64] = {};
+  if (!text || std::sscanf(text, "%d,%d,%63s", &privacy, &size, hex) != 3 || privacy < 0 || privacy > 2 || size < 2 || size > 6) return false;
+  std::string pass;
+  if (std::strcmp(hex, "-") != 0) {
+    const size_t n = std::strlen(hex);
+    if (n % 2 || n > 48) return false;
+    for (size_t i = 0; i < n; i += 2) {
+      auto v = [](char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1; };
+      const int hi = v(hex[i]), lo = v(hex[i + 1]);
+      if (hi < 0 || lo < 0 || hi * 16 + lo < 32 || hi * 16 + lo > 126) return false;
+      pass += (char)(hi * 16 + lo);
+    }
+  }
+  ::yougame::set_friends_room_settings(privacy, size, pass);
+  return true;
+}
+
 void submit_launcher_friends_create(bool public_room) {
   std::lock_guard<std::mutex> lock(g_launcher_friends_action_mutex);
   g_launcher_friends_action = {LauncherFriendsActionKind::Create, {}, 4, public_room, std::chrono::steady_clock::now()};
@@ -2326,6 +2342,8 @@ void tick() {
         if (const char* p = std::strstr(buf, "\"public\":")) public_room = std::strncmp(p + 9, "true", 4) == 0;
         int rt = -1, rs = -1, ri = -1;   // the Create dialog's rules: "rules":"teams,stocks,items"
         if (const char* r = std::strstr(buf, "\"rules\":\"")) std::sscanf(r + 9, "%d,%d,%d", &rt, &rs, &ri);
+        char settings[80] = {};   // Create room's "settings":"privacy,size,passhex" (12-08)
+        if (const char* s8 = std::strstr(buf, "\"settings\":\"")) std::sscanf(s8 + 12, "%79[0-9a-f,-]", settings);
         if (const char* c = std::strstr(buf, "\"char\":")) ch = std::atoi(c + 7);
         if (const char* t = std::strstr(buf, "\"at\":")) at = std::atoll(t + 5);
         const long long age = (long long)std::time(nullptr) - at;
@@ -2342,7 +2360,11 @@ void tick() {
           watch_requested = now_tp;
         } else if ((friends_join || friends_create) && age >= -60 && age <= 60) {
           if (friends_join) submit_launcher_friends_join(room, seats);
-          else { if (rt >= 0) set_launch_room_rules(rt, rs, ri); submit_launcher_friends_create(public_room); }
+          else {
+            if (rt >= 0) set_launch_room_rules(rt, rs, ri);
+            submit_launcher_friends_create(public_room);
+            if (settings[0]) set_launch_room_settings(settings);   // after: its privacy wins over public yes/no
+          }
           request_pending = false;
           open_mode_done = true;
           host::log("launcher Friends room: a %s request reached this game", friends_join ? "join" : "create");
@@ -3210,9 +3232,12 @@ void apply_pads(host::PadState* pads) {
       // clears it, so it is set while the select runs). The Static Recomp's is Training's own SSSData,
       // a static at 0x8048E378 (gmtrainingmode.c), the field at +3.
       const int legal[] = {2, 3, 8, 28, 31, 32};
-      int stage = 32;
+      int stage = -1;
       for (int s : legal) if ((int)g_practice.stage == s) stage = s;
-      if (g_bridge) {
+      if (stage < 0) {   // no stage of theirs to repeat: the stage select is the player's (12-08: not always FD)
+        g_enter_training = false;
+        host::log("native practice: no earlier stage: Training's stage select is the player's");
+      } else if (g_bridge) {
         int32_t a[1] = {stage};
         g_bridge(OP_TRAINING_STAGE, a, 1);
       } else {

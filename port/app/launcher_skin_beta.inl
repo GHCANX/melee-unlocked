@@ -678,43 +678,58 @@ double beta_party(HDC dc, const launcher::yglobby::Data& d, double x0, double y)
 // settings as LS2 shows them in the game (Privacy, Mode, Stocks, Items), each with arrows; Create room starts the game
 // into that room and the host's select takes them as its own (MuHostApi.launch_room_rules). Room limit is the room's
 // (4 doors, 6 when seats 5-6 fill), so it is not a choice here.
-struct CreateDialog { bool open = false; int privacy = 0, mode = 0, stocks = 4, items = 0; } g_create;   // items: 0 off, 1-5
+// Owner 12-08: privacy Public / Friends / Private (YouGame's public: true / its default / public: false), the room's
+// size (2 to 6 players; the rest of the seats are closed) and an optional password (YouGame's lobby code).
+struct CreateDialog { bool open = false; int privacy = 1, size = 4, mode = 0, stocks = 4, items = 0; } g_create;   // items: 0 off, 1-5
+HWND g_cr_pass = nullptr;   // the Password row's box
 const wchar_t* const kCrItems[6] = {L"Off", L"Very low", L"Low", L"Medium", L"High", L"Very high"};
-void beta_create_open() { g_create.open = true; }
+void beta_create_open() { g_create.open = true; if (g_cr_pass) SetWindowTextW(g_cr_pass, L""); }
 bool beta_create_showing() { return g_create.open; }
 void beta_create_step(int row, int dir) {
-  if (row == 0) g_create.privacy ^= 1;
-  else if (row == 1) g_create.mode ^= 1;
-  else if (row == 2) g_create.stocks = std::clamp(g_create.stocks + dir, 1, 99);
-  else if (row == 3) g_create.items = (g_create.items + dir + 6) % 6;
+  if (row == 0) g_create.privacy = (g_create.privacy + dir + 3) % 3;
+  else if (row == 1) g_create.size = std::clamp(g_create.size + dir, 2, 6);
+  else if (row == 3) g_create.mode ^= 1;
+  else if (row == 4) g_create.stocks = std::clamp(g_create.stocks + dir, 1, 99);
+  else if (row == 5) g_create.items = (g_create.items + dir + 6) % 6;
   InvalidateRect(g_window, nullptr, FALSE);
 }
 void beta_create_go() {
   if (launcher::yglobby::repeat_press()) return;
   g_create.open = false;
   launcher::yglobby::set_room_rules_want(g_create.mode, g_create.stocks, g_create.items == 0 ? 0xFF : g_create.items - 1);
+  wchar_t pass[32] = {}; if (g_cr_pass) GetWindowTextW(g_cr_pass, pass, 25);
+  if (g_cr_pass) ShowWindow(g_cr_pass, SW_HIDE);
+  std::string p8; for (const wchar_t* c = pass; *c; ++c) if (*c >= 32 && *c < 127) p8 += (char)*c;
+  launcher::yglobby::set_room_settings_want(g_create.privacy, g_create.size, p8);
   launcher::yglobby::create_room(g_create.privacy == 0);
   toast(L"Starting the game: your room opens with these rules.");
 }
 void beta_create_dialog(HDC dc, int W, int H) {
-  if (!g_create.open) return;
+  if (!g_create.open) { if (g_cr_pass && IsWindowVisible(g_cr_pass)) ShowWindow(g_cr_pass, SW_HIDE); return; }
   const double right = W * 96.0 / dpi(), bottom = H * 96.0 / dpi();
   hit(R(0, 0, right, bottom), A_CR_KEEP);   // the page under it takes no clicks while it is open
-  const double w = 440, rh = 40, h = 74 + 4 * (rh + 8) + 64, x = 216 + (right - 216 - 300 - w) / 2, y = (bottom - h) / 2;   // the page's middle (sidebar 216, rail 300)
+  const double w = 440, rh = 40, h = 74 + 6 * (rh + 8) + 64, x = 216 + (right - 216 - 300 - w) / 2, y = (bottom - h) / 2;   // the page's middle (sidebar 216, rail 300)
   box(dc, x + 3, y + 4, w, h, 12, &P.shell, nullptr);
   box(dc, x, y, w, h, 12, &P.raised, &P.accent);
   hit(R(x, y, w, h), A_CR_KEEP);
   mt(dc, L"Create room", x + 22, y + 18, 23, RGB(255, 255, 255));
   hline(dc, x + 1, y + 60, w - 2, P.line_strong);
-  const wchar_t* names[4] = {L"Privacy", L"Mode", L"Stocks", L"Items"};
-  const std::wstring vals[4] = {g_create.privacy ? L"Friends" : L"Public", g_create.mode ? L"Teams" : L"Free-for-all",
-                                std::to_wstring(g_create.stocks), kCrItems[g_create.items]};
-  for (int r = 0; r < 4; ++r) {
+  const wchar_t* names[6] = {L"Privacy", L"Room size", L"Password", L"Mode", L"Stocks", L"Items"};
+  const wchar_t* privacy[3] = {L"Public", L"Friends", L"Private"};
+  const std::wstring vals[6] = {privacy[g_create.privacy], std::to_wstring(g_create.size) + L" players", L"",
+                                g_create.mode ? L"Teams" : L"Free-for-all", std::to_wstring(g_create.stocks), kCrItems[g_create.items]};
+  for (int r = 0; r < 6; ++r) {
     const double ry = y + 74 + r * (rh + 8);
     box(dc, x + 18, ry, w - 36, rh, 8, &P.page, &P.line_strong);
     tx(dc, names[r], x + 34, ry + (rh - 17) / 2, g_f13b, P.text);
     // the value between its arrows, on the row's right; each arrow is its own button
     const double vx = x + w - 18 - 200;
+    if (r == 2) {   // Password: a box, empty for none (YouGame asks anyone joining by link for it)
+      box(dc, vx, ry + 6, 188, rh - 12, 6, &P.shell, &P.line_strong);
+      if (g_cr_pass) { place_edit(g_cr_pass, RECT{X(vx + 8), X(ry + 11), X(vx + 180), X(ry + 11) + X(17)});
+        SendMessageW(g_cr_pass, EM_SETCUEBANNER, TRUE, (LPARAM)L10(L"None").c_str()); }
+      continue;
+    }
     for (int dir = 0; dir < 2; ++dir) {
       const double ax = dir ? x + w - 18 - 40 : vx, ay = ry + 4;
       if (is_hot(A_CR_STEP, r * 2 + dir)) fill_box(dc, ax, ay, 32, rh - 8, 6, P.soft_page);

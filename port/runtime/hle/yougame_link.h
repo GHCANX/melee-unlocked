@@ -124,6 +124,9 @@ bool session();
 // The online menu's choice, before its character select: true for a YouGame row. Ignored in the app.
 void set_launcher_session(bool yougame);
 void set_friends_lobby_public(bool public_room);
+// Create room's privacy (0 public, 1 friends, 2 private), size (2-6, 0 all) and password (up to 24, empty none), for the
+// next room this player holds (owner 12-08).
+void set_friends_room_settings(int privacy, int size, const std::string& password);
 void reset_friends_lobby_visibility();
 bool friends_lobby_public();
 // YouGame's friend flow can run in this game: the Friends row holds a room and opens YouGame's friend

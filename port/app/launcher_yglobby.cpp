@@ -2717,6 +2717,13 @@ void set_room_rules_want(int teams, int stocks, int items) {
   g_rules_want = std::to_string(teams ? 1 : 0) + "," + std::to_string(std::clamp(stocks, 1, 99)) + "," + std::to_string(items);
 }
 std::string take_room_rules_want() { return std::exchange(g_rules_want, std::string()); }
+std::string g_settings_want;
+void set_room_settings_want(int privacy, int size, const std::string& pass) {
+  static const char* hex = "0123456789abcdef";
+  std::string h; for (unsigned char c : pass) { h += hex[c >> 4]; h += hex[c & 15]; }
+  g_settings_want = std::to_string(privacy) + "," + std::to_string(size) + "," + (h.empty() ? std::string("-") : h);
+}
+std::string take_room_settings_want() { return std::exchange(g_settings_want, std::string()); }
 void create_room(bool is_public) {
   int want = is_public ? 1 : 0;
   g_public_want = want;

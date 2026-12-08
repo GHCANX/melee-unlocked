@@ -131,6 +131,9 @@ void create_room(bool is_public);
 // The Create room dialog's rules for the next create (teams 0/1, stocks 1-99, items 0-4 or 0xFF off); taken once.
 void set_room_rules_want(int teams, int stocks, int items);
 std::string take_room_rules_want();   // "teams,stocks,items", or empty
+// Create room's privacy (0 public, 1 friends, 2 private), size (2-6) and password (empty: none), for the game's start.
+void set_room_settings_want(int privacy, int size, const std::string& pass);
+std::string take_room_settings_want();   // "privacy,size,passhex", or empty
 void play(int queue);
 void open_yougame_page();
 // The page's own art for other views: a rank badge by rating (? ring when unranked), a character's stock icon (a plain
