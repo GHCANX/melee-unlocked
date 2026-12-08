@@ -6,9 +6,9 @@ index 94f61aeb1..8e4af0565 100644
      if (rules->mode == 0 && rules->time_limit == 1 && mu_te2(MU_TE2_HANDWARMERS)) {
          vs_data->start.rules.disable_pausing = 0;
      }
-+    /* Stage Builder session: a stock match with no clock and 99 stocks, which can be paused. */
++    /* Stage Builder session: a time match with no clock (one player is enough, nobody runs out), paused at will. */
 +    if (sb_session_active()) {
-+        vs_data->start.rules.match_kind = 1;
++        vs_data->start.rules.match_kind = 0;
 +        vs_data->start.rules.timer_enabled = 0;
 +        vs_data->start.rules.time_limit = 0;
 +        vs_data->start.rules.disable_pausing = 0;
@@ -117,6 +117,21 @@ index ef91db081..19f224a93 100644
  } VsMenuSelection;
  
  typedef enum SpecialVsMenuSelection {
+diff --git a/src/melee/mn/mncharsel.c b/src/melee/mn/mncharsel.c
+--- a/src/melee/mn/mncharsel.c
++++ b/src/melee/mn/mncharsel.c
+@@ -4643,8 +4643,9 @@
+         }
+ 
+ #ifdef MU_NATIVE
+-        /* 20XX TE: time, coin and bonus matches can start with one player (stock still needs two). */
+-        if (valid_count >= ((mu_te_general() && gmMainLib_GetGameRules()->mode != 1) ? 1 : 2)) {
++        /* 20XX TE: time, coin and bonus matches can start with one player (stock still needs two). A Stage
++         * Builder session can too: it plays as a time match with no clock (gm_80167BC8). */
++        if (valid_count >= ((sb_session_active() || (mu_te_general() && gmMainLib_GetGameRules()->mode != 1)) ? 1 : 2)) {
+ #else
+         if (valid_count >= 2) {
+ #endif
 diff --git a/src/melee/mn/mnmain.c b/src/melee/mn/mnmain.c
 index 0c03baa98..548223a6d 100644
 --- a/src/melee/mn/mnmain.c

@@ -15,7 +15,7 @@ upstream as it is:
 | Change | Files |
 |---|---|
 | The Stage Builder module, registered as a `MuGrStage` by the `MU_MEX_STAGES` glob | `sourceport/game/mexstages/stagebuilder/` (GPL-3.0, copied from melee-stagebuilder's `native/stagebuilder/`) |
-| Decomp hooks (`#ifdef MU_NATIVE`): Battlefield's and Final Destination's init call `sb_attach_runtime`; VS Mode gets a **Stage Builder** row (the seven rows are squeezed to fit, `sb_menu_vs_layout`); a Stage Builder session plays 99 stocks, no time limit, pause allowed; `mu_stage_data` lets a stage slot hold a Stage Builder stage, and the ground param lookups (item rates, music) use its host's rows (`sb_slot_param_stkind`) | `sourceport/patches/stagebuilder-native.patch`, applied by `tools/prepare_native_sources.py` after `meleevs-native.patch` |
+| Decomp hooks (`#ifdef MU_NATIVE`): Battlefield's and Final Destination's init call `sb_attach_runtime`; VS Mode gets a **Stage Builder** row (the seven rows are squeezed to fit, `sb_menu_vs_layout`); a Stage Builder session is a time match with no clock (one player can start it, nobody runs out), pause allowed; `mu_stage_data` lets a stage slot hold a Stage Builder stage, and the ground param lookups (item rates, music) use its host's rows (`sb_slot_param_stkind`) | `sourceport/patches/stagebuilder-native.patch`, applied by `tools/prepare_native_sources.py` after `meleevs-native.patch` |
 | The VS Mode row's label, description and session; stage slot detection | `sourceport/game/mexstages/stagebuilder_fork/` (`sb_menu.c`, `sb_menu_label_art.h` from `tools/bake_stagebuilder_label.py`, `sb_slots.c`) |
 | A Stage Builder session skips stage select (`mu_test_vs_stage` returns the session's stage) | `sourceport/game/shim/mu_lab.c`, `sourceport/game/include/mu_native.h` |
 | `--match` starts the match from the main menu by itself, with 99 stocks, no time limit, pause allowed and each fighter in its own port (release builds refuse `--boot-match`) | `sourceport/game/shim/mu_boot_match.c`, `mu_vi.c` |
@@ -39,7 +39,7 @@ stage plans and `VERSION`, built by `stagebuilder.yml`'s `kit` job from the mele
 In the game:
 
 - **VS Mode > Stage Builder**: pick fighters, and the match starts straight away on the Stage Builder stage with
-  the in-game editor open (no stage select, 99 stocks, no clock). The stage is the host the editor saved
+  the in-game editor open (no stage select, a time match with no clock; one player is enough). The stage is the host the editor saved
   (Battlefield or Final Destination: change it with the stage menu's Host row, then restart the session), or a stage
   installed in another slot when `Mods/StageBuilder/session_stage.txt` names one (`mu_export.py --install --slot`).
   Battlefield if neither. The baked stage's shapes can be edited there.
