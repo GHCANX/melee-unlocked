@@ -43,8 +43,10 @@ class RestartKeepsSigninWiringTest(unittest.TestCase):
     def test_the_link_puts_the_launcher_bridge_back(self):
         link = source("port/runtime/hle/yougame_link.cpp")
         restore = body(link, "void restore_bridge_for_restart() {", "\n}\n")
-        self.assertIn('_putenv_s("YOUGAME_BRIDGE", g_bridge_url.c_str());', restore)
-        self.assertIn('_putenv_s("YOUGAME_TOKEN", g_bridge_token.c_str());', restore)
+        # The bridge in use now: a launcher started again hands over its own (bridge_now, 12-08).
+        self.assertIn('bridge_now(&url, &token);', restore)
+        self.assertIn('_putenv_s("YOUGAME_BRIDGE", url.c_str());', restore)
+        self.assertIn('_putenv_s("YOUGAME_TOKEN", token.c_str());', restore)
         self.assertIn('g_hybrid_env ? "MELEE_YOUGAME_MATCH_BRIDGE" : "MELEE_YOUGAME_LAUNCHER"', restore)
         start = body(link, "void start() {", "host::test_env::yougame_session = active();")
         # Registered only after the bridge was taken, and never for the app's stdio bridge (its pipes do not carry over).

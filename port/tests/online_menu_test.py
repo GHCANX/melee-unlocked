@@ -139,7 +139,10 @@ static int checks;
 _SHIM = (ROOT / 'sourceport/game/shim/mu_slippi_menu.c').read_text()
 STUBS = (STUBS.replace('CMD_UPDATE_APP = 0xb8,', 'CMD_UPDATE_APP = 0xb8, CMD_YOUGAME_MENU = 0xef,', 1) +
          _SHIM[_SHIM.index('static int yg_flags;'):_SHIM.index('static int yougame_query(')] +
-         fixture.extract(_SHIM, 'yougame_query'))
+         fixture.extract(_SHIM, 'yougame_query') +
+         # yg_friends_direct (the beta's Friends row) asks the host through the panel's yg_ask (mu_yg_panel.inc):
+         # no host here, so the Friends row keeps its usual path.
+         '\nstatic int yg_ask(u8, int, void*, unsigned int) { return 0; }\n')
 CASES = r'''
 static void press(int buttons) { pending_buttons = buttons; mn_804D6BC8.cooldown = 0; mu_slippi_online_menu_think(nullptr); }
 int main() {

@@ -84,6 +84,7 @@ int mu_friends_css_frames=2;
 ''' + capture + r'''
 int MU_PR_SET_EVENT_BACKUP=5;int saved[3]{},calls=0;
 int mu_practice_bridge(int,int* a,int){for(int n=0;n<3;++n)saved[n]=a[n];return 0;}
+void mu_lobby_css_build(CSSData*){}   /* the Friends room's own door (mu_slippi_menu.c): not this test's subject */
 int mu_online_abi_command(unsigned int q,const unsigned char* p,unsigned int n,unsigned char* out,unsigned int cap,unsigned int* got){
  if(q!=0xE6 || *p!=10 || n!=1 || cap!=4)std::abort();out[0]=18;out[1]=3;out[2]=2;out[3]=1;*got=4;++calls;return 0;}
 void mu_friends_css_enter(CSSData* css){
