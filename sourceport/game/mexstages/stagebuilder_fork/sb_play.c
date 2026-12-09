@@ -8,6 +8,7 @@
  * come later), so the tile is not offered there (mnstagesel.c only calls in here off the online screen). */
 #include <mu_native.h>
 #include <sysdolphin/baselib/sislib.h>
+#include <sysdolphin/baselib/jobj.h>
 #include <string.h>
 #if defined(_WIN32) && !defined(_SSIZE_T_DEFINED)
 #define _SSIZE_T_DEFINED
@@ -16,19 +17,26 @@
 
 int snprintf(char* buffer, __SIZE_TYPE__ size, const char* format, ...); /* the host's (as sb_base.c) */
 
-/* The tile, in the stage select cursor's world coordinates. It sits in the empty strip left of the stage icons
- * (screen x about 2-16%, measured in game: 1 unit = 1.19% of the width, 2.13% of the height, 0,0 at the centre);
- * the cursor, normally clamped to x -27..27, may go left to SB_SSS_LEFT on this screen (mnstagesel.c). */
+/* The tile: a stage icon of its own (mnstagesel.c builds it like the special row's icons and hands it over with
+ * sb_sss_tile), in the empty strip left of the stage icons, with its name and hint under it and the list below.
+ * Stage select's world coordinates, measured in game: 1 unit = 1.19% of the width, 2.13% of the height, 0,0 at the
+ * centre; the cursor, normally clamped to x -27..27, may go left to SB_SSS_LEFT on this screen (mnstagesel.c). */
 #define SB_SSS_LEFT (-39.5f) /* the cursor ring stays on screen */
-#define SB_SSS_X0 (-41.5f)
-#define SB_SSS_X1 (-28.5f)
-#define SB_SSS_Y0 (12.0f)
-#define SB_SSS_Y1 (19.5f)
+#define SB_SSS_ICON_X (-35.0f)
+#define SB_SSS_ICON_Y (15.5f)
+#define SB_SSS_ICON_SCALE (1.6f) /* of a special-row icon; their hover frame is 0.8 */
+#define SB_SSS_X0 (-39.8f)
+#define SB_SSS_X1 (-30.2f)
+#define SB_SSS_Y0 (11.8f)
+#define SB_SSS_Y1 (19.2f)
+#define SB_SSS_ART 2 /* the icon's picture: Battlefield's, the editor's home stage */
 /* Text positions on the canvas: font_size 0.1, so 10 text units per world unit; text y grows downwards, and a
  * line's position is the top of its letters. */
 #define SB_SSS_TX(x) ((x) * 10.0f)
 #define SB_SSS_TY(y) (-(y) * 10.0f)
-#define SB_SSS_LIST_Y (10.5f) /* the list's first row, under the tile */
+#define SB_SSS_NAME_Y (11.0f)
+#define SB_SSS_HINT_Y (8.6f)
+#define SB_SSS_LIST_Y (6.0f) /* the list's first row */
 #define SB_SSS_ROW_H (2.0f)
 #define SB_SSS_LABEL 16 /* characters of a stage name that fit the strip at the list's size */
 #define SB_SSS_ROWS 8 /* list rows shown at once */
@@ -51,6 +59,8 @@ static HSD_Text* s_text; /* line 0 the tile's name, 1 its hint, 2.. the list, th
  * gets one on stage select's camera, made the first time it draws: offline only, as the tile. */
 static HSD_GObj* s_cam;
 static int s_ctx = -1;
+static HSD_JObj* s_icon; /* the tile's stage icon, NULL off the offline screen */
+void mnStageSel_SbTileArt(HSD_JObj* jobj, int frame); /* mnstagesel.c: an icon's picture */
 static char s_shown[SB_SSS_ROWS + 3][64];
 /* A picked file is read once into a scratch editor first, for its host and to refuse a broken one. On the heap: the
  * game's image must stay inside the console's address window. */
@@ -125,13 +135,13 @@ static void sb_sss_draw(void)
         for (int i = 0; i < SB_SSS_ROWS + 3; i++) {
             float y, size;
             if (i == 0) {
-                y = SB_SSS_Y1 - 1.6f, size = 0.4f;
+                y = SB_SSS_NAME_Y, size = 0.38f;
             } else if (i == 1) {
-                y = SB_SSS_Y1 - 4.4f, size = 0.3f;
+                y = SB_SSS_HINT_Y, size = 0.3f;
             } else {
                 y = SB_SSS_LIST_Y - SB_SSS_ROW_H * (float) (i - 2), size = 0.3f;
             }
-            const int line = HSD_SisLib_803A6B98(s_text, SB_SSS_TX(SB_SSS_X0 + 1.0f), SB_SSS_TY(y), " ");
+            const int line = HSD_SisLib_803A6B98(s_text, SB_SSS_TX(SB_SSS_X0), SB_SSS_TY(y), " ");
             HSD_SisLib_803A7548(s_text, line, size, size);
             s_shown[i][0] = '\0';
         }
@@ -156,6 +166,32 @@ static void sb_sss_draw(void)
     sb_sss_line(SB_SSS_ROWS + 2, s_open && s_top + SB_SSS_ROWS < s_count ? "  more" : "", 0);
 }
 
+/* Stage select made the tile's icon (offline, retail layout): place it and give it its picture. */
+void sb_sss_tile(void* icon_jobj)
+{
+    s_icon = (HSD_JObj*) icon_jobj;
+    if (s_icon == NULL) {
+        return;
+    }
+    mnStageSel_SbTileArt(s_icon, SB_SSS_ART);
+    HSD_JObjSetTranslateX(s_icon, SB_SSS_ICON_X);
+    HSD_JObjSetTranslateY(s_icon, SB_SSS_ICON_Y);
+    HSD_JObjSetScaleX(s_icon, SB_SSS_ICON_SCALE);
+    HSD_JObjSetScaleY(s_icon, SB_SSS_ICON_SCALE);
+}
+
+/* The hover frame's place while the cursor is on the tile (or its list is open): 1 with x, y and scale set. */
+int sb_sss_frame(float* x, float* y, float* scale)
+{
+    if (s_icon == NULL || !(s_hover || s_open)) {
+        return 0;
+    }
+    *x = SB_SSS_ICON_X;
+    *y = SB_SSS_ICON_Y;
+    *scale = 0.8f * SB_SSS_ICON_SCALE;
+    return 1;
+}
+
 /* How far left the stage select cursor may go: past the stage icons to the tile, offline (mnstagesel.c). */
 float sb_sss_left(void)
 {
@@ -169,6 +205,7 @@ void sb_sss_enter(void* camera_gobj)
     sb_play_end();
     s_cam = (HSD_GObj*) camera_gobj;
     s_ctx = -1;
+    s_icon = NULL;
     s_text = NULL;
     s_open = 0;
     s_hover = 0;
