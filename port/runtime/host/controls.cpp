@@ -90,7 +90,7 @@ struct Session {
   std::vector<Peer> peers;
   wire::State state;
   uint8_t seq = 0;
-  unsigned offered = 0;
+  unsigned offered = 0, offered_movement = 0;
   bool offer_sent = false;
   bool ready = false;
   bool in_match = false;
@@ -124,7 +124,12 @@ unsigned own_offer_locked() {
   unsigned bits = policy::offer_bits(own_bits_locked(), lcancel::automatic_enabled() && !host::gameplay::vanilla_only(), g.mode, g.yougame);
   for (const auto& p : g.peers)
     if (!p.who.melee103) bits &= ~MU_CONTROL_20XX103;   // a build without 20XX would play the match without it
-  return bits;
+  if (wire::personal(g.state.version)) {
+    if (!(g.state.room & MU_ROOM_ALLOW_20XX)) bits &= ~MU_CONTROL_20XX103;
+    if (g.state.room & MU_ROOM_DENY_TAP) bits &= ~MU_CONTROL_TAPJUMP_OFF;
+    if (g.state.room & MU_ROOM_DENY_TILT) bits &= ~MU_CONTROL_TILT_STICK;
+  }
+  return mu_controls_normalize(bits);
 }
 
 void send_answer_locked(Peer& p, bool yes) {
@@ -143,7 +148,23 @@ void send_answer_locked(Peer& p, bool yes) {
 void evaluate_locked(Peer& p) {
   const int port = p.who.port;
   if (!g.state.have_offer[port]) return;
-  const unsigned bits = g.state.bits[port];
+  const unsigned bits = wire::consent_bits(g.state, port);
+  if (wire::personal(g.state.version)) {
+    if (!bits) { p.mine = Answer::None; p.own_pending = false; return; }
+    if (p.mine == Answer::NoThisMatch || p.mine == Answer::NoLocked || p.mine == Answer::No) {
+      send_answer_locked(p, false); return;
+    }
+    if (p.mine == Answer::Yes) { send_answer_locked(p, true); return; }
+    if (g.offered & MU_CONTROL_20XX103) {
+      if (p.mine != Answer::YesOwn) {
+        p.mine = Answer::YesOwn; p.since = g_clock(); p.own_pending = g.ready;
+      }
+      if (!p.own_pending) send_answer_locked(p, true);
+    } else if (p.mine != Answer::Ask) {
+      p.mine = Answer::Ask; p.since = g_clock(); p.own_pending = false;
+    }
+    return;
+  }
   if (p.mine == Answer::NoThisMatch) { send_answer_locked(p, false); return; }
   policy::Remembered r = remembered_locked(p.who.key);
   r.allowed |= p.session.allowed;
@@ -172,16 +193,25 @@ void evaluate_locked(Peer& p) {
 
 void offer_locked() {
   const unsigned bits = own_offer_locked();
-  if (g.offer_sent && bits == g.offered) return;
+  const unsigned movement = wire::personal(g.state.version) ? mu_assist_room_offer(g_settings.room_movement, g.state.room, g.state.variable_buffer) : 0;
+  if (g.offer_sent && bits == g.offered && movement == g.offered_movement) return;
   g.offered = bits;
+  g.offered_movement = movement;
   g.seq = (uint8_t)(g.seq + 1);
   g.offer_sent = true;
-  const wire::Message m{g.state.version, wire::kOffer, (uint8_t)g.local, 0, g.seq, (uint8_t)bits, false};
+  const wire::Message m{g.state.version, wire::kOffer, (uint8_t)g.local, 0, g.seq, (uint8_t)bits, false, (uint8_t)movement};
   wire::apply(g.state, m);
-  g.outgoing.push_back(wire::encode_offer(g.state.version, (uint8_t)g.local, g.seq, bits));
-  host::log("controls: offering %s (offer %u)", describe(bits).c_str(), (unsigned)g.seq);
+  g.outgoing.push_back(wire::encode_offer(g.state.version, (uint8_t)g.local, g.seq, bits, movement));
+  host::log("controls: offering %s (offer %u, personal assists %u)", describe(bits).c_str(), (unsigned)g.seq, movement);
   // An own option that changed can turn a question into this player's own yes.
-  for (auto& p : g.peers) if (p.mine == Answer::Ask) evaluate_locked(p);
+  for (auto& p : g.peers)
+    if (p.mine == Answer::Ask || (wire::personal(g.state.version) && p.mine == Answer::YesOwn)) {
+      if (p.mine == Answer::YesOwn && !(g.offered & MU_CONTROL_20XX103)) {
+        p.mine = Answer::None; p.own_pending = false;
+        if (p.answer_sent && g.state.have_offer[p.who.port]) send_answer_locked(p, false);
+      }
+      evaluate_locked(p);
+    }
 }
 
 Peer* peer_locked(int port) {
@@ -243,7 +273,7 @@ bool lcancel_agreed() {
 
 // ---------------------------------------------------------------- the exchange
 void session_begin(int local_port, const std::vector<Player>& others, int mode, bool yougame, bool ready,
-                   uint8_t wire_version) {
+                   uint8_t wire_version, unsigned room_modifiers, bool variable_buffer) {
   std::lock_guard<std::mutex> lk(g_mutex);
   g = Session{};
   g.ready = ready;
@@ -254,6 +284,8 @@ void session_begin(int local_port, const std::vector<Player>& others, int mode, 
   g.yougame = yougame;
   g.local = local_port;
   g.state.version = wire_version;
+  g.state.room = room_modifiers;
+  g.state.variable_buffer = variable_buffer;
   g.state.player[local_port] = true;
   for (const auto& o : others) {
     if (o.port < 0 || o.port >= port_count || o.port == local_port || g.state.player[o.port]) continue;
@@ -285,7 +317,8 @@ void receive(const uint8_t* data, size_t size) {
   std::lock_guard<std::mutex> lk(g_mutex);
   if (!g.active) return;
   wire::Message m;
-  if (!wire::decode(data, size, &m) || m.version != g.state.version || m.sender == g.local || !g.state.player[m.sender]) {
+  if (!wire::decode(data, size, &m) || m.version != g.state.version || m.sender == g.local || !g.state.player[m.sender] ||
+      (!g.state.variable_buffer && (m.movement & MU_ASSIST_DEPTH_MASK))) {
     host::log("controls: a malformed message was ignored");
     return;
   }
@@ -343,6 +376,7 @@ std::vector<std::vector<uint8_t>> before_selection(bool ready) {
 
 uint64_t fold_inputs(uint64_t inputs) {
   std::lock_guard<std::mutex> lk(g_mutex);
+  if (g.active && wire::personal(g.state.version)) inputs = mu_fnv64_u32(inputs, wire::movement_word(g.state));
   return wire::fold_inputs(inputs, g.active, g.active ? g.state.version : wire::kVersion,
                            g.active ? wire::decide(g.state) : 0);
 }
@@ -355,6 +389,15 @@ bool settled() {
 void match_started() {
   std::lock_guard<std::mutex> lk(g_mutex);
   if (g.active) g.in_match = true;
+}
+
+unsigned movement_for_seats(const int owner[6]) {
+  std::lock_guard<std::mutex> lk(g_mutex);
+  if (!g.active || !wire::personal(g.state.version)) return 0;
+  const unsigned offered = wire::movement_word(g.state);
+  unsigned word = 0;
+  for (int i = 0; i < wire::kPorts6; ++i) word |= mu_assist_port_bits(mu_assist_for_port(offered, owner[i]), i);
+  return word;
 }
 
 void freeze(const int owner[6]) {
@@ -393,7 +436,7 @@ CssLine css_line() {
   CssLine line;
   if (!g.active || g.in_match) return line;
   const uint64_t now = g_clock();
-  line.mine = policy::main_bits(g.offered);
+  line.mine = wire::consent_bits(g.state, g.local);
   auto left = [&](uint64_t since, int seconds) {
     const uint64_t gone = now - since, total = (uint64_t)seconds * 1000;
     return gone >= total ? 0 : (int)((total - gone + 999) / 1000);
@@ -402,7 +445,7 @@ CssLine css_line() {
     if (p.mine == Answer::Ask) {
       line.state = Css::Asked;
       line.port = p.who.port;
-      line.theirs = policy::main_bits(g.state.bits[p.who.port]);
+      line.theirs = wire::consent_bits(g.state, p.who.port);
       line.seconds = g.ready ? left(p.since, kAskSeconds) : 0;
       return line;
     }
@@ -410,12 +453,12 @@ CssLine css_line() {
     if (p.mine == Answer::YesOwn && (p.own_pending || !g.ready)) {
       line.state = Css::AllowedOwn;
       line.port = p.who.port;
-      line.theirs = policy::main_bits(g.state.bits[p.who.port]);
+      line.theirs = wire::consent_bits(g.state, p.who.port);
       line.seconds = p.own_pending ? left(p.since, kOwnSeconds) : 0;
       return line;
     }
   bool anyone = line.mine != 0;
-  for (const auto& p : g.peers) anyone |= g.state.have_offer[p.who.port] && policy::main_bits(g.state.bits[p.who.port]);
+  for (const auto& p : g.peers) anyone |= g.state.have_offer[p.who.port] && wire::consent_bits(g.state, p.who.port);
   if (!anyone) return line;
   if (!wire::settled(g.state)) {
     line.state = Css::Waiting;
@@ -423,8 +466,9 @@ CssLine css_line() {
     return line;
   }
   const uint64_t word = wire::decide(g.state);
-  line.state = word ? Css::Agreed : Css::Defaults;
-  for (int i = 0; i < wire::ports(g.state.version); ++i) line.theirs |= policy::main_bits(mu_controls_slot64(word, i));
+  const unsigned mask = wire::personal(g.state.version) ? MU_CONTROL_20XX103 : MU_CONTROL_ALL_BITS;
+  for (int i = 0; i < wire::ports(g.state.version); ++i) line.theirs |= mask & policy::main_bits(mu_controls_slot64(word, i));
+  line.state = line.theirs ? Css::Agreed : Css::Defaults;
   return line;
 }
 
@@ -449,7 +493,7 @@ View view() {
     pv.name = p.who.name;
     pv.bits = g.state.have_offer[p.who.port] ? g.state.bits[p.who.port] : 0;
     pv.mine = g.state.have_offer[p.who.port] ? p.mine : Answer::None;
-    pv.they_agree = policy::main_bits(g.offered) == 0 ||
+    pv.they_agree = wire::consent_bits(g.state, g.local) == 0 ||
                     (g.state.have_answer[p.who.port][g.local] && g.state.answer_seq[p.who.port][g.local] == g.seq &&
                      g.state.yes[p.who.port][g.local]);
     v.peers.push_back(pv);
@@ -461,7 +505,14 @@ void answer(int port, bool allow) {
   std::lock_guard<std::mutex> lk(g_mutex);
   Peer* p = g.active ? peer_locked(port) : nullptr;
   if (!p || !g.state.have_offer[port]) return;
-  const unsigned bits = g.state.bits[port];
+  const unsigned bits = wire::consent_bits(g.state, port);
+  if (wire::personal(g.state.version)) {
+    if (!bits || g.in_match || (g.ready && p->mine != Answer::Ask)) return;
+    p->mine = allow ? Answer::Yes : Answer::No;
+    p->own_pending = false;
+    send_answer_locked(*p, allow);
+    return;
+  }
   if (!p->who.key.empty()) {
     load_memory_locked();
     // A yes is remembered for that opponent. A no counts for this connection only (p->session below) and takes back

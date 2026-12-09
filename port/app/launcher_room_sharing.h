@@ -4,6 +4,7 @@
 
 #include <nlohmann/json.hpp>
 #include "../runtime/hle/lobby_code.h"
+#include "../runtime/hle/room_attributes.h"
 #include "../runtime/hle/yougame_friends_room_contract.h"
 #include <cstdint>
 #include <set>
@@ -15,7 +16,7 @@ using json = nlohmann::json;
 
 struct Room {
   std::string code, mode;
-  int size = 0;
+  int size = 0, attributes = -1;
   int64_t updated = 0;
 };
 
@@ -35,11 +36,13 @@ inline bool directory_confirms_public(const std::string& code, const std::set<st
 // Player worlds are readable by every client. Publish a room reference there only
 // when its host explicitly made it public. Empty arrays clear this player's old entry.
 inline json make_entry(bool active, bool public_room, const std::string& code,
-                      int64_t updated, int size, const std::string& mode) {
+                      int64_t updated, int size, const std::string& mode, int attributes = -1) {
   if (!active || !public_room || !valid_code(code) || !::yougame::friends_room_contract::valid_seats(size) ||
       !::yougame::friends_room_contract::declared_mode(mode))
     return json::array();
-  return json::array({code, updated, size, mode, true});
+  json entry = json::array({code, updated, size, mode, true});
+  if (room_attributes::known(attributes)) entry.push_back(attributes);
+  return entry;
 }
 
 // Legacy entries did not identify visibility and may contain invite-only codes.
@@ -68,6 +71,16 @@ inline bool parse_entry(const json& value, int64_t now, Room* out) {
   if (!valid_code(room.code) || !::yougame::friends_room_contract::valid_seats(room.size) ||
       !::yougame::friends_room_contract::declared_mode(room.mode) || room.updated < 0 ||
       (room.updated <= now ? now - room.updated >= 180 : room.updated - now >= 60)) return false;
+  if (value.size() >= 6 && value[5].is_number_integer()) {
+    const auto& raw = value[5];
+    if (raw.is_number_unsigned()) {
+      const auto bits = raw.get<uint64_t>();
+      if (bits <= MU_ROOM_RULE_FLAGS && room_attributes::known((int)bits)) room.attributes = (int)bits;
+    } else {
+      const auto bits = raw.get<int64_t>();
+      if (bits >= 0 && bits <= MU_ROOM_RULE_FLAGS && room_attributes::known((int)bits)) room.attributes = (int)bits;
+    }
+  }
   *out = std::move(room);
   return true;
 }

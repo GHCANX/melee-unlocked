@@ -9,6 +9,11 @@ namespace yougame::mode_policy {
 // Direct, Teams and Party in the Slippi submenu never use YouGame's queues. An explicit
 // friend room is the separate Friends flow, which retains its existing routing.
 enum class MatchmakingRoute { YouGame, Slippi, Blend, Locked };
+// The mode pick identifies the actual service; an open YouGame app is not a
+// reason to hide or reroute an Arena selected explicitly on the Slippi page.
+constexpr bool arena_uses_yougame(int service, bool yougame_session) {
+  return service != 0 && yougame_session;
+}
 constexpr bool slippi_menu_mode(int mode, bool friend_room) {
   return mode >= 2 && mode <= 4 && !friend_room;
 }

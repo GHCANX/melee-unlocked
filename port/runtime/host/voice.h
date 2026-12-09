@@ -29,6 +29,7 @@ struct Settings {
   int volume = 100;            // the other players' voices, percent (0..200)
   int range = 260;             // hearing range in stage units: silent from here out
   int placement = 0;           // 0 = 2D (pan and distance), 1 = 3D (beta)
+  bool proximity = true;       // off (owner 12-07): regular voice chat, everyone centred at full volume wherever they stand
   int key = 0;                 // keyboard push to talk (virtual key), 0 = none (keyboard players may bind V and others)
   bool dpad_down = true;       // D-pad Down is push to talk
   bool muted = false;          // the easy mute: nobody heard and the microphone not sent (saved)

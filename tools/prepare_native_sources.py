@@ -10,24 +10,34 @@ BASE = '039c4bf4ca33338c35d21901ad19b7ede19d19ad'
 
 def prepare(decomp, archive=None):
     # Applied in order. meleevs-native.patch holds MeleeVS's own edits (#if MU_MELEEVS), kept apart
-    # so they stay readable and rebase on their own. stagebuilder-native.patch (this fork) attaches the
+    # so they stay readable and rebase on their own. stagebuilder-native.patch (this fork, last) attaches the
     # Stage Builder's in-game editor to Battlefield and Final Destination (#ifdef MU_NATIVE).
     patches = [ROOT / 'sourceport/patches' / name
-               for name in ('melee-native.patch', 'meleevs-native.patch', 'stagebuilder-native.patch')]
+               for name in ('melee-native.patch', 'meleevs-native.patch', 'movement-assists-native.patch',
+                            'squad-falcon-20xx-native.patch', 'squad-random-stage-switches.patch',
+                            'stagebuilder-native.patch')]
     patches = [p for p in patches if p.exists()]
     def git(*args):
         return subprocess.run(['git', '-C', str(decomp), *args], capture_output=True, text=True)
+    def apply_patch(patch, *options):
+        # GitHub tarballs use LF while Windows git archives can use CRLF.
+        # The Falcon and stage-switch patches are tracked with LF in either case.
+        whitespace = ['--ignore-space-change'] if patch.name in {
+            'squad-falcon-20xx-native.patch', 'squad-random-stage-switches.patch'
+        } else []
+        return git('apply', *whitespace, *options, str(patch))
     def applied(patch):
-        return git('apply', '--reverse', '--check', str(patch)).returncode == 0
-    if archive and git('rev-parse', '--show-toplevel').stdout.strip() != str(decomp.resolve()):
-        subprocess.run(['git', '-C', str(decomp), 'init', '-q'], check=True)
-    if applied(patches[-1]):
+        return apply_patch(patch, '--reverse', '--check').returncode == 0
+    if archive:
+        top = git('rev-parse', '--show-toplevel')
+        if top.returncode or Path(top.stdout.strip()).resolve() != decomp.resolve():
+            subprocess.run(['git', '-C', str(decomp), 'init', '-q'], check=True)
+    # Check from the newest patch backwards, because later patches may touch
+    # the context of earlier ones.
+    start = next((i + 1 for i in range(len(patches) - 1, -1, -1) if applied(patches[i])), 0)
+    if start == len(patches):
         print('Native Melee sources are already prepared.')
         return
-    # A tree prepared before a later patch existed only needs the patches it lacks.
-    start = 0
-    while start < len(patches) - 1 and applied(patches[start]):
-        start += 1
     if start:
         pass  # the tree checks below already ran when the earlier patches went on
     elif archive:
@@ -55,10 +65,10 @@ def prepare(decomp, archive=None):
         if status.returncode or status.stdout.strip():
             raise SystemExit('Melee sources have local changes. Use a clean checkout before applying the native patch.')
     for patch in patches[start:]:
-        check = git('apply', '--check', str(patch))
+        check = apply_patch(patch, '--check')
         if check.returncode:
             raise SystemExit(check.stderr)
-        result = git('apply', str(patch))
+        result = apply_patch(patch)
         if result.returncode:
             raise SystemExit(result.stderr)
     print('Prepared the released native Melee sources.')

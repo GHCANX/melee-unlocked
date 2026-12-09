@@ -260,8 +260,12 @@ inline std::vector<uint8_t> capped_zip(std::vector<File>& files, size_t max = kM
   for (const auto& f : files)
     if (f.first == "melee_port_crash.txt" || f.first == "melee_port.log" || f.first == "melee_port.prev.log" ||
         f.first == "lobby.log" || f.first == "session.trace" || f.first == "launcher.log" ||
-        f.first == "launcher-yougame.log" || f.first == "media_window.log")
+        f.first == "launcher-yougame.log" || f.first == "media_window.log" || f.first == "game_session.txt")
       safe.emplace_back(f.first, private_report_text(f.first, f.second));
+    // The game's own Send logs: a picture of the frame on screen when it opened (a PNG, never scrubbed as text;
+    // the player sees that it is included before sending).
+    else if (f.first == "screenshot.png" && f.second.size() > 8 && f.second[1] == 'P' && f.second[2] == 'N' && f.second[3] == 'G')
+      safe.emplace_back(f.first, f.second);
   files = std::move(safe);
   std::vector<uint8_t> zip = make_zip(files);
   while (zip.size() > max && !files.empty()) {

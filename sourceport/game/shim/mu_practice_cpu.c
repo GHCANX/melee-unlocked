@@ -870,6 +870,13 @@ int mu_code_tag(int slot)
     return kind == 2 || kind == 3 ? kind : 0;
 }
 /* Room after the name on the plate: the pro AI's robot, or the developer's DEV. A code's name has none. */
+/* A replay port with a recorded name shows its tag all match (ifnametag.c), as a saved name tag does: replays play
+ * with no name-tag slot (convert_player), so the tag showed only at the start and off screen. */
+int mu_replay_tag(int slot)
+{
+    extern const char* mu_replay_abi_name(int port);
+    return slot >= 0 && slot <= 3 && mu_replay_abi_name(slot) != NULL;
+}
 int mu_tag_icon_room(int slot)
 {
     if (slot < 0 || slot > 3) return 0;
@@ -883,6 +890,37 @@ const char* mu_pro_tag_text(int slot)
     static const char dev_room[] = {(char) 0x81, (char) 0x40, (char) 0x81, (char) 0x40, (char) 0x81, (char) 0x40, 0};
     /* owner 12-04: an invisible tag (three blank letters) keeps the tag's own drawing hook, which draws DEV; the hook
      * hides the plate behind it (shim/mu_pro_tag_robot.c), so DEV alone stands in the tag's place */
+    /* A replay: each player's recorded name on their tag, as Slippi's player shows it (12-08, DARKNOKO). Half-width
+     * letters become full width, as name tags are stored; Shift JIS pairs pass as they are. */
+    {
+        extern const char* mu_replay_abi_name(int port);
+        static char replay_sjis[4][40];
+        static const char* replay_from[4];
+        const char* raw = (slot >= 0 && slot <= 3) ? mu_replay_abi_name(slot) : NULL;
+        if (raw != NULL) {
+            if (replay_from[slot] != raw || replay_sjis[slot][0] == 0) {
+                const unsigned char* s = (const unsigned char*) raw;
+                int n = 0, chars = 0;
+                for (; *s && n < 36 && chars < 15; ++chars) {
+                    if ((*s >= 0x81 && *s <= 0x9F) || (*s >= 0xE0 && *s <= 0xFC)) {   /* a two-byte character */
+                        if (!s[1]) break;
+                        replay_sjis[slot][n++] = (char) s[0]; replay_sjis[slot][n++] = (char) s[1]; s += 2;
+                    } else {
+                        const unsigned c = *s++;
+                        const unsigned code = c >= 'A' && c <= 'Z' ? 0x8260u + (c - 'A')
+                                            : c >= 'a' && c <= 'z' ? 0x8281u + (c - 'a')
+                                            : c >= '0' && c <= '9' ? 0x824Fu + (c - '0')
+                                            : c == '#' ? 0x8194u : c == '-' ? 0x817Cu : c == '.' ? 0x8144u
+                                            : c == '_' ? 0x8151u : c == '!' ? 0x8149u : c == '?' ? 0x8148u : 0x8140u;
+                        replay_sjis[slot][n++] = (char) (code >> 8); replay_sjis[slot][n++] = (char) code;
+                    }
+                }
+                replay_sjis[slot][n] = 0;
+                replay_from[slot] = raw;
+            }
+            if (replay_sjis[slot][0] != 0) return replay_sjis[slot];
+        }
+    }
     if (slot >= 0 && slot <= 3 && mu_player_badge(slot) >= 1) return dev_room;
     if (mu_code_tag(slot) == 1) return code_tag_sjis[slot];
     /* Capitals, as Melee's own name tags are (name entry has no lower case). */

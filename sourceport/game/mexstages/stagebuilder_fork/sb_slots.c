@@ -29,7 +29,11 @@ enum { SB_SLOT_UNKNOWN = 0, SB_SLOT_NONE = -1, SB_SLOT_BATTLEFIELD = 1, SB_SLOT_
 
 static signed char s_slot_host[MU_MEX_STAGE_RETAIL];
 static StageData s_slot_rows[MU_MEX_STAGE_RETAIL];
-static u8 s_probe_buf[0x10000] __attribute__((aligned(32)));
+/* The probe buffer comes from the C heap, not .bss: melee_game's image must end below 0x84000000 (the GX window,
+ * sourceport/cmake/game-linux-layout.ld), and 1.0.65 left too little room for 64 KB more. Offline menus only. */
+#define SB_PROBE_MAX 0x10000u
+void* sb_s_malloc(__SIZE_TYPE__ n) __asm__("malloc");
+static u8* s_probe_buf;
 static volatile int s_probe_state;
 
 /* Straight from the host, not DVDReadAsyncPrio: its completion is queued (mu_post) and runs only when the game has
@@ -44,6 +48,9 @@ static void sb_probe_done(int32_t result, void* user)
 
 static int sb_probe_read(DVDFileInfo* info, s32 length, s32 offset)
 {
+    if (s_probe_buf == NULL && (s_probe_buf = (u8*) sb_s_malloc(SB_PROBE_MAX)) == NULL) {
+        return 0;
+    }
     s_probe_state = 0;
     mu_host->disc_read(info->startAddr + (u32) offset, s_probe_buf, (uint32_t) length, sb_probe_done, NULL);
     while (s_probe_state == 0) {
@@ -90,7 +97,7 @@ static int sb_probe_file(const char* path)
         goto done;
     }
     tail = 0x20 + data_size + 4 * relocs;
-    if (tail >= file_size || file_size - tail > sizeof s_probe_buf || 8 * (publics + externs) > file_size - tail) {
+    if (tail >= file_size || file_size - tail > SB_PROBE_MAX || 8 * (publics + externs) > file_size - tail) {
         goto done;
     }
     length = file_size - tail;

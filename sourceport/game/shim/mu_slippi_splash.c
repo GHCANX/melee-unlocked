@@ -37,6 +37,7 @@
 #define GI_PLAYER(i) (0x60 + (i) * 0x24)
 #define GP_CKIND 0x0
 #define GP_SLOT_TYPE 0x1
+#define GP_COSTUME 0x3
 #define GP_TEAM 0x9
 
 static const MuMatchState* load_ms(void)
@@ -70,6 +71,7 @@ static int create_subtext(HSD_Text* t, const GXColor* color, float scale, float 
 
 /* Stage-name SIS ids by stage-select id (mnstagesw.c mnStageSw_stageIcons, static there;
  * the asm reads it at mnStageSw_803ED488 + 0x5C). */
+static const char* seat_name_plain(int seat);
 static const u8 stage_name_ids[0x1D] = {
     0x08, 0x09, 0x11, 0x0A, 0x0C, 0x06, 0x0B, 0x07, 0x0E, 0x0D,
     0x1D, 0x17, 0x0F, 0x10, 0x12, 0x13, 0x14, 0x15, 0x1A, 0x1B,
@@ -102,7 +104,7 @@ static void splash_player(HSD_Text* t, const MuMatchState* ms, int p, float x, f
     }
     {   /* The name fits the screen: about 10.5 units a letter at this size, ".." where it is cut (a long name in the
          * right column ran past the edge). */
-        const char* name = p < 4 ? ms->names[p] : mu_lobby_seat_name(p);
+        const char* name = p < 4 ? ms->names[p] : seat_name_plain(p);
         char fit[32];
         int room = (int) ((632.0f - (x + 36.0f)) / 10.5f), n = 0;
         if (room < 4) room = 4;
@@ -227,6 +229,40 @@ void mu_slippi_splash_text(void)
     t->default_kerning = 1;
     t->pos_z = 0.0f;
     stage = (ms->game_info[GI_STAGE] << 8) | ms->game_info[GI_STAGE + 1];
+    /* Main Stage snapshots have four entries. Keep the native six-seat splash intact. */
+    if (gi_u8(ms, GI_PLAYER(4) + GP_SLOT_TYPE) >= 3 &&
+        gi_u8(ms, GI_PLAYER(5) + GP_SLOT_TYPE) >= 3) {
+        int rui_present[4] = { 0, 0, 0, 0 };
+        int rui_ckinds[4] = { -1, -1, -1, -1 };
+        int rui_costumes[4] = { 0, 0, 0, 0 };
+        int rui_teams[4] = { -1, -1, -1, -1 };
+        const char* rui_names[4] = { NULL, NULL, NULL, NULL };
+        const char* rui_codes[4] = { NULL, NULL, NULL, NULL };
+        int is_teams_v = gi_u8(ms, GI_IS_TEAMS) != 0 ? 1 : 0;
+        int frozen_v = (stage == 3 && ms->alt_stage_mode != 0) ? 1 : 0;
+        int game_num_v = 0, best_of_v = 0, sc0 = 0, sc1 = 0;
+        if (mu_slippi_state()->mode == MU_SLP_MODE_RANKED) {
+            const MuRankedSet* set_v = mu_ranked_set();
+            if (set_v != NULL && set_v->cur_game && set_v->max_games) {
+                game_num_v = (int) set_v->cur_game;
+                best_of_v = (int) set_v->max_games;
+                sc0 = (int) set_v->score[0];
+                sc1 = (int) set_v->score[1];
+            }
+        }
+        for (p = 0; p < 4; ++p) {
+            if (gi_u8(ms, GI_PLAYER(p) + GP_SLOT_TYPE) < 3) {
+                rui_present[p] = 1;
+                rui_ckinds[p] = gi_u8(ms, GI_PLAYER(p) + GP_CKIND);
+                rui_costumes[p] = gi_u8(ms, GI_PLAYER(p) + GP_COSTUME);
+                rui_teams[p] = is_teams_v ? gi_u8(ms, GI_PLAYER(p) + GP_TEAM) : -1;
+                rui_names[p] = ms->names[p];
+                rui_codes[p] = ms->codes[p];
+            }
+        }
+        mu_rui_note_vs_splash(is_teams_v, local, stage, frozen_v, game_num_v, best_of_v, sc0, sc1,
+                              rui_present, rui_ckinds, rui_costumes, rui_teams, rui_names, rui_codes);
+    }
     if (stage == 3 && ms->alt_stage_mode != 0) { /* CheckAltStageName */
         HSD_SisLib_803A6368(t, 89);              /* Frozen Pokemon Stadium */
         return;
@@ -240,6 +276,21 @@ void mu_slippi_splash_text(void)
         sel = 0;
     }
     HSD_SisLib_803A6368(t, stage_name_ids[sel]);
+}
+
+/* A Friends room's P5/P6 seat name without YouGame's "#1234" tag (12-06; P1-P4 come plain in the match state). */
+static const char* seat_name_plain(int seat)
+{
+    static char buf[2][32];
+    const char* s = mu_lobby_seat_name(seat);
+    char* o = buf[seat & 1];
+    int n = 0;
+    while (s[n] != 0 && n < 31 && !(s[n] == '#' && n > 0)) {
+        o[n] = s[n];
+        n++;
+    }
+    o[n] = 0;
+    return o;
 }
 
 /* PlayOpponentCharAnnouncer: the announcer names the remote player's character. */
@@ -296,6 +347,8 @@ int mu_slippi_splash_hide_stage(HSD_JObj* jobj)
 
 static int hud_canvas = -1;
 static HSD_Text* hud_text;
+static HSD_Text* hud_plate_texts[6];
+static HSD_Text* hud_delay_text;
 
 HSD_Text* mu_slippi_hud_text(void)
 {
@@ -307,10 +360,30 @@ int mu_slippi_hud_canvas(void)
     return hud_canvas;
 }
 
+static void hud_plate_jobj_cb(HSD_GObj* gobj, intptr_t pass)
+{
+    if (mu_rui_hud_active()) {
+        return;
+    }
+    HSD_GObj_JObjCallback(gobj, pass);
+}
+
 static void hud_cobj_cb(HSD_GObj* gobj, intptr_t pass)
 {
-    /* The asm also skips drawing while the name-tag pause flag (ifnametag.c un_804D6D6C, static)
-     * is set; online matches do not pause, so it is not mirrored. */
+    /* Hide vanilla bottom nameplates when Redesigned HUD is active while keeping hud_text
+     * (disconnect/desync notices) visible. The Delay readout goes too: the Redesigned HUD's net
+     * line under the timer carries the delay (owner 2026-12-05). The text is still made, so the
+     * game's heap is the same with the HUD on or off. */
+    int i;
+    u8 hide = (u8) (mu_rui_hud_active() ? 1 : 0);
+    for (i = 0; i < 6; i++) {
+        if (hud_plate_texts[i] != NULL) {
+            hud_plate_texts[i]->hidden = hide;
+        }
+    }
+    if (hud_delay_text != NULL) {
+        hud_delay_text->hidden = hide;
+    }
     HSD_GObj_803910D8(gobj, pass);
 }
 
@@ -411,6 +484,7 @@ void mu_slippi_ingame_hud_init(void)
     t->active_color.a = 0x80;
     HSD_SisLib_803A6B98(t, 270.0f, 207.0f, "Delay: %df", (int) ms->delay_frames);
     HSD_SisLib_803A7548(t, 0, 0.33f, 0.33f);
+    hud_delay_text = t;
 
     lbArchive_LoadSections(*ifAll_GetArchive(), (void**) &tag_models, "ScInfPnm_scene_models",
                            NULL);
@@ -418,6 +492,9 @@ void mu_slippi_ingame_hud_init(void)
         tag_joint = DP(DP(tag_models[0])->joint);
     }
 
+    for (i = 0; i < 6; i++) {
+        hud_plate_texts[i] = NULL;
+    }
     for (i = 0; i < 6; i++) {
         float hud_x;
         HSD_GObj* bg_gobj;
@@ -429,6 +506,7 @@ void mu_slippi_ingame_hud_init(void)
         hud_x = ifAll_GetPlayerHUDPosition(i)->x;
 
         t = HSD_SisLib_803A6754(2, hud_canvas);
+        hud_plate_texts[i] = t;
         t->default_fitting = 1;
         t->default_alignment = 1;
         t->x4C = 1;
@@ -441,7 +519,7 @@ void mu_slippi_ingame_hud_init(void)
         t->box_size_x = 150.0f;
         t->box_size_y = 150.0f;
         /* P5 and P6 (Triples, chiakii 12-04: "P5 and P6 names are not visible"): the room's seat names */
-        HSD_SisLib_803A6B98(t, 0.0f, 0.0f, "%s", i < 4 ? ms->names[i] : mu_lobby_seat_name(i));
+        HSD_SisLib_803A6B98(t, 0.0f, 0.0f, "%s", i < 4 ? ms->names[i] : seat_name_plain(i));
         HSD_SisLib_803A7548(t, 0, 0.54f, 0.54f);
 
         if (tag_joint == NULL) {
@@ -450,7 +528,7 @@ void mu_slippi_ingame_hud_init(void)
         bg_gobj = GObj_Create(14, 15, 0);
         bg = HSD_JObjLoadJoint(tag_joint);
         HSD_GObjObject_80390A70(bg_gobj, HSD_GObj_JObjKind, bg);
-        GObj_SetupGXLink(bg_gobj, HSD_GObj_JObjCallback, 12, 0);
+        GObj_SetupGXLink(bg_gobj, hud_plate_jobj_cb, 12, 0);
         HSD_JObjSetTranslateX(bg, hud_x + 0.775f);
         HSD_JObjSetTranslateY(bg, -24.06f);
         HSD_JObjSetScaleY(bg, 0.62f);

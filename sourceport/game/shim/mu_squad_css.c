@@ -54,6 +54,7 @@ int snprintf(char* buffer, __SIZE_TYPE__ size, const char* format, ...);
 
 #include <melee/gm/gm_1601.h>
 #include "mu_squad.h"
+#include "mu_squad_falcon.h"
 #include <mu_lobby_wire.h>
 #include <melee/lb/lb_00B0.h>
 #include <melee/lb/lbarchive.h>
@@ -66,6 +67,7 @@ int snprintf(char* buffer, __SIZE_TYPE__ size, const char* format, ...);
 #include <sysdolphin/baselib/gobjplink.h>
 #include <sysdolphin/baselib/tobj.h>
 int mu_console_active(void);
+int mu_rui_css_active(void);
 
 /* The online event CSS has one virtual door/cursor at 0, regardless of
  * the controller used to enter it. Offline/Friends retain their four doors. */
@@ -149,6 +151,7 @@ static u8 squad_coin_holder[4];
  * drop. */
 static u8 squad_coin_seen[4];
 static int squad_canvas = -1;
+static HSD_Text* squad_falcon_tags[4];
 static HSD_Text* squad_lobby_label;
 static bool squad_heading_hidden;
 extern void mu_squad_lobby_label_draw(void* object);
@@ -293,6 +296,7 @@ static void mnCharSel_SquadReset(int canvas)
     }
     squad_marks_shown = 0;
     for (i = 0; i < 4; i++) {
+        squad_falcon_tags[i] = NULL;
         squad_texts[i] = NULL;
         squad_shown[i] = 0;
         squad_icons_shown[i] = 0;
@@ -493,7 +497,7 @@ static int squad_hovered(struct CSSCursorData* cursor)
     f32 x = cursor->xC + 2.7f;
     f32 y = cursor->x10 - 2.0f;
     int i;
-    for (i = 0; i < 25; i++) {
+    for (i = 0; i < CSS_NONE; i++) {
         CSSIcon* icon = &icons[i];
         if (icon->state < 1) {
             continue;
@@ -800,8 +804,8 @@ static u32 squad_random(int port, int salt)
 static int squad_icon_of(u8 ck)
 {
     int icon;
-    for (icon = 0; icon < 25; ++icon) {
-        if (icons[icon].char_kind == ck) return icons[icon].state < 1 ? -1 : icon;
+    for (icon = 0; icon < CSS_NONE; ++icon) {
+        if (icons[icon].char_kind == ck && icons[icon].state >= 1) return icon;
     }
     return -1;
 }
@@ -859,20 +863,22 @@ static u8 squad_rival_at(int target, int pos)
  * coin pick. */
 static void squad_random_pick(int target, struct CSSCursorData* cursor)
 {
-    u8 pool[25];
+    u8 pool[26];
+    u32 pool_mask = 0;
     u8 coin = squad_coin_pick(target);
     GmSquadMember line[GMSQUAD_SIZE];
     int pos = gmSquad_Lineup(target, coin, 0, line); /* where this pick goes */
     u8 rival = squad_rival_at(target, pos);
     int n = 0, i, k;
 
-    for (i = 0; i < 25; i++) {
+    for (i = 0; i < CSS_NONE; i++) {
         u8 ck = icons[i].char_kind;
         bool have = icons[i].state < 1 || ck >= 26 || ck == coin;
         for (k = 0; k < GMSQUAD_EXTRA && !have; k++) {
             have = gmSquad_rows[target][k].ckind == ck;
         }
-        if (!have) {
+        if (!have && !(pool_mask & (1u << ck))) {
+            pool_mask |= 1u << ck;
             pool[n++] = ck;
         }
     }
@@ -1065,6 +1071,11 @@ static void squad_buttons(int port)
         return;
     }
     if (!(pressed & HSD_PAD_Z)) return;
+    /* The Redesigned UI select cannot show a squad, so it would hand the screen back to the vanilla one
+     * (mu_rui_css_active). There Z does not start a squad in plain VS: a squad mode picked on purpose
+     * (online Squad Strike, the lobby) and a squad already started keep Z. A display setting may gate
+     * this: Z here is local VS input, and mu_rui_css_active is 0 in every shared session. */
+    if (gmSquad_Count(target) == 0 && !gmSquad_OnlineChosen() && !gmSquad_LobbyChosen() && mu_rui_css_active()) return;
     if (squad_on_random(cursor)) {
         HSD_PadCopyStatus[gmSquad_OnlineChosen() ? mnCharSel_804D6CF0 : port].trigger &= ~HSD_PAD_Z;
         if (!gmSquad_LobbyChosen() && squad_players() > 2) { lbAudioAx_80024030(3); return; }
@@ -1726,6 +1737,57 @@ static void squad_b_track(void)
     }
 }
 
+/* x9's D-pad Left shortcut and door tag, scoped to local stock singles with
+ * a live Squad lineup. The CSS preference stays with the target's port. */
+static void squad_falcon_frame(bool enabled)
+{
+    int p, i;
+    if (enabled && !mnCharSel_804D6CF6) {
+        for (p = 0; p < 4; ++p) {
+            struct CSSCursorData* cursor = mnCharSel_804A0BC0[p];
+            if (!cursor || !(HSD_PadCopyStatus[p].trigger & HSD_PAD_DPADLEFT)) continue;
+            const int target = cursor->x5 == 1 && cursor->x6 <= 3 ? cursor->x6 : p;
+            u8 ck, color;
+            if (squad_door_open(target) && squad_door_shows(target, &ck, &color) && ck == CKind_Captain) {
+                mu_squad_falcon_toggle(target);
+                sfxMove();
+            }
+        }
+    }
+    for (p = 0; p < 4; ++p) {
+        HSD_Text* text = squad_falcon_tags[p];
+        bool show = enabled && squad_door_open(p) && mu_squad_falcon_selected(p);
+        if (show) {
+            u8 ck, color;
+            bool falcon = squad_coin_pick(p) == CKind_Captain ||
+                          (squad_door_shows(p, &ck, &color) && ck == CKind_Captain);
+            for (i = 0; i < GMSQUAD_EXTRA; ++i) falcon |= gmSquad_rows[p][i].ckind == CKind_Captain;
+            show = falcon;
+        }
+        if (!text && show && squad_canvas >= 0) {
+            CSSTagData* tag = mnCharSel_803F0E8C[p].data;
+            if (!tag || !tag->text) continue;
+            text = squad_falcon_tags[p] = HSD_SisLib_803A6754(0, squad_canvas);
+            if (!text) continue;
+            text->pos_x = tag->text->pos_x - 1.86f;
+            text->pos_y = tag->text->pos_y + 3.1f;
+            text->pos_z = tag->text->pos_z;
+            text->box_size_x = 288.89f;
+            text->box_size_y = 36.0f;
+            text->font_size.x = text->font_size.y = 0.042f;
+            text->default_fitting = 1;
+            text->default_alignment = 1;
+            text->x4C = 1;
+            text->bg_color.r = 0x60;
+            text->bg_color.g = 0x10;
+            text->bg_color.b = 0x08;
+            text->bg_color.a = 0xD0;
+            HSD_SisLib_803A6B98(text, 144.44f, 0.0f, "20XX FALCON");
+        }
+        if (text) text->hidden = !show;
+    }
+}
+
 /* Runs at the top of mnCharSel_Scene_OnFrame, before the game hands this
  * frame's coin picks to the preloader. */
 static void mnCharSel_SquadFrame(void)
@@ -1735,7 +1797,23 @@ static void mnCharSel_SquadFrame(void)
     if (mnCharSel_804D6CB0 == NULL) {
         return;
     }
+    /* The hidden selector fixture still picks all portraits with the controller.
+     * Start that clean disposable profile in stock mode instead of 2-minute VS. */
+    if (gm_GetCurrentGameMode() == GM_VS && !mu_online_active() && !mu_online_pending() && !mu_lobby_css()) {
+        static int test_stock = -1;
+        extern const char* mu_test_getenv(const char* name);
+        if (test_stock < 0) test_stock = mu_test_getenv("MELEE_TEST_LOCAL_SQUAD_STOCK") != NULL;
+        if (test_stock) gmMainLib_GetGameRules()->mode = Mode_Stock;
+    }
+    if (mnCharSel_804D6CF6 == 0 && mu_css_mouse_back()) {
+        /* Same exit as the visible CSS Back sign, without stealing the controller?s undo. */
+        mnCharSel_804D6CF6 = CSSPendingSceneChange_2;
+        return;
+    }
     squad_b_track();
+    squad_falcon_frame(mu_squad_falcon_local() && !mu_lobby_css() && gmSquad_Any() &&
+                       squad_css_kind() && mnCharSel_804D6CF5 != 1 &&
+                       gmSquad_ModeAllowed() && !mnCharSel_804D6CB0->vs.start.rules.is_teams);
     if (mu_lobby_css()) {
         const MuLobbyView* v = mu_lobby_read();
         if (!gmSquad_LobbyChosen() || !v || v->my_seat >= 4) {
@@ -1825,6 +1903,7 @@ static void mnCharSel_SquadExit(void)
      * to equal the squad count. Match setup assigns squad stocks itself. */
     squad_restore_stocks();
     if (mnCharSel_804D6CF6 == CSSPendingSceneChange_2) {
+        mu_squad_falcon_clear_picks();
         gmSquad_ClearAll();
         gmSquad_Disable();
         squad_sync_stocks();

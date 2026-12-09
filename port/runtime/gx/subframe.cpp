@@ -1603,6 +1603,24 @@ bool SubFrameSolver::build(double t, bool interpolate, std::vector<DrawMatrices>
     for (uint32_t c : skinned_poses) stats->posed_skinned += c;
     for (uint32_t c : menu_holds) stats->menu_held += c;
     for (uint32_t c : menu_advances) stats->menu_advanced += c;
+    // Menus are drawn at the game's own frame (owner, Sept to Dec: menu flicker on Interpolate and Predict, the Online
+    // menu's gold plate rims flashing; "with it Off it doesn't flicker"). Measured 12-08 with --flicker-scan at 240 fps:
+    // a menu rebuilds pieces on most ticks (the selected plate's glow and highlight appear and go), so some pieces have
+    // no previous frame and others change bindings, and any mix of in-between and current pieces put a rim or glow off
+    // its plate for part of a tick. Holding only those ticks still flashed where the treatment changed from one tick to
+    // the next. The whole menu at the current frame is what the game itself shows, with nothing to flash; matches keep
+    // their sub-frame motion. MELEE_SUBFRAME_DIAG bit 1024 brings back in-between menus for an A/B.
+    if (menus && !(diag & 1024)) {
+      for (size_t i = 0; i < n; ++i) {
+        const DrawCall& d = cur_->draws[i];
+        std::memcpy(out[i].pos, d.posMatrices, sizeof out[i].pos);
+        std::memcpy(out[i].nrm, d.normalMatrices, sizeof out[i].nrm);
+        out[i].vertices = nullptr;
+        out[i].has_projection = false;
+        routes_[i] = 9;
+      }
+      ++stats->menu_whole_held;
+    }
     // Predict: one fighter on one timeline. A draw of a fighter whose pose could not be sampled this
     // present (a bone chain whose animation was swapped, a part placed by the game's own matrix such as
     // Jigglypuff's bow or headband, a reconstruction that did not match) used to stay at the game's pose
@@ -1612,7 +1630,7 @@ bool SubFrameSolver::build(double t, bool interpolate, std::vector<DrawMatrices>
     // shown pose), so a part rides the bone it hangs on, turn included. MELEE_SUBFRAME_DIAG bit 512 turns
     // this off for an A/B comparison.
     if (!interpolate && !menus && !(diag & 512)) {
-      struct Ref { float at[3]; Affine move; };
+      struct Ref { float at[3]; Affine move, inverse; };
       std::array<std::vector<Ref>, 6> refs;
       for (size_t i = 0; i < n; ++i) {
         const uint32_t owner = cur_->draws[i].owner_player;
@@ -1627,13 +1645,15 @@ bool SubFrameSolver::build(double t, bool interpolate, std::vector<DrawMatrices>
           bool ok = true;
           for (float v : ref.move.m) if (!std::isfinite(v)) { ok = false; break; }
           for (int c = 0; c < 3 && ok; ++c) if (std::abs(ref.move.m[c * 4 + 3]) > kGlideMax * 4.0f) ok = false;
-          if (ok) refs[owner].push_back(ref);
+          if (ok && invert(ref.move, ref.inverse)) refs[owner].push_back(ref);
         }
       }
       uint32_t joined = 0;
       for (size_t i = 0; i < n; ++i) {
         const uint32_t owner = cur_->draws[i].owner_player;
-        if (owner >= 6 || refs[owner].empty() || (routes_[i] != 0 && routes_[i] != 3)) continue;
+        if (owner >= 6 || refs[owner].empty()) continue;
+        // In Predict, a paired draw without a sampled pose holds its game-frame position on route 2.
+        if (routes_[i] != 0 && routes_[i] != 2 && routes_[i] != 3) continue;
         const uint64_t rows = glide_rows(i);
         if (!rows) continue;
         for (uint64_t r = rows; r; ) {
@@ -1647,16 +1667,9 @@ bool SubFrameSolver::build(double t, bool interpolate, std::vector<DrawMatrices>
             const float dd = dx * dx + dy * dy + dz * dz;
             if (!best || dd < best_d) { best = &ref; best_d = dd; }
           }
-          const Affine moved = mul(best->move, h);
-          std::memcpy(&out[i].pos[(size_t)bit * 4], moved.m, sizeof moved.m);
-          if (bit + 3 <= 32) {   // its normal matrix turns with it
-            const float* nn = &cur_->draws[i].normalMatrices[(size_t)bit * 3];
-            float turned[9];
-            for (int a = 0; a < 3; ++a)
-              for (int b = 0; b < 3; ++b)
-                turned[a * 3 + b] = best->move.m[a * 4 + 0] * nn[0 * 3 + b] + best->move.m[a * 4 + 1] * nn[1 * 3 + b] + best->move.m[a * 4 + 2] * nn[2 * 3 + b];
-            std::memcpy(&out[i].nrm[(size_t)bit * 3], turned, sizeof turned);
-          }
+          // Bone scaling also changes the lighting of attached faces, capes, and accessories.
+          apply_carry(best->move.m, best->inverse.m, cur_->draws[i].posMatrices,
+                      cur_->draws[i].normalMatrices, uint64_t{1} << bit, out[i].pos, out[i].nrm);
         }
         routes_[i] = 8;
         ++joined;

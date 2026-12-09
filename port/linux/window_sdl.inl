@@ -249,6 +249,12 @@ void handle_event(const SDL_Event& e) {
     std::lock_guard<std::mutex> lock(g_keys_mutex); set_key(VK_ESCAPE, false);
     return;
   }
+  if (e.type == SDL_KEYDOWN && e.key.keysym.scancode == SDL_SCANCODE_ESCAPE &&
+      !e.key.repeat && !(e.key.keysym.mod & KMOD_SHIFT) &&
+      !g_ui_capture.load() && !g_capturing.load() && replay_viewing()) {
+    request_user_exit();
+    return;
+  }
   // Embedded Escape bypasses native fullscreen handling, ImGui NavCancel and pad bindings.
   // SDL's KMOD_SHIFT includes either Shift, just as the overlay Tab path below does.
   if ((yougame::stdio_bridge()

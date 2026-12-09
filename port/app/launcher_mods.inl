@@ -57,15 +57,15 @@ std::vector<CatalogMod> plugin_catalog() {
       "license": "GPL-2.0-or-later",
       "page": "https://github.com/Hero88go/melee-unlocked-shffl",
       "repo": "Hero88go/melee-unlocked-shffl",
-      "tag": "v1.0.4",
+      "tag": "v1.0.5",
       "asset_pattern": "SHFFL.zip",
       "kind": "plugin",
       "folder": "SHFFL",
       "one_click": true,
       "policy": "licensed",
-      "version": "1.0.3",
-      "url": "https://github.com/Hero88go/melee-unlocked-shffl/releases/download/v1.0.4/SHFFL.zip",
-      "sha256": "5729b5247612583e58485c92eaf3bc4f61956cc9f38ba3d3a5d8d512db3207c8"
+      "version": "1.0.5",
+      "url": "https://github.com/Hero88go/melee-unlocked-shffl/releases/download/v1.0.5/SHFFL.zip",
+      "sha256": "f2ae9252eb098f8628a253a747345fb853e31f8e2a08c5f1b7fa84cd524d3543"
     },
     {
       "id": "perfect-pivot",
@@ -990,6 +990,19 @@ struct Row { CatalogMod catalog; Installed installed; bool found = false; };
 constexpr const char* kBuiltin20xx = "builtin-20xx-melee-103";
 bool is_builtin(const Row& row) { return row.catalog.kind == "builtin"; }
 bool is_plugin(const Row& row) { return row.catalog.kind == "plugin"; }
+bool is_external_tool(const Row& row) { return row.catalog.kind == "external_tool"; }
+Row stage_builder_row() {
+  // This is an editor bundle, not an importable mod or a game plugin. GitHub resolves
+  // the latest published release when opened, so the row needs no version pins.
+  Row row;
+  row.catalog.id = "melee-stage-builder";
+  row.catalog.kind = "external_tool";
+  row.catalog.name = launcher::stage_builder::kName;
+  row.catalog.credits = launcher::stage_builder::kCredit;
+  row.catalog.page = launcher::stage_builder::kLatestRelease;
+  row.catalog.note = launcher::stage_builder::kNote;
+  return row;
+}
 bool builtin_20xx_on() {
   std::ifstream in(fs::u8path(settings_ini_path())); std::string line;
   bool on = false;
@@ -999,23 +1012,43 @@ bool builtin_20xx_on() {
   }
   return on;
 }
-bool set_builtin_20xx(bool on, std::string* error) {
+// One "key value" line of the game's settings file set (the others kept as they are).
+bool set_setting_line(const std::string& want, int value, std::string* error) {
   const fs::path path = fs::u8path(settings_ini_path());
   std::ifstream in(path, std::ios::binary); std::string contents, line;
   std::error_code ec;
   if (!in && (fs::exists(path, ec) || ec)) { *error = "Could not read your existing settings."; return false; }
   while (std::getline(in, line)) {
     std::istringstream row(line); std::string key; row >> key;
-    if (key != "melee103") contents += line + '\n';
+    if (key != want) contents += line + '\n';
   }
   in.close();
-  contents += std::string("melee103 ") + (on ? "1\n" : "0\n");
+  contents += want + " " + std::to_string(value) + "\n";
   const fs::path staged = path.wstring() + L".mods-tmp";
   { std::ofstream out(staged, std::ios::binary | std::ios::trunc); out << contents; if (!out.flush()) { *error = "Could not save your settings."; return false; } }
   if (!MoveFileExW(staged.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
     fs::remove(staged, ec); *error = "Could not save your settings."; return false;
   }
   return true;
+}
+bool set_builtin_20xx(bool on, std::string* error) { return set_setting_line("melee103", on ? 1 : 0, error); }
+// Perfect Pivot's language (owner 12-06: picked here, "so it's easy, not in game"): the game's own setting, the same
+// file (chat.cpp chat_translate2: 0 Off, 1 English, 2 Spanish, 3 Automatic, the default; the old chat_translate counts
+// only for 1 or 2 and only without the new key).
+int pivot_language() {
+  std::ifstream in(fs::u8path(settings_ini_path())); std::string line;
+  int v2 = -1, v1 = -1;
+  while (std::getline(in, line)) {
+    std::istringstream row(line); std::string key; int value = 0;
+    if (!(row >> key >> value)) continue;
+    if (key == "chat_translate2") v2 = value;
+    else if (key == "chat_translate") v1 = value;
+  }
+  if (v2 >= 0 && v2 <= 3) return v2;
+  return v1 == 1 || v1 == 2 ? v1 : 3;
+}
+const char* pivot_language_name(int v) {
+  return v == 0 ? "Off" : v == 1 ? "English" : v == 2 ? "Spanish" : "Automatic (this PC's language)";
 }
 int disc_skins(const std::string& disc_path, std::string* sets);
 std::vector<Row> g_rows;
@@ -1099,6 +1132,7 @@ void refresh_window() {
     else if (!offered_here(m)) continue;   // nothing to Get for a mod this launcher cannot start
     g_rows.push_back(std::move(row));
   }
+  // Melee Stage Builder is deferred to the next patch. Leave the standalone card out of this beta.
   for (const auto& f : found) if (!listed.count(f.first)) {
     Row row; row.found = true; row.installed = f.second; row.catalog.id = f.first; row.catalog.name = f.second.name;
     g_rows.push_back(std::move(row));
@@ -1173,14 +1207,30 @@ void refresh_window() {
       p[1].label = launcher::lang::txw(up_to_date ? L"Up to date" : L"Update"); p[1].style = 0;
       p[1].enabled = row.found && released && !up_to_date && !busy && !g_playing;
       p[3].enabled = row.found && !busy && !g_playing;
+      if (m.id == "perfect-pivot" && row.found) {   // the fifth slot: its language, a press goes to the next one
+        p[4].label = widen(launcher::lang::fill(tx("Language: {name}"), launcher::lang::Args{{"name", tx(pivot_language() == 3 ? "Automatic" : pivot_language_name(pivot_language()))}}));
+        p[4].enabled = !busy && !g_playing;
+        p[4].place = place(right - 476, top + 92, 160, 28);
+      }
     }
     if (builtin) {
       const bool on = builtin_20xx_on();
       p[0].label = launcher::lang::txw(on ? L"Turn off" : L"Turn on"); p[0].style = STYLE_ACCENT; p[0].enabled = !g_playing;
       p[3].label = launcher::lang::txw(on ? L"On" : L"Off"); p[3].style = on ? STYLE_ON : 0; p[3].enabled = !g_playing;
     }
+    const bool external = is_external_tool(row);
+    if (external) {
+      // Keep the normal catalog slots and styles. These actions are links, not mod installation.
+      p[0].label = launcher::lang::txw(L"Get");
+      p[0].style = STYLE_ACCENT;
+      p[0].enabled = !m.page.empty();
+      p[1].label = launcher::lang::txw(L"Project page");
+      p[1].style = 0;
+      p[1].enabled = true;
+    }
     for (int k = 0; k < 5; ++k) {
-      p[k].shown = builtin ? (k == 0 || k == 3) : !(k == 4 && !has_skins);
+      p[k].shown = external ? k <= 1 : builtin ? (k == 0 || k == 3) : !(k == 4 && !has_skins && !(m.id == "perfect-pivot" && row.found));
+      if (external && !p[k].shown) { p[k].enabled = false; p[k].label.clear(); }
       drawn += L"|" + std::to_wstring(i) + L":" + std::to_wstring(k) + L":" + std::to_wstring(p[k].place.left) + L"," + std::to_wstring(p[k].place.top) +
                L"," + std::to_wstring(p[k].place.right) + L"," + std::to_wstring(p[k].place.bottom) + L":" + p[k].label + L":" +
                (p[k].enabled ? L"1" : L"0") + std::to_wstring((long long)p[k].style) + (p[k].shown ? L"1" : L"0");
@@ -1223,6 +1273,15 @@ void draw_check(HDC dc, int x, int y, bool on) {
   HPEN pen = CreatePen(PS_SOLID, S(2), RGB(0x0E, 0x1A, 0x14));
   HGDIOBJ old = SelectObject(dc, pen);
   MoveToEx(dc, S(x + 5), S(y + 9), nullptr); LineTo(dc, S(x + 8), S(y + 12)); LineTo(dc, S(x + 13), S(y + 6));
+  SelectObject(dc, old); DeleteObject(pen);
+}
+void draw_external_tool(HDC dc, int x, int y, COLORREF ink) {
+  round_rect(dc, LR(x, y, 18, 18), 9, NO_FILL, NO_FILL, ink);
+  HPEN pen = CreatePen(PS_SOLID, S(1), ink);
+  const HGDIOBJ old = SelectObject(dc, pen);
+  MoveToEx(dc, S(x + 6), S(y + 12), nullptr); LineTo(dc, S(x + 13), S(y + 5));
+  MoveToEx(dc, S(x + 8), S(y + 5), nullptr); LineTo(dc, S(x + 13), S(y + 5));
+  LineTo(dc, S(x + 13), S(y + 11));
   SelectObject(dc, old); DeleteObject(pen);
 }
 // How many of a mod disc's costumes the game listed as skins (it writes Mods/.cache/disc-skins.txt
@@ -1283,7 +1342,12 @@ void paint_page(HDC dc) {
     if (bo) launcher::skin::card(dc, g_window, card); else round_rect(dc, card, 10, C_CARD, C_CARD, C_CARD_BORDER);
     const int x = units(card.left), y = units(card.top), text_w = units(card.right) - 16 - 100 - (x + 44);
     const bool builtin = is_builtin(row), builtin_on = builtin && builtin_20xx_on();
-    draw_check(dc, x + 16, y + 14, builtin ? builtin_on : row.found);
+    const bool external = is_external_tool(row);
+    if (external) {
+      draw_external_tool(dc, x + 16, y + 14, col(C_DIM));
+      draw_text(dc, launcher::lang::txw(L"External tool"), LR(units(card.right) - 116, y + 12, 100, 28),
+                g_font_small, C_DIM, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    } else draw_check(dc, x + 16, y + 14, builtin ? builtin_on : row.found);
     // Name, then the catalog's latest version beside it.
     RECT name = LR(x + 44, y + 10, text_w, 22);
     const std::wstring title = widen(m.name);
@@ -1319,13 +1383,18 @@ void paint_page(HDC dc) {
     } else if (builtin) {
       state = tx("Built in, nothing to download") + " | " + tx(builtin_on ? "On" : "Off");
       state_color = builtin_on ? C_OK : C_DIM;
+    } else if (external) {
+      state = tx(launcher::stage_builder::kSummary);
     } else state = tx(m.one_click ? "Not installed" : "Not installed. Download it from its page, then press Add file.");
     draw_text(dc, widen(state), LR(x + 44, y + 50, text_w, 18), g_font, state_color, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
     // Last line: what is happening now, else what runs this mod.
     std::string line; COLORREF line_color = C_DIM;
     if (is_plugin(row)) {
       if (status.count(m.id)) { line = tx(status[m.id]); line_color = C_TEXT; }
-      else if (row.found) line = tx(f.enabled ? (m.id == "perfect-pivot" ? "In the game: Settings > Chat > Translate chat." : "In the game: F3, or Esc > SHFFL.") : "Off: the game starts without it.");
+      else if (row.found && f.enabled && m.id == "perfect-pivot")
+        line = launcher::lang::fill(tx("Translates other players' chat into {name}. Language: changes it."),
+                                    launcher::lang::Args{{"name", tx(pivot_language() == 0 ? "nothing (Off)" : pivot_language() == 3 ? "this PC's language" : pivot_language_name(pivot_language()))}});
+      else if (row.found) line = tx(f.enabled ? "In the game: F3, or Esc > SHFFL." : "Off: the game starts without it.");
     } else if (builtin) {
       line = g_engine == ENGINE_SOURCE ? tx("The same switch as Settings, Controls. Online every player must agree; never Ranked or Slippi.")
                                        : tx("Plays on the Source Port.");
@@ -1528,6 +1597,14 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
       const int base = (id / 1000) * 1000, index = id - base;
       if (index < 0 || index >= (int)g_rows.size()) return 0;
       const Row row = g_rows[index];
+      if (is_external_tool(row)) {
+        const std::string url = base == ID_MOD_BUTTON ? row.catalog.page :
+                                base == ID_MOD_UPDATE ? launcher::stage_builder::kProject : "";
+        if (!url.empty() &&
+            reinterpret_cast<INT_PTR>(ShellExecuteW(w, L"open", widen(url).c_str(), nullptr, nullptr, SW_SHOWNORMAL)) <= 32)
+          set_status(row.catalog.id, base == ID_MOD_BUTTON ? "Could not open the release page." : "Could not open the project page.");
+        return 0;
+      }
       if (is_builtin(row)) {
         if ((base == ID_MOD_BUTTON || base == ID_MOD_TOGGLE) && !g_playing) {
           std::string error;
@@ -1541,6 +1618,14 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         if (base == ID_MOD_BUTTON && is_busy(pid)) { cancel_job(pid); set_status(pid, "Cancelling..."); return 0; }
         if (g_playing) return 0;
         std::string error;
+        if (base == ID_MOD_SKINS && pid == "perfect-pivot" && row.found) {   // Off -> Automatic -> English -> Spanish -> Off
+          const int now = pivot_language(), next = now == 0 ? 3 : now == 3 ? 1 : now == 1 ? 2 : 0;
+          if (set_setting_line("chat_translate2", next, &error))
+            set_status(pid, launcher::lang::fill(tx("Translate chat: {name}."), launcher::lang::Args{{"name", tx(pivot_language_name(next))}}));
+          else set_status(pid, error);
+          PostMessageW(w, WM_MODS_REFRESH, 0, 0);
+          return 0;
+        }
         if ((base == ID_MOD_BUTTON || base == ID_MOD_TOGGLE) && row.found) {
           if (catalog_core::enable_plugin(fs::u8path(work_dir()), row.catalog.folder, !row.installed.enabled, &error))
             set_status(pid, row.installed.enabled ? "Off. The game starts without it." : "On. It starts with the game.");

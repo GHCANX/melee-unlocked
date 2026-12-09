@@ -33,9 +33,14 @@ void mu_slippi_sss_set_slpcss(void* root)
     slpcss_root = root;
 }
 
+int mu_slippi_css_online(void);   /* shim/mu_slippi_css.c */
+
+/* Only while the Slippi select that loaded it is up: its archive goes with that scene. A Friends room's
+ * select (any mode) never loads it, and its code entry read the one an earlier Slippi select had freed
+ * (1.0.64 crash in JObjLoadJointSub from mnNameNew_InitCodeEntry, a MeleeVS room). */
 void* mu_slippi_sss_slpcss(void)
 {
-    return mu_slippi_menus_enabled() ? slpcss_root : NULL;
+    return mu_slippi_menus_enabled() && mu_slippi_css_online() ? slpcss_root : NULL;
 }
 
 int mu_slippi_sss_frozen(void)

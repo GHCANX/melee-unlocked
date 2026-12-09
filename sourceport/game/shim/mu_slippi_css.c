@@ -84,6 +84,10 @@ static struct {
     u8 team_idx;
     u8 doubles_searched; /* the 4-peer Doubles search went out on this CSS visit */
     u8 doubles_connected; /* ... and its match room connected on this visit */
+    /* Display-only strings captured for Redesigned UI (shim/mu_redesigned_ui.c). */
+    u8 rui_can_warmup;
+    char rui_mode[32];
+    char rui_status[96];
 } dt;
 
 /* mncharsel.c state the codes read through r13 (addresses of its statics). */
@@ -1700,7 +1704,7 @@ static const char* plain_team_word(int team, const GXColor** ink)
 }
 /* Names, then one team byte per row: 0 none, 1 red, 2 blue, 3 green. */
 static unsigned char plain_room_raw[1 + 96 + 24 + 8 * 96 + 8];
-static int plain_room_on, plain_room_conn = -1, plain_room_chosen = -1;
+static int plain_room_on, plain_room_conn = -1, plain_room_chosen = -1, plain_room_wait_card;
 static u8 plain_room_seen;
 static int plain_room_seen_set;
 static int plain_scroll_tick = -1;
@@ -1708,7 +1712,7 @@ static int plain_names_scroll;
 static unsigned plain_scroll_frame;
 /* The scrolling name lines. A scroll step updates these in place. Destroying them every step blinked the column. */
 static HSD_Text* plain_name_line[9];
-static int plain_room_frame(int room_on, int conn)
+static int plain_room_frame(int room_on, int conn, int wait_card)
 {
     static unsigned char buf[sizeof plain_room_raw];
     const int chosen = char_chosen != NULL && *char_chosen != 0;
@@ -1738,7 +1742,7 @@ static int plain_room_frame(int room_on, int conn)
     /* Same room, new scroll step: move the letters. The text objects stay, so the column does not blink. */
     if (plain_room_on && plain_names_scroll && plain_name_line[0] && tick != plain_scroll_tick &&
         memcmp(buf, plain_room_raw, sizeof buf) == 0 && conn == plain_room_conn &&
-        chosen == plain_room_chosen && dt.team_idx == plain_room_seen) {
+        chosen == plain_room_chosen && wait_card == plain_room_wait_card && dt.team_idx == plain_room_seen) {
         char shown[96], seat[4], line[96];
         int any_guest = 0, teams_on = 0;
         const int rows = buf[0] > 8 ? 8 : buf[0];
@@ -1767,11 +1771,12 @@ static int plain_room_frame(int room_on, int conn)
         return plain_room_on;
     }
     changed = memcmp(buf, plain_room_raw, sizeof buf) != 0 || conn != plain_room_conn ||
-              chosen != plain_room_chosen || dt.team_idx != plain_room_seen ||
+              chosen != plain_room_chosen || wait_card != plain_room_wait_card || dt.team_idx != plain_room_seen ||
               (plain_names_scroll && tick != plain_scroll_tick);
     if (!changed) return plain_room_on;
     memcpy(plain_room_raw, buf, sizeof buf);
     plain_room_conn = conn; plain_room_chosen = chosen;
+    plain_room_wait_card = wait_card;
     plain_room_on = buf[0] > 0;
     rv_free_words();
     memset(plain_name_line, 0, sizeof plain_name_line);
@@ -1808,9 +1813,9 @@ static int plain_room_frame(int room_on, int conn)
         rv_put(left, 60.0f, 0.32f, "Connect Code", &color_gray);
         plain_fit(shown, (int) sizeof shown, buf + 97, 12);
         rv_put(left, 78.0f, 0.44f, shown, &color_white);
-        rv_put(right, 62.0f, 0.36f, chosen ? "Character selected" : "Select your character", &color_white);
-        rv_put(right, 86.0f, 0.32f, "In your room", &color_gray);
-        {
+        if (!wait_card) {
+            rv_put(right, 62.0f, 0.36f, chosen ? "Character selected" : "Select your character", &color_white);
+            rv_put(right, 86.0f, 0.32f, "In your room", &color_gray);
             /* "Green" is the longest colour. It ends before the names.
              * The guest tag, when anyone has one, keeps a fixed column so
              * every name stops short of it. */
@@ -1845,9 +1850,11 @@ static int plain_room_frame(int room_on, int conn)
                     rv_put(guest_x, y, 0.24f, line[0] == ' ' ? line + 1 : line, &color_gray);
                 }
             }
-            if (rows <= 1)
-                rv_put(right, 108.0f + step * (float) (rows > 0 ? rows : 1) + 4.0f, 0.30f,
-                       rows == 1 ? "Press START to enter code" : "", &color_gray);
+            if (rows == 1) {   /* owner 12-06: alone, say how to join a friend (the bare "enter code" was missed) */
+                const float hy = 108.0f + step + 4.0f;
+                rv_put(right, hy, 0.30f, "Join a friend: press START", &color_white);
+                rv_put(right, hy + 14.0f, 0.26f, "and type their code or name", &color_gray);
+            }
         }
         plain_names_scroll = scrolls;
         plain_scroll_tick = tick;
@@ -1882,12 +1889,13 @@ static void text_think(HSD_GObj* gobj)
     /* In a Lobby (owner's pick L1, 11-29): the status block names it, says who fights now and the room's own
      * line for this player (host CMD_YOUGAME_MENU 0x68, asked twice a second; empty out of a room). */
     static char room_head[32], room_fight[48], room_note[64];
-    static int room_on;
+    static int room_on, room_wait_card;
     if (dt.frame_counter % 30 == 0) {
         static u8 room_buf[144];
         u8 ask = 0x68;
         unsigned int got = 0;
         room_on = mu_slippi_cmd(0xEF, &ask, 1, room_buf, sizeof room_buf, &got) == 0 && got == sizeof room_buf && room_buf[0] != 0;
+        room_wait_card = room_on && room_buf[143] == 1;
         if (room_on) {
             memcpy(room_head, room_buf, 31); room_head[31] = 0;
             memcpy(room_fight, room_buf + 32, 47); room_fight[47] = 0;
@@ -1975,7 +1983,7 @@ static void text_think(HSD_GObj* gobj)
         case MU_SLP_MODE_PARTY: set_header(header_service(conn), "Party"); break;
         default: set_text(ST_HEADER, "Error"); break;
         }
-        if (room_on) set_text(ST_HEADER, room_head);
+        if (room_on) set_text(ST_HEADER, room_wait_card ? "" : room_head);
     }
 
 #if MU_SQUAD
@@ -2033,9 +2041,11 @@ static void text_think(HSD_GObj* gobj)
 #endif
     /* Searching in Ranked or Unranked (owner 11-24): holding L and R goes to Training and keeps the search
      * (native_practice kept_go_training); say so where the chat line stands once connected. */
+    dt.rui_can_warmup = 0;
     if (conn == MU_SLP_MM_MATCHMAKING && !mu_ranked_practice() &&
         (st->mode == MU_SLP_MODE_RANKED || st->mode == MU_SLP_MODE_UNRANKED)) {
         char lk[16], rk[16];
+        dt.rui_can_warmup = 1;
         if (ctrl_port != NULL && mu_host_button_label(*ctrl_port, HSD_PAD_L, lk, sizeof lk) &&
             mu_host_button_label(*ctrl_port, HSD_PAD_R, rk, sizeof rk)) {
             snprintf(prompt, sizeof prompt, "Hold %s\x81\x7B%s to warm up", lk, rk);   /* the font's plus: SIS drops an ASCII '+' */
@@ -2196,6 +2206,63 @@ static void text_think(HSD_GObj* gobj)
     }
 
 spinners:
+    /* Capture plain-ASCII mode & status summary for Redesigned UI (shim/mu_redesigned_ui.c). */
+    {
+        const char* mode_name = "ONLINE";
+        if (conn > MU_SLP_MM_CONNECTION_SUCCESS) {
+            mode_name = updating ? "UPDATE READY" : "ERROR";
+        } else {
+            switch (st->mode) {
+            case MU_SLP_MODE_RANKED:   mode_name = "RANKED"; break;
+            case MU_SLP_MODE_UNRANKED: mode_name = "UNRANKED"; break;
+            case MU_SLP_MODE_DIRECT:   mode_name = p2p ? "P2P DIRECT"
+                                                 : mu_slippi_pick_service() == 1 ? "FRIENDS" : "DIRECT"; break;
+            case MU_SLP_MODE_TEAMS:    mode_name = mu_slippi_pick_service() == 1 ? "DOUBLES" : "TEAMS"; break;
+            case MU_SLP_MODE_PARTY:    mode_name = "PARTY"; break;
+            default: break;
+            }
+        }
+        snprintf(dt.rui_mode, sizeof dt.rui_mode, "%s", mode_name);
+
+        if (conn == MU_SLP_MM_ERROR) {
+            if (updating) {
+                snprintf(dt.rui_status, sizeof dt.rui_status, "Update ready. Leave this screen to install.");
+            } else if (link_line[0]) {
+                snprintf(dt.rui_status, sizeof dt.rui_status, "%s", link_line);
+            } else {
+                snprintf(dt.rui_status, sizeof dt.rui_status, "%.95s", (const char*) m->error);
+            }
+        } else if (*char_chosen == 0) {
+            snprintf(dt.rui_status, sizeof dt.rui_status, "%s",
+                     p2p_connecting ? "Select character (connecting...)" : "Select your character");
+        } else if (p2p_connecting) {
+            snprintf(dt.rui_status, sizeof dt.rui_status, "Connecting to opponent...");
+        } else if (doubles_waiting && m->local_ready == 0) {
+            if (doubles_closed)
+                snprintf(dt.rui_status, sizeof dt.rui_status, "Match closed. Hold %s to exit", b_key);
+            else
+                snprintf(dt.rui_status, sizeof dt.rui_status, "Connecting to players...");
+        } else if (m->local_ready == 0) {
+            const char* action =
+                ((st->mode == MU_SLP_MODE_DIRECT || st->mode == MU_SLP_MODE_TEAMS) &&
+                 conn == MU_SLP_MM_CONNECTION_SUCCESS && st->is_winner == MU_SLP_WINNER_LOST &&
+                 st->chose_stage == 0) ? "select stage"
+                : conn == MU_SLP_MM_CONNECTION_SUCCESS ? "lock in"
+                : (st->mode == MU_SLP_MODE_DIRECT || st->mode == MU_SLP_MODE_TEAMS) ? "enter code"
+                : "search";
+            snprintf(dt.rui_status, sizeof dt.rui_status, "Press %s to %s", start_key, action);
+        } else if (conn == MU_SLP_MM_CONNECTION_SUCCESS) {
+            snprintf(dt.rui_status, sizeof dt.rui_status, "Waiting on %s",
+                     opp_name[0] ? opp_name : "opponent");
+        } else if (conn == MU_SLP_MM_OPPONENT_CONNECTING) {
+            snprintf(dt.rui_status, sizeof dt.rui_status, "Connecting to %s",
+                     opp_name[0] ? opp_name : "opponent");
+        } else if (link_line[0]) {
+            snprintf(dt.rui_status, sizeof dt.rui_status, "%s", link_line);
+        } else {
+            snprintf(dt.rui_status, sizeof dt.rui_status, "Searching for opponent...");
+        }
+    }
     controls_lines(conn, opp_name, x_key, y_key);
     for (i = 0, idx = ST_SPIN1; i < 3; i++, idx += 2) {
         if (dt.spinner[i] == 1) {
@@ -2217,7 +2284,7 @@ spinners:
         if (st_controls >= 0) set_text(st_controls, "");
     }
 
-    if (plain_room_frame(room_on, conn)) {
+    if (plain_room_frame(room_on, conn, room_wait_card)) {
         for (idx = ST_LINE1; idx <= ST_PRESS_D; ++idx) set_text(idx, "");
         set_text(ST_PLAYING_LABEL, ""); set_text(ST_PLAYING_OPP, "");
         if (st_opp_picks >= 0) set_text(st_opp_picks, "");
@@ -2251,7 +2318,7 @@ void mu_slippi_css_text_init(void)
     dt.text = t;
     rv_reset();   /* a new select: the list's texts are made again */
     memset(plain_room_raw, 0, sizeof plain_room_raw);
-    plain_room_on = 0; plain_room_conn = plain_room_chosen = -1;
+    plain_room_on = plain_room_wait_card = 0; plain_room_conn = plain_room_chosen = -1;
 
     create_subtext(t, &color_white, 0.5f, 70.0f, 23.0f);                  /* header */
     {
@@ -2311,6 +2378,12 @@ void mu_slippi_css_set_chat_open(int open)
     dt.chat_window_opened = (u8) (open != 0);
 }
 
+/* Leave the select as B held does (back to the menus). The Friends select's eye (sit out and watch). */
+void mu_slippi_css_request_back(void)
+{
+    if (scene_request != NULL && *scene_request == 0) *scene_request = 2;
+}
+
 /* mnCharSel_804D6CF6: nonzero while the CSS leaves or hands over to name entry. */
 int mu_slippi_css_scene_request(void)
 {
@@ -2321,4 +2394,36 @@ int mu_slippi_css_scene_request(void)
 int mu_slippi_css_port(void)
 {
     return ctrl_port != NULL ? (u8) *ctrl_port : 0;
+}
+
+void mu_slippi_rui_css_info(MuRuiOnlineCssInfo* out)
+{
+    const MuMatchState* m;
+    u8 conn;
+    const char* uname;
+    const char* ucode;
+    if (out == NULL) return;
+    memset(out, 0, sizeof *out);
+    if (!mu_slippi_css_online()) return;
+
+    m = &dt.msrb;
+    conn = m->connection_state;
+    out->searching = (conn == MU_SLP_MM_MATCHMAKING || conn == MU_SLP_MM_OPPONENT_CONNECTING) ? 1 : 0;
+    out->can_warmup = dt.rui_can_warmup ? 1 : 0;
+    snprintf(out->mode, sizeof out->mode, "%s", dt.rui_mode[0] ? dt.rui_mode : "ONLINE");
+    snprintf(out->status, sizeof out->status, "%s", dt.rui_status);
+
+    if ((conn == MU_SLP_MM_CONNECTION_SUCCESS || conn == MU_SLP_MM_OPPONENT_CONNECTING) &&
+        m->opp_name[0] != '\0') {
+        snprintf(out->opp_tag, sizeof out->opp_tag, "%.31s", (const char*) m->opp_name);
+    }
+    uname = mu_slippi_user_name();
+    ucode = mu_slippi_user_code();
+    if (uname != NULL && uname[0] != '\0') {
+        if (ucode != NULL && ucode[0] != '\0') {
+            snprintf(out->local_tag, sizeof out->local_tag, "%.18s (%.10s)", uname, ucode);
+        } else {
+            snprintf(out->local_tag, sizeof out->local_tag, "%.31s", uname);
+        }
+    }
 }

@@ -115,6 +115,17 @@ int main() {
   CHECK(out.size() == 4 && menu::rd_be32(out.data()) == 0x12345678u);
   CHECK(call(online::CMD_CLEANUP_CONNECTION, nullptr, 0, out) == online::NATIVE_COMMAND_OK);
 
+  // The panel polls on both Online Play and the main menu. The root marker must survive
+  // native validation and arrive at the dispatcher, not silently disable the entire panel.
+  const uint8_t root_poll[2] = {0x70, 1}, bad_root_poll[2] = {0x70, 2}, oversized_poll[3] = {0x70, 1, 0};
+  g_reply.assign(25, 0); g_reply[0] = 1;
+  CHECK(call(online::CMD_YOUGAME_MENU, root_poll, 1, out) == online::NATIVE_COMMAND_OK);
+  CHECK(g_last_cmd == online::CMD_YOUGAME_MENU && g_last_payload == std::vector<uint8_t>({0x70}));
+  CHECK(call(online::CMD_YOUGAME_MENU, root_poll, 2, out) == online::NATIVE_COMMAND_OK);
+  CHECK(g_last_payload == std::vector<uint8_t>({0x70, 1}) && out.size() == 25 && out[0] == 1);
+  CHECK(call(online::CMD_YOUGAME_MENU, bad_root_poll, 2, out) == online::NATIVE_COMMAND_BOUNDS);
+  CHECK(call(online::CMD_YOUGAME_MENU, oversized_poll, 3, out) == online::NATIVE_COMMAND_BOUNDS);
+
   std::puts("native_slippi_menu_payload: ok");
   return 0;
 }

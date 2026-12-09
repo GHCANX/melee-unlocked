@@ -25,7 +25,7 @@ struct _XINPUT_STATE;
 #endif
 
 namespace yougame {
-namespace lobby { struct Plan; class Control; }   // yougame_lobby_setup.h, yougame_lobby.h
+namespace lobby { struct Plan; struct State; class Control; }   // yougame_lobby_setup.h, yougame_lobby.h
 namespace signin { struct View; enum class Button; }   // yougame_signin.h
 namespace relay_pads {
 // After the host selects --log-file; releases controller messages buffered during startup.
@@ -124,6 +124,12 @@ bool session();
 // The online menu's choice, before its character select: true for a YouGame row. Ignored in the app.
 void set_launcher_session(bool yougame);
 void set_friends_lobby_public(bool public_room);
+// Create room's privacy (0 public, 1 friends, 2 private), size (2-6, 0 all) and password (up to 24, empty none), for the
+// next room this player holds (owner 12-08).
+void set_friends_room_settings(int privacy, int size, const std::string& password);
+// A room that refused this player for its password (empty: none), and the password to join it with (12-08).
+std::string locked_room();
+void set_room_join_password(const std::string& room, const std::string& pass);
 void reset_friends_lobby_visibility();
 bool friends_lobby_public();
 // YouGame's friend flow can run in this game: the Friends row holds a room and opens YouGame's friend
@@ -156,6 +162,16 @@ std::string lobby_view_json();
 bool party_invite(const std::string& user, const std::string& name);
 // The launcher's new direct messages for this player (from, text), taken; false when there is no launcher to ask.
 bool dm_inbox(std::vector<std::pair<std::string, std::string>>* out);
+// The lobby beta: a direct message to a player (their YouGame code) through the launcher's chats. Blocking (up to
+// 5 s): never on the game's thread. False when the launcher did not take it.
+bool dm_send(const std::string& user, const std::string& text);
+// Owner 12-06, one chat: the launcher's new lines for the game's chat, taken. pub: someone's line in YouGame's public
+// chat for the game (user = their id in the game); else a direct message (user = the sender, the thread a reply goes
+// to). False when there is no launcher to ask. Blocking (up to 4 s): never on the game's thread.
+struct InboxLine { bool pub = false; std::string user, name, text; };
+bool chat_inbox(std::vector<InboxLine>* out);
+// A line in YouGame's public chat for the game, as this player, through the launcher. Blocking (up to 5 s).
+bool public_send(const std::string& text);
 // --online-mode ranked|direct: the launcher started this game for that YouGame mode. 1 ranked,
 // 2 direct, 0 none; answered once.
 void set_online_mode_arg(int mode);
@@ -248,16 +264,26 @@ void pause_event(bool pausable, bool paused, const char* reason);
 // The host picker runs off the simulation thread while code entry remains visible.
 // Throws on cancellation, a page error, or an invalid answer; opens no room.
 std::string pick_friend_room(const std::function<bool()>& cancelled, const std::string& held = {}
-#ifdef MELEE_DOUBLES
-                             , bool doubles = false, std::string* invited = nullptr // who the list invited, when it names them
-#endif
                              );
 // The Friends lobby's invite (the empty door's A): the app's multi-invite picker for the lobby's room,
 // up to three friends, who take seats in the order they accept. Off the simulation thread; throws on
 // cancellation, a page error (RoomFull: the site's own words) or an invalid room.
-void lobby_invite(const std::string& room, const std::function<bool()>& cancelled, int seats = 4);   // seats: the room's (4 or 6)
-// The Doubles home's invite (the partner door's A): the app's single-friend Teams picker for the home.
-void doubles_invite(const std::string& room, const std::function<bool()>& cancelled);
+void lobby_invite(const std::string& room, const std::function<bool()>& cancelled, int seats = 6);
+// Watching a Friends room's match (yougame_live_stream.h, sdk.md "Watch a live match"). Publishing: while
+// live_publish_wanted() (this game plays in a Friends room's match) the host hands the match's feed messages
+// (arena_feed::Sender's) to live_publish_message after live_publish_begin at each game's start; the room's pump
+// sends them. Watching: live_watch asks YouGame for a watch ticket for `room` and hands every feed message to
+// `sink` on its own thread (`reset`: the publisher started over, drop what you have).
+bool live_publish_wanted();
+void live_publish_begin(bool squad = false);
+void live_publish_message(const uint8_t* data, uint32_t size);
+void live_publish_finish();   // the game ended: the rest goes out, then the room's pump slows down again
+void live_publish_stop();
+using LiveFeedSink = std::function<void(const uint8_t* data, size_t size)>;
+bool live_watch(const std::string& room, LiveFeedSink sink, std::function<void()> reset = {});
+void live_watch_stop();
+struct LiveWatchView { bool on = false, running = false, live = false; std::string room, status; };
+LiveWatchView live_watch_view();   // seats: the room's (4 or 6)
 std::string slippi_link_status(const std::string& status);
 void blend_slippi_stopped(uint64_t epoch, const std::string& reason);
 // Blended Unranked ended with no match on either side (not left by the player): an out-of-date refusal its
@@ -310,14 +336,12 @@ struct Search {
   bool friends_lobby = false;
   std::string lobby_room;
   std::shared_ptr<lobby::Control> lobby_control;
-  // The Doubles home's match (G2, set only by find_match itself): matchmaking placed the home in this room,
-  // joined with the queue's own ticket, while the home stays parked. Its setup is the match's; its renewals
-  // ask for a match-admission ticket (friends::doubles_match_ticket), never the queue's.
-  struct DoublesMatch {
-    std::string url, ticket, room, home;
-    bool ranked = false;   // the home searched the ranked queue: a best of 3, rated
-    bool local_partner = false;   // Guest 1 was in the home: the admission ticket keeps that seat's rank
-  } doubles_match;
+  // A declared-mode match joined with the queue's ticket while its party home stays parked.
+  struct QueuedMatch {
+    std::string url, ticket, room, home, mode, home_id, home_connection;
+    bool ranked = false, local = false;
+    std::shared_ptr<lobby::State> selections;
+  } queued_match;
   // An arena game (slippi_arena.cpp under YouGame): the room players of this game, in ring order (ring slot n
   // plays port n+1), found in the arena's own room (arena_room below) instead of a room of their own. 2 to 4
   // (3 only in a free-for-all).
@@ -351,18 +375,6 @@ Match find_match(const Search& search, const std::function<bool()>& cancelled);
 
 // Room slot == Slippi player index (controller port - 1). Unknown or no room: -1.
 int seat_team(int player_idx);
-// The Doubles match room (a 4-seat Teams room; yougame_doubles_teams.h): each slot's team and the
-// stage seed, from the room's start (its console session) when Rooms sent one, else from the room's
-// nativeTeams seats (a room made before seeds takes one derived from its code). open: in such a room.
-// refusal: in one, but neither named the teams (the match is refused on screen, never slot order).
-// consistent: every roster participant the seats name sits in that seat's slot (matched by connection).
-struct DoublesRoom {
-  std::array<int, 4> team{{-1, -1, -1, -1}};
-  uint64_t seed = 0;
-  bool open = false, consistent = true;
-  const char* refusal = nullptr;
-};
-DoublesRoom doubles_room();
 // The 4-player Friends lobby's match (yougame_lobby_setup.h): the plan built from the setup the room froze
 // at Start. open: the current room plays one; the match is then built from the plan alone (ports, CPUs,
 // rules, stage, seed), never from the netplay selections.
@@ -381,16 +393,17 @@ std::shared_ptr<const lobby::Plan> code_plan_now();
 void lobby_refuse_setup();
 // Chat on a Friends lobby or Doubles home (chat.h): in such a room now, this player's name there; send a line to
 // everyone in it; take the lines that came (the sender's name and room id from the room's seats).
-bool lobby_chat_room(std::string* my_name);
+bool lobby_chat_room(std::string* my_name, std::string* code = nullptr);
 void lobby_chat_send(const std::vector<uint8_t>& bytes);
+bool lobby_chat_send_scoped(const std::string& room, const std::vector<uint8_t>& bytes);
 struct LobbyChatLine { std::string id, name; std::vector<uint8_t> bytes; int seat = -1; };   // seat: the sender's, from the room
 // The party (a Friends lobby or Doubles home): this player's seat in it, and the name on a seat. SHFFL Together's
 // party link (owner 12-04: in sync with the party the same way as over a match connection, through rematches and
 // requeues while the room holds).
 bool lobby_my_seat(int* seat);
 bool lobby_seat_name(int seat, std::string* name);
-std::vector<LobbyChatLine> lobby_chat_take();
-// The Friends lobby's key: friends-lobby-1 ahead of this build's own compatibility key (64 at most).
+std::vector<LobbyChatLine> lobby_chat_take(std::string* code = nullptr);
+// The Friends lobby's key: friends-lobby-2 ahead of this build's own compatibility key (64 at most).
 std::string friends_lobby_compatibility();
 
 // The online game the room is recording started (the host asks the room to start a match).
@@ -450,10 +463,7 @@ bool lobby_parked();
 // unranked Doubles this long with no placement (20 s with a couch partner, 30 s alone) stops the search and goes to a
 // public 2v2 Lobby instead (slippi_arena.cpp, the public board). Off for good, written beside the player's settings,
 // once YouGame's queue places a couch pair itself (a match room participant with localIndex 1).
-void set_doubles_fallback_file(const std::string& path);   // the player's user dir + "/doubles-fallback-off"
-bool doubles_fallback_off();
-int take_doubles_fallback();          // 0 none, 1 a couch pair, 2 a player alone: the main menu then opens the Lobby
-bool take_doubles_fallback_close();   // the Doubles home's select leaves (once)
+
 
 // The arena's room under YouGame (slippi_arena.cpp): one private room of friends::kArenaSeats for a whole arena,
 // made by its host and joined from an invite. It carries the arena's own messages; each game between two (or

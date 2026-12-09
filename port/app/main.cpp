@@ -13,9 +13,11 @@
 #include "yougame_update.h"
 #ifdef MELEE_SOURCE_PORT
 #include "replay_bar.h"
+#include "replay_exit.h"
 #include "yougame_console_boot.h"
 #include "yougame_console_engine.h"
 #include "yougame_console_entry.h"
+#include "yougame_console_loopback.h"
 #endif
 #include "yougame_mode_policy.h"
 #include "yougame_memcard.h"
@@ -1772,6 +1774,9 @@ static int run_prewarm_only(int argc, char** argv) {
 }
 
 static int melee_main(int argc, char** argv) {
+  // The log and YouGame startup both precede the full parser. The lobby reads its switch once.
+  for (int i = 1; i < argc; ++i)
+    if (std::strcmp(argv[i], "--lobby-beta") == 0) _putenv_s("MELEE_LOBBY_BETA", "1");
   // --prewarm-only must run from the same working directory as a normal launch.
   if (app::prewarm_only::requested(argc, argv)) {
     const int result = run_prewarm_only(argc, argv);
@@ -2094,10 +2099,27 @@ static int melee_main(int argc, char** argv) {
       slippi::native_practice::submit_launcher_friends_join(code, seats);
       continue;
     }
+#ifndef MELEE_NO_SLIPPI
+    if (a == "--watch-room") {
+      const std::string code = next();
+      if (!::yougame::friends_room_contract::valid_code(code)) return 2;
+      o.watch_room = code;
+      continue;
+    }
+#endif
     if (a == "--create-friends-room") {
       const std::string visibility = next();
       if (visibility != "public" && visibility != "private") return 2;
       slippi::native_practice::submit_launcher_friends_create(visibility == "public");
+      continue;
+    }
+    if (a == "--room-settings") {   // the launcher's Create room: "privacy,size,passhex" (12-08)
+      if (!slippi::native_practice::set_launch_room_settings(next())) return 2;
+      continue;
+    }
+    if (a == "--room-rules") {   // the launcher's Create room dialog: "teams,stocks,items"
+      int t = -1, s = -1, i = -1;
+      if (std::sscanf(next(), "%d,%d,%d", &t, &s, &i) != 3 || !slippi::native_practice::set_launch_room_rules(t, s, i)) return 2;
       continue;
     }
 #ifndef MELEE_NO_SLIPPI
@@ -2245,6 +2267,7 @@ static int melee_main(int argc, char** argv) {
     else if (a == "--capture-burst") gfx.capture_burst = (uint32_t)std::strtoul(next(), nullptr, 0);
     else if (a == "--capture-sim-frame") gfx.capture_sim_frame = std::strtoull(next(), nullptr, 0);
     else if (a == "--script") { if (!host::input_load_script(next())) { std::fprintf(stderr, "cannot load input script\n"); return 1; } scripted = true; }
+    else if (a == "--lobby-beta") continue; // applied before startup
     else if (a == "--allow-matchmaking") allow_matchmaking = true;
     // The launcher restarted this game in the release YouGame is on: open that YouGame mode at once.
     else if (a == "--online-mode") { const std::string m = next(); yougame::set_online_mode_arg(m == "direct" ? 2 : m == "ranked" ? 1 : 0); }
@@ -2265,6 +2288,7 @@ static int melee_main(int argc, char** argv) {
     else if (a == "--lab-dir") o.lab_dir = next();
     else if (a == "--spectate-view") { o.spectate = true; o.spectate_view = std::clamp(std::atoi(next()), 0, 2); }
     else if (a == "--spectate-owner") o.spectate_owner = std::strtoull(next(), nullptr, 16);
+    else if (a == "--live-hold") o.live_hold = std::clamp(std::atoi(next()), 0, 120);
     else if (a == "--lab-view") gfx.lab_view = true;
     else if (a == "--card-dir") o.card_dir = next();
     // Explicit test opt-in; ordinary hidden replay and online runs never scan Mods.
@@ -2857,7 +2881,7 @@ static int melee_main(int argc, char** argv) {
 #else
   if (!replay_arg.empty() && !source_port::set_replay(replay_arg.c_str())) {
     std::fprintf(stderr, "cannot play replay %s\n", replay_arg.c_str());
-    return 1;
+    return replay_exit::kUnreadable;
   }
 #endif
 #endif
@@ -3069,6 +3093,23 @@ static int melee_main(int argc, char** argv) {
         [] { yougame::console_boot_ready(); }, [] { host::window_pump(); },
         [](const char* text) { screen_label::show(text, 12.0); },
         [](const std::string& text) { host::log("%s", text.c_str()); });
+  } else if (const char* loop = host::test_env::getenv("MELEE_TEST_CONSOLE_LOOPBACK"); loop && *loop) {
+    // Tests only (tools/console_pair.py, docs/testing/console-pair.md): MELEE_TEST_CONSOLE_LOOPBACK=
+    // <my port>,<my UDP port>,<peer UDP port> boots into a two-seat Friends console session with the
+    // other process on 127.0.0.1, without a room. The --script drives this seat's own pad.
+    const auto request = yougame::console::loopback::parse(loop);
+    if (!request) {
+      host::log("console: loopback: malformed MELEE_TEST_CONSOLE_LOOPBACK=%s (local play)", loop);
+    } else {
+      yougame::console::boot(nlohmann::json::object(),
+          [&](const auto&, auto& c, auto& e) { c = yougame::console::loopback::config(*request); return yougame::console::loopback::open(*request, e); },
+          [](auto link, const auto& c) { return yougame::console::console_begin(std::move(link), c); },
+          [] {}, [] { host::window_pump(); },
+          [](const char* text) { screen_label::show(text, 12.0); },
+          [](const std::string& text) { host::log("%s", text.c_str()); });
+      host::log("console: loopback seat %d on 127.0.0.1:%u, other seat on 127.0.0.1:%u", request->my_port,
+                (unsigned)request->local, (unsigned)request->peer);
+    }
   }
   if (host::exit_requested()) { shutdown(0); host::end_process(0); }
   host::log("startup: starting the game%s", host::startup_mark().c_str());

@@ -437,7 +437,114 @@ int main() {
   }
   ++groups;
 
-  // 15. Offline: this PC's options on every port; a vanilla-only session or the Static Recomp: none.
+  // In a standard beta Friends room, permission and personal choice are different.
+  // A 20XX decline doesn't veto anybody's tap, tilt or movement settings.
+  {
+    Settings pref;
+    pref.tilt_stick = true;
+    pref.tilt_dash_attack = false;
+    pref.room_movement = MU_ASSIST_WALLJUMP;
+    set_settings(pref);
+    const auto v = wire::kRoomVersion6;
+    const unsigned flags = MU_ROOM_PERSONAL | MU_ROOM_ALLOW_20XX | MU_ASSIST_WAVEDASH | MU_ASSIST_WALLJUMP;
+    g_mode = 2;
+    auto start = [&] {
+      session_begin(0, {Player{5, "id:B", "B", true}}, 2, true, true, v, flags);
+      const auto out = take_outgoing();
+      wire::Message own;
+      CHECK(out.size() == 1 && wire::decode(out[0].data(), out[0].size(), &own));
+      CHECK(own.bits == TS && own.movement == MU_ASSIST_WALLJUMP);
+      const auto remote = wire::encode_offer(v, 5, 1, TJ | MU_CONTROL_20XX103, MU_ASSIST_WAVEDASH | MU_ASSIST_BUFFER);
+      receive(remote.data(), remote.size());
+      CHECK(!settled() && css_line().state == Css::Asked && css_line().theirs == MU_CONTROL_20XX103);
+      return 0;
+    };
+    const int owner[6] = {0, 0, -1, -1, -1, 5};
+    CHECK(start() == 0);
+    answer(5, false);
+    CHECK(settled() && css_line().state == Css::Defaults);
+    freeze(owner);
+    CHECK(mu_controls_slot64(match_word64(), 0) == TS && mu_controls_slot64(match_word64(), 1) == TS);
+    CHECK(mu_controls_slot64(match_word64(), 2) == 0 && mu_controls_slot64(match_word64(), 5) == TJ);
+    const auto m = movement_for_seats(owner);
+    CHECK(mu_assist_for_port(m, 0) == MU_ASSIST_WALLJUMP && mu_assist_for_port(m, 1) == MU_ASSIST_WALLJUMP);
+    CHECK(mu_assist_for_port(m, 2) == 0 && mu_assist_for_port(m, 5) == MU_ASSIST_WAVEDASH);
+    const auto declined = fold_inputs(123);
+    session_end();
+    CHECK(start() == 0);
+    answer(5, true);
+    CHECK(settled() && css_line().state == Css::Agreed);
+    freeze(owner);
+    CHECK(mu_controls_slot64(match_word64(), 0) == (TS | MU_CONTROL_20XX103));
+    CHECK(mu_controls_slot64(match_word64(), 5) == (TJ | MU_CONTROL_20XX103));
+    CHECK(movement_for_seats(owner) == m && fold_inputs(123) != declined);
+    CHECK(settings().melee103 == false && settings().room_movement == MU_ASSIST_WALLJUMP);
+    session_end();
+  }
+  ++groups;
+  {
+    Settings pref;
+    pref.melee103 = true;
+    pref.tilt_stick = true;
+    pref.room_movement = MU_ASSIST_MASK;
+    set_settings(pref);
+    const auto v = wire::kRoomVersion;
+    session_begin(0, {Player{1, "id:B", "B", true}}, 2, true, true, v,
+                  MU_ROOM_PERSONAL | MU_ROOM_DENY_TAP | MU_ROOM_DENY_TILT);
+    CHECK(view().mine == 0);
+    const auto remote = wire::encode_offer(v, 1, 1, TS | MU_CONTROL_20XX103, MU_ASSIST_MASK);
+    receive(remote.data(), remote.size());
+    const int owner[6] = {0, 1, -1, -1, -1, -1};
+    CHECK(settled() && css_line().state == Css::None && movement_for_seats(owner) == 0);
+    freeze(owner);
+    CHECK(mu_controls_slot64(match_word64(), 0) == (TJ | MU_CONTROL_TAPJUMP_LOCKED));
+    CHECK(mu_controls_slot64(match_word64(), 1) == (TJ | MU_CONTROL_TAPJUMP_LOCKED));
+    CHECK(settings().melee103 && settings().tilt_stick && settings().room_movement == MU_ASSIST_MASK);
+    session_end();
+  }
+  ++groups;
+
+  {
+    const auto v = wire::kRoomVersion;
+    const auto one = mu_assist_buffer_depth(0, 1);
+    const auto three = mu_assist_buffer_depth(0, 3);
+    Settings pref;
+    pref.room_movement = one;
+    set_settings(pref);
+    const int owner[6] = {0, 1, 0, -1, -1, -1};
+    uint64_t custom_hash = 0;
+    for (const bool variable : {true, false}) {
+      session_begin(0, {Player{1, "id:B", "B", true}}, 2, true, true, v,
+                    MU_ROOM_PERSONAL | MU_ASSIST_BUFFER, variable);
+      const auto out = take_outgoing();
+      wire::Message own;
+      CHECK(out.size() == 1 && wire::decode(out[0].data(), out[0].size(), &own));
+      CHECK(own.movement == (variable ? one : MU_ASSIST_BUFFER));
+      auto remote = wire::encode_offer(v, 1, 1, 0, three);
+      if (!variable) {
+        receive(remote.data(), remote.size());
+        CHECK(!settled());
+        remote.back() = MU_ASSIST_BUFFER;
+      }
+      receive(remote.data(), remote.size());
+      CHECK(settled());
+      const auto word = movement_for_seats(owner);
+      CHECK(mu_assist_buffer_frames(mu_assist_for_port(word, 0)) == (variable ? 1 : 2));
+      CHECK(mu_assist_buffer_frames(mu_assist_for_port(word, 1)) == (variable ? 3 : 2));
+      CHECK(mu_assist_for_port(word, 0) == mu_assist_for_port(word, 2) && mu_assist_for_port(word, 3) == 0);
+      if (variable) custom_hash = fold_inputs(123);
+      else CHECK(custom_hash != fold_inputs(123) && word <= MU_ASSIST_PORT_WORD_MASK);
+      remote.back() = 24;  // depth without an enabled buffer is not an offer.
+      CHECK(!wire::decode(remote.data(), remote.size(), &own));
+      remote.back() = 16 | MU_ASSIST_BUFFER;  // Two frames has one canonical encoding.
+      CHECK(!wire::decode(remote.data(), remote.size(), &own));
+      session_end();
+    }
+    CHECK(settings().room_movement == one && mu_assist_room_offer(three, MU_ROOM_PERSONAL, 1) == 0);
+  }
+  ++groups;
+
+  // Offline: this PC's options on every port; a vanilla-only session or the Static Recomp: none.
   g_mode = -1;
   set(true, true, false);
   CHECK(match_word() == (TJ | TS) * 0x01010101u);

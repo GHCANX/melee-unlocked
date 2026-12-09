@@ -30,7 +30,7 @@ def fresh_rules():
     return {'teams': False, 'friendlyFire': False, 'mode': 'stock', 'stocks': 4, 'minutes': 8, 'pause': False}
 
 
-def rules_ok(r):
+def rules_ok(r, squad_fixture=False):
     if not isinstance(r, dict) or set(r) - {'teams', 'friendlyFire', 'mode', 'stocks', 'minutes', 'pause', 'squad'}:
         return False
     if not all(isinstance(r.get(k), bool) for k in ('teams', 'friendlyFire', 'pause')):
@@ -39,33 +39,53 @@ def rules_ok(r):
         return False
     if not is_int(r.get('minutes'), 1 if r['mode'] == 'time' else 0, 99):
         return False
-    return not r.get('squad')   # this stand-in seats no Squad Strike
+    if not r.get('squad'):
+        return True
+    return squad_fixture and r['squad'] is True and not r['teams'] and r['mode'] == 'stock' and r['stocks'] == 4
 
 
-def valid_mu_frame(m):
+def squad_budget_ok(m):
+    budget = m.get('squadBudget')
+    return is_int(m.get('squadVersion'), 3, 3) and isinstance(budget, str) and \
+        len(budget) == 64 and all(c in '0123456789abcdef' for c in budget)
+
+
+def squad_lineup_ok(line):
+    return isinstance(line, list) and len(line) <= 4 and \
+        all(isinstance(p, dict) and set(p) == {'char', 'color'} and
+            is_int(p['char'], 0, CHAR_MAX) and is_int(p['color'], 0, COLOR_MAX) for p in line) and \
+        len({p['char'] for p in line}) == len(line)
+
+
+def valid_mu_frame(m, squad_fixture=False):
     """Rooms validMuFrame as the game's own copy states it (yougame_lobby_wire.h valid_outgoing): the exact keys
-    per op, fighters 0-25, colours 0-5, teams 0-2. Every lobby frame a game sends is checked and logged with it, so a
-    run proves Rooms would take each one."""
+    per op, fighters 0-25, colours 0-5, teams 0-2. The stand-in checks and logs frames against the local client
+    contract. It does not verify the production service."""
     if not isinstance(m, dict) or m.get('t') != T or m.get('v') != V or not isinstance(m.get('op'), str): return False
     if 'rev' in m and not is_int(m['rev'], 0, 9007199254740991): return False
     op, keys = m['op'], set(m)
     if op == 'stageSelect': return keys <= {'t', 'v', 'op', 'rev', 'open'} and 'rev' in m and isinstance(m.get('open'), bool)
     if op in ('leave', 'cancel'): return keys <= {'t', 'v', 'op', 'rev'}
-    if op == 'rules': return keys <= {'t', 'v', 'op', 'rev', 'rules', 'mode'} and rules_ok(m.get('rules'))
+    if op == 'rules': return keys <= {'t', 'v', 'op', 'rev', 'rules', 'mode'} and rules_ok(m.get('rules'), squad_fixture)
     if op == 'start':
         if not keys <= {'t', 'v', 'op', 'rev', 'stage', 'inputDelay', 'queue'}: return False
         if 'inputDelay' in m and not is_int(m['inputDelay'], 1, 9): return False
         return 'stage' not in m or m['stage'] == 'random' or stage_ok(m['stage'])
     if op == 'hello':
+        if squad_fixture and ({'squadVersion', 'squadBudget'} & keys) and not squad_budget_ok(m): return False
         return keys <= {'t', 'v', 'op', 'settingsDigest', 'cardDigest', 'squadVersion', 'squadBudget'} and \
             isinstance(m.get('settingsDigest'), str) and isinstance(m.get('cardDigest'), str)
     if not is_int(m.get('seat'), 0, 5): return False
-    if op == 'lineup': return keys <= {'t', 'v', 'op', 'rev', 'seat', 'members'} and 'rev' in m
+    if op == 'lineup':
+        return keys <= {'t', 'v', 'op', 'rev', 'seat', 'members'} and 'rev' in m and \
+            (not squad_fixture or squad_lineup_ok(m.get('members')))
     if op == 'seat': return keys <= {'t', 'v', 'op', 'rev', 'seat', 'kind', 'level'} and isinstance(m.get('kind'), str)
     if op == 'unpick': return keys <= {'t', 'v', 'op', 'rev', 'seat'}
     return op in ('hover', 'pick') and keys <= {'t', 'v', 'op', 'rev', 'seat', 'char', 'color', 'team'} and \
         is_int(m.get('char'), 0, CHAR_MAX) and is_int(m.get('color'), 0, COLOR_MAX) and \
         ('team' not in m or is_int(m['team'], 0, TEAM_MAX))
+
+
 
 
 # Friends v2 (1.0.58, key friends-lobby-2:): the room declares its modes and every state, rules and setup
@@ -75,20 +95,42 @@ V2_DECLARATION = {'teams': 3, 'fighters': 4, 'modes': [{'id': 'ffa', 'min': 2, '
 
 
 class Lobby:
-    def __init__(self, seats, log, v2=False):
+    def __init__(self, seats, log, v2=False, squad='off'):
         self.v2 = v2
-        self.mode = 'ffa'
+        self.squad_fixture = v2 and squad in ('empty', 'prefill')
+        self.squad_prefill = self.squad_fixture and squad == 'prefill'
+        self.mode = 'squad' if self.squad_fixture else 'ffa'
         self.size = seats
         self.log = log
         self.rev = 0
         self.seats = [{'seat': i, 'kind': 'open'} for i in range(seats)]
+        # Layout captures with one game: FAKE_LOBBY_SEATS="2=human:Lucky,4=cpu" seats stand-ins nobody plays.
+        import os
+        for item in filter(None, os.environ.get('FAKE_LOBBY_SEATS', '').split(',')):
+            at, what = item.split('=', 1)
+            i = int(at)
+            if i < seats and what.startswith('human:'):
+                self.seats[i] = {'seat': i, 'kind': 'human', 'id': f'standin{i}', 'name': what[6:]}
+            elif i < seats and (what == 'cpu' or what.startswith('cpu:')):
+                # Optional 'cpu:<fighter>:<level>:<team>' for paired gameplay checks.
+                self.seats[i] = {'seat': i, 'kind': 'cpu', 'level': 9}
+                if what != 'cpu':
+                    char, level, team = map(int, what.split(':')[1:])
+                    assert 0 <= char < 26 and 1 <= level <= 9 and 0 <= team <= 2
+                    self.seats[i].update(level=level, pick={'char': char, 'color': 0, 'team': team})
         self.rules = fresh_rules()
+        if os.environ.get('FAKE_LOBBY_TEAMS') == '1':
+            self.rules['teams'] = True
+        if self.squad_fixture:
+            self.rules['squad'] = True
+            self.seats = [{'seat': i, 'kind': 'open' if i < 2 else 'closed'} for i in range(seats)]
         self.host = None          # a seat
         self.setup = None         # the frozen setup during a match
         self.match_id = None
         self.matches = 0
         self.stage_select = False
         self.hellos = {}          # connection id -> (settingsDigest, cardDigest)
+        self.squad_hellos = {}    # opt-in Squad v3 -> agreed budget digest per human
         self.finishes = []        # every finish received: (connection id, frame)
 
     # ---- views ----
@@ -100,6 +142,7 @@ class Lobby:
             if s['kind'] == 'human':
                 e['id'] = s['id']; e['name'] = s['name']
                 if any_hello: e['ready'] = s['id'] in self.hellos
+                if self.squad_fixture and 'lineup' in s: e['lineup'] = [dict(p) for p in s['lineup']]
             if s['kind'] == 'cpu':
                 e['level'] = s['level']
             if s['kind'] != 'open':
@@ -109,6 +152,7 @@ class Lobby:
         m = {'t': T, 'v': V, 'op': 'state', 'rev': self.rev, 'host': self.host, 'seats': seats,
              'rules': dict(self.rules), 'setup': self.setup, 'stageSelect': self.stage_select}
         if self.v2: m['friends'] = V2_DECLARATION; m['mode'] = self.mode
+        if self.squad_fixture: m['squadProtocol'] = 1
         m.update(extra)
         return m
 
@@ -123,6 +167,10 @@ class Lobby:
         for i, s in enumerate(self.seats):
             if s['kind'] == 'open':
                 self.seats[i] = {'seat': i, 'kind': 'human', 'id': cid, 'name': name}
+                if self.squad_prefill:
+                    chars = ((2, 14, 18, 4), (20, 13, 9, 1))[i]
+                    line = [{'char': ch, 'color': 0} for ch in chars]
+                    self.seats[i].update(lineup=line, pick={**line[0], 'team': 0})
                 break
         else:
             return False
@@ -135,6 +183,7 @@ class Lobby:
         if seat < 0: return
         self.seats[seat] = {'seat': seat, 'kind': 'open'}
         self.hellos.pop(cid, None)
+        self.squad_hellos.pop(cid, None)
         if self.host == seat:
             humans = [s['seat'] for s in self.seats if s['kind'] == 'human']
             self.host = humans[0] if humans else None
@@ -149,13 +198,20 @@ class Lobby:
             self.log(route='lobby-refuse', conn=cid, op=op, error=error)
             return [self.state(error=error, action=op)], None
 
-        ok = valid_mu_frame(m)
+        ok = valid_mu_frame(m, self.squad_fixture)
         self.log(route='lobby-frame', conn=cid, op=op, ok=ok, char=m.get('char'), color=m.get('color'))
         if not ok: return refuse('shape')
         if op == 'hello':
             if not isinstance(m.get('settingsDigest'), str) or not isinstance(m.get('cardDigest'), str):
                 return refuse('shape')
-            if set(m) - {'t', 'v', 'op', 'settingsDigest', 'cardDigest'}: return refuse('shape')
+            if self.squad_fixture:
+                if seat < 0: return refuse('not_seated')
+                if 'squadBudget' in m:
+                    self.squad_hellos[cid] = m['squadBudget']
+                else:
+                    self.squad_hellos.pop(cid, None)
+            elif set(m) - {'t', 'v', 'op', 'settingsDigest', 'cardDigest'}:
+                return refuse('shape')
             self.hellos[cid] = (m['settingsDigest'], m['cardDigest'])
             return [], self.state()
         if op == 'leave':
@@ -166,6 +222,17 @@ class Lobby:
         shared = op in ('rules', 'seat', 'start', 'stageSelect') or (op in ('pick', 'unpick') and 'rev' in m)
         if shared and seat != self.host: return refuse('host_only')
         if shared and m.get('rev') != self.rev: return refuse('revision')
+        if self.squad_fixture and op == 'lineup':
+            if m['seat'] != seat: return refuse('seat_owner')
+            if m['rev'] != self.rev: return refuse('revision')
+            line = [dict(p) for p in m['members']]
+            s = self.seats[seat]
+            s['lineup'] = line
+            s.pop('pick', None)
+            if len(line) == 4: s['pick'] = {**line[0], 'team': 0}
+            return [], self.state()
+        if self.squad_fixture and op in ('pick', 'unpick', 'seat'):
+            return refuse('squad_unavailable')  # lineup is the only picking operation in this mode
         if op == 'hover' or op == 'pick':
             target = m.get('seat')
             if not is_int(target, 0, self.size - 1): return refuse('shape')
@@ -189,8 +256,13 @@ class Lobby:
             if cpu: self.rev += 1
             return [], self.state()
         if op == 'rules':
-            if not rules_ok(m.get('rules')): return refuse('shape')
-            self.rules = dict(m['rules']); self.rules.pop('squad', None)
+            if not rules_ok(m.get('rules'), self.squad_fixture): return refuse('shape')
+            if self.squad_fixture:
+                if m.get('mode', 'squad') != 'squad' or not m['rules'].get('squad'):
+                    return refuse('squad_rules')   # the opt-in fixture is only a Squad room
+                self.rules = dict(m['rules'])
+            else:
+                self.rules = dict(m['rules']); self.rules.pop('squad', None)
             if self.v2 and isinstance(m.get('mode'), str): self.mode = m['mode']
             self.rev += 1
             return [], self.state()
@@ -215,8 +287,16 @@ class Lobby:
             self.rev += 1
             return [], self.state()
         if op == 'start':
-            filled = [s for s in self.seats if s['kind'] != 'open']
+            filled = [s for s in self.seats if s['kind'] not in ('open', 'closed')]
             humans = [s for s in filled if s['kind'] == 'human']
+            squad_budget = None
+            if self.squad_fixture:
+                if len(humans) != 2 or len(filled) != 2: return refuse('squad_two_players')
+                if any(len(s.get('lineup', [])) != 4 for s in humans): return refuse('pick_required')
+                budgets = [self.squad_hellos.get(s['id']) for s in humans]
+                if not all(budgets): return refuse('squad_capability')
+                if budgets[0] != budgets[1]: return refuse('squad_budget')
+                squad_budget = budgets[0]
             if any('pick' not in s for s in filled): return refuse('pick_required')
             if len(filled) < 2: return refuse('players_required')
             if len(humans) < 2: return refuse('humans_required')
@@ -237,10 +317,13 @@ class Lobby:
                     e['id'] = s['id']; e['name'] = s['name']; e['connectionId'] = s['id']
                     if s['id'] in self.hellos:
                         e['settingsDigest'], e['cardDigest'] = self.hellos[s['id']]
+                    if self.squad_fixture:
+                        e.update(lineup=[dict(p) for p in s['lineup']], squadVersion=3, squadBudget=squad_budget)
                 else:
                     e['id'] = f"cpu:{s['seat']}"; e['name'] = f"CPU {s['seat'] + 1}"; e['level'] = s['level']
                 seats.append(e)
             self.setup = {'seed': random.randrange(1 << 32), 'seats': seats, 'rules': dict(self.rules), 'stage': stage}
+            if self.squad_fixture: self.setup.update(squadVersion=3, squadBudget=squad_budget)
             if self.v2: self.setup['mode'] = self.mode
             if is_int(m.get('inputDelay'), 1, 9): self.setup['inputDelay'] = m['inputDelay']
             self.stage_select = False

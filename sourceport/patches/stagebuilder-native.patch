@@ -1,5 +1,5 @@
 diff --git a/src/melee/gm/gm_1601.c b/src/melee/gm/gm_1601.c
-index 94f61aeb1..8e4af0565 100644
+index 94f61ae..e071740 100644
 --- a/src/melee/gm/gm_1601.c
 +++ b/src/melee/gm/gm_1601.c
 @@ -3873,6 +3873,16 @@ void gm_80167BC8(VsModeData* vs_data)
@@ -20,7 +20,7 @@ index 94f61aeb1..8e4af0565 100644
      if ((rules->score_display != 0) && (rules->mode == 0)) {
          vs_data->start.rules.x3_0 = 1;
 diff --git a/src/melee/gr/grbattle.c b/src/melee/gr/grbattle.c
-index 70dd5e3a6..2c0a7993c 100644
+index 70dd5e3..2c0a799 100644
 --- a/src/melee/gr/grbattle.c
 +++ b/src/melee/gr/grbattle.c
 @@ -159,6 +159,12 @@ void grBattle_OnInit(void)
@@ -37,7 +37,7 @@ index 70dd5e3a6..2c0a7993c 100644
  
  void grBattle_OnLoad(void) {}
 diff --git a/src/melee/gr/grlast.c b/src/melee/gr/grlast.c
-index 97ded9431..7174aa0b5 100644
+index 97ded94..7174aa0 100644
 --- a/src/melee/gr/grlast.c
 +++ b/src/melee/gr/grlast.c
 @@ -257,6 +257,12 @@ static void grLast_OnInit(void)
@@ -54,7 +54,7 @@ index 97ded9431..7174aa0b5 100644
  
  static void grLast_OnLoad(void) {}
 diff --git a/src/melee/gr/ground.c b/src/melee/gr/ground.c
-index 7bd89cc89..d3e7055e1 100644
+index 7bd89cc..d3e7055 100644
 --- a/src/melee/gr/ground.c
 +++ b/src/melee/gr/ground.c
 @@ -218,9 +218,17 @@ static StageData* stage_datas[] = {
@@ -99,7 +99,7 @@ index 7bd89cc89..d3e7055e1 100644
          if (param->stkind == stkind) {
              s32 j;
 diff --git a/src/melee/mn/forward.h b/src/melee/mn/forward.h
-index ef91db081..19f224a93 100644
+index ef91db0..19f224a 100644
 --- a/src/melee/mn/forward.h
 +++ b/src/melee/mn/forward.h
 @@ -165,6 +165,14 @@ typedef enum VsMenuSelection {
@@ -118,9 +118,10 @@ index ef91db081..19f224a93 100644
  
  typedef enum SpecialVsMenuSelection {
 diff --git a/src/melee/mn/mncharsel.c b/src/melee/mn/mncharsel.c
+index bd81702..b26edc5 100644
 --- a/src/melee/mn/mncharsel.c
 +++ b/src/melee/mn/mncharsel.c
-@@ -4643,8 +4643,9 @@
+@@ -4666,8 +4666,9 @@ void fn_80262F44(HSD_GObj* gobj)
          }
  
  #ifdef MU_NATIVE
@@ -133,7 +134,7 @@ diff --git a/src/melee/mn/mncharsel.c b/src/melee/mn/mncharsel.c
          if (valid_count >= 2) {
  #endif
 diff --git a/src/melee/mn/mnmain.c b/src/melee/mn/mnmain.c
-index 0c03baa98..548223a6d 100644
+index a9a2bef..ebcac54 100644
 --- a/src/melee/mn/mnmain.c
 +++ b/src/melee/mn/mnmain.c
 @@ -330,6 +330,9 @@ static AnimLoopSettings mn_803EB48C[] = {
@@ -222,7 +223,7 @@ index 0c03baa98..548223a6d 100644
      hover_jobj = user_data->tree[14];
      if (user_data->menu_kind == MENU_KIND_MAIN &&
          user_data->hovered_selection == SEL_MAIN_DATA &&
-@@ -2852,6 +2871,15 @@ void mn_8022D594(HSD_GObj* gp)
+@@ -2869,6 +2888,15 @@ void mn_8022D594(HSD_GObj* gp)
              data->pending_mode = GM_VS;
              gm_801A4B60();
              break;
@@ -238,7 +239,7 @@ index 0c03baa98..548223a6d 100644
  #endif
          }
      } else if (buttons & MenuInput_Back) {
-@@ -2871,7 +2899,9 @@ void mn_8022D594(HSD_GObj* gp)
+@@ -2888,7 +2916,9 @@ void mn_8022D594(HSD_GObj* gp)
      } else if (buttons & MenuInput_Up) {
          sfxMove();
          if ((VsMenuSelection) mn_804A04F0.hovered_selection == SEL_VS_MELEE) {
@@ -249,7 +250,7 @@ index 0c03baa98..548223a6d 100644
              mn_804A04F0.hovered_selection = SEL_VS_MELEEVS;
  #else
              mn_804A04F0.hovered_selection = SEL_VS_NAME;
-@@ -2882,7 +2912,9 @@ void mn_8022D594(HSD_GObj* gp)
+@@ -2899,7 +2929,9 @@ void mn_8022D594(HSD_GObj* gp)
      } else if (buttons & MenuInput_Down) {
          sfxMove();
          if ((VsMenuSelection) mn_804A04F0.hovered_selection ==
@@ -261,9 +262,10 @@ index 0c03baa98..548223a6d 100644
  #else
              SEL_VS_NAME
 diff --git a/src/melee/mn/mnstagesel.c b/src/melee/mn/mnstagesel.c
+index 558d5a2..6f20347 100644
 --- a/src/melee/mn/mnstagesel.c
 +++ b/src/melee/mn/mnstagesel.c
-@@ -757,6 +757,17 @@
+@@ -760,6 +760,17 @@ void mnStageSel_80259C28(void)
          return;
      }
  #ifdef MU_NATIVE
@@ -281,7 +283,7 @@ diff --git a/src/melee/mn/mnstagesel.c b/src/melee/mn/mnstagesel.c
      if (mexsel_map != NULL) {
          if (!mnStageSel_MexPick()) {
              return;
-@@ -1053,9 +1064,19 @@
+@@ -1094,9 +1105,19 @@ void fn_8025A310(HSD_GObj* gobj)
      }
      HSD_JObjGetTranslation(jobj, &sp1C);
      sp1C.x = 0.03f * mnStageSel_804D6CAC + sp1C.x;
@@ -301,18 +303,19 @@ diff --git a/src/melee/mn/mnstagesel.c b/src/melee/mn/mnstagesel.c
      if (27.0F < sp1C.x) {
          sp1C.x = 27.0F;
      }
-@@ -1070,6 +1091,7 @@
-     HSD_JObjSetTranslate(jobj, &sp1C);
-     lb_8000B1CC(jobj, NULL, &sp1C);
+@@ -1113,6 +1134,7 @@ void fn_8025A310(HSD_GObj* gobj)
  #ifdef MU_NATIVE
+     mu_rui_sss_cur_x = sp1C.x;
+     mu_rui_sss_cur_y = sp1C.y;
 +    sb_sss_cursor(sp1C.x, sp1C.y); /* Stage Builder fork: the Custom stage tile (stagebuilder_fork/sb_play.c) */
      if (mexsel_map != NULL) {
          mnStageSel_MexHover(&sp1C);
          return;
-@@ -1123,6 +1145,15 @@
+@@ -1196,6 +1218,15 @@ void fn_8025A560(HSD_GObj* gobj)
+             HSD_JObjSetTranslateX(jobj, 100.0F);
          }
      } else
- #endif
++#endif
 +#ifdef MU_NATIVE
 +    if (sb_sss_frame(&sp10.x, &sp10.y, &sp10.z)) {
 +        /* Stage Builder fork: the cursor is on the Custom stage tile */
@@ -321,11 +324,10 @@ diff --git a/src/melee/mn/mnstagesel.c b/src/melee/mn/mnstagesel.c
 +        HSD_JObjSetScaleX(jobj, sp10.z);
 +        HSD_JObjSetScaleY(jobj, sp10.z);
 +    } else
-+#endif
+ #endif
      if (mnStageSel_804D6CAE < 0x16 && (mnStageSel_804D6CAE & 1) &&
          mnStageSel_803F06D0[mnStageSel_804D6CAE].x8 == 0)
-     {
-@@ -1235,6 +1266,25 @@
+@@ -1309,6 +1340,25 @@ static inline HSD_JObj* get_jobj(HSD_GObj* gobj)
      return jobj;
  }
  
@@ -351,8 +353,8 @@ diff --git a/src/melee/mn/mnstagesel.c b/src/melee/mn/mnstagesel.c
  void mnStageSel_Scene_OnEnter(void* arg0)
  {
      HSD_JObj* spDC[0x13];
-@@ -1321,6 +1371,9 @@
-             GObj_SetupGXLinkMax(gobj, HSD_GObj_803910D8, 0);
+@@ -1414,6 +1464,9 @@ void mnStageSel_Scene_OnEnter(void* arg0)
+ #endif
              gobj->gxlink_prios = 0x11;
              HSD_GObj_SetupProc(gobj, mn_8022BA1C, 5);
 +#ifdef MU_NATIVE
@@ -361,7 +363,7 @@ diff --git a/src/melee/mn/mnstagesel.c b/src/melee/mn/mnstagesel.c
          }
  
          {
-@@ -1504,6 +1557,11 @@
+@@ -1597,6 +1650,11 @@ void mnStageSel_Scene_OnEnter(void* arg0)
                  break;
              }
          }

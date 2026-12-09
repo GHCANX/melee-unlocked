@@ -78,4 +78,17 @@ inline std::string keyed_home_room(const std::string& home, const std::string& l
   return room;
 }
 
+// Friends v2 hosts and guests use a one-local-player network admission profile.
+// Earlier launcher holds could have pinned both the canonical home and its legacy keyed
+// copy to a different profile. A deterministic, scoped recovery room joins both ends.
+inline std::string admission_home(const std::string& home, const std::string& lobby_key) {
+  return lobby_key.empty() ? std::string() : keyed_home_room(home, lobby_key + ":lp1");
+}
+
+inline bool same_admission_home(const std::string& actual, const std::string& requested,
+                                const std::string& lobby_key) {
+  if (actual.empty() || requested.empty()) return false;
+  return actual == requested || actual == admission_home(requested, lobby_key);
+}
+
 }  // namespace yougame::friends_room_contract

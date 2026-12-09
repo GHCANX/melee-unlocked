@@ -6,6 +6,7 @@
 #include "hid_pad.h"
 #include "input_bindings.h"
 #include "playstation_pad.h"
+#include "replay_takeover_input.h"
 #include <array>
 #include <cstdio>
 #include <cstring>
@@ -781,7 +782,31 @@ static void check_signed_field_byte() {
   CHECK(hid_stick_value(-128, 127, 8, 0x80, kStickDeclared, true) == 127);
 }
 
+static void check_replay_takeover_routes() {
+  const auto sources = host::default_port_sources();
+  for (int socket = 0; socket < 4; ++socket) {
+    host::InputDeviceFacts facts{};
+    facts.gc[socket] = true;
+    unsigned connected = 0, keyboard = 0;
+    for (int port = 0; port < 4; ++port) {
+      const auto source = host::effective_port_source(sources, facts, port);
+      if (host::input_device_connected(source, facts)) connected |= 1u << port;
+      if (source.kind == host::DeviceKind::Keyboard) keyboard |= 1u << port;
+    }
+    CHECK(connected == (1u | (1u << socket)));
+    CHECK(keyboard == (socket ? 1u : 0u));
+    for (int fighter = 0; fighter < 4; ++fighter)
+      CHECK(host::replay_takeover_source(fighter, connected, keyboard) == socket);
+  }
+  CHECK(host::replay_takeover_source(1, 0b1001, 0b1001) == 0);
+  CHECK(host::replay_takeover_source(3, 0b1001, 0b1001) == 3);
+  CHECK(host::replay_takeover_source(3, 0b1011, 0b0001) == 3);
+  CHECK(host::replay_takeover_source(2, 0, 0) == -1);
+  CHECK(host::replay_takeover_source(-1, 0b1111, 0) == -1);
+}
+
 int main() {
+  check_replay_takeover_routes();
   check_signed_field_byte();
   check_axis_roles();
   check_stick_encodings();

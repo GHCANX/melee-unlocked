@@ -159,7 +159,7 @@ jobs:
           strings build-game/melee_game.dll | grep SB_NATIVE_FEATURES
 
       # The Source Port host (melee_source.exe, melee_source_compat.exe for SSE2) with the Stage Builder's online
-      # stage transfer, as on Linux. Upstream builds it with MSVC (docs: -DMELEE_BUILD_EXPERIMENTAL_PORT=ON); it runs
+      # stage transfer, as on Linux. Upstream builds it with MSVC (the runner's newest Visual Studio, CMake's default generator) (docs: -DMELEE_BUILD_EXPERIMENTAL_PORT=ON); it runs
       # melee_game.dll, not translated code, so the generated folder holds only the two headers and empty stubs.
       - name: Build the host (MSVC)
         shell: pwsh
@@ -168,7 +168,7 @@ jobs:
           $gen = Join-Path $env:RUNNER_TEMP 'port-gen'
           python tools/gen_port_headers.py $gen --windows-stubs
           if ($LASTEXITCODE) { exit 1 }
-          cmake -S . -B build-host -G "Visual Studio 17 2022" -A x64 -DMELEE_BUILD_EXPERIMENTAL_PORT=ON `
+          cmake -S . -B build-host -A x64 -DMELEE_BUILD_EXPERIMENTAL_PORT=ON `
             "-DPORT_GEN=$gen" -DMELEE_CPU_BASELINE=${{ matrix.cpu }} -DYOUGAME_AGENT_TEST_HOOK=OFF `
             -DYOUGAME_RANKED_BRANCH=ON -DMELEE_DOUBLES=ON -DMELEE_SQUAD_STRIKE=ON
           if ($LASTEXITCODE) { exit 1 }

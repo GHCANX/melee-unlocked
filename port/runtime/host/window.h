@@ -112,6 +112,7 @@ bool window_take_fullscreen_toggle();   // true once per Alt+Enter press in the 
 // True once each time the game window comes back to the front: exclusive fullscreen, which Windows
 // leaves on Alt+Tab, is entered again then.
 bool window_take_activation();
+void window_set_shffl_online_dpad(int mode);
 bool window_take_escape();              // true once per game Esc press (also F1 under YouGame; Shift+Esc is app-only)
 // Host-specific menu shortcut hint. Plain Esc also opens/backs the embedded game menu;
 // Shift+Esc belongs to the app.
@@ -153,6 +154,9 @@ void window_client_size(int* w, int* h);
 // until the next line. Buttons: A B X Y Z L R START DU DD DL DR. A line with only a frame releases all.
 bool input_load_script(const char* path);
 void input_mark_match_start();   // online match reached frame 1: `@match` script sections begin now
+// Tests only (the loopback console session, tools/console_pair.py): the script's p=1 pad for this
+// retrace, which is the seat's own pad whatever its session port. False without a script.
+bool input_script_seat_pad(PadState& out);
 }  // namespace host
 
 #ifdef YOUGAME_AGENT_TEST_HOOK

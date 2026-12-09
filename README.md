@@ -84,7 +84,11 @@ are included with Melee Unlocked.
   search YouGame, Slippi or both at once. See [YouGame online](#yougame-online)
 - Play while you search: keep training (or warm up in Training) while a YouGame search runs; a short
   countdown takes you to the match when one is found
-- Arena rooms: Direct > Arena, with invites, on Slippi and on YouGame
+- **Slippi Arena**: on the Slippi page, open **Direct > Arena**, add the other player's Slippi
+  connect code, and use the Arena's **Rules > Your bot** and **Match > Doubles**. With two players and
+  two bots, the humans are put on one team automatically. The separate Slippi Teams queue is not Arena.
+- **YouGame Friends** uses its own lobby instead of Arena. The host can switch empty slots to **CPU**
+  on the character select, then pick the CPUs' fighters and levels.
 - Lower latency: with the frame rate uncapped a new game frame reaches the screen the moment it is
   ready, and V-Sync is off unless you turn it on. Predict mode eases turns and stops back over a few
   frames and moves falls, runs, dashes and wavedashes at the display's rate
@@ -162,6 +166,14 @@ updates and the Slippi account check in one place.
 - **Build tab**: drop the ISO onto the window. It checks the disc, precompiles the graphics
   pipelines for your GPU once and remembers the path. The ISO is never copied.
 - **Play**: press PLAY. It shows which Slippi account will be used.
+- **Movement Assists**: optional Wavedash Assist, a two-frame input buffer, and button wall jump.
+  All start off and do not change jump squat. Configure them in **PC Settings > Game** for
+  Training/local VS. In a standard YouGame Friends beta room, the host permits each assist in
+  **R > Lobby Settings**, and each player opts in on their **Z Controls** card.
+  Public queues and Slippi do not use the movement assists.
+  See [Movement Assists](docs/movement-assists.md).
+- **Spectate**: on the Windows launcher, the eye on a friend or a match on the Spectate page
+  opens the watch stream in Melee Unlocked. Only matches YouGame lets you watch are listed.
 - **Updates**: it checks for a new release on every start. "Update and restart" installs it in
   place; settings, saves and replays stay.
 - **Version rollback**: choose a published Windows version from **Choose version** on the Play
@@ -425,6 +437,10 @@ SSBM_Arte for subframe rollback: the idea and the original implementation of sen
 
 Chris (x9x9x9x9x9) for Squad Strike, and Tyler for its idea.
 
+**The YouGame team** for YouGame declared game modes, Friends and ranked matchmaking, and couch Doubles support ([PR #148](https://github.com/Hero88go/melee-unlocked/pull/148)).
+
+**[MeleeVS by Joyastick](https://github.com/Joyastick/melee-pc-TagFighter).** Joyastick created and implemented the original 2v2 Tag Battle mode, including its point and assist fighters, tag controls, stock sharing, and HUD. Melee Unlocked adapted his work for its own menus and YouGame Friends integration.
+
 Vlad Firoiu (x_pilot) for Phillip (slippi-ai), the AI behind Fight a pro: its trained policies and the way the game feeds and reads them.
 
 The PhobGCC team (Phobos132, FrostSSBM, CarVac, NiceMitch and contributors) for the PhobGCC firmware and PhobVision, which the PhobGCC controller settings are ported from.
@@ -432,3 +448,5 @@ The PhobGCC team (Phobos132, FrostSSBM, CarVac, NiceMitch and contributors) for 
 greenwave-1 for GCC Test Suite, whose tester views inspired the PhobScope additions.
 
 venus23gg for the Melee stickmaps, and Altimor for the Melee Stick Coordinate Visualizer they were made with.
+
+The optional Main Stage interface in the Source Port style gallery is a Main Stage adaptation by Car-Role, inspired by Dave Abarra's Melee Redesigned. The gallery also credits both contributors.

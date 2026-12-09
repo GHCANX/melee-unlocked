@@ -127,12 +127,15 @@ class Keyboard {
   }
 
   // One frame. `held` is the controller now; the edges come from the frame before.
-  Result step(const In& now, std::string& text, bool& team, int mute_rows = 0) {
+  Result step(const In& now, std::string& text, bool& team, int mute_rows = 0, bool join = false) {
     Result r;
     const uint16_t pressed = now.buttons & ~prev_.buttons;
     const int cdir = c_direction(now), cprev = c_direction(prev_);
     const bool cflick = cdir >= 0 && cprev < 0;
     petal_ = layout_ == Layout::Wheel && page_ == Page::Keys ? petal_of(now.sx, now.sy) : -1;
+    // The connect-code modal is not a chat channel. B backs out even when it
+    // was opened on a draft; X/L erase without leaving the keyboard.
+    if (join && (pressed & kB)) { r.close = true; prev_ = now; return r; }
     // The opening chord closes it from any page.
     if ((now.buttons & kZ) && (pressed & kUp)) { r.close = true; prev_ = now; return r; }
     if (page_ == Page::Picker) { step_picker(now, pressed, text); prev_ = now; return r; }
@@ -143,18 +146,18 @@ class Keyboard {
       prev_ = now;
       return r;
     }
-    if (pressed & kUp) { team = !team; r.team_toggled = true; }
-    if (pressed & kDown) { page_ = Page::Picker; pick_ = 0; }
-    if (pressed & kLeft) { page_ = Page::Mute; mute_row_ = 0; }
+    if (!join && (pressed & kUp)) { team = !team; r.team_toggled = true; }
+    if (!join && (pressed & kDown)) { page_ = Page::Picker; pick_ = 0; }
+    if (!join && (pressed & kLeft)) { page_ = Page::Mute; mute_row_ = 0; }
     if (pressed & kZ) symbols_ = !symbols_;
     if (pressed & kR) type(text, ' ');
     if (pressed & kL) wire::pop_char(text);
-    if (cflick) {
+    if (!join && cflick) {
       const auto bar = word_bar(text);
       if (cdir < (int)bar.size()) take_word(text, bar[(size_t)cdir]);
     }
     if (pressed & kStart) {
-      if (wire::sanitize(text).empty()) r.close = true;
+      if (wire::sanitize(text).empty()) r.close = !join;
       else r.send = true;
     }
     if (layout_ == Layout::Wheel) {
@@ -171,8 +174,15 @@ class Keyboard {
         if (pressed & kY) { layout_ = Layout::Grid; r.layout_changed = true; }
       }
     } else {
-      move_cursor(now, row_, kGridRows, false);
-      move_cursor_x(now);
+      In cursor = now;
+      if (join) {
+        // The Join form has no channel/emoji shortcuts on the D-pad, so both
+        // the stick and D-pad can move around its key grid.
+        if (now.buttons & (kLeft | kRight)) cursor.sx = now.buttons & kLeft ? -80 : 80;
+        if (now.buttons & (kUp | kDown)) cursor.sy = now.buttons & kUp ? 80 : -80;
+      }
+      move_cursor(cursor, row_, kGridRows, false);
+      move_cursor_x(cursor);
       if (pressed & kA) type(text, grid_row(symbols_, row_)[col_]);
       if (pressed & kB) { if (text.empty()) r.close = true; else wire::pop_char(text); }
       if (nk4_) {   // the lobby beta (owner's pick NK4): X deletes, Y a space

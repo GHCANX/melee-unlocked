@@ -16,6 +16,7 @@
 #include "chat_pad.h"
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -39,6 +40,8 @@ struct Settings {
   int pad_layout = 0;        // the controller keyboard that opens first: 0 wheel, 1 grid
   int pad_open = 0;          // what opens a controller's keyboard: 0 Z + D-pad Up, 1 L + Z + D-pad Up, 2 off
                              // (1.0.51, a player: taunt spam with Z opened it mid-fight)
+  int feed_scope = 1;        // owner 12-06, what a match's feed shows: 0 the match only, 1 the match and friends' direct
+                             // messages (party, DMs), 2 everything, YouGame's public chat too. The menus show everything.
   int feed_bg = 1;           // in a match, behind the lines: 0 none, 1 a soft dark panel (owner 11-29: easier to read)
   int bubbles = 2;           // in a match, over the sender's fighter for 3 s: 0 off, 1 emoji and fighter
                              // icons only, 2 short lines (24 characters at most) and emoji
@@ -46,11 +49,14 @@ struct Settings {
   bool hud_hide_all = false;
   bool hud_chat = true, hud_players = true, hud_party = true, hud_cards = true, hud_panel = true;
   // Friends' faces on the lobby panel (owner 12-04): the select icon with its name plate (PEACH, MARTH), or the head alone (C2)
-  bool face_plates = true;
-  int panel_skin = 0;        // the lobby page's style: 0 Melee's (dark, gold; the owner's NF3), 1 the launcher's purple (NF4),
+  bool face_plates = false;   // C2 (owner 12-05): the head alone
+  bool room_seats = false;    // NR4 (owner's option): room cards show the seats as faces and open circles
+  int panel_skin = 1;        // the lobby page's style: 0 Melee's (dark, gold; the owner's NF3), 1 the launcher's purple (NF4),
                              // 2 YouGame's (one screen: Join bar, lobbies, chat; OJ1F)
-  int translate = 0;         // Perfect Pivot (Mods/Plugins/PerfectPivot): other players' lines in 0 their own words,
-                             // 1 English, 2 Spanish (translated offline on this PC)
+  int translate = 3;         // Perfect Pivot (Mods/Plugins/PerfectPivot): other players' lines in 0 their own words,
+                             // 1 English, 2 Spanish, 3 Automatic: this PC's language (Spanish Windows: Spanish, else
+                             // English), the default (owner 12-06); translated offline on this PC
+
   std::vector<Muted> muted;
 };
 // Perfect Pivot's folder holds its DLL: then the translate setting is offered.
@@ -95,19 +101,22 @@ void end_session();
 void set_room(bool in_room, const std::string& self_name);
 // A YouGame Friends lobby or Doubles home with no match link up: its room carries the lines (Via::Room).
 void set_lobby_room(bool in_room, const std::string& self_name);
+using DesktopPartySend = std::function<bool(const std::vector<uint8_t>&)>;
+void desktop_party_tick(const std::string& room, unsigned generation, const DesktopPartySend& send);
 
 enum class Via : uint8_t { Match = 1, Room = 2 };
 // A message from a link. Match: `machine_port` is the port of the connection it came on (-1 not known);
 // the sender's name comes from the session. Room: the host has stamped the member, `name`/`key` are
 // the room's, `team` is unused.
 void receive_match(int machine_port, const uint8_t* data, size_t size);
-void receive_room(const std::string& name, const std::string& key, const uint8_t* data, size_t size);
+void receive_room(const std::string& name, const std::string& key, const uint8_t* data, size_t size, bool mirror = false);
 // Messages to send, each with the link it goes on.
 std::vector<std::pair<Via, std::vector<uint8_t>>> take_outgoing();
 
 // ---- typing ----
 bool available();                // someone to chat with and chat not turned off
 void set_scene(bool in_match);   // the online layer, once a frame: an online match is on
+void set_lobby_page(bool open);  // Y opens chat on the beta page; on CSS it remains a game/menu button
 // The PC keyboard (window procedure). True when the key is chat's (it does not reach the game).
 // `bound_live`: the key is bound to a keyboard-fed fighter; in a live match it then opens nothing.
 bool key_down(int vk, bool shift, bool ctrl, bool alt, bool bound_live);
@@ -115,9 +124,11 @@ bool char_in(uint32_t code_point);
 void paste(const std::string& utf8);
 bool keyboard_open();
 // A line typed for something else than chat (the lobby page's Join bar): opened with the PC keyboard's line, read by
-// the caller. capture_event: 0 none, 1 Enter, 2 Escape, 3 Down (the line is closed then; its text in *text).
+// the caller. capture_event: 0 none, 1 Enter, 2 Escape, 3 Down, 4 pad canceled back to the Join field.
 void capture_open(const std::string& initial);
 void capture_close();
+// The same line typed with controller `socket`'s keyboard at once (Send logs' note): START done, B on empty closes.
+void capture_open_pad(const std::string& initial, int socket);
 bool capture_active();
 std::string capture_text();
 int capture_event(std::string* text);
@@ -131,8 +142,11 @@ void neutralize_pads(PadView pads[4], unsigned keyboard_ports);
 unsigned typing_ports();         // a bit per controller socket whose keyboard is open
 
 // ---- the overlay's view ----
+// The language Perfect Pivot translates into for a translate setting (3 Automatic: this PC's): 0 none, 1 English, 2 Spanish.
+int translate_target(int setting);
 struct Line {
   std::string time;          // as the setting shows it, empty when off
+  std::string original;      // a translated line's own words (shown on hover), empty when not translated
   std::string name;
   int colour = -1;           // the name's colour 0-3 (red, blue, yellow, green), -1 grey: the team's in a teams match
   int fighter = -1;          // the sender's fighter when they sent it (its stock icon before the name), -1 none
@@ -144,14 +158,26 @@ struct Line {
   int port = -1;             // the sender's port in the match (-1: the room, a note)
   float age = 0;             // seconds since it arrived
   bool dm = false;           // a YouGame direct message to this player (the beta): 30 s on screen, always its time
+  // The channel tag the plate shows first (owner's picks N1 / N2): [All] white, [Team] blue, [Party] green (a room's
+  // line), [<name>] purple for a DM (dm_with: the other player), [Public] for YouGame's public chat.
+  bool pub = false, party = false;
+  std::string dm_with;
 };
+enum Channel : int { kChAll = 0, kChTeam = 1, kChParty = 2, kChDm = 3, kChPublic = 4 };
 struct Typer {
   bool open = false;
   bool pad = false;          // a controller's keyboard (else the PC keyboard)
+  bool capture = false;      // typing a form field, not a chat line
+  bool join_capture = false; // Join code field: START joins, B cancels and keeps the pre-open draft
   int socket = -1;
   std::string name;
   int colour = -1;
   bool team = false;
+  // Where the line goes (owner's pick N2, "Tab: All, Team, Party, last DM"; the controller's D-pad Up steps it too):
+  // kChAll the match, kChTeam the team, kChParty a room's people (an arena room or a lobby), kChDm the last direct
+  // message's YouGame thread (channel_name: its sender), kChPublic YouGame's public chat (menus, no room).
+  int channel = 0;
+  std::string channel_name, channel_user;
   std::string text;
   pad::Keyboard keys;        // a controller's keyboard state
   bool picker = false;       // the PC keyboard's emoji / fighter picker (Ctrl+E)
@@ -185,6 +211,10 @@ bool offered();                  // this game says it takes chat (MELEE_TEST_CHA
 
 // The lobby beta: a YouGame direct message to this player (through the launcher), shown with its sender and time.
 void receive_dm(const std::string& from, const std::string& text);
+// The same with the sender's YouGame user (the thread /r answers in; their mute key).
+void receive_dm_from(const std::string& user, const std::string& from, const std::string& text);
+// Owner 12-06: someone's line in YouGame's public chat for the game (the launcher, the game's YouGame page).
+void receive_public(const std::string& user, const std::string& name, const std::string& text);
 // A game line in the chat (no sender), e.g. what a room match's control options came to.
 void system_note(const std::string& text);
 }  // namespace chat

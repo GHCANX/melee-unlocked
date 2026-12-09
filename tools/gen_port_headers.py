@@ -55,8 +55,12 @@ def main():
     (out / "guest_symbols.h").write_text("".join(text))
     if stubs:
         (out / "guest_sources.cmake").write_text("# Generated stub: no translated code (melee_source only).\nset(GUEST_SOURCES \"\")\n")
-        for name in ("function_names.cpp", "gecko_data.cpp"):
-            (out / name).write_text("// Generated stub: no translated code (melee_source only).\n")
+        # port/CMakeLists.txt checks function_names.cpp defines name_table_count (guest_registry.h); empty
+        # tables as app/source_guest_boundary.cpp has them.
+        (out / "function_names.cpp").write_text(
+            "// Generated stub: no translated code (melee_source only).\n#include \"guest_registry.h\"\n"
+            "namespace guest {\nconst NameEntry name_table[] = {{0, \"\"}};\nconst size_t name_table_count = 0;\n}\n")
+        (out / "gecko_data.cpp").write_text("// Generated stub: no translated code (melee_source only).\n")
         print("wrote the Windows guest library stubs")
     print("wrote %s/hle_decls.h (%d HLE functions) and guest_symbols.h (%d symbols)" % (out, len(hle_funcs), len(symbols.names)))
 

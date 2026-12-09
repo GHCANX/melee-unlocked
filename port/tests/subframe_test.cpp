@@ -265,6 +265,40 @@ int main() {
   current_pose.joints.push_back(joint);
   check(gx::sample_authored(previous_pose, current_pose, 0.5, joint.world.data(), out, nrm, ident_n), "valid forward authored track");
   check(near(out[3], 7.5f), "authored sampling advances beyond current rather than previous frame");
+  // A sampled fighter bone scales on X. An attached draw follows its position but needs
+  // the reciprocal scale for its normal, while a second player's draw stays independent.
+  {
+    gx::Frame before, after;
+    before.sequence = 1; after.sequence = 2;
+    before.vertices.assign(3, gx::Vertex{}); after.vertices.assign(3, gx::Vertex{});
+    auto scaled_bone = [&](int frame) {
+      gx::DrawCall bone = d;
+      bone.owner_player = 0;
+      auto pose = std::make_shared<gx::AuthoredPose>();
+      auto sample = joint;
+      sample.translation = {0, 0, 0}; sample.frame = static_cast<float>(frame);
+      sample.scale = {1.0f + frame, 1, 1};
+      sample.world = NativeMelee::Identity(); sample.world[0] = sample.scale[0];
+      sample.tracks[0].channel = 8; sample.tracks[0].bytes = {0x12, 1, 2, 3};
+      pose->joints.push_back(sample); bone.authored_pose = pose;
+      std::memcpy(bone.posMatrices, sample.world.data(), 12 * sizeof(float));
+      return bone;
+    };
+    before.draws.push_back(scaled_bone(0)); after.draws.push_back(scaled_bone(1));
+    auto attachment = d;
+    attachment.owner_player = 0; attachment.identity = 81;
+    rot_z(0, 0, attachment.posMatrices);
+    before.draws.push_back(attachment); after.draws.push_back(attachment);
+    attachment.owner_player = 1; attachment.identity = 82;
+    before.draws.push_back(attachment); after.draws.push_back(attachment);
+    gx::SubFrameSolver motion; motion.set_frames(&before, &after);
+    motion.build(.5, false, mats, true);
+    std::printf("attachment test %g %g %g paired %d authored %d\n", mats[0].pos[0], mats[1].pos[0], mats[1].nrm[0], motion.stats().paired, motion.stats().authored);
+    check(near(mats[0].pos[0], 2.5f) && near(mats[1].pos[0], 1.25f) && near(mats[1].nrm[0], .8f),
+          "attached fighter geometry and its normal follow a scaled sampled bone");
+    check(near(mats[2].pos[0], 1.f) && near(mats[2].nrm[0], 1.f),
+          "another player does not borrow a fighter's sampled bone");
+  }
   // Animation-clock continuity cannot use the world-position tolerance: at
   // frame 1001 that tolerance admits a whole paused tick as forward motion.
   {

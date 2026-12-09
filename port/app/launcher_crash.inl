@@ -55,40 +55,11 @@ inline PostFail post_failure(unsigned status, const std::string& body) {
 bool post(const std::vector<uint8_t>& zip, const std::string& engine, const std::string& where,
           const char* kind = "crash", const std::string& note = std::string(), PostFail* fail = nullptr,
           unsigned* http_status = nullptr) {
-  if (fail) *fail = PostFail::Offline;
-  if (http_status) *http_status = 0;
-  if (!*kCrashRelayUrl) return false;
-  URL_COMPONENTS parts{}; parts.dwStructSize = sizeof parts;
-  wchar_t host[256]{}, path[512]{};
-  parts.lpszHostName = host; parts.dwHostNameLength = 256; parts.lpszUrlPath = path; parts.dwUrlPathLength = 512;
-  if (!WinHttpCrackUrl(kCrashRelayUrl, 0, 0, &parts)) return false;
-  HINTERNET session = WinHttpOpen(L"MeleeUnlocked-CrashReport", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, nullptr, nullptr, 0);
-  if (!session) return false;
-  bool ok = false;
-  if (HINTERNET connect = WinHttpConnect(session, host, parts.nPort, 0)) {
-    if (HINTERNET req = WinHttpOpenRequest(connect, L"POST", path, nullptr, nullptr, nullptr, WINHTTP_FLAG_SECURE)) {
-      // Beta: new lobby system: marked in the note (the relay posts it as text) and in X-MU-Beta (launcher_beta.h).
-      const std::string marked = launcher::beta::mark_note(g_lobby_beta, note);
-      const std::wstring headers = L"Content-Type: application/zip\r\nX-MU-Version: " + widen(MELEE_PORT_VERSION) +
-                                   L"\r\nX-MU-Engine: " + widen(engine) + L"\r\nX-MU-Crash: " + widen(url_safe_header(where)) +
-                                   L"\r\nX-MU-Kind: " + widen(kind) + L"\r\nX-MU-Note: " + widen(url_encode(marked.substr(0, 2000))) + L"\r\n" +
-                                   (g_lobby_beta ? widen(launcher::beta::kReportHeader) + L"\r\n" : std::wstring());
-      if (WinHttpSendRequest(req, headers.c_str(), (DWORD)-1, (LPVOID)zip.data(), (DWORD)zip.size(), (DWORD)zip.size(), 0) &&
-          WinHttpReceiveResponse(req, nullptr)) {
-        DWORD status = 0, len = sizeof status;
-        WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &status, &len, nullptr);
-        ok = status == 200;
-        // The relay's answer is one short line; it says which limit refused the report.
-        char answer[128]{}; DWORD got = 0;
-        if (!ok) WinHttpReadData(req, answer, sizeof answer - 1, &got);
-        if (fail) *fail = post_failure(status, std::string(answer, got));
-        if (http_status) *http_status = status;
-      }
-      WinHttpCloseHandle(req);
-    }
-    WinHttpCloseHandle(connect);
-  }
-  WinHttpCloseHandle(session);
+  // The one relay POST, shared with the game's own Send logs (crash_relay_post.h).
+  unsigned status = 0; std::string answer;
+  const bool ok = *kCrashRelayUrl && launcher::crash::relay_post(zip, MELEE_PORT_VERSION, engine, where, kind, note, g_lobby_beta, &status, &answer);
+  if (fail) *fail = post_failure(status, answer);
+  if (http_status) *http_status = status;
   return ok;
 }
 
