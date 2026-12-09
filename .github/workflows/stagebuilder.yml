@@ -76,6 +76,31 @@ jobs:
       - name: Gecko-hookable functions still eligible
         run: python3 tools/gecko_functions.py --check --linux --objdump objdump build-game/melee_game.dbg
 
+      # The Source Port host itself (melee_source, melee_source_compat for SSE2), so the release can carry the
+      # Stage Builder's online stage transfer (port/runtime/hle/sb_stage_wire.h) before upstream has it. It needs only
+      # two generated headers, made from the symbol map (tools/gen_port_headers.py): no game data.
+      - name: Install the host's libraries
+        run: |
+          sudo apt-get install -y -q libcurl4-openssl-dev libusb-1.0-0-dev libsdl2-dev libglew-dev libgl-dev \
+            libx11-dev libxext-dev libssl-dev libavformat-dev libavcodec-dev libswscale-dev libswresample-dev \
+            libavutil-dev glslang-tools spirv-cross
+
+      - name: Build the host
+        run: |
+          python3 tools/gen_port_headers.py "$RUNNER_TEMP/port-gen"
+          cmake -S . -B build-host -G Ninja -DCMAKE_C_COMPILER=gcc-14 -DCMAKE_CXX_COMPILER=g++-14 \
+            -DCMAKE_BUILD_TYPE=Release -DMELEE_BUILD_NATIVE_LINUX=ON -DMELEE_CPU_BASELINE=${{ matrix.cpu }} \
+            -DMELEE_LINUX_GAME_LIBRARY="$PWD/build-game/melee_game.so" -DMELEE_LINUX_GRAPHICS=ON \
+            -DYOUGAME_AGENT_TEST_HOOK=OFF -DYOUGAME_RANKED_BRANCH=ON -DMELEE_DOUBLES=ON -DMELEE_SQUAD_STRIKE=ON \
+            -DMELEE_PORT_GEN="$RUNNER_TEMP/port-gen"
+          name=melee_source; [ "${{ matrix.cpu }}" = AVX2 ] || name=melee_source_compat
+          cmake --build build-host --target "$name" --parallel
+          cp "build-host/port/linux/full/$name" build-game/
+          strip --strip-unneeded "build-game/$name"
+          test "$("build-game/$name" --version)" = "$(tr -d '[:space:]' < VERSION)"
+          strings "build-game/$name" | grep -q "sb stage: port" || { echo "::error::no stage transfer in the host"; exit 1; }
+          ls -la "build-game/$name"
+
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ inputs.artifact_prefix }}melee_game-linux-x86_64-${{ matrix.cpu }}
@@ -83,6 +108,9 @@ jobs:
             build-game/melee_game.so
             build-game/melee_game.dbg
             build-game/melee_game.snapexcl
+            build-game/melee_source
+            build-game/melee_source_compat
+          if-no-files-found: warn
 
   windows:
     runs-on: windows-latest

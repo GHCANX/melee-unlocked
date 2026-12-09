@@ -21,6 +21,7 @@ pack() { # pack <artifact dir> <archive name> <kit: linux-x64 or win-x64>
   local stage="$out/$2"
   mkdir -p "$stage"
   cp "$d"/* "$stage/"
+  chmod +x "$stage"/melee_source* 2>/dev/null || true
   # The base stage kit, kept beside the game (the first Stage Builder session uses it; sb_base.c).
   cp -r "$art/stagebuilder-kit-$3/StageBuilder" "$stage/"
   chmod +x "$stage/StageBuilder/hsdtool" 2>/dev/null || true
@@ -33,7 +34,9 @@ Built from [$GITHUB_REPOSITORY]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY) at commit
 GPL-3.0-or-later: the complete source is that commit, with its submodules.
 
 Use it only with Melee Unlocked $ver. Copy everything in this folder into your Melee Unlocked folder (keep a copy of
-the original melee_game files): the game library replaces the install's, and the StageBuilder folder goes beside
+the original melee_game and melee_source files): the game library replaces the install's, on Linux melee_source (or
+melee_source_compat) replaces the Source Port program with one that can send and receive Stage Builder stages online
+(port/runtime/hle/sb_stage_wire.h; otherwise upstream's), and the StageBuilder folder goes beside
 the game (VS Mode > Stage Builder uses it once to make the editor's base stage from your disc). Or start the game with
 MELEE_GAME_DLL pointing at this melee_game file and keep the StageBuilder folder in the folder you start it from.
 Shared stages (.sbstage files) go in Mods/StageBuilder/imports; load them from the editor's stage menu, Load stage.
