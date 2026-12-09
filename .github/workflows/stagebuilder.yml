@@ -113,7 +113,9 @@ jobs:
           if-no-files-found: warn
 
   windows:
-    runs-on: windows-latest
+    # windows-2022: the host's leaf stencils (tools/extract_ppc_stencils.py) need Visual Studio 2022's compiler, as
+    # upstream builds it; VS 2026's (windows-latest) gives mu_stencil_rlwimi a stack frame and the build refuses it.
+    runs-on: windows-2022
     strategy:
       fail-fast: false
       matrix:
@@ -159,7 +161,7 @@ jobs:
           strings build-game/melee_game.dll | grep SB_NATIVE_FEATURES
 
       # The Source Port host (melee_source.exe, melee_source_compat.exe for SSE2) with the Stage Builder's online
-      # stage transfer, as on Linux. Upstream builds it with MSVC (the runner's newest Visual Studio, CMake's default generator) (docs: -DMELEE_BUILD_EXPERIMENTAL_PORT=ON); it runs
+      # stage transfer, as on Linux. Upstream builds it with MSVC (Visual Studio 2022, as upstream) (docs: -DMELEE_BUILD_EXPERIMENTAL_PORT=ON); it runs
       # melee_game.dll, not translated code, so the generated folder holds only the two headers and empty stubs.
       - name: Build the host (MSVC)
         shell: pwsh
@@ -168,7 +170,7 @@ jobs:
           $gen = Join-Path $env:RUNNER_TEMP 'port-gen'
           python tools/gen_port_headers.py $gen --windows-stubs
           if ($LASTEXITCODE) { exit 1 }
-          cmake -S . -B build-host -A x64 -DMELEE_BUILD_EXPERIMENTAL_PORT=ON `
+          cmake -S . -B build-host -G "Visual Studio 17 2022" -A x64 -DMELEE_BUILD_EXPERIMENTAL_PORT=ON `
             "-DPORT_GEN=$gen" -DMELEE_CPU_BASELINE=${{ matrix.cpu }} -DYOUGAME_AGENT_TEST_HOOK=OFF `
             -DYOUGAME_RANKED_BRANCH=ON -DMELEE_DOUBLES=ON -DMELEE_SQUAD_STRIKE=ON
           if ($LASTEXITCODE) { exit 1 }
