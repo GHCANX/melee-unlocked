@@ -2,7 +2,8 @@ name: Finish a release
 
 # Run by hand: give an existing release its title and notes (release-notes/<tag>.md) and the game library zips of
 # another release built from the same commit (by default the stagebuilder-v<VERSION> pre-release that
-# release-stagebuilder.yml publishes), renamed for this release. For releases made in the GitHub web page.
+# release-stagebuilder.yml publishes), renamed for this release. For releases made in the GitHub web page; a release
+# that does not exist yet is created, with its tag on the commit the zips were built from.
 
 on:
   workflow_dispatch:
@@ -38,9 +39,16 @@ jobs:
           from=${FROM:-stagebuilder-v$ver}
           notes="release-notes/$TAG.md"
           test -f "$notes" || { echo "::error::$notes is missing"; exit 1; }
-          tag_sha=$(git rev-list -n 1 "refs/tags/$TAG" 2>/dev/null || gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)
           mkdir -p "$RUNNER_TEMP/zips" && cd "$RUNNER_TEMP/zips"
           gh release download "$from" --repo "$GITHUB_REPOSITORY" --pattern '*.zip'
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            first=$(ls ./*.zip | head -1)
+            built=$(unzip -p "$first" '*/SOURCE.md' | grep -o 'commit `[0-9a-f]*`' | tr -dc '0-9a-f' | sed 's/^.*\(.\{40\}\)$/\1/')
+            [ ${#built} -eq 40 ] || { echo "::error::no commit in $first's SOURCE.md"; exit 1; }
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$built" --title "$TITLE" \
+              --notes-file "$GITHUB_WORKSPACE/$notes"
+          fi
+          tag_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)
           # The zips must be built from the tagged commit (SOURCE.md names it).
           for z in *.zip; do
             built=$(unzip -p "$z" '*/SOURCE.md' | grep -o 'commit `[0-9a-f]*`' | tr -dc '0-9a-f' | sed 's/^.*\(.\{40\}\)$/\1/')
