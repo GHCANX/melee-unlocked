@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <string>
+#include "yougame_lobby_wire.h"
 
 namespace yougame::friends_room_contract {
 
@@ -81,8 +82,20 @@ inline std::string keyed_home_room(const std::string& home, const std::string& l
 // Friends v2 hosts and guests use a one-local-player network admission profile.
 // Earlier launcher holds could have pinned both the canonical home and its legacy keyed
 // copy to a different profile. A deterministic, scoped recovery room joins both ends.
+// 12-08 (owner: Create room said "The lobby closed"): the copy is also keyed by the game's Friends mode declaration,
+// which YouGame keeps with a room. 1.0.65 declared more modes than the builds that first made these copies, so the
+// old copy refused with lobby_mismatch for good. Builds that declare the same modes still meet in the same copy.
+inline std::string declaration_fingerprint() {
+  const std::string d = yougame::lobby::friends_declaration_json().dump();
+  uint64_t h = 1469598103934665603ull;
+  for (char c : d) { h ^= (unsigned char)c; h *= 1099511628211ull; }
+  static const char kDigits[] = "0123456789abcdef";
+  std::string out;
+  for (int i = 0; i < 8; ++i) { out += kDigits[h & 15]; h >>= 4; }
+  return out;
+}
 inline std::string admission_home(const std::string& home, const std::string& lobby_key) {
-  return lobby_key.empty() ? std::string() : keyed_home_room(home, lobby_key + ":lp1");
+  return lobby_key.empty() ? std::string() : keyed_home_room(home, lobby_key + ":lp1:" + declaration_fingerprint());
 }
 
 inline bool same_admission_home(const std::string& actual, const std::string& requested,
