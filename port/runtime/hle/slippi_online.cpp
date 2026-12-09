@@ -1568,8 +1568,11 @@ void start_find_match(const uint8_t* payload, const std::string& friend_room = {
   } else if (search.mode == Matchmaking::UNRANKED && yougame::menu_service() < 0) {
     // Play Unranked skips the menu, so no pick byte was sent. That used to fall through to
     // Slippi's unranked queue. A Slippi-page pick is service 0 and is left alone.
-    yougame::set_menu_service(1);
-    host::log("yougame: unranked search had no pick; searching YouGame Unranked");
+    // 12-08 (#1813, moonkehh): the Static Recomp's Slippi menu never sends a pick, and a Slippi player not signed in
+    // to YouGame was sent to YouGame ("YouGame is not connected yet") every time. YouGame only when signed in to it.
+    const bool yougame_in = yougame::active() || yougame::identity().ok;
+    yougame::set_menu_service(yougame_in ? 1 : 0);
+    host::log("yougame: unranked search had no pick; searching %s Unranked", yougame_in ? "YouGame" : "Slippi (not signed in to YouGame)");
   }
   // No row pick (the Static Recomp's Slippi menu): a YouGame search under the launcher starts its session, as a YouGame
   // row does on the Source Port; without it the search stopped at "YouGame is not connected yet" (12-05).

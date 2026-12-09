@@ -480,6 +480,29 @@ void invite_to_party(const std::string& user, const std::wstring& name) {
   toast(fill(L"Invited {}: they get a Join button in their messages.", bare_name(name)));
 }
 
+// The party card's Invite (owner 12-08: "it opens the lobby settings, it needs to invite friends"): your friends, online
+// first, in a menu; the one picked gets the party invite with a Join button, as Invite to party on a player does.
+void party_invite_menu() {
+  const auto d = launcher::yglobby::current();
+  std::vector<const launcher::yglobby::Player*> friends;
+  for (const auto& p : d.players) if (!p.you && (p.friend_ || p.link == 1) && !p.code.empty()) friends.push_back(&p);
+  HMENU m = CreatePopupMenu();
+  if (friends.empty()) AppendMenuW(m, MF_STRING | MF_GRAYED, 0, L10(L"No friends online yet: add one from Players").c_str());
+  for (size_t i = 0; i < friends.size() && i < 40; ++i) {
+    std::wstring label = bare_name(friends[i]->name);
+    if (friends[i]->in_match) label += L"  (in a match)";
+    AppendMenuW(m, MF_STRING, (UINT)(i + 1), label.c_str());
+  }
+  POINT p{}; GetCursorPos(&p);
+  const int pick = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, p.x, p.y, 0, g_window, nullptr);
+  DestroyMenu(m);
+  if (pick >= 1 && pick <= (int)friends.size()) {
+    const auto& f = *friends[(size_t)pick - 1];
+    invite_to_party(std::string(f.code.begin(), f.code.end()), f.name);
+  }
+  InvalidateRect(g_window, nullptr, FALSE);
+}
+
 // ---------------------------------------------------------------- the invite bar (owner 12-07)
 // The old lobby's "Match request from X" bar, for the new launcher's invites: a friend's newest party invite in an
 // open chat, from the last ten minutes, not answered here and not the party this player is in already, shows across
@@ -611,7 +634,7 @@ double beta_party(HDC dc, const launcher::yglobby::Data& d, double x0, double y)
     mx += sw;
     open_seat(dc, mx + (sw - 32) / 2, my, 32); tx(dc, L"+", mx + (sw - 32) / 2, my + 6, g_f15, P.accent, 32, DT_CENTER);
     tx(dc, L"Invite", mx, my + 36, g_f12, P.accent, sw, DT_CENTER);
-    hit(R(mx + 4, my - 2, sw - 8, 54), A_CREATE, 0);
+    hit(R(mx + 4, my - 2, sw - 8, 54), A_PARTY_INVITE, 0);
     return y + bh + 10;
   }
   const double bx = x0, bw = 247, bh = 122;
@@ -669,7 +692,7 @@ double beta_party(HDC dc, const launcher::yglobby::Data& d, double x0, double y)
   if (shown < 4 && (int)lobby.members.size() < cap) {   // Invite: your room's code to paste to a friend (the game's invite opens there)
     open_seat(dc, mx + (sw - 32) / 2, my, 32); tx(dc, L"+", mx + (sw - 32) / 2, my + 6, g_f15, P.accent, 32, DT_CENTER);
     tx(dc, L"Invite", mx, my + 36, g_f12, P.accent, sw, DT_CENTER);
-    hit(R(mx + 4, my - 2, sw - 8, 54), A_COPY_ROOM, 0);
+    hit(R(mx + 4, my - 2, sw - 8, 54), A_PARTY_INVITE, 0);
   }
   return y + bh + 10;
 }
@@ -1360,7 +1383,8 @@ void beta_dms(HDC dc, const launcher::yglobby::Data& d, int W, int H) {
   g_dm_users.clear();
   g_dm_join_codes.clear();
   bool edit_used = false;
-  if (docked && chats.empty() && !party) { select_dm({}); if (g_dm_edit && IsWindowVisible(g_dm_edit)) ShowWindow(g_dm_edit, SW_HIDE); return; }
+  // 12-08: with no DM or party open the public box's emoji button opened a panel nothing drew: it is drawn here too.
+  if (docked && chats.empty() && !party) { select_dm({}); if (g_dm_edit && IsWindowVisible(g_dm_edit)) ShowWindow(g_dm_edit, SW_HIDE); if (g_pick_pub) picker_panel(dc); return; }
   const bool rail_all = !docked && (g_dm_focus == kRailAll || (chats.empty() && !party));   // the rail's All tab
   if (!g_party_chat_scope.empty() && (!party || party->code != g_party_chat_scope)) {
     // Do not leave the caret in a different recipient's editor when a party disappears.
