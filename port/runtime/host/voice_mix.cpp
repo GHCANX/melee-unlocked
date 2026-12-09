@@ -24,6 +24,7 @@ std::mutex g_settings_mutex;
 Settings g_settings;
 std::atomic<bool> g_enabled{false}, g_monitor{false};
 std::atomic<int> g_volume{100}, g_range{260}, g_placement{0};
+std::atomic<bool> g_proximity{true};
 std::atomic<bool> g_muted_all{false};
 std::atomic<unsigned> g_mute_flips{0};
 
@@ -108,6 +109,8 @@ Placement placement_of(int index) {
   int local = g_local.load(std::memory_order_relaxed);
   if (local < 0 && g_replay_play.load(std::memory_order_relaxed)) local = g_replay_local.load(std::memory_order_relaxed);
   const unsigned seen = g_seen.load(std::memory_order_relaxed) | g_present.load(std::memory_order_relaxed);
+  // Proximity off (owner 12-07): regular voice chat, every voice centred at full volume, in menus and matches alike.
+  if (!g_proximity.load(std::memory_order_relaxed)) return {};
   if (!g_in_match.load(std::memory_order_relaxed) || local < 0 || local >= kPlayers || index == local ||
       !(seen & (1u << local)) || !(seen & (1u << index))) {
     // Menus, or no fighter to place: centred, at a near player's level in a match, not full (owner 11-30: "audio
@@ -128,7 +131,7 @@ Placement placement_of(int index) {
 void mix_core(float* acc, size_t frames, uint32_t rate, double master) {
   if (!rate || !frames) return;
   const bool enabled = g_enabled.load(std::memory_order_relaxed), monitor = g_monitor.load(std::memory_order_relaxed);
-  const bool three_d = g_placement.load(std::memory_order_relaxed) == 1;
+  const bool three_d = g_placement.load(std::memory_order_relaxed) == 1 && g_proximity.load(std::memory_order_relaxed);
   const double step = (double)kSampleRate / rate;
   const float glide = 1.0f - std::exp(-1.0f / (0.02f * rate));   // 20 ms: a voice gets quieter at once
   const float rise = 1.0f - std::exp(-1.0f / (0.35f * rate));   // 0.35 s: it never jumps louder (owner 11-30)
@@ -237,6 +240,7 @@ void configure(const Settings& in) {
     g_settings = s;
   }
   g_enabled.store(s.enabled); g_volume.store(s.volume); g_range.store(s.range); g_placement.store(s.placement);
+  g_proximity.store(s.proximity);
   g_muted_all.store(s.muted);
   detail::capture_wake();
 }
@@ -257,6 +261,7 @@ bool load_setting(const std::string& key, const std::string& value) {
   else if (key == "voice_volume") s.volume = n;
   else if (key == "voice_range") s.range = n;
   else if (key == "voice_placement") s.placement = n;
+  else if (key == "voice_proximity") s.proximity = n != 0;
   else if (key == "voice_key") s.key = n;
   else if (key == "voice_dpad_down") s.dpad_down = n != 0;
   else if (key == "voice_muted") s.muted = n != 0;
@@ -274,7 +279,7 @@ std::string saved_settings() {
   return "\nvoice_enabled " + std::to_string(s.enabled ? 1 : 0) + "\nvoice_mode " + std::to_string(s.mode) +
          "\nvoice_device " + s.device + "\nvoice_gain " + std::to_string(s.gain) + "\nvoice_threshold " +
          std::to_string(s.threshold) + "\nvoice_volume " + std::to_string(s.volume) + "\nvoice_range " +
-         std::to_string(s.range) + "\nvoice_placement " + std::to_string(s.placement) + "\nvoice_key " +
+         std::to_string(s.range) + "\nvoice_placement " + std::to_string(s.placement) + "\nvoice_proximity " + std::to_string(s.proximity ? 1 : 0) + "\nvoice_key " +
          std::to_string(s.key) + "\nvoice_dpad_down " + std::to_string(s.dpad_down ? 1 : 0) +
          "\nvoice_muted " + std::to_string(s.muted ? 1 : 0) + "\nvoice_mute_key " + std::to_string(s.mute_key) +
          "\nvoice_record_replays " + std::to_string(s.record_replays ? 1 : 0) + "\nvoice_quality " + std::to_string(s.quality) +

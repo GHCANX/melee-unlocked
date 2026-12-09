@@ -923,13 +923,16 @@ static void worst_4v4_fits_test(void)
     GmSquadMember m[8];
     u32 need = 0, set = 0, sets, margin, extras[3], fighter_bytes[26];
     int i, e, h, k, n = 0, mode, largest = 0;
-    /* Squad hosts back 40 MiB of ARAM. The game's arena starts where the measured boots put it
-     * (retail 17094752, mod assets 2 MiB later), so AllA is 21702560 and 19605408 bytes, both over
-     * the floor; the old 32 MiB gives 13313952 and 11216800, under the worst 4v4. */
-    _Static_assert(MU_HOST_ARAM_BYTES == 40u << 20, "squad hosts back 40 MiB of ARAM");
+    /* Squad hosts back 64 MiB of ARAM; AllA stops where 40 MiB ended. The game's arena starts where
+     * the measured boots put it (retail 17094752, mod assets 2 MiB later), so AllA is 21702560 and
+     * 19605408 bytes, both over the floor; the old 32 MiB gives 13313952 and 11216800, under the
+     * worst 4v4. Heap 1 above AllA gets the other 27 MiB (two Akaneia fighters online overflowed 3). */
+    _Static_assert(MU_HOST_ARAM_BYTES == 64u << 20, "squad hosts back 64 MiB of ARAM");
     _Static_assert(MU_SQUAD_ONLINE_ALLA == 0x1100000u, "the animation floor covers the worst 4v4");
     assert(mu_squad_animation_heap(0x96C800, 17094752, MU_HOST_ARAM_BYTES) == 21702560);
     assert(mu_squad_animation_heap(0x96C800, 19191904, MU_HOST_ARAM_BYTES) == 19605408);
+    assert(mu_squad_animation_heap(0x96C800, 17094752, 40u << 20) == 21702560);
+    assert(MU_HOST_ARAM_BYTES - (17094752 + 21702560) == 27u << 20);
     assert(mu_squad_animation_heap(0x96C800, 17094752, 32u << 20) == 13313952);
     assert(mu_squad_animation_heap(0x96C800, 19191904, 32u << 20) == 11216800);
     /* The per-fighter table: Ice Climbers carry Nana's file, Zelda and Sheik share both. */

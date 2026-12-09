@@ -170,13 +170,16 @@ constexpr uint8_t MU_BUILD_CAPS5_CONTROLS6 = 0x01;
 // 0x02 this game plays MeleeVS Tag Battle (a Friends room's "meleevs" mode). A MeleeVS match is refused unless every
 // peer sends it (MU_LOBBY_HINT_MELEEVS_UNAVAILABLE): a build without it would play a plain 2v2 with two CPUs.
 constexpr uint8_t MU_BUILD_CAPS5_MELEEVS = 0x02;
+constexpr uint8_t MU_BUILD_CAPS5_MOVEMENT_ASSISTS = 0x08;
+constexpr uint8_t MU_BUILD_CAPS5_PERSONAL_ROOM = 0x10;
+constexpr uint8_t MU_BUILD_CAPS5_BUFFER_DEPTH = 0x20;
 // 0x04 this game plays a YouGame Friends room's added fighters (yougame_added_fighters.h): it sends NP_MSG_MU_FIGHTERS
 // every match and plays the other games' ones. Whenever a seat plays an added fighter, a peer without it refuses the
 // match on every game (its game would play the room's stand-in).
 constexpr uint8_t MU_BUILD_CAPS5_ADDED_FIGHTERS = 0x04;
 bool added_fighters_advertised();   // this build sends it (tests can leave it out: MELEE_TEST_NO_ADDED_FIGHTERS)
-// 0x08 this game sends and answers Stage Builder custom stages (NP_MSG_MU_SB_STAGE, sb_stage_wire.h).
-constexpr uint8_t MU_BUILD_CAPS5_SB_STAGE = 0x08;
+// 0x80 this game sends and answers Stage Builder custom stages (NP_MSG_MU_SB_STAGE, sb_stage_wire.h).
+constexpr uint8_t MU_BUILD_CAPS5_SB_STAGE = 0x80;
 bool sb_stage_advertised();   // this build sends them (tests can leave it out: MELEE_TEST_NO_SB_STAGE)
 
 // sf::Packet wire format: integers big-endian, bool as one byte, strings as u32 length + bytes.
@@ -459,6 +462,9 @@ class NetplayClient {
                        bool frozen_stadium = false;   // MU_BUILD_CAPS4_FROZEN_STADIUM
                        bool media = false;            // MU_BUILD_CAPS4_MEDIA: takes Together messages (a plugin)
                        bool chat = false;             // MU_BUILD_CAPS4_CHAT (NP_MSG_MU_CHAT)
+                       bool movement_assists = false;
+                       bool personal_room = false;
+                       bool buffer_depth = false;
                        bool lobby_rules = false;      // MU_BUILD_CAPS4_LOBBY_RULES
                        bool voice = false;            // voice chat on and takes NP_MSG_MU_VOICE (MU_BUILD_CAPS3_VOICE)
                        bool voice_big = false;        // said it takes version 2 voice frames (1.0.49 on: up to 320 kbps)

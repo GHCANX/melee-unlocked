@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include <nlohmann/json.hpp>
+#include "../runtime/hle/chat_wire.h"
+#include <cstdint>
 #include <map>
 #include <string>
 #include <vector>
@@ -18,12 +20,16 @@ inline bool valid_code(const std::string& code) {
   return true;
 }
 struct Member { std::string name; bool ready = false; };
+struct PartyLine { std::string from, name, body; std::uint64_t at_ms = 0; bool self = false; };
 struct State {
   std::string code, me, host, name, arena, error;
   int variant = 0, revision = 0;
   bool connected = false, configured = false, started = false, launching = false, launch_due = false;
   std::map<std::string, Member> members;
   std::vector<json> out;
+  std::vector<PartyLine> chat;
+  ::chat::wire::RateLimit party_sent{3,5000};
+  std::map<std::string, ::chat::wire::RateLimit> party_received;
   bool hosting() const { return connected && !me.empty() && me == host; }
   bool can_start() const {
     if (!hosting() || started || launching || members.size() < 2) return false;
@@ -39,33 +45,74 @@ struct State {
     send({{"kind", "mu-launcher-room"}, {"variant", variant}, {"name", name},
           {"arena", arena}, {"started", started}}, to);
   }
+  void add_party_line(const std::string& sender, std::string body, std::uint64_t now, bool self) {
+    if (chat.size() >= 80) chat.erase(chat.begin());
+    chat.push_back({sender, members.at(sender).name, std::move(body), now, self});
+  }
+  bool party_say(const std::string& input, std::uint64_t now) {
+    if (!connected || !members.count(me) || input.size() > 2000 || out.size() >= 128) return false;
+    std::string body = ::chat::wire::sanitize(input);
+    if (body.empty() || !party_sent.allow(now)) return false;
+    send({{"kind", "mu-launcher-party-chat"}, {"body", body}});
+    add_party_line(me, std::move(body), now, true);
+    return true;
+  }
   void ready(bool available, const std::string& reason = {}) {
     if (members.count(me)) members[me].ready = available;
     send({{"kind", "mu-launcher-ready"}, {"ready", available}, {"reason", reason}}, host);
   }
   // Authenticated sender ids come from Rooms, never from the application's data.
-  bool receive(const json& frame) {
+  bool receive(const json& frame, std::uint64_t now = 0) {
     if (!frame.is_object()) return false;
     const std::string type = frame.value("t", std::string());
     if (type == "probe") { out.push_back({{"t", "probe-ack"}, {"n", frame.value("n", json())}}); return false; }
     if (type == "welcome") { me = frame.value("me", std::string()); connected = true; }
-    if (frame.count("host") && frame["host"].is_string()) {
-      const std::string next = frame["host"];
-      if (!host.empty() && next != host) {
-        error = "The host left the room."; connected = false; return false;
-      }
-      host = next;
+    // Only a Rooms control event may establish leadership, never a relayed chat or ready message.
+    const bool room_control = type == "welcome" || type == "host" || type == "join" ||
+                              type == "leave" || type == "lobby" || type == "roster";
+    const bool has_host = room_control && frame.find("host") != frame.end() && frame["host"].is_string();
+    const std::string next_host = has_host ? frame["host"].get<std::string>() : host;
+    const bool change_host = has_host && !host.empty() && next_host != host;
+    if (change_host && (started || launching || launch_due)) {
+      error = "The host left the room."; connected = false; return false;
     }
     revision = frame.value("revision", revision);
-    if (frame.count("players") && frame["players"].is_array()) {
+    const auto players = frame.find("players"), participants = frame.find("participants");
+    const bool explicit_roster = players != frame.end() && players->is_array();
+    const bool socket_roster = participants != frame.end() && participants->is_array() &&
+        std::any_of(participants->begin(), participants->end(), [](const json& player) {
+          return player.is_object() && !player.value("connectionId", std::string()).empty();
+        });
+    const auto roster_data = explicit_roster && !socket_roster ? players : participants;
+    if (roster_data != frame.end() && roster_data->is_array()) {
       std::map<std::string, Member> roster;
-      for (const auto& player : frame["players"]) {
-        const std::string id = player.value("id", std::string());
+      for (const auto& player : *roster_data) {
+        if (!player.is_object()) continue;
+        // Rooms can include both players and participants on a leave update. A player's
+        // account id is not the socket id used by welcome.me, host, and the chat relay.
+        const std::string fallback = player.value("id", std::string());
+        const std::string connection = player.value("connectionId", std::string());
+        const std::string& id = connection.empty() ? fallback : connection;
         if (id.empty() || player.value("away", false)) continue;
         roster[id] = {player.value("name", std::string("Player")), members.count(id) && members[id].ready};
       }
       members = std::move(roster);
+      for (auto it = party_received.begin(); it != party_received.end();) {
+        if (!members.count(it->first)) it = party_received.erase(it); else ++it;
+      }
     }
+    if (change_host) {
+      // A bare host notification can precede the roster update. Wait for the replacement
+      // to appear in the authoritative roster before giving it control of the party.
+      if (!connected || !members.count(me) || !members.count(next_host)) return false;
+      host = next_host;
+      error.clear();
+      for (auto& member : members) member.second.ready = false;
+      if (hosting() && valid_code(arena)) describe();
+      else if (!hosting()) send({{"kind", "mu-launcher-hello"}}, host);
+      return true;  // each remaining launcher reports readiness to the new host
+    }
+    if (has_host) host = next_host;
     if (type == "welcome") {
       if (hosting()) describe();
       else send({{"kind", "mu-launcher-hello"}}, host);
@@ -74,6 +121,15 @@ struct State {
     if (type != "msg" || !frame.count("d") || !frame["d"].is_object()) return false;
     const json& data = frame["d"];
     const std::string from = frame.value("from", std::string()), kind = data.value("kind", std::string());
+    if (kind == "mu-launcher-party-chat") {
+      if (!connected || !members.count(me) || !members.count(from) || from == me ||
+          !data.count("body") || !data["body"].is_string()) return false;
+      const auto body = data["body"].get<std::string>();
+      if (body.empty() || body.size() > 480 || ::chat::wire::sanitize(body) != body) return false;
+      auto limit = party_received.emplace(from, ::chat::wire::RateLimit{5, 5000}).first;
+      if (limit->second.allow(now)) add_party_line(from, body, now, false);
+      return false;
+    }
     if (hosting() && kind == "mu-launcher-hello" && members.count(from)) describe(from);
     if (hosting() && kind == "mu-launcher-ready" && members.count(from)) {
       members[from].ready = data.value("ready", false);

@@ -82,6 +82,8 @@ std::function<std::string(const std::string&, bool*)> g_resolve;   // muResolve 
 std::function<std::string()> g_lobby_view;   // muLobbyView (set_lobby_view)
 std::function<bool(const std::string&, const std::string&)> g_party_invite;   // muPartyInvite (set_party_invite)
 std::function<std::string()> g_dm_inbox;   // muDmInbox (set_dm_inbox)
+std::function<bool(const std::string&, const std::string&)> g_dm_send;   // muDmSend (set_dm_send)
+std::function<bool(const std::string&)> g_public_send;   // muPublicSend (set_public_send)
 std::string g_search_label;   // searching_now(): the queue of the last search ticket
 ULONGLONG g_search_at = 0;
 std::deque<std::string> g_tokens;   // newest first; a few, so a game still running keeps its own
@@ -258,6 +260,9 @@ Reply web_site(const Env& e, const std::string& method, const std::string& path,
   if (r.status == 0) throw std::runtime_error("|YouGame is not answering. Check your connection.");
   if (r.status == 401) {
     // The site says this browser view is signed out (signed out on the site, or the session ended).
+    // A chat, rank or friends endpoint can refuse the request while the identity is still signed in.
+    if (path != "/api/multiplayer/code" && web::request(e.site, "GET", "/api/multiplayer/code", "").status != 401)
+      return Reply{403, r.body};
     bool was;
     { std::lock_guard<std::mutex> lock(g_mutex); was = g_session.web; if (was) g_session = Session{}; }
     if (was) { g_expired = true; changed(); }
@@ -277,6 +282,8 @@ std::string current_token(bool force) {
 }
 // A request with the code sign-in's token. 401: the token is renewed once; still 401, the sign-in has ended.
 Reply token_site(const Env& e, const std::string& method, const std::string& path, const std::string& body) {
+  std::string rejected_token;
+  Reply rejected{};
   for (int attempt = 0; attempt < 2; ++attempt) {
     const std::string t = current_token(attempt == 1);
     if (t.empty()) break;
@@ -285,7 +292,14 @@ Reply token_site(const Env& e, const std::string& method, const std::string& pat
     const Reply r = http(method, e.site + path, h, body);
     if (r.status == 0) throw std::runtime_error("|YouGame is not answering. Check your connection.");
     if (r.status != 401) return r;
+    rejected_token = t;
+    rejected = r;
   }
+  if (!rejected_token.empty() && path != "/api/multiplayer/code") {
+    const Reply identity = http("GET", e.site + "/api/multiplayer/code", {"Authorization: Bearer " + rejected_token, "Accept: application/json"}, "");
+    if (identity.status != 401) { rejected.status = 403; return rejected; }
+  }
+  if (rejected_token.empty()) throw std::runtime_error("|YouGame sign-in could not be checked. Try again in a moment.");
   bool was;
   { std::lock_guard<std::mutex> lock(g_mutex); was = g_session.token && !g_session.web; if (was) g_session = Session{}; }
   if (was) { g_expired = true; changed(); }
@@ -906,7 +920,7 @@ int site_public_get(const std::string& path, std::string* body) {
   } catch (...) { return 0; }
 }
 bool staging_env() { std::lock_guard<std::mutex> lock(g_mutex); return g_env.id == "staging"; }
-std::string site_url() { std::lock_guard<std::mutex> lock(g_mutex); return g_env.site; }
+std::string site_url() { std::lock_guard<std::mutex> lock(g_mutex); return effective_env(g_env).site; }
 
 AppSignIn sign_in_app(bool may_start, const std::string& version, std::string* detail) {
   // Every step goes into *detail ("; " between), for the launcher's log.
@@ -1218,12 +1232,6 @@ std::string handed_out_build() {
   return best_id;
 }
 
-// This release's listed build, or the one the page is handing out when this release is not listed yet.
-std::string doubles_listed_build(const std::string& version) {
-  if (const std::string own = listed_build_id(version); !own.empty()) return own;
-  return handed_out_build();
-}
-
 // The release whose pool this build's YouGame rows search (owner 11-19: a new release plays YouGame at once,
 // with whoever is on the build YouGame hands out). YouGame's own builds before 0.9.990 key their rooms by
 // their release ("mu-0.9.218-p2" for 0.9.218-online-test.122.31), so while the newest Windows build the site lists is one
@@ -1416,6 +1424,8 @@ void set_resolve(std::function<std::string(const std::string&, bool*)> handler) 
   g_resolve = std::move(handler);
 }
 void set_dm_inbox(std::function<std::string()> handler) { std::lock_guard<std::mutex> lock(g_mutex); g_dm_inbox = std::move(handler); }
+void set_dm_send(std::function<bool(const std::string&, const std::string&)> handler) { std::lock_guard<std::mutex> lock(g_mutex); g_dm_send = std::move(handler); }
+void set_public_send(std::function<bool(const std::string&)> handler) { std::lock_guard<std::mutex> lock(g_mutex); g_public_send = std::move(handler); }
 void set_party_invite(std::function<bool(const std::string&, const std::string&)> handler) {
   std::lock_guard<std::mutex> lock(g_mutex);
   g_party_invite = std::move(handler);
@@ -1547,6 +1557,20 @@ BridgeReply handle(const HttpRequest& request, const std::vector<std::string>& t
       const json r = json::parse(handler ? handler() : std::string(), nullptr, false);
       return reply(200, {{"ok", true}, {"result", r.is_object() ? r : json::object()}});
     }
+    if (type == "muDmSend") {   // the lobby beta: the game tells a friend something (waiting in their room)
+      std::function<bool(const std::string&, const std::string&)> handler;
+      { std::lock_guard<std::mutex> lock(g_mutex); handler = g_dm_send; }
+      const std::string user = q.value("user", std::string()), text = q.value("text", std::string());
+      const bool ok = handler && !user.empty() && user.size() <= 64 && !text.empty() && text.size() <= 300 && handler(user, text);
+      return reply(200, {{"ok", ok}});
+    }
+    if (type == "muPublicSend") {   // owner 12-06: a line the game says in YouGame's public chat for the game
+      std::function<bool(const std::string&)> handler;
+      { std::lock_guard<std::mutex> lock(g_mutex); handler = g_public_send; }
+      const std::string text = q.value("text", std::string());
+      const bool ok = handler && !text.empty() && text.size() <= 300 && handler(text);
+      return reply(200, {{"ok", ok}});
+    }
     if (type == "muPartyInvite") {   // the lobby beta: the game's players list invited someone to this player's party
       std::function<bool(const std::string&, const std::string&)> handler;
       { std::lock_guard<std::mutex> lock(g_mutex); handler = g_party_invite; }
@@ -1557,7 +1581,7 @@ BridgeReply handle(const HttpRequest& request, const std::vector<std::string>& t
       const json view = json::parse(backend.lobby_view ? backend.lobby_view() : std::string(), nullptr, false);
       return reply(200, {{"ok", true}, {"result", view.is_object() ? view : json::object()}});
     }
-    if (!a.signed_in && (type == "mpCode" || type == "mpTicket" || type == "mpRank"))
+    if (!a.signed_in && (type == "mpCode" || type == "mpTicket" || type == "mpRank" || type == "liveWatch"))
       return reply(200, {{"ok", false}, {"error", "Connect YouGame in the launcher to play YouGame modes."}, {"code", "signed_out"}});
     if (type == "mpCode") return reply(200, {{"ok", true}, {"result", parse_or_empty(backend.code())}});
     if (type == "mpRank") {
@@ -1570,11 +1594,19 @@ BridgeReply handle(const HttpRequest& request, const std::vector<std::string>& t
       for (const char* key : {"url", "ticket", "room", "queue", "rating", "rank", "ice", "server", "direct", "player",
                               "bestOf", "winsRequired", "rulesVersion", "reason"})
         if (answer.is_object() && answer.count(key)) result[key] = answer[key];
-#ifdef MELEE_DOUBLES
-      if (answer.is_object() && answer.count("md")) result["md"] = answer["md"];
-#endif
       return result;
     };
+    // Watching a friend's Friends room match (sdk.md "Watch a live match"): the site's watch ticket for that room.
+    if (type == "liveWatch") {
+      const std::string room = q.count("room") && q["room"].is_string() ? q["room"].get<std::string>() : std::string();
+      if (room.empty() || room.size() > 32) return reply(200, {{"ok", false}, {"error", "Bad request"}, {"code", "bad_watch"}});
+      const json answer = parse_or_empty(backend.ticket(json{{"slug", kSlug}, {"watch", room}}.dump()));
+      json result = json::object();
+      for (const char* key : {"url", "ticket", "room", "watch", "player"})
+        if (answer.is_object() && answer.count(key)) result[key] = answer[key];
+      if (!result.count("ticket")) return reply(200, {{"ok", false}, {"error", "YouGame did not hand out a watch ticket"}, {"code", "no_ticket"}});
+      return reply(200, {{"ok", true}, {"result", result}});
+    }
     // The game's room report is for the YouGame app's own page (who is in the room); nothing shows it here.
     if (type == "mpRoom") return reply(200, {{"ok", true}, {"result", json::object()}});
     // Hold a room of the player's own: as the YouGame
@@ -1584,15 +1616,17 @@ BridgeReply handle(const HttpRequest& request, const std::vector<std::string>& t
       const std::string compatibility = q.value("compatibility", std::string());
       const bool friends_v2 = players == 6 && compatibility.find("friends-lobby-2") != std::string::npos &&
                               q.count("friends") && q["friends"].is_object();
-      if ((players != 2 && players != 4 && !friends_v2) || compatibility.empty() || compatibility.size() > 64)
+      if (!friends_v2 || compatibility.empty() || compatibility.size() > 64)
         return reply(200, {{"ok", false}, {"error", "Bad request"}});
       // A Friends v2 hold names the player's own room (friends_room_contract::home_room): friends who type
       // this player's code or name join it. Any other hold gets a new code as before.
       const std::string asked = friends_v2 && q.count("room") && q["room"].is_string() ? q["room"].get<std::string>() : std::string();
       const std::string code = ::yougame::friends_room_contract::valid_code(asked) ? asked
                              : backend.room_code ? backend.room_code() : new_room_code();
+      // This must match friends::lobby_v2_ticket: the room admits one network seat per
+      // computer. Additional local fighters are represented inside the shared game setup.
       json body{{"slug", kSlug}, {"player_id", backend.player_id()}, {"name", a.name}, {"anonymous", false},
-                {"players", players}, {"mode", players == 2 ? "teams" : "singles"}, {"queue", "private"}, {"room", code},
+                {"players", players}, {"mode", q.value("mode", std::string("ffa"))}, {"queue", "private"}, {"room", code},
                 {"lobby", {{"version", 1}, {"minPlayers", 2}, {"maxLocalPlayers", 1}, {"compatibility", compatibility}}},
                 {"build", parse_or_empty(build_json)}};
       if (const std::string nb = listed_build_id(parse_or_empty(build_json).value("version", std::string())); !nb.empty())
@@ -1602,40 +1636,14 @@ BridgeReply handle(const HttpRequest& request, const std::vector<std::string>& t
         // V2's first declared mode is the mode the held room opens in. Do not label its ticket with
         // the legacy "singles" mode: the room validates the ticket against the declaration.
         const auto modes = q["friends"].find("modes");
-        if (modes != q["friends"].end() && modes->is_array() && !modes->empty() &&
+        if (!q.count("mode") && modes != q["friends"].end() && modes->is_array() && !modes->empty() &&
             modes->front().is_object() && modes->front().count("id") && modes->front()["id"].is_string())
           body["mode"] = modes->front()["id"];
       }
       if (q.count("public") && q["public"].is_boolean()) body["public"] = q["public"];
-      // Six seats (Triples, yougame_friends.h lobby_hold): passed on in the room's lobby for YouGame to grant or refuse.
-      if (players == 4 && q.value("seats", 0) == 6) body["lobby"]["seats"] = 6;
       // Launcher copies have no YouGame links of their own (the app's): said on the ticket for YouGame, and by
       // the game to the other seats (its word), so every seat of its match connects over direct UDP.
       body["links"] = false;
-      if (players == 2) {
-        // The Doubles home is YouGame's native unranked home: a 4-seat teams room that starts with 2 and
-        // takes up to 2 local players (the game's own yougame_doubles.h ticket(); a 2-seat one is refused
-        // with bad_teams_lobby).
-        body["players"] = 4;
-        body["mode"] = "teams";
-        body["teams_lobby"] = 1;
-        body["mu_doubles"] = 1;
-        body["lobby"] = {{"version", 1}, {"minPlayers", 2}, {"maxLocalPlayers", 2}, {"compatibility", compatibility}};
-        // The site's native Doubles check (native-teams.ts, port/tests/doubles_wiring_test.py) names the build as native_build.
-        const std::string version = parse_or_empty(build_json).value("version", std::string());
-        body["native_build"] = doubles_listed_build(version);
-        // Tests only (MELEE_LAUNCHER_TEST=1 with MELEE_LAUNCHER_TEST_DOUBLES_ANY_BUILD=1): ask YouGame anyway, so a hidden pair
-        // still plays a Doubles home while YouGame has not listed this release yet (YouGame then decides).
-        // MELEE_LAUNCHER_TEST_DOUBLES_BUILD_ID=<YouGame build id> names that listed build instead (YouGame refuses a Doubles home
-        // with none: bad_teams_lobby).
-        const bool any_build = std::getenv("MELEE_LAUNCHER_TEST") && std::getenv("MELEE_LAUNCHER_TEST_DOUBLES_ANY_BUILD");
-        const char* test_build = std::getenv("MELEE_LAUNCHER_TEST") ? std::getenv("MELEE_LAUNCHER_TEST_DOUBLES_BUILD_ID") : nullptr;
-        if (test_build && *test_build && body["native_build"].get<std::string>().empty()) body["native_build"] = std::string(test_build);
-        if (any_build && body["native_build"].get<std::string>().empty()) body.erase("native_build");
-        else if (body["native_build"].get<std::string>().empty())
-          return reply(200, {{"ok", false}, {"error", "YouGame Doubles opens once YouGame lists Melee Unlocked " + version +
-                                                      " (usually within two hours of a release). Try again later."}});
-      }
       json result = ticket_result(parse_or_empty(backend.ticket(body.dump())));
       if (!result.count("room") || !result["room"].is_string()) result["room"] = code;
       return reply(200, {{"ok", true}, {"result", result}});
@@ -1659,7 +1667,7 @@ BridgeReply handle(const HttpRequest& request, const std::vector<std::string>& t
     if (type == "mpTicket") {
       const bool ranked = q.value("ranked", false);
       // A queue's ticket (not a room by its code, a direct code or a world): this player searches it now.
-      if (!q.count("room") && !q.count("direct") && !q.count("world") && !q.count("party_room")) {
+      if (!q.count("room") && !q.count("direct") && !q.count("world")) {
         const bool teams = q.value("mode", std::string()) == "teams";
         std::lock_guard<std::mutex> lock(g_mutex);
         g_search_label = std::string(ranked ? "Ranked" : teams ? "" : "Unranked") + (teams ? (ranked ? " Doubles" : "Doubles") : "");
@@ -1681,29 +1689,15 @@ BridgeReply handle(const HttpRequest& request, const std::vector<std::string>& t
       if (q.count("room") && q["room"].is_string()) body["room"] = q["room"];
       if (q.count("world") && q["world"].is_string()) body["world"] = q["world"];   // a persistent world (player-mains)
       if (q.value("afterMatch", std::string()) == "stay") body["after_match"] = "stay";
-#ifdef MELEE_DOUBLES
-      if (q.value("teamsLobby",json())==1) {
-        body["teams_lobby"]=1;
-        body["native_build"] = doubles_listed_build(parse_or_empty(build_json).value("version", std::string()));
-        if (q.count("partySearch") && !q["partySearch"].is_null()) body["party_search"]=q["partySearch"];
-        for (const char* key : {"mu_doubles","party_room","party","local_players","local_partner","lobby","queue"})
-          if (q.count(key)) body[key]=q[key];
-      } else if (ranked && q.value("mode", std::string()) == "teams" && q.count("partySearch") && q.count("party_room")) {
-        // Ranked Doubles: the four-player search profile (no native-home marker, which the site keeps for unranked)
-        // still names the home's search, or the home's queue closes it (teams_generation, production 12-03).
-        body["party_search"] = q["partySearch"];
-        for (const char* key : {"party_room","party","local_players","local_partner"})
-          if (q.count(key)) body[key]=q[key];
-      }
-#endif
+      for (const char* key : {"friends_mode", "party", "local_players", "game_seats", "queue", "bestOf", "winsRequired", "rulesVersion"})
+        if (q.count(key)) body[key] = q[key];
+      if (!q.count("mode")) body.erase("mode");
+
       const json answer = parse_or_empty(backend.ticket(body.dump()));
       json result = json::object();
       for (const char* key : {"url", "ticket", "room", "queue", "rating", "rank", "ice", "server", "direct", "player",
                               "bestOf", "winsRequired", "rulesVersion", "reason"})
         if (answer.is_object() && answer.count(key)) result[key] = answer[key];
-#ifdef MELEE_DOUBLES
-      if (answer.is_object() && answer.count("md")) result["md"]=answer["md"];
-#endif
       return reply(200, {{"ok", true}, {"result", result}});
     }
   } catch (const std::exception& e) {

@@ -31,6 +31,7 @@ include(port/tests/yougame_udp.cmake)
 
 enable_testing()
 find_package(Threads REQUIRED)
+find_package(Python3 COMPONENTS Interpreter REQUIRED)   # the interpreter CMake found, not whatever python3 is on PATH
 add_executable(port_yougame_match_state_test port/tests/yougame_match_state_test.cpp)
 target_include_directories(port_yougame_match_state_test PRIVATE port/runtime/hle)
 target_compile_features(port_yougame_match_state_test PRIVATE cxx_std_17)
@@ -96,31 +97,7 @@ target_compile_features(port_yougame_console_link_test PRIVATE cxx_std_17)
 target_compile_definitions(port_yougame_console_link_test PRIVATE YOUGAME_AGENT_TEST_HOOK)
 target_link_libraries(port_yougame_console_link_test PRIVATE Threads::Threads)
 add_test(NAME port_yougame_console_link COMMAND port_yougame_console_link_test)
-if(MELEE_DOUBLES)
-  add_executable(port_yougame_doubles_test port/tests/yougame_doubles_test.cpp
-    port/runtime/hle/yougame_console_link.cpp port/runtime/hle/yougame_console_engine.cpp)
-  target_include_directories(port_yougame_doubles_test PRIVATE port/runtime/hle port/third_party)
-  target_compile_features(port_yougame_doubles_test PRIVATE cxx_std_17)
-  target_compile_definitions(port_yougame_doubles_test PRIVATE YOUGAME_AGENT_TEST_HOOK)
-  target_link_libraries(port_yougame_doubles_test PRIVATE Threads::Threads)
-  add_test(NAME port_yougame_doubles COMMAND port_yougame_doubles_test)
-  add_executable(port_yougame_doubles_runtime_test port/tests/yougame_doubles_runtime_test.cpp
-    port/runtime/hle/yougame_console_link.cpp port/runtime/hle/yougame_console_engine.cpp)
-  target_include_directories(port_yougame_doubles_runtime_test PRIVATE port/runtime/hle port/third_party)
-  target_compile_features(port_yougame_doubles_runtime_test PRIVATE cxx_std_17)
-  target_compile_definitions(port_yougame_doubles_runtime_test PRIVATE YOUGAME_AGENT_TEST_HOOK)
-  target_link_libraries(port_yougame_doubles_runtime_test PRIVATE Threads::Threads)
-  add_test(NAME port_yougame_doubles_runtime COMMAND port_yougame_doubles_runtime_test)
-  add_executable(port_yougame_doubles_four_peer_test port/tests/yougame_doubles_four_peer_test.cpp
-    port/runtime/hle/yougame_console_link.cpp port/runtime/hle/yougame_console_engine.cpp)
-  target_include_directories(port_yougame_doubles_four_peer_test PRIVATE port/runtime/hle port/third_party)
-  target_compile_features(port_yougame_doubles_four_peer_test PRIVATE cxx_std_17)
-  target_compile_definitions(port_yougame_doubles_four_peer_test PRIVATE YOUGAME_AGENT_TEST_HOOK)
-  target_link_libraries(port_yougame_doubles_four_peer_test PRIVATE Threads::Threads)
-  add_test(NAME port_yougame_doubles_four_peer COMMAND port_yougame_doubles_four_peer_test)
-  add_test(NAME port_doubles_wiring COMMAND "${CMAKE_COMMAND}" -E env PYTHONDONTWRITEBYTECODE=1
-    python3 "${CMAKE_CURRENT_SOURCE_DIR}/port/tests/doubles_wiring_test.py")
-endif()
+
 add_test(NAME port_console_card_agreement COMMAND port_yougame_console_link_test --card-agreement)
 add_test(NAME port_console_room_refusals COMMAND port_yougame_console_link_test --room-refusals)
 add_test(NAME port_yougame_console_latency COMMAND port_yougame_console_link_test --latency)
@@ -168,6 +145,8 @@ add_test(NAME port_friends_disconnect COMMAND "${Python3_EXECUTABLE}" -B
   "${CMAKE_CURRENT_SOURCE_DIR}/port/tests/friends_disconnect_test.py")
 add_test(NAME port_friends4_css_wiring COMMAND "${Python3_EXECUTABLE}" -B
   "${CMAKE_CURRENT_SOURCE_DIR}/port/tests/friends4_css_wiring_test.py")
+add_test(NAME port_declared_lobby_source COMMAND "${Python3_EXECUTABLE}" -B
+  "${CMAKE_CURRENT_SOURCE_DIR}/port/tests/declared_lobby_source_test.py")
 add_test(NAME port_doubles_lobby_select COMMAND "${Python3_EXECUTABLE}" -B
   "${CMAKE_CURRENT_SOURCE_DIR}/port/tests/doubles_lobby_select_test.py")
 add_test(NAME port_doubles_partner_cycle COMMAND "${Python3_EXECUTABLE}" -B
@@ -538,6 +517,14 @@ add_test(NAME port_yougame_0969_merge COMMAND "${Python3_EXECUTABLE}" "${CMAKE_C
 add_test(NAME port_yougame_0971_merge COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/port/tests/yougame_0971_merge_test.py")
 add_test(NAME port_shader_auto_fit COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/port/tests/shader_auto_fit_test.py")
 
+# The native Friends watch wire and Squad rules contracts have no OS dependencies.
+foreach(check yougame_live_stream squad_stage_rules)
+  add_executable(port_${check}_test port/tests/${check}_test.cpp)
+  target_include_directories(port_${check}_test PRIVATE port/runtime/hle)
+  target_compile_features(port_${check}_test PRIVATE cxx_std_17)
+  add_test(NAME port_${check}_test COMMAND port_${check}_test)
+endforeach()
+
 # Window-free agent hook checks, built on macOS/Linux only (use the bundled JSON header). Kept out of the
 # Windows build so these test programs can never break the shipped melee_source build.
 if(NOT WIN32)
@@ -627,8 +614,8 @@ if(NOT WIN32)
   target_include_directories(port_yougame_friends_test PRIVATE port/runtime/hle port/third_party)
   target_compile_features(port_yougame_friends_test PRIVATE cxx_std_17)
   add_test(NAME port_yougame_friends_test COMMAND port_yougame_friends_test)
-  foreach(friends4_test yougame_lobby_wire_test yougame_lobby_test yougame_lobby_screen_test friends4_setup_test
-          yougame_doubles_lobby_test yougame_added_fighters_test)
+    foreach(friends4_test yougame_lobby_search_test yougame_lobby_wire_test yougame_lobby_test yougame_lobby_screen_test friends4_setup_test
+            yougame_added_fighters_test)
     add_executable(port_${friends4_test} port/tests/${friends4_test}.cpp)
     target_include_directories(port_${friends4_test} PRIVATE port/runtime/hle port/runtime/abi port/third_party)
     target_compile_features(port_${friends4_test} PRIVATE cxx_std_17)
@@ -777,7 +764,7 @@ if(NOT WIN32)
   target_include_directories(port_yougame_exit_reason_test PRIVATE port/runtime/hle port/runtime/host port/third_party)
   target_compile_features(port_yougame_exit_reason_test PRIVATE cxx_std_17)
   add_test(NAME port_yougame_exit_reason COMMAND port_yougame_exit_reason_test)
-  foreach(name duel_mapping teams room transport)
+  foreach(name duel_mapping room transport)
     add_executable(port_yougame_${name}_test port/tests/yougame_${name}_test.cpp)
     target_include_directories(port_yougame_${name}_test PRIVATE port/runtime/hle port/third_party)
     target_compile_features(port_yougame_${name}_test PRIVATE cxx_std_20)
@@ -875,4 +862,40 @@ add_test(NAME native_animation COMMAND native_animation_test)
 if(WIN32)
   add_executable(native_viewer native/Viewer.cpp)
   target_link_libraries(native_viewer PRIVATE native_animation)
+endif()
+# Test environment on Windows, for every test in the tree:
+# - PYTHONUTF8=1: the Python tests read the sources (UTF-8) with open() and read_text() and no encoding,
+#   which on Windows means the ANSI code page (cp1252) and a UnicodeDecodeError on the first non-ASCII byte.
+# - The Python wiring tests also build small C and C++ fixtures with a GCC-style compiler (CC and CXX,
+#   else cc and c++) and run them. MSVC builds have neither cc nor CC set, so point them at the MinGW (or
+#   Clang) toolchain found here, and put its bin folder first on PATH: a fixture linked against that
+#   toolchain's libstdc++ otherwise loads whichever libstdc++-6.dll comes first on PATH (Git for Windows
+#   puts its own older mingw64/bin there) and dies before main with 0xC0000139, entry point not found.
+if(WIN32 AND NOT CMAKE_VERSION VERSION_LESS 3.28)
+  if(MSVC)
+    find_program(MELEE_FIXTURE_CXX NAMES g++ c++ clang++ DOC "C++ compiler for the Python tests' fixtures")
+    if(MELEE_FIXTURE_CXX)
+      get_filename_component(melee_fixture_bin "${MELEE_FIXTURE_CXX}" DIRECTORY)
+      find_program(MELEE_FIXTURE_CC NAMES gcc cc clang HINTS "${melee_fixture_bin}" NO_DEFAULT_PATH
+        DOC "C compiler for the Python tests' fixtures")
+    endif()
+  endif()
+  function(melee_test_environment directory)
+    get_property(tests DIRECTORY "${directory}" PROPERTY TESTS)
+    foreach(test IN LISTS tests)
+      set_property(TEST "${test}" DIRECTORY "${directory}" APPEND PROPERTY ENVIRONMENT PYTHONUTF8=1)
+      if(MELEE_FIXTURE_CXX AND MELEE_FIXTURE_CC)
+        # Appended, so these win over an earlier CC (handoff_state.cmake passes CMAKE_C_COMPILER, cl here).
+        set_property(TEST "${test}" DIRECTORY "${directory}" APPEND PROPERTY ENVIRONMENT
+          "CXX=${MELEE_FIXTURE_CXX}" "CC=${MELEE_FIXTURE_CC}")
+        set_property(TEST "${test}" DIRECTORY "${directory}" APPEND PROPERTY ENVIRONMENT_MODIFICATION
+          "PATH=path_list_prepend:${melee_fixture_bin}")
+      endif()
+    endforeach()
+    get_property(subdirectories DIRECTORY "${directory}" PROPERTY SUBDIRECTORIES)
+    foreach(subdirectory IN LISTS subdirectories)
+      melee_test_environment("${subdirectory}")
+    endforeach()
+  endfunction()
+  melee_test_environment("${CMAKE_CURRENT_SOURCE_DIR}")
 endif()

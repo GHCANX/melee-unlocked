@@ -11,6 +11,16 @@ add_executable(melee_launcher launcher_linux.cpp
 set_target_properties(melee_launcher PROPERTIES OUTPUT_NAME MeleeUnlocked)
 add_test(NAME linux_launcher_quick_play
   COMMAND "${Python3_EXECUTABLE}" "${PORT}/tests/linux_launcher_quick_play_test.py" $<TARGET_FILE:melee_launcher>)
+add_executable(linux_launcher_room_directory_test "${PORT}/tests/launcher_room_directory_test.cpp")
+target_include_directories(linux_launcher_room_directory_test PRIVATE "${PORT}/third_party")
+target_compile_features(linux_launcher_room_directory_test PRIVATE cxx_std_17)
+target_compile_options(linux_launcher_room_directory_test PRIVATE -UNDEBUG)
+add_test(NAME linux_launcher_room_directory COMMAND linux_launcher_room_directory_test)
+add_executable(linux_launcher_watch_directory_test "${PORT}/tests/launcher_watch_directory_test.cpp")
+target_include_directories(linux_launcher_watch_directory_test PRIVATE "${PORT}/app" "${PORT}/third_party")
+target_compile_features(linux_launcher_watch_directory_test PRIVATE cxx_std_17)
+target_compile_options(linux_launcher_watch_directory_test PRIVATE -UNDEBUG)
+add_test(NAME linux_launcher_watch_directory COMMAND linux_launcher_watch_directory_test)
 target_include_directories(melee_launcher PRIVATE "${COMPAT}" "${PORT}/app" "${PORT}/runtime/host" "${PORT}/runtime/hle"
   "${PORT}/runtime/ppc" "${PORT}/runtime/gx" "${PORT}/third_party" "${PORT}/third_party/dht" "${PORT}/third_party/monocypher")
 target_compile_features(melee_launcher PRIVATE cxx_std_17)

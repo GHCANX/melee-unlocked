@@ -58,12 +58,14 @@
 #include "sim_work.h"
 #include "early_input.h"
 #include "window.h"
+#include "send_logs.h"
 #include "mouse_menu.h"
 #include "cursor_idle.h"   // window_sdl.inl (Linux) hides the pointer after a rest
 #include "walter_egg.h"
 #include "replay_control.h"
 #include "chat.h"   // chat: the keys and controllers it takes while a line is open
 #include "input_bindings.h"
+#include "replay_takeover_input.h"
 #include "keyboard_ui_navigation.h"
 #include "controller_relay.h"
 #include "settings_chord.h"
@@ -116,6 +118,7 @@ std::atomic<int> g_trace_mark{0};   // 0 none, else the kind of the last mark ke
 std::atomic<int> g_settings_controller_port{-1};
 std::atomic<bool> g_practice_toggle{false};
 std::atomic<uint64_t> g_partner_tab_at{0};   // GetTickCount64 of a Tab press Practice did not take
+std::atomic<int> g_shffl_online_dpad{0};
 std::atomic<bool> g_escape_press{false};
 yougame::parity::BoxEscape g_box_escape;   // window thread: an Esc the game's YouGame box took
 std::atomic<bool> g_capturing{false};   // a control rebind is waiting for its key (input_begin_capture)
@@ -588,6 +591,13 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     std::lock_guard<std::mutex> lock(g_keys_mutex); g_keys[VK_ESCAPE] = false;
     return 0;
   }
+  // Replay Escape uses the same shutdown and queue handling as closing the viewer window.
+  // A settings panel, key capture, or Shift+Esc app shortcut keeps its existing behavior.
+  if (m == WM_KEYDOWN && w == VK_ESCAPE && !(l & (1LL << 30)) &&
+      !(GetKeyState(VK_SHIFT) & 0x8000) && !g_ui_capture.load() && !g_capturing.load() && replay_viewing()) {
+    request_user_exit();
+    return 0;
+  }
   // One embedded Escape press has one game owner: bypass ImGui's NavCancel and pad bindings.
   if (yougame::stdio_bridge() && w == VK_ESCAPE &&
       (m == WM_KEYDOWN || m == WM_KEYUP || m == WM_SYSKEYDOWN || m == WM_SYSKEYUP)) {
@@ -734,6 +744,7 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (w == VK_F1 && !(l & (1 << 30))) g_escape_press.store(true);
       } else {
         if (w == VK_F1 && !(l & (1 << 30))) g_settings_toggle.store(true);
+        if (w == VK_F12 && !(l & (1 << 30))) send_logs::request();   // Send logs (send_logs.h)
         if (w == VK_F11 && !(l & (1 << 30))) g_legacy_settings_toggle.store(true);
         if (w == VK_ESCAPE && !(l & (1 << 30))) g_escape_press.store(true);   // the in-game menu, same rules as F1
       }
@@ -840,6 +851,9 @@ bool window_take_partner_tab() {
 void window_prefer_background(bool) {}
 void window_prefer_vulkan(bool) {}   // a Win32 window takes any renderer
 
+// MELEE_TEST_BIG_WINDOW=1 (hidden test runs): keep the exact client size asked for (see window_create).
+static bool g_exact_client_size = false;
+
 void* window_create(int w, int h, const wchar_t* title, bool visible, bool flip) {
   // Starting DLSS and the graphics device keeps this thread away from its messages for 5 to 12 s on some
   // PCs (sl.dlss alone took 5.4 s on 11-19). After about 4 s Windows calls a window that has not read its
@@ -889,6 +903,13 @@ void* window_create(int w, int h, const wchar_t* title, bool visible, bool flip)
   // status line drawn on it) under the taskbar; cap it the way apply_client_size does for later sizes. A hidden
   // test window is never capped: its client is the size asked, so the overlays are drawn at the picture's own size
   // (11-29: capped to 1904x1001 under a 1920x1080 picture, every overlay in a test capture sat ~7% up and left).
+  // MELEE_TEST_BIG_WINDOW=1 on a hidden test run also keeps the exact client size for later sizes
+  // (apply_client_size): screenshot harnesses (tools/rui_capture.py) read a back buffer of that size, and the
+  // overlay must be laid out over the same pixels.
+  {
+    const char* big = host::test_env::getenv("MELEE_TEST_BIG_WINDOW");
+    g_exact_client_size = !visible && big && *big == '1';
+  }
   if (!boxed && !yougame::embed_toplevel() && visible) {
     RECT work{};
     if (SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0)) {
@@ -1160,7 +1181,7 @@ void apply_client_size(int w, int h) {
   // A picked size on a maximized window: Windows keeps it maximized and ignores the new frame.
   if (IsZoomed(g_hwnd)) ShowWindow(g_hwnd, SW_RESTORE);
   MONITORINFO info{sizeof(info)};
-  if (GetMonitorInfoW(MonitorFromWindow(g_hwnd, MONITOR_DEFAULTTONEAREST), &info)) {
+  if (!g_exact_client_size && GetMonitorInfoW(MonitorFromWindow(g_hwnd, MONITOR_DEFAULTTONEAREST), &info)) {
     // A client area larger than the monitor's work area leaves the title bar off screen with no way
     // to drag it back, so cap it at what the desktop can actually show.
     RECT frame{0, 0, w, h};
@@ -2616,16 +2637,21 @@ static void read_devices(PadState out[4], InputDebugSnapshot& debug, bool side_e
   debug.keyboard_actions = keyboard_actions;
 }
 
-// Replay takeover: the port the player took over gets their controller when it has none of its own
-// (a replay of P2 played from a controller in port 1).
-static std::pair<int, int> route_takeover(PadState out[4]) {
+// Replay takeover routes the physical controller to the fighter the player chose.
+static std::pair<int, int> route_takeover(PadState out[4], const PortSource* feeding = nullptr) {
   const int port = replay_control::takeover_port();
   if (port < 0 || port > 3) return {-1, -1};
-  int source = port;
-  if (out[port].err != 0) {
-    for (int i = 0; i < 4; ++i)
-      if (i != port && out[i].err == 0) { out[port] = out[i]; source = i; break; }
+  unsigned connected = 0, keyboard = 0;
+  for (int i = 0; i < 4; ++i) {
+    if (out[i].err == 0) connected |= 1u << i;
+    if (feeding && feeding[i].kind == DeviceKind::Keyboard) keyboard |= 1u << i;
   }
+  const int source = replay_takeover_source(port, connected, keyboard);
+  if (source < 0) {
+    replay_control::set_live_start(false);
+    return {-1, -1};
+  }
+  if (source != port) out[port] = out[source];
   // Start retries the attempt (gx/replay_hud.h): it is the viewer's, not the match's pause.
   replay_control::set_live_start((out[port].button & 0x1000) != 0);
   out[port].button &= (uint16_t)~0x1000u;
@@ -2697,7 +2723,14 @@ struct UiSnapshot {
     bool toggle_settings = false;
     uint32_t scene_major = 0, scene_minor = 0, scene_frame = 0;
     current_scene(&scene_major, &scene_minor, &scene_frame);
-    const bool training = scene_major == 0x1C;   // Training, where a lone Start opens its pause menu
+    const bool training = scene_major == 0x1C;
+    {   // scene changes go into Send logs' last minute
+      static uint32_t seen_major = 0xFFFFFFFF, seen_minor = 0xFFFFFFFF;
+      if (scene_major != seen_major || scene_minor != seen_minor) {
+        char t[64]; std::snprintf(t, sizeof t, "scene 0x%X.%X", scene_major, scene_minor);
+        send_logs::note(t); seen_major = scene_major; seen_minor = scene_minor;
+      }
+    }   // Training, where a lone Start opens its pause menu
     const bool home_input = g_background_input || (g_hwnd && window_focused(g_hwnd));
     if (settings_shortcut::recording_active()) {
       // Settings is recording the Practice menu's buttons: it gets them, nothing else does.
@@ -2714,6 +2747,13 @@ struct UiSnapshot {
       const bool opened_here =
           settings_shortcut::poll_z_start(pads[i].err == 0, pads[i].button,
                                           g_ui_settings_chord_held[i]);
+      send_logs::note_pad(i, raw_buttons, pads[i].err == 0);
+      {   // Send logs with a controller: L + R + Z + D-pad Left held for one second (send_logs.h)
+        static int held[4] = {};
+        const uint16_t chord = 0x0040 | 0x0020 | 0x0010 | 0x0001;
+        held[i] = pads[i].err == 0 && (raw_buttons & chord) == chord ? held[i] + 1 : 0;
+        if (held[i] == 60) send_logs::request();
+      }
       uint16_t menu_buttons = raw_buttons;
       if (pads[i].err == 0 && raw_buttons && !keyboard_ports[i]) yougame::input_kind("pad");
       yougame::parity::signals.emit(g_overlay_pad.poll(yougame::stdio_bridge(), i,
@@ -2723,21 +2763,12 @@ struct UiSnapshot {
         // when the menu does. With background input off an unfocused window reads as unplugged, so a
         // button held while focus comes back must be released first.
         if (
-#ifdef MELEE_DOUBLES
-            yougame::doubles::ui.poll(i, pads[i].err == 0 && home_input, menu_buttons) ||
-#endif
             yougame::console::entry.poll(i, pads[i].err == 0 && home_input, menu_buttons)) {
           const auto err = pads[i].err;
           pads[i] = {}; pads[i].err = err;
           g_ui_navigation_pads[i] = pads[i];
           menu_buttons = 0;
         } else {
-#ifdef MELEE_DOUBLES
-          if (const uint16_t carried = yougame::doubles::ui.carried_over(i)) {
-            pads[i].button &= static_cast<uint16_t>(~carried);
-            menu_buttons &= static_cast<uint16_t>(~carried);
-          }
-#endif
           yougame::friends::events.poll_pad(i, pads[i].err == 0, menu_buttons);  // the game's menu takes this A unfocused too
         }
       }
@@ -2793,6 +2824,13 @@ struct UiSnapshot {
     for (int i = 0; i < 4; ++i) {
       g_ui_pads[i] = pads[i];
       if (pads[i].err == 0) g_ui_has_pad = true;
+    }
+    // Apply only to outgoing gameplay inputs, after the UI and SHFFL have read the original pad.
+    const int dpad = g_shffl_online_dpad.load(std::memory_order_relaxed);
+    if (dpad != 0 && scene_major == 0x08 && scene_minor == 0x02 && mu_plugin::media_loaded() &&
+        !replay_viewing() && !host::g_meleevs_battle.load(std::memory_order_relaxed)) {
+      const uint16_t remove = dpad == 1 ? 0x0007u : 0x000Fu;  // Up is 0x0008.
+      for (int i = 0; i < 4; ++i) pads[i].button &= static_cast<uint16_t>(~remove);
     }
     // Buttons the overlay holds from the game (window_withhold_buttons), after the overlay's copy.
     if (const uint16_t withheld = g_ui_withheld.load(std::memory_order_relaxed))
@@ -2881,7 +2919,7 @@ void input_poll(PadState out[4]) {
     read_devices(out, debug, true, &ui.keyboard_navigation, false, g_extra_pads);
   }
   ui.gamecube = debug.gc_mask != 0;
-  const auto takeover = route_takeover(out);
+  const auto takeover = route_takeover(out, debug.feeding);
   if (const uint16_t held = g_test_hold.load(std::memory_order_relaxed)) { out[0].button |= held; out[0].err = 0; }
   for (int i = 0; i < 4; ++i)
     ui.keyboard_ports[i] = debug.feeding[i].kind == DeviceKind::Keyboard;
@@ -2966,6 +3004,8 @@ bool short_key_name(int vk, char* out, size_t n) {
   return true;
 }
 }  // namespace
+
+void window_set_shffl_online_dpad(int mode) { g_shffl_online_dpad.store(mode, std::memory_order_relaxed); }
 
 bool input_keyboard_button_label(int port, uint16_t pad_button, char* out, size_t n) {
   if (!out || n < 2 || port < 0 || port > 3 || !pad_button) return false;
@@ -3097,6 +3137,16 @@ bool input_script_active() {
 void input_script_peek(uint32_t retrace, PadState out[4]) {
   for (int i = 0; i < 4; ++i) { std::memset(&out[i], 0, sizeof out[i]); out[i].err = -1; }
   if (input_script_active()) script_pads(retrace, false, out);
+}
+
+bool input_script_seat_pad(PadState& out) {
+  if (!input_script_active()) return false;
+  PadState scripted[4];
+  for (auto& p : scripted) { std::memset(&p, 0, sizeof p); p.err = -1; }
+  script_pads(retrace_count(), true, scripted);
+  if (scripted[0].err != 0) return false;
+  out = scripted[0];
+  return true;
 }
 
 std::atomic<bool> g_rumble_enabled{true};
@@ -3375,3 +3425,12 @@ void input_debug_snapshot(InputDebugSnapshot& snapshot) {
 }
 
 }  // namespace host
+
+// mouse_menu.h: the select's hand moved between the game and the window (a PC card opened or closed under a still mouse).
+#ifdef _WIN32
+void host::refresh_pointer() {
+  if (host::g_hwnd) PostMessageW(host::g_hwnd, WM_SETCURSOR, (WPARAM)host::g_hwnd, MAKELPARAM(HTCLIENT, WM_MOUSEMOVE));
+}
+#else
+void host::refresh_pointer() {}   // the SDL window sets its pointer every frame (mouse_menu_hand)
+#endif

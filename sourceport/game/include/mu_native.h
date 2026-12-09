@@ -175,6 +175,110 @@ int mu_ko_explosions_hidden(void);
 int mu_hud_emblems_hidden(void);
 /* "Damage percents: Hidden" (hud_scales bit 16): no percents or emblems drawn (shim/mu_hud_scale.c). */
 int mu_hud_percents_hidden(void);
+/* Optional Redesigned UI refresh (shim/mu_redesigned_ui.c, MuHostApi version 41). Display only. */
+typedef struct MuRuiOnlineMenuInfo {
+    int row_count;
+    int connected;
+    unsigned int disabled_mask;
+    unsigned int coming_soon_mask;
+    unsigned char has_slider[8];
+    char labels[8][32];
+    char descs[8][96];
+    char slider_text[8][36];
+    char online_tag[48];
+    char notice[128];
+} MuRuiOnlineMenuInfo;
+
+typedef struct MuRuiOnlineCssInfo {
+    int searching;
+    int can_warmup;
+    char mode[32];
+    char status[96];
+    char opp_tag[32];
+    char local_tag[32];
+} MuRuiOnlineCssInfo;
+
+unsigned int mu_rui_flags(void);
+int mu_rui_hud_active(void);
+/* The off-screen lens kept out of the HUD band and off the timer (if/ifmagnify.c; picture only). */
+void mu_rui_clamp_lens(float* tx, float* ty);
+int mu_rui_pause_active(void);
+int mu_rui_title_active(void);
+/* The title's input lock in frames: `vanilla`, or 2 with the Redesigned UI title on outside a lockstep session. */
+int mu_rui_title_input_lock(int vanilla);
+int mu_rui_menus_active(void);
+int mu_rui_css_active(void);
+int mu_rui_sss_active(void);
+int mu_rui_results_active(void);
+int mu_rui_ranked_setup_active(void);
+int mu_rui_rank_reveal_active(void);
+int mu_rui_vs_splash_active(void);
+void mu_rui_note_title(int ready, int intro_active);
+void mu_rui_note_menu(int menu_kind, int prev_menu, int selection, int item_count, int entering,
+                      unsigned int item_mask, int online_page, int online_sub);
+void mu_rui_note_css_header(int ready_to_fight, int ready_timer, int is_teams, int match_type,
+                            int mode, int stocks, int time_minutes, int door_count,
+                            int is_mex, int css_fallback, int is_online, int online_mode,
+                            int mode_kind, int hover_header, int p1_difficulty, int p1_stocks,
+                            unsigned int unlocked_mask);
+void mu_rui_note_css_rules(int items_enabled, const char* build_tag);
+void mu_rui_note_css_port(int port, int kind, int sel_icon, int char_kind, int costume,
+                          int costume_count, int team, int cpu_level, int cpu_slider_open,
+                          int handicap_active, int handicap_level, int locked, int holding_puck,
+                          float hand_x, float hand_y, float puck_x, float puck_y,
+                          const char* nametag);
+void mu_rui_note_css_port_meta(int port, int hover_icon, int is_local, int connected);
+void mu_rui_note_css_rects(const float icon_rects[26][4], const float door_rects[4][4],
+                           const float toggle_rects[4][4], const float team_rects[4][4],
+                           const float tag_rects[4][4], const float slider_rects[4][4],
+                           const float header_rects[3][4]);
+void mu_rui_note_css_type_menu(int door, int owner, int choice, int count, const char* const* rows);
+void mu_rui_note_css_type_name(int door, const char* name);
+void mu_rui_note_css_tag_dropdown(int port, int open, int sel, int count, int scroll,
+                                  const char* const entries[8]);
+void mu_rui_sync_css_bounds(void* icons_void, int count, int is_mex);
+int mu_rui_css_in_roster(float hand_y);
+int mu_rui_css_header_hit(float hand_x, float hand_y);
+int mu_rui_css_header_rules_half(float hand_x, float hand_y);
+int mu_rui_css_door_hit(float hand_x, float hand_y, int door, int door_count);
+int mu_rui_css_slider_level(float hand_x, int door, int door_count);
+float mu_rui_css_slider_clamp_x(float hand_x, int door, int door_count);
+float mu_rui_css_door_center_hand_x(int door, int door_count);
+float mu_rui_css_nameplate_hand_y(void);
+void mu_rui_note_sss(int is_mex, int confirmed, int loading, int hovered_index, int hovered_stkind,
+                     int frozen_stadium, int strike_enabled, int frozen_toggle_enabled,
+                     int is_online, int hover_valid, unsigned int unlocked_mask,
+                     unsigned int struck_mask, float cursor_x, float cursor_y);
+void mu_rui_note_sss_meta(int picker_port, int pick_seconds_left);
+int mu_rui_sss_hit_test(float cx, float cy, unsigned int unlocked_mask, int* out_icon);
+void mu_rui_note_banner(int elem_idx);
+void mu_rui_note_pause(int slot, int flag);
+void mu_rui_note_results_scene(void);
+void mu_rui_note_ranked_setup(const void* model_void, const void* view_void,
+                              const char* const names[2], const char* const codes[2],
+                              const unsigned char rank_tier[2], const unsigned char rank_div[2],
+                              const unsigned char rank_id[2], const float rating[2],
+                              const char* const rank_labels[2]);
+void mu_rui_clear_ranked_setup(void);
+void mu_rui_note_rank_reveal(int active, int status, int old_rank_id, int new_rank_id,
+                             int old_tier, int new_tier, int placed, int matches,
+                             int frame, int duration, float old_rating, float new_rating,
+                             const char* old_label, const char* new_label, const char* note);
+void mu_rui_note_vs_splash(int is_teams, int local_port, int stage_kind, int frozen_stadium,
+                           int game_num, int best_of, int score0, int score1,
+                           const int present[4], const int char_kinds[4], const int costumes[4],
+                           const int teams[4], const char* const names[4],
+                           const char* const codes[4]);
+void mu_rui_clear_vs_splash(void);
+void mu_rui_publish_frame(void);
+/* Read-only online/ranked/chat getters for Redesigned UI (stubbed in shim/mu_noslippi.c). */
+int mu_slippi_rui_native_lobbies(void);
+int mu_slippi_rui_menu_info(MuRuiOnlineMenuInfo* out);
+void mu_slippi_rui_css_info(MuRuiOnlineCssInfo* out);
+void mu_slippi_rui_player_name(int slot, char* out, unsigned int cap);
+void mu_slippi_chat_latest(char* out, unsigned int cap);
+int mu_ranked_rank_animating(void);
+void mu_ranked_rank_summary(char* out, unsigned int cap);
 /* Community codes (HUD tab, MU_DISPLAY_OPTION_* in mu_host.h), the native versions of the players' favourite Gecko codes. All are
  * picture or sound only: never in a replay, never sent to an opponent. */
 #define MU_DISPLAY_HUD_FADE           0x00001000u   /* HUD Transparency: a player's HUD fades while a fighter is behind it */
@@ -294,6 +398,7 @@ int mu_practice_cpu_drive(void* fighter, MuLabInput* out);
  * its camera (cm/camera.c), the HUD's high-damage colour (if/ifstatus.c) and straight back to character
  * select after a VS match (gm/gmvsmelee.c). Offline, and in replays recorded with it. */
 #define MU_TE2_ARCADE_PACK 0x2000000u
+#define MU_TE2_SQUAD_STAGE_EXP 0x4000000u   /* Stage Expansion, confirmed in Squad Strike setup */
 int mu_arcade_pack(void);
 struct HSD_GObj;
 void mu_arcade_pack_camera(struct HSD_GObj* gobj);
@@ -316,6 +421,15 @@ int mu_option2_offline(unsigned int bit);   /* a plain second-word option is in 
 #include "mu_controls.h"
 struct Fighter;
 void mu_controls_match_start(void);
+void mu_assist_input(struct HSD_GObj* gobj);
+void mu_assist_match_start(void);
+int mu_assist_match_options(void);
+void mu_assist_set_match_options(int flags);
+void mu_assist_set_port_info(const unsigned char* info);
+void mu_assist_record_info(unsigned char* info);
+int mu_assist_offline_options(void);
+int mu_assist_room_options(void);
+void mu_assist_set_room_options(int flags);
 int mu_control(const struct Fighter* fp, unsigned int bit);
 /* 20XX Melee 1.03 by Hax$ and Altimor, its netplay ruleset (shim/mu_20xx103.c); on per match (mu_controls.c). */
 int mu_20xx103_on(void);
@@ -888,6 +1002,8 @@ void mu_slippi_signin_notice(struct HSD_GObj* menu);
 struct HSD_Text;
 void mu_slippi_menu_description(struct HSD_Text* text, const char* message);
 void mu_online_pages_describe(struct HSD_Text* text, int row);   /* shim/mu_online_pages.inc: each new online menu description */
+int mu_slippi_online_pages(void);
+int mu_online_pages_page(void);
 void mu_slippi_tournament_notice(struct HSD_GObj* menu, const char* message);
 struct HSD_JObj;
 void mu_slippi_friends_label(struct HSD_JObj* label, int menu_kind, int selection, int capture); /* shim/mu_menu_label.c */
@@ -946,6 +1062,7 @@ void mu_slippi_main_menu_loaded(void);                    /* end of mnMain_Scene
 void mu_slippi_switch_to_online_menu(void);               /* 1P menu, row 2 */
 int mu_slippi_menu_clear_check(int menus_differ);         /* fn_8022AFEC */
 void mu_slippi_online_menu_think(struct HSD_GObj* gp);
+int mu_yg_root_panel_input(unsigned int buttons);         /* main menu: nonzero only while the panel takes input */
 void mu_slippi_menu_soon(int canvas, int idle);
 struct HSD_JObj;
 void mu_slippi_menu_rows(struct HSD_JObj** rows, int count, void* cobj);   /* mnmain fn_8022AFEC */            /* mnmain: each frame; canvas -1 = new scene */
@@ -1065,6 +1182,7 @@ const MuMatchState* mu_slippi_css_msrb(void);   /* the CSS data table's MSRB (la
 void* mu_slippi_css_slpcss(void);            /* slpCSS symbol of this CSS load, or NULL */
 void mu_slippi_css_set_chat_open(int open);  /* CSS data table chat-window byte */
 int mu_slippi_css_scene_request(void);       /* mnCharSel_804D6CF6 */
+void mu_slippi_css_request_back(void);       /* leave the select as B held does */
 int mu_slippi_css_port(void);                /* mnCharSel_804D6CF0 as a byte */
 int mu_slippi_css_zelda_icon_reset(void);    /* OnEnter: 1 = apply the OnLoad/OnUnload icon kind */
 unsigned mu_slippi_online_load_count(void);  /* online major OnLoad count (mu_slippi_menu.c) */
@@ -1093,6 +1211,7 @@ int mu_test_mex_icon(void);                  /* MELEE_TEST_MEX_ICON, -1 when uns
 int mu_test_css_char(int port);              /* MELEE_TEST_CSS_CHAR, once per CSS visit, -1 otherwise (tests only) */
 void mu_test_css_enter(void);                /* a new CSS visit for mu_test_css_char */
 const char* mu_lobby_seat_name(int seat);          /* a Friends room seat's name, "" when none (mu_slippi_menu.c) */
+int mu_css_mouse_back(void);                      /* one click on the select screen?s Back sign */
 int mu_css_mouse(int port, float* x, float* y);     /* Beta: the mouse's place for this port's select hand (mu_slippi_menu.c) */
 int mu_test_css_hand(int port, float* x, float* y); /* MELEE_TEST_CSS_HAND=<x>,<y>[,<after>]: P1's hand held there (tests only) */
 int mu_test_adventure_scene(void);           /* MELEE_TEST_ADVENTURE_SCENE, -1 when unset (tests only) */

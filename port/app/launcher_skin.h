@@ -47,14 +47,22 @@ void set_color(COLORREF theme);   // the theme colour the palette is made from
 // The lobby beta (launcher_beta.h): the Play page and rail as the owner's picks RS7 and PF2. Off: as before.
 void set_beta(bool on);
 bool beta();
+bool chat_times();
+void set_chat_times(bool enabled);
 // YouGame has not listed this release: the Play page's queues box offers "Play YouGame on <older>", which calls this
 // with that version (the launcher switches to it, getting it first when needed). Returns the words to show.
 void set_play_listed(std::function<std::wstring(const std::string& version)> handler);
 void set_busy(std::function<bool()> busy);   // Callbacks::busy, set after init
+// The lobby beta's switch, under the sidebar's pages where everyone sees it (owner 12-08: "it needs to be very
+// obvious"): toggle() saves the pick and starts the launcher again; set_beta says which way it reads.
+void set_beta_switch(std::function<void()> toggle);
 void toast_text(const std::wstring& s);   // a short line over the page for 4 s
 // The lobby beta's party: invite a player from any thread (the game's players list); the players invited and not
 // in yet, with the seconds each has left (for the game's party chip).
 void invite_from_game(const std::string& user, const std::string& name);
+// M8 / M10: the rooms panel's width beside the chat (the divider), 360-478 (launcher.ini roomsplit).
+int room_split();
+void set_room_split(int width);
 struct Invited { std::string name; int left = 0; };
 std::vector<Invited> invited_now();
 

@@ -137,6 +137,11 @@ static bool settings_voice_chat() {
 
   // Hearing
   if (settings_slider("Voices volume", &v.volume, 0, 200, "%d%%")) changed = true;
+  if (settings_toggle("Proximity voice", &v.proximity)) changed = true;
+  if (ImGui::IsItemHovered())
+    ImGui::SetTooltip("On: voices get quieter the further your fighters are apart, and sit left or right of you.\n"
+                      "Off: regular voice chat. Everyone is heard at full volume, centred, wherever they are.");
+  if (v.proximity) {
   if (settings_slider("Hearing range", &v.range, 60, 1000, "%d")) changed = true;
   if (ImGui::IsItemHovered())
     ImGui::SetTooltip("How far apart two fighters can be and still hear each other, in stage units. Full volume up\n"
@@ -144,6 +149,7 @@ static bool settings_voice_chat() {
                       "to blast zone is silent. Menus are always full volume.");
   const char* placements[] = {"2D: left/right and distance", "3D (beta): adds height, distance tone and echo"};
   if (settings_combo("Placement", &v.placement, placements, 2)) changed = true;
+  }
   {
     // Voice quality (owner 11-30): near lossless by default, then down for slower connections.
     static const int kKbps[] = {320, 256, 192, 128, 96, 64, 32};

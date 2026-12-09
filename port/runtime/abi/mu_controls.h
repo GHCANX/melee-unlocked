@@ -35,6 +35,8 @@
 #define MU_CONTROL_20XX103 0x20u     /* 20XX Melee 1.03's ruleset (Hax$, Altimor): one player's bit turns it on for the match */
 #define MU_CONTROL_GAME_BITS 0x2Fu   /* the bits the game reads */
 #define MU_CONTROL_ALL_BITS 0x3Fu
+/* Frozen match/replay only. Not a personal setting or a valid offered bit. */
+#define MU_CONTROL_TAPJUMP_LOCKED 0x40u
 
 /* The sub-choices mean nothing without tilt stick: dropped, so a byte names only what it does. */
 static inline unsigned mu_controls_normalize(unsigned bits)

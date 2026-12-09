@@ -215,7 +215,7 @@ void arm_friends_lobby(const std::string& room);
 void set_doubles_lobby_ranked(bool ranked);   // --open-mode ranked-doubles: the Doubles home searches Ranked
 // The same lobby on a profile: Doubles (G2) is the 2-seat home (me and a partner); its Start searches for
 // opponents through Rooms, and the 4-player match runs in its own room while the home stays parked.
-void arm_friends_lobby(const std::string& room, yougame::lobby::Profile profile, bool ranked = false);
+void arm_friends_lobby(const std::string& room, yougame::lobby::Profile profile, bool ranked = false, const std::string& mode = "ffa");
 // The queue the last Doubles row press chose (the row's slider: Ranked Doubles or Doubles).
 bool doubles_lobby_ranked();
 // The Doubles row asked for a new Doubles home (CMD_YOUGAME_FRIENDS_MENU 16): true once per press.
@@ -232,15 +232,21 @@ std::vector<std::pair<std::string, std::string>> room_invite_friends();   // thi
 bool take_lobby_controls_changed();
 // LS2: the Lobby settings panel while open {open, cell, teams, time, stocks, minutes, items, seats, mode bits}.
 bool lobby_settings_panel(std::vector<uint8_t>* out);
+unsigned lobby_room_modifiers();
 // Under YouGame's launcher sign-in: a typed code, name or room code joins that person's Friends room (their own
 // room when they are in none). False when this is not that route (Slippi, or the YouGame app's own flow).
 bool join_friends_typed(const std::string& typed);
+// Watching a Friends room's match from outside it (the eye on this player's own door; slippi_online.cpp).
+bool start_watching_room(const std::string& room, const char* why);
+void stop_watching_room(const char* why);
+std::string watching_room();   // empty: not watching
 bool static_yougame_friends();   // Static Recomp, YouGame launcher sign-in, no Slippi account: Direct is Friends
 void typed_join_tick();
 bool friends_lobby_between_matches();   // armed, on its select: no match running or being set up   // native_practice, every tick: two friends who typed each other's code meet
 struct FriendsRoomView {
   bool active = false, hosting = false, in_match = false, stage_select = false, public_room = false;
   int capacity = 0;
+  int room_attributes = -1;
   std::string code, host_name, mode, native_mode, rules, status;
   struct Member {
     int seat = -1, local_index = 0, team = 0;

@@ -5,6 +5,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include "../host/controls.h"
+
 #include <string>
 #include <utility>
 #include <vector>
@@ -25,10 +27,19 @@ struct Frame {
   bool menu_own = false;
   int menu_kind = 0;         // 0 KP2, 1 PC1, 2 IN1, 3 IN2
   std::vector<std::pair<std::string, std::string>> invite_friends;   // IN2: name, status     // it is this player's own door: the controller panel (PC1 / CM9v1)
-  bool own_tap_off = false, own_rumble = true, own_tilt = false, own_locked = false;   // its values; locked: vanilla
+  bool own_tap_off = false, own_rumble = true, own_tilt = false, own_locked = false;
+  bool own_room_options = false;
+  unsigned own_movement = 0, room_modifiers = 0;   // its values; locked: vanilla
   // LS2: the Lobby settings panel while open (the select's bytes, chat_overlay.cpp), privacy and host from the room
   bool settings_open = false, settings_public = false, settings_host = false;
-  unsigned char settings[9] = {};    // that select has six doors (a six-seat room): the doors' overlays place by six
+  unsigned char settings[10] = {};    // that select has six doors (a six-seat room): the doors' overlays place by six
+  controls::CssLine room_consent;
+  std::string consent_peer;
+  struct RoomWait {
+    std::string title, note, selection, next;
+    std::vector<std::pair<int, std::string>> playing;  // Slippi stock icon id and name, as seated in the ring
+    bool picked = false, locked = false;
+  } room_wait;
   bool many_doors = false;   // Melee's 4-door select (the Friends lobby): no place under a name
   std::string user_name;     // a YouGame select: the signed-in name, drawn as Slippi's "User" block
   bool in_match = false;     // a match is on screen
@@ -43,7 +54,9 @@ void door_voice_icons(const Frame& f);
 void door_menu(const Frame& f);
 void door_ready(const Frame& f);
 void own_door_mark(const Frame& f);
+void select_top_buttons(const Frame& f);   // Rules (L) and Lobby (R), Brawl's top bar (12-08)
 void open_door_bars(const Frame& f);   // IV2: Invite on the dark bar of each open door (beta)   // PZ2: the Z mark + Controls on this player's door (beta)   // the beta: "Ready" across a locked-in player's card (owner 12-05)
 void settings_panel(const Frame& f);   // LS2: the Lobby settings panel (R on the select)   // KP2: Message / Promote / Kick on another person's door
+void room_select_status(const Frame& f);
 
 }  // namespace chat_overlay

@@ -20,7 +20,11 @@ static const char* mu_vs_cpu_names[MU_VS_CPU_ROWS] = {
     "Human", "CPU", "20XX CPU", "Mang0", "Cody Schwab", "Zain", "aMSa", "Closed"
 };
 static const int mu_vs_cpu_pros[MU_VS_CPU_ROWS] = { -1, -1, -1, 0, 3, 1, 4, -1 };
-static const int mu_vs_cpu_characters[MU_VS_CPU_ROWS] = { -1, -1, -1, 22, 1, 18, 14, -1 };
+/* The select's fighter is a CharacterKind (CKind_*), not the internal fighter number: 22, 1, 18, 14 had given Mang0
+ * Dr. Mario, Cody Donkey Kong, Zain Zelda and aMSa Ice Climbers (owner 12-07). */
+static const int mu_vs_cpu_characters[MU_VS_CPU_ROWS] = {
+    -1, -1, -1, CKind_Falco, CKind_Fox, CKind_Mars, CKind_Yoshi, -1
+};
 unsigned char mu_vs_cpu_plain = 0;   /* bit per port: "CPU" picked, the game's own CPU (read by shim/mu_20xx_ai.c) */
 int mu_20xx_ai_enabled(void);
 
@@ -39,9 +43,11 @@ static void mu_vs_cpu_reset(void)
     mu_vs_cpu.menu = NULL;
     mu_vs_cpu.door = -1;
     mu_vs_cpu.repeat = 0;
+    mu_rui_note_css_type_menu(-1, 0, 0, 0, NULL);   /* the Redesigned UI draws this list too */
     for (port = 0; port < 4; ++port) {
         mu_vs_cpu.names[port] = NULL;
         mu_vs_cpu.drawn[port] = -99;
+        mu_rui_note_css_type_name(port, NULL);
     }
 }
 
@@ -88,6 +94,7 @@ static void mu_vs_cpu_menu(void)
     text->hidden = 0;
     for (row = 0; row < MU_VS_CPU_ROWS; ++row)
         HSD_SisLib_803A74F0(text, row + 1, row == mu_vs_cpu.choice ? &gold : &white);
+    mu_rui_note_css_type_menu(mu_vs_cpu.door, mu_vs_cpu.owner, mu_vs_cpu.choice, MU_VS_CPU_ROWS, mu_vs_cpu_names);
 }
 
 static void mu_vs_cpu_labels(void)
@@ -101,6 +108,7 @@ static void mu_vs_cpu_labels(void)
         const char* name = NULL;
         for (choice = MU_VS_CPU_ROW_20XX + 1; choice < MU_VS_CPU_ROW_CLOSED; ++choice)
             if (pro == mu_vs_cpu_pros[choice]) name = mu_vs_cpu_names[choice];
+        mu_rui_note_css_type_name(port, name);
         if (text != NULL && name == NULL) { text->hidden = 1; continue; }
         if (name == NULL || mnCharSel_803F0E8C[port].data == NULL) continue;
         if (text == NULL) {
@@ -156,6 +164,7 @@ static void mu_vs_cpu_choose(void)
     OSReport("vs cpu: P%d selected %s\n", port + 1, mu_vs_cpu_names[choice]);
     mu_vs_cpu.door = -1;
     mu_vs_cpu.menu->hidden = 1;
+    mu_rui_note_css_type_menu(-1, 0, 0, 0, NULL);
     mu_vs_cpu_labels();
 }
 
@@ -202,6 +211,7 @@ static int mu_vs_cpu_hand(struct CSSCursorData* cursor)
             mu_vs_cpu.repeat = 0;
             mu_vs_cpu.box[0] = (door->togglebtn_left + door->togglebtn_right) / 2.0f - 7.0f;
             if (mu_vs_cpu.box[0] > 17.0f) mu_vs_cpu.box[0] = 17.0f;
+            if (mu_vs_cpu.box[0] < -31.5f) mu_vs_cpu.box[0] = -31.5f;   /* door 1: keep it on a 4:3 screen */
             mu_vs_cpu.box[1] = 12.0f;
             mu_vs_cpu.box[2] = mu_vs_cpu.box[0] + 14.5f;
             mu_vs_cpu.box[3] = -2.1f - 1.65f;   /* one row more: CPU */
@@ -216,6 +226,7 @@ static int mu_vs_cpu_hand(struct CSSCursorData* cursor)
     if (trigger & HSD_PAD_B) {
         mu_vs_cpu.door = -1;
         mu_vs_cpu.menu->hidden = 1;
+        mu_rui_note_css_type_menu(-1, 0, 0, 0, NULL);
         return 1;
     }
     getStickDelta(port, &dx, &dy);

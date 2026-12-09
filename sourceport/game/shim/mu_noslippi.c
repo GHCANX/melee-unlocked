@@ -132,6 +132,7 @@ void mu_replay_input(Fighter* fp) { (void) fp; }
 void mu_ghost_post_frame(Fighter* fp);
 void mu_replay_post_frame(Fighter* fp) { mu_ghost_post_frame(fp); }
 int mu_replay_ps_frozen(void) { return mu_stadium_frozen_option(); }   /* no playback: the offline option */
+const char* mu_replay_abi_name(int port) { (void) port; return NULL; }   /* no playback: no names */
 void mu_replay_online_start(StartMeleeData* data, const unsigned char* msrb) { (void) data; (void) msrb; }
 void mu_replay_flush_frame(void) {}
 void mu_replay_lcancel_reset(Fighter* fp) { (void) fp; }
@@ -216,6 +217,7 @@ int mu_slippi_menu_option(int row) { return row; }
 int mu_slippi_menu_label_kind(int row) { (void) row; return 0; }
 /* The two online pages are part of the online menus: off here. */
 int mu_slippi_online_pages(void) { return 0; }
+int mu_online_pages_page(void) { return 0; }
 int mu_online_pages_label(int row) { (void) row; return 0; }
 void mu_online_pages_describe(HSD_Text* text, int row) { (void) text; (void) row; }
 #if !MU_SQUAD
@@ -271,6 +273,7 @@ int mu_lobby_css(void) { return 0; }
 int mu_lobby_six(void) { return 0; }
 int mu_lobby_beta(void) { return 0; }
 const char* mu_lobby_seat_name(int seat) { (void) seat; return ""; }
+int mu_css_mouse_back(void) { return 0; }
 int mu_css_mouse(int port, float* x, float* y) { (void) port; (void) x; (void) y; return 0; }
 int mu_lobby_pads_extra(struct PADStatus* out) { (void) out; return 0; }
 const struct MuLobbyView* mu_lobby_read(void) { return NULL; }
@@ -335,3 +338,33 @@ void* mu_slippi_sss_slpcss(void) { return NULL; }
 int mu_slippi_sss_frozen(void) { return 0; }
 void mu_slippi_sss_frozen_flip(void) {}
 void mu_slippi_sss_run_callback(int stage_behavior) { (void) stage_behavior; }
+
+/* ---- Redesigned UI online/ranked/chat getters: off without Slippi ---- */
+int mu_slippi_rui_native_lobbies(void)
+{
+    return 0;
+}
+
+int mu_slippi_rui_menu_info(MuRuiOnlineMenuInfo* out)
+{
+    if (out != NULL) memset(out, 0, sizeof *out);
+    return 0;
+}
+void mu_slippi_rui_css_info(MuRuiOnlineCssInfo* out)
+{
+    if (out != NULL) memset(out, 0, sizeof *out);
+}
+void mu_slippi_rui_player_name(int slot, char* out, unsigned int cap)
+{
+    (void) slot;
+    if (out != NULL && cap > 0) out[0] = '\0';
+}
+void mu_slippi_chat_latest(char* out, unsigned int cap)
+{
+    if (out != NULL && cap > 0) out[0] = '\0';
+}
+int mu_ranked_rank_animating(void) { return 0; }
+void mu_ranked_rank_summary(char* out, unsigned int cap)
+{
+    if (out != NULL && cap > 0) out[0] = '\0';
+}

@@ -21,6 +21,7 @@ struct Options {
   // --open-mode: start on that YouGame mode's select (ranked, unranked, doubles, ranked-doubles, friends), as its
   // online menu row opens it. Walter's "someone is searching" posts reach it through meleeunlocked://play/<mode>.
   std::string open_mode;
+  std::string watch_room;
   // --open-char: the character a Ranked or Unranked --open-mode searches with at once (owner 12-01: the Play
   // buttons must start searching, not stop on the select); -1 none, the select waits for a pick as before.
   int open_char = -1;
@@ -50,6 +51,7 @@ struct Options {
   bool spectate = false;
   int spectate_view = 0;
   uint64_t spectate_owner = 0;
+  int live_hold = 0;             // --live-hold N: a live recording's window keeps about N frames in hand (0: within a few)
   std::string card_dir = "User/GC/CardA";    // memory card slot A as a folder of .gci files
   std::string audio_dump;        // optional WAV file receiving everything the AI DMA plays
   std::string input_log;         // --input-log: CSV of every PADRead (retrace, port, buttons, sticks, triggers)
@@ -74,6 +76,7 @@ void log(const char* fmt, ...);
 // One log line on the processor and power: name, rated and current clock, AC or battery, power plan.
 std::string cpu_power_line(const char* when);
 void log_guest_text(const char* data, size_t len);  // OSReport output
+std::string log_path();   // the session log the game writes (empty before the first line)
 void log_flush();   // writes every queued log line now (log() hands lines to a writer thread)
 // Startup timing: ms since this process was created, and the same as " (+1234 ms)" for the end of
 // a startup-phase log line (startup_clock.h).
@@ -216,6 +219,7 @@ void request_exit(int code);
 constexpr int kViewerClosedExit = 4;
 void request_user_exit();
 void set_replay_viewing(bool on);
+bool replay_viewing();
 // Local launcher mailbox for an explicitly accepted lobby Direct match.
 // Only a normal completed game with one known winner contributes to W/L history.
 // Also YouGame's word that an online game ended (yougame::game_ended): `lras` is the port a No
@@ -247,6 +251,7 @@ bool restart_after_device_loss(const char* why, bool (*switch_backend)());
 // engine-switch.request and this game closes; on seeing the game end, the launcher picks the
 // Static Recomp and starts it. Available when that launcher and the Static Recomp's program are there.
 bool engine_switch_available();
+void write_stock_icon_cache();   // the disc's costume stock icons beside the launcher, once (its replay list)
 bool request_engine_switch();
 // A Static Recomp mod disc session (--iso <mod> --mod-base-iso <game>) starts again as the standard
 // game with that disc's looks (--iso <game> --look-iso <mod>): the form Unranked and Party play.
@@ -268,6 +273,10 @@ void sim_cost_add(int slot, double seconds);
 double last_sim_frame_ms();            // wall time of the most recent simulation interval (in-frame waits included)
 void report_sim_work();                // once, at orderly quit; completed intervals only
 double last_sim_frame_work_ms();       // the same frame without its in-frame pacing waits: the thread's own work            // work time of the most recent simulation frame (sleep excluded)
+// The last completed frame's work in microseconds, from any thread: the simulation thread's own work
+// without the hand-over, the hand-over (the frame queue's push, or the whole render when the renderer
+// runs on the simulation thread), and its GX decode outside the hand-over (exclusive; inside the first).
+void last_sim_frame_parts(double* own_us, double* handover_us, double* decode_us);
 bool last_sim_frame_late();          // the most recent frame finished after its 60 Hz deadline (the pacer had nothing to wait)
 double recent_sim_frame_work_ms();   // what 19 of 20 of the last 120 frames' work needed (menus included); any thread
 bool recent_sim_frames_steady();     // at least 60 frames seen and at most 1 in 20 of the last 120 missed its 60 Hz place

@@ -8,7 +8,10 @@
 #include <cstdint>
 #include <vector>
 
-namespace host { struct PadState; }
+namespace host {
+struct PadState;
+void refresh_pointer();   // window.cpp: the window sets its pointer again now (Windows: a WM_SETCURSOR)
+}
 
 namespace host::mouse_menu {
 
@@ -34,11 +37,26 @@ void page_polled();                          // the YouGame page drew this frame
 // The character select asked where the pointer is this frame (owner 12-04: one hand, not two): the game's own hand
 // follows the mouse there, so the window hides its hand. The port the mouse's clicks press.
 void css_polled();
+bool take_css_back();                         // single click on the character-select Back sign
 bool css_hand();   // the select's own hand is the pointer: the Windows one hides
+// The select's overlay says, each frame, whether something it drew (the Controls card, the help text) lies over the
+// hand (owner 12-08: the hand was drawn behind them). While it does the window's hand, the same picture, is the
+// pointer on top of everything and the game hides its own (the 0x76 reply's 8th byte).
+void set_hand_covered(bool covered);
+bool hand_covered();
 int press_port();
 // Once a game poll, after the controllers were read: hides the hand on controller input, and presses what the mouse
 // asked on the first controller (outside a match and the YouGame page).
 void apply(PadState out[4]);
+// The door card open on the select (the Friends room's Controls card, PC1), as the overlay drew it this frame, in
+// client pixels: each shown row's box with its row number, the card's box and the highlighted row. A click on a row
+// moves the highlight there and presses A; a click off the card closes it (B) and then clicks (owner 12-08).
+struct CardRow { int row; float x0, y0, x1, y1; };
+void set_door_card(const std::vector<CardRow>& rows, int current);
+// The select's top-bar buttons (owner 12-08, Brawl's top bar): their boxes this frame, client pixels; a click on one
+// presses its controller button (Rules: L, Lobby: R).
+struct TopButton { float x0, y0, x1, y1; uint16_t press; };
+void set_top_buttons(const std::vector<TopButton>& buttons);
 // The hand for WM_SETCURSOR (pose 0 pointing, 1 grab while held, 2 open over something to click); null when the disc
 // has no hand (the arrow shows).
 void* cursor(int pose);

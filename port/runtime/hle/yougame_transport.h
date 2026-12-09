@@ -150,6 +150,16 @@ inline bool rooms_busy(const json& p) {
 // The app's refusal of a room upgrade: "the rooms server answered 409: Room is full", in an error event's
 // message and again in the close reason (sliced to 120 characters). Two seats racing past the upgrade:
 // Rooms drops the loser with 1008 "room full"; a recovery client gets 4004 "rejoin-refused:room-full".
+// The host set a lobby code (sdk.md room.settings({ pass })) and this join had none or another: the room closes
+// with the reason "locked" (the web SDK's "This lobby needs a code").
+inline bool rooms_locked(const json& p) {
+  for (const auto* field : {"message", "reason"}) {
+    std::string text = str(p, field);
+    for (auto& ch : text) if (ch >= 'A' && ch <= 'Z') ch = char(ch + ('a'-'A'));
+    if (text == "locked" || text.find("lobby code") != std::string::npos || text.find("locked") != std::string::npos) return true;
+  }
+  return false;
+}
 inline bool rooms_full(const json& p) {
   for (const auto* field : {"message", "reason"}) {
     std::string text = str(p, field);
@@ -212,7 +222,8 @@ class Stream {
   Stream(Events& events, Request request, std::function<uint64_t()> clock = now_ms)
       : events_(events), request_(std::move(request)), clock_(std::move(clock)) {}
   ~Stream() { close(1000, 4000); }
-  bool open(const std::string& ticket, const std::string& room, int ms, const std::string& session = {}, const std::function<bool()>& cancelled = {}) {
+  bool open(const std::string& ticket, const std::string& room, int ms, const std::string& session = {}, const std::function<bool()>& cancelled = {},
+            const std::string& pass = {}) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (cancelled && cancelled()) return false;
     const uint64_t until = clock_() + ms;
@@ -221,8 +232,10 @@ class Stream {
     if (conn_ && !closed_) return ready_ || wait_open(until, cancelled);
     if (conn_) events_.retire(conn_);
     conn_ = 0; live_conn_ = 0; pending_.clear(); ready_ = false; code_ = 1006; lobby_mismatch_ = false; kind_refused_ = false; busy_ = false; full_ = false;
+    locked_ = false;
     json q = {{"type", "netOpen"}, {"ticket", ticket}};
     if (!room.empty()) q["room"] = room;
+    if (!pass.empty()) q["pass"] = pass.substr(0, 24);   // sdk.md netOpen: a private room's code
     if (!session.empty()) q["session"] = session;
 #ifdef YOUGAME_AGENT_TEST_HOOK
     if (!first_open_recorded_) { first_open_recorded_ = true; first_open_at_ = clock_(); }
@@ -315,9 +328,11 @@ class Stream {
     const auto reason = str(p, "reason");
     full_ = full_ || (code_ == 1006 && rooms_full(p)) || (code_ == 1008 && reason == "room full") ||
             (code_ == 4004 && reason == "rejoin-refused:room-full");
+    locked_ = locked_ || rooms_locked(p);
   }
   void record_error(const json& p) {
     if (str(p, "code") == "refused" && rooms_full(p)) full_ = true;
+    if (rooms_locked(p)) locked_ = true;
     if (room_kind_slug(p) == 1) kind_refused_ = true;   // a refused upgrade's error event comes before its close
   }
   bool wait_open(uint64_t until, const std::function<bool()>& cancelled) {
@@ -344,7 +359,10 @@ class Stream {
   int conn_ = 0, code_ = 1006;
   std::atomic<int> live_conn_{0};   // conn_ once open, for send_now
   std::atomic<bool> closed_{true};
-  bool ready_ = false, lobby_mismatch_ = false, kind_refused_ = false, busy_ = false, full_ = false;
+  bool ready_ = false, lobby_mismatch_ = false, kind_refused_ = false, busy_ = false, full_ = false, locked_ = false;
+ public:
+  bool locked() const { return locked_; }   // the room wants a lobby code this join did not carry
+ private:
   std::deque<json> pending_;
 #ifdef YOUGAME_AGENT_TEST_HOOK
   bool first_open_recorded_ = false;

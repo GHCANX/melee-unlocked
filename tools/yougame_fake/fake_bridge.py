@@ -6,7 +6,7 @@ site only through its signed-in browser view, so a hidden run on this PC talks t
     py -3.12 tools/yougame_fake/fake_bridge.py --site http://127.0.0.1:PORT --players 6
 Prints one line per player, "BRIDGE <url> <token> <name> <code>", then serves until stdin closes.
 Answers: hello, muResolve (the launcher's names: every stand-in player's name and short code), mpCode, mpRank, mpRoom, mpTicket, mpFriend hold (the Friends lobby's room, "seats" passed on in
-its lobby), matchState and gameState; anything else is refused as unsupported (the invite picker, directOpen).
+its lobby), friendsLive, liveWatch, matchState and gameState. Other calls are refused as unsupported.
 SPDX-License-Identifier: GPL-2.0-or-later
 """
 import argparse
@@ -52,7 +52,7 @@ def site_call(site, method, path, body=None, token=None):
         except ValueError: return e.code, {}
 
 
-TICKET_KEYS = ('url', 'ticket', 'room', 'queue', 'rating', 'rank', 'ice', 'server', 'direct', 'player',
+TICKET_KEYS = ('url', 'ticket', 'room', 'watch', 'queue', 'rating', 'rank', 'ice', 'server', 'direct', 'player',
                'bestOf', 'winsRequired', 'rulesVersion', 'reason')
 
 
@@ -95,6 +95,14 @@ class Player:
             return {'ok': True, 'result': {'rank': 'Unranked', 'rating': 1500}}
         if t in ('mpRoom', 'matchState', 'gameState'):
             return {'ok': True, 'result': {}}
+        if t == 'friendsLive':
+            status, result = site_call(self.site, 'GET', '/api/friends/live?slug=melee-unlocked', token=self.access)
+            return {'ok': True, 'result': result} if status == 200 else {'ok': False, **result}
+        if t == 'liveWatch':
+            room = q.get('room')
+            if not isinstance(room, str) or not 1 <= len(room) <= 32:
+                return {'ok': False, 'error': 'Invalid watch room', 'code': 'bad_watch'}
+            return self.ticket({'slug': 'melee-unlocked', 'watch': room})
         if t == 'mpFriend' and q.get('hold') is True:
             players = q.get('players', 4)
             if players not in (2, 4, 6) or not q.get('compatibility'):

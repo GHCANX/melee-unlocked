@@ -22,7 +22,7 @@ bool theme_parse_hex(COLORREF& out) {
   out=RGB((rgb>>16)&255,(rgb>>8)&255,rgb&255); return true;
 }
 void theme_refresh() {
-  if(g_theme_for_skin) { g_skin_color=launcher::theme::accent; launcher::skin::set_color(g_skin_color); }   // the look takes it, live
+  if(g_theme_for_skin) launcher::skin::set_color(launcher::theme::accent);   // the look previews it live
   else {
     // The edit fields' and the log's brushes take the tinted surfaces too.
     if(g_br_field) DeleteObject(g_br_field); g_br_field=CreateSolidBrush(C_FIELD);
@@ -127,7 +127,11 @@ LRESULT CALLBACK theme_picker_proc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
         COLORREF entered{};
         if(theme_parse_hex(entered)) {
           launcher::theme::accent=entered; theme_refresh(); g_theme_before=entered;
-          if(g_theme_for_skin) launcher::theme::accent=g_theme_classic;   // Classic keeps its own; skincolor= is the look's
+          if(g_theme_for_skin) {
+            g_skin_color=entered;
+            g_skin_color_saved=true;
+            launcher::theme::accent=g_theme_classic;   // Classic keeps its own; skincolor= is the look's
+          }
           save_ini(); DestroyWindow(hwnd);
         }
         else { MessageBeep(MB_ICONWARNING); SetFocus(g_theme_hex); }
@@ -160,7 +164,7 @@ void open_theme_picker() {
     registered=RegisterClassW(&wc)!=0 || GetLastError()==ERROR_CLASS_ALREADY_EXISTS;
   }
   g_theme_for_skin=launcher::skin::shown(); g_theme_classic=launcher::theme::accent;
-  if(g_theme_for_skin) launcher::theme::accent=g_skin_color;   // the Brawl Online look's own colour to start from
+  if(g_theme_for_skin) launcher::theme::accent=g_skin_color.load();   // the Brawl Online look's own colour to start from
   g_theme_before=g_theme_preview=launcher::theme::accent;
   launcher::theme::to_hsv(g_theme_preview,g_theme_h,g_theme_s,g_theme_v);
   RECT anchor{};GetWindowRect(g_play[6],&anchor);

@@ -3,6 +3,7 @@
 // room never breaks its own rules.
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "arena_rules.h"
+#include "slippi_arena.h"
 #include "lobby_code.h"
 #include "slippi_stage_pool.h"
 #include "../runtime/gx/arena_hand.h"
@@ -58,6 +59,28 @@ Room room_of(int n) {
     join(r, code, names[i]);
   }
   return r;
+}
+
+TEST(lobby_waiting_card_requires_a_live_room_and_waiting_role) {
+  View v;
+  v.room = room_of(4);
+  v.active = v.lobby = v.linked = true;
+  v.self = 2;
+  CHECK(role(v.room, v.self) == Role::InLine && !waiting_select_card(v));
+  CHECK(game_start(v.room) && waiting_select_card(v));
+  CHECK(watch(v.room, v.self) && role(v.room, v.self) == Role::Watching && waiting_select_card(v));
+  v.self = v.room.ring[0];
+  CHECK(role(v.room, v.self) == Role::Fighter && !waiting_select_card(v));
+  v.self = 2;
+  v.linked = false;
+  CHECK(!waiting_select_card(v));
+  v.hosting = true;
+  CHECK(waiting_select_card(v));
+  v.lobby = false;
+  CHECK(!waiting_select_card(v));
+  v.lobby = true;
+  v.active = false;
+  CHECK(!waiting_select_card(v));
 }
 // Plays a game won by the fighter (singles) or team (doubles) whose first slot holds `id`.
 void win(Room& r, uint8_t id) {

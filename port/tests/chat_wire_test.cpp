@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "chat_pad.h"
 #include "chat_wire.h"
+#include "chat_command.h"
 
 #include <cstdio>
 #include <functional>
@@ -20,6 +21,32 @@ struct Case { const char* name; std::function<void()> body; };
 std::vector<Case>& cases() { static std::vector<Case> c; return c; }
 struct Add { Add(const char* n, std::function<void()> f) { cases().push_back({n, std::move(f)}); } };
 #define TEST(name) static void name(); static Add add_##name(#name, name); static void name()
+
+TEST(channel_and_slash_syntax) {
+  using K = commands::Kind;
+  for (const char* verb : {"msg", "message", "dm", "tell", "w", "whisper"}) {
+    const auto line=commands::parse(std::string("/")+verb+"  @Hero88go  ready for doubles?");
+    CHECK(line.kind==K::Direct); CHECK(line.user=="Hero88go"); CHECK(line.args=="ready for doubles?");
+  }
+  CHECK(commands::parse("/msg").user.empty()); CHECK(commands::parse("/msg player").args.empty());
+  CHECK(commands::parse("/msg player/path not sent").user.empty());
+  for (const auto& arg : std::vector<std::pair<const char*, K>>{
+           {"a",K::All}, {"all",K::All}, {"T",K::Team}, {"team",K::Team},
+           {"pt",K::Party}, {"party",K::Party}, {"p",K::Public}, {"public",K::Public},
+           {"g",K::Public}, {"global",K::Public}, {"r",K::Reply}, {"reply",K::Reply}}) {
+    const auto line = commands::parse(std::string("/") + arg.first + "  hi there");
+    CHECK(line.kind == arg.second); CHECK(line.args == "hi there"); CHECK(line.user.empty());
+  }
+  CHECK(commands::parse("/MSG foo.bar_42-x good games").user == "foo.bar_42-x");
+  CHECK(commands::parse("/msg " + std::string(65,'x') + " message").user.empty());
+  CHECK(commands::parse("/msg @ text").user.empty());
+  CHECK(commands::parse("/reply    ").args.empty());
+  CHECK(commands::parse("/mute Name With Spaces").args=="Name With Spaces");
+  CHECK(commands::parse("/unmute name").kind==K::Unmute); CHECK(commands::parse("/help").kind==K::Help);
+  CHECK(commands::parse("/?").kind==K::Help);
+  CHECK(commands::parse("/not-a-command do not broadcast").kind==K::Unknown);
+  CHECK(commands::parse("//hello").kind==K::Plain); CHECK(commands::parse("//hello").args=="/hello");
+}
 
 std::vector<uint8_t> bytes(const wire::Message& m) { return wire::encode(m); }
 
@@ -278,6 +305,41 @@ TEST(length_cap_typing) {
   k.begin(stick(0, 0));
   k.step(stick(0, 0, pad::kA), text, team);
   CHECK(wire::char_count(text) == wire::kMaxChars);
+}
+
+TEST(join_keyboard_types_room_codes_without_chat_shortcuts) {
+  pad::Keyboard k(pad::Layout::Grid);
+  k.set_nk4(true);
+  std::string text = "fo";
+  bool team = false;
+  k.begin(stick(0, 0, pad::kA));
+  auto step = [&](uint16_t buttons) { return k.step(stick(0, 0, buttons), text, team, 3, true); };
+  CHECK(!step(pad::kA).send && text == "fo"); // the A that opened it never types
+  step(0);
+  step(pad::kUp);
+  step(0);
+  step(pad::kLeft);
+  CHECK(k.grid_row_at() == 2 && k.grid_col_at() == 9 && !team && k.page() == pad::Page::Keys);
+  step(0);
+  step(pad::kDown);
+  CHECK(k.grid_row_at() == 0 && k.page() == pad::Page::Keys);
+  step(0);
+  step(pad::kZ);
+  CHECK(k.symbols());
+  step(0);
+  step(pad::kA);
+  CHECK(text == "fo0");
+  step(0);
+  step(pad::kX);
+  CHECK(text == "fo");
+  step(0);
+  CHECK(step(pad::kB).close && text == "fo");
+  step(0);
+  CHECK(step(pad::kStart).send && text == "fo");
+  step(0);
+  text.clear();
+  const auto empty = step(pad::kStart);
+  CHECK(!empty.send && !empty.close);
 }
 
 }  // namespace

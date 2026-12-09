@@ -9,6 +9,7 @@
 #include "arena_panel.h"
 #include "phillip_ai.h"
 #include "arena_hand.h"
+#include "host_skin.h"
 #include "cosmetic_mods.h"
 #include "host.h"
 #include "render_options.h"
@@ -17,6 +18,7 @@
 #include "slippi_online.h"
 #include "native_practice.h"
 #include "yougame_link.h"
+#include "yougame_mode_policy.h"
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "user_texture.h"
@@ -963,7 +965,7 @@ void page_box(float x, float y, float w, const View& v) {
     glow(x, y, x + w, y + h, px(6), IM_COL32(243, 194, 46, 90), px(10));
     steel(x, y, x + w, y + h, kGold);
     const bool lobby = !v.my_code.empty();
-    const bool yg = yougame::session();   // yg_join(), below
+    const bool yg = yougame::mode_policy::arena_uses_yougame(yougame::menu_service(), yougame::session());
     text(small, x + px(8), y + px(8), yg ? "FRIENDS" : lobby ? "LOBBY" : "ROOM");
     text(head, x + px(8), y + px(20), yg || lobby ? "JOIN A FRIEND" : "ADD A FRIEND");
     const Ink dim{Face::Body, 10, kDimText};
@@ -1006,9 +1008,9 @@ void page_box(float x, float y, float w, const View& v) {
 
 // Z's word: under YouGame with its app, friends come in through the app's invite; with no app (the launcher
 // alone), by connect code as on Slippi (slippi_arena.cpp yg_by_code).
-bool app_invites() { return yougame::session() && yougame::friends_flow(); }
+bool app_invites() { return yougame::mode_policy::arena_uses_yougame(yougame::menu_service(), yougame::session()) && yougame::friends_flow(); }
 // Under YouGame (owner 12-03: no Arena there) this card is the way to a friend's Friends room: their code or name.
-bool yg_join() { return yougame::session(); }
+bool yg_join() { return yougame::mode_policy::arena_uses_yougame(yougame::menu_service(), yougame::session()); }
 const char* add_label() { return yg_join() ? "Type a code or name" : app_invites() ? "Invite a friend" : "Add a friend's code"; }
 
 // ---------------------------------------------------------------- input
@@ -1102,7 +1104,7 @@ void press(Do what, const View& v) {
       // app (launcher only), a connect code. On the Friends lobby's select the arena first takes the player to
       // its home, the online select.
       if (yg_join()) open_code_page();   // YouGame: their code or name, to their Friends room
-      else if (yougame::session() && !v.active && ar::css_friends_lobby()) send_act(Act::FromFriends);
+      else if (yougame::menu_service() != 0 && yougame::session() && !v.active && ar::css_friends_lobby()) send_act(Act::FromFriends);
       else if (!v.invite_from.empty()) { host::log("arena panel: join %s's lobby (invite)", v.invite_from.c_str()); send_act(Act::JoinInvite); }
       else if (app_invites()) send_act(Act::AddCode, 0, {});
       else open_code_page();
@@ -2122,6 +2124,8 @@ void draw_toast(const Frame& f, const View& v) {
 }
 
 void frame(const Frame& f) {
+  ImDrawList* const skin_list = dl();   // the Redesigned UI's palette pass covers this frame's drawing (below)
+  const int skin_start = skin_list->VtxBuffer.Size;
   // On a YouGame row (session(): the app, or a YouGame row under the launcher) the room is the arena's own
   // YouGame room (yougame::arena_room), never Direct searches beside the game's own.
   if (!ar::rooms_enabled()) { leave_panel(); g.page = Page::None; return; }   // tests only: rooms off
@@ -2288,6 +2292,12 @@ void frame(const Frame& f) {
       else vert.pos.x += shift[1];
     }
   };
+  if (gx::host_skin::active()) {   // Redesigned UI (DIRECTION.md 6.15): the sheet's colours become Main Stage tokens
+    if (skin_list != g_under.list)
+      for (int i = skin_start; i < skin_list->VtxBuffer.Size; ++i) skin_list->VtxBuffer[i].col = gx::host_skin::recolor(skin_list->VtxBuffer[i].col);
+    if (under_this_frame())
+      for (ImDrawVert& vert : g_under.list->VtxBuffer) vert.col = gx::host_skin::recolor(vert.col);
+  }
   if (shift[0] > 0.5f || shift[1] > 0.5f) {
     slide(draw, start);
     if (under_this_frame()) slide(g_under.list, 0);
