@@ -1869,7 +1869,7 @@ static int lobby_read_into(MuLobbyView* out) { return lobby_view_op(MU_LOBBY_OP_
 /* Beta (owner 12-04): on the character select the mouse is the player's own hand. The host says where the pointer is
  * (a 1440 x 1080 capture place) and which port its clicks press; online in a room that player's hand is their seat's.
  * Measured on hidden captures: the hand's units are 18.9 capture pixels each, (0, 0) at (776, 652): the coin spot under the hand's P1, where Melee picks. */
-static int css_mouse_have, css_mouse_port, css_mouse_back;
+static int css_mouse_have, css_mouse_port, css_mouse_back, css_mouse_hide;
 static float css_mouse_x, css_mouse_y;
 static void css_mouse_poll(void)
 {
@@ -1880,11 +1880,12 @@ static void css_mouse_poll(void)
         unsigned char ask[1] = { 0x76 };
         unsigned int got = 0;
         cached_frame = frame;
-        css_mouse_have = css_mouse_back = 0;
+        css_mouse_have = css_mouse_back = css_mouse_hide = 0;
         if (mu_online_abi_command(CMD_YOUGAME_MENU, ask, 1, r, sizeof r, &got) == 0 && got >= 6 && r[0] == 1) {
             const int cx = (short) ((r[2] << 8) | r[3]), cy = (short) ((r[4] << 8) | r[5]);
             css_mouse_have = 1;
             css_mouse_back = got >= 7 && r[6] != 0;
+            css_mouse_hide = got >= 8 && r[7] != 0;   /* a PC card covers the hand: the window draws it on top (owner 12-08) */
             css_mouse_port = r[1];
             if (mu_lobby_css() && lobby.view_ok && lobby.view.my_seat < lobby.view.seat_count) css_mouse_port = lobby.view.my_seat;
             css_mouse_x = ((float) cx - 776.0f) / 18.9f;
@@ -1911,9 +1912,28 @@ int mu_css_mouse_back(void)
     return back;
 }
 
+/* The mouse's own hand hides while the window's hand (the same picture, drawn over the PC cards and help text) is
+ * the pointer; it shows again the frame the cards are gone. Only a hand hidden here is shown again here. */
+extern void* mu_tmce_ref_stc_css_cursors;
+static void css_hand_show(int port, int show)
+{
+    static HSD_GObj* hidden[6];
+    void** cursors = (void**) mu_tmce_ref_stc_css_cursors;
+    void* data;
+    HSD_GObj* g;
+    HSD_JObj* j;
+    if (port < 0 || port >= 6 || cursors == NULL) return;
+    data = cursors[port];
+    g = data != NULL ? *(HSD_GObj**) data : NULL;
+    if (g == NULL || (j = (HSD_JObj*) g->hsd_obj) == NULL) { hidden[port] = NULL; return; }
+    if (!show && hidden[port] != g) { HSD_JObjSetFlagsAll(j, JOBJ_HIDDEN); hidden[port] = g; }
+    else if (show && hidden[port] == g) { HSD_JObjClearFlagsAll(j, JOBJ_HIDDEN); hidden[port] = NULL; }
+}
+
 int mu_css_mouse(int port, float* x, float* y)
 {
     css_mouse_poll();
+    css_hand_show(port, !(css_mouse_have && css_mouse_hide && port == css_mouse_port));
     if (!css_mouse_have || port != css_mouse_port) return 0;
     *x = css_mouse_x; *y = css_mouse_y;
     return 1;
@@ -1924,6 +1944,18 @@ const char* mu_lobby_seat_name(int seat)
 {
     if (!lobby.view_ok || seat < 0 || seat >= lobby.view.seat_count || seat >= MU_LOBBY_SEATS) return "";
     return lobby.view.seats[seat].name;
+}
+
+/* The select being built for a Friends room (mnCharSel_Scene_OnEnter, before the doors take their kinds): this
+ * player's own door is a person from its first frame. It was built from the last screen's slot (N/A) and only turned
+ * HMN two frames later, a frame of an empty door each time the select opened (agent's capture, 12-08). */
+void mu_lobby_css_build(CSSData* css)
+{
+    int mine;
+    if (!lobby.major || !mu_slippi_menus_enabled() || css == NULL) return;
+    mine = (lobby.view_ok && (lobby.view.flags & MU_LOBBY_F_KNOWN)) ? (int) lobby.view.my_seat : (int) (gm_801677F0() & 3);
+    if (mine < 0 || mine >= 4) return;
+    css->vs.start.players[mine].slot_type = Gm_PKind_Human;
 }
 
 int mu_lobby_css(void)

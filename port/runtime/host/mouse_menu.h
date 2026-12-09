@@ -8,7 +8,10 @@
 #include <cstdint>
 #include <vector>
 
-namespace host { struct PadState; }
+namespace host {
+struct PadState;
+void refresh_pointer();   // window.cpp: the window sets its pointer again now (Windows: a WM_SETCURSOR)
+}
 
 namespace host::mouse_menu {
 
@@ -36,6 +39,11 @@ void page_polled();                          // the YouGame page drew this frame
 void css_polled();
 bool take_css_back();                         // single click on the character-select Back sign
 bool css_hand();   // the select's own hand is the pointer: the Windows one hides
+// The select's overlay says, each frame, whether something it drew (the Controls card, the help text) lies over the
+// hand (owner 12-08: the hand was drawn behind them). While it does the window's hand, the same picture, is the
+// pointer on top of everything and the game hides its own (the 0x76 reply's 8th byte).
+void set_hand_covered(bool covered);
+bool hand_covered();
 int press_port();
 // Once a game poll, after the controllers were read: hides the hand on controller input, and presses what the mouse
 // asked on the first controller (outside a match and the YouGame page).

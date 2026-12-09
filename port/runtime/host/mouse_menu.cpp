@@ -34,6 +34,8 @@ uint32_t g_card_at = 0;
 std::vector<TopButton> g_top;          // set_top_buttons: the select's Rules and Lobby buttons, this frame
 uint32_t g_top_at = 0;
 uint32_t g_css_at = 0;                 // the retrace the character select last asked for the pointer
+bool g_covered = false;                // set_hand_covered: a PC card or text is over the select's hand this frame
+uint32_t g_covered_at = 0;
 int g_press_port = 0;                  // the controller port the clicks press (the first plugged one)
 bool g_match = false;                   // a match is on: no hand, no presses
 Events g_events;
@@ -125,16 +127,37 @@ bool pointer(float* cx, float* cy) {
 }
 
 bool moved() { std::lock_guard<std::mutex> lock(g_mx); const bool m = g_moved; g_moved = false; return m; }
+bool covered_locked() { return g_covered && host::retrace_count() - g_covered_at <= 4; }
 bool hand_shown() {
   if (!on()) return false;
   std::lock_guard<std::mutex> lock(g_mx);
   const bool css = g_css_at != 0 && host::retrace_count() - g_css_at <= 4;   // the game's own hand is the pointer there
-  return g_shown && !g_match && !css;
+  return g_shown && !g_match && (!css || covered_locked());   // over a PC card the window's hand is the one (owner 12-08)
 }
 bool css_hand() {   // the character select's own hand is the pointer now (owner 12-05: never a second one)
   if (!on()) return false;
   std::lock_guard<std::mutex> lock(g_mx);
-  return g_css_at != 0 && host::retrace_count() - g_css_at <= 4 && !g_match;
+  return g_css_at != 0 && host::retrace_count() - g_css_at <= 4 && !g_match && !covered_locked();
+}
+bool hand_covered() {
+  if (!on()) return false;
+  std::lock_guard<std::mutex> lock(g_mx);
+  return g_shown && !g_match && covered_locked();
+}
+void set_hand_covered(bool covered) {
+  if (!on()) return;
+  bool changed = false;
+  {
+    std::lock_guard<std::mutex> lock(g_mx);
+    const bool was = covered_locked();
+    g_covered = covered;
+    g_covered_at = host::retrace_count();
+    changed = was != covered;
+  }
+  if (changed) {
+    host::log("mouse (beta): %s", covered ? "a PC card is over the select's hand: the window's hand is on top" : "the select's own hand again");
+    host::refresh_pointer();   // the window's pointer changes now, not at the next mouse move
+  }
 }
 void css_polled() { std::lock_guard<std::mutex> lock(g_mx); g_css_at = host::retrace_count(); }
 bool take_css_back() {

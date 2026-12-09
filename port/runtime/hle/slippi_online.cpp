@@ -5739,7 +5739,8 @@ bool handle_command(uint8_t cmd, const uint8_t* payload, uint32_t payload_len, s
         if (!host::mouse_menu::pointer(&mx, &my)) { q = {0}; return true; }
         const int x = (int)std::lround(mx), y = (int)std::lround(my);
         q = {1, (uint8_t)host::mouse_menu::press_port(), (uint8_t)((x >> 8) & 0xFF), (uint8_t)(x & 0xFF),
-             (uint8_t)((y >> 8) & 0xFF), (uint8_t)(y & 0xFF), (uint8_t)host::mouse_menu::take_css_back()};
+             (uint8_t)((y >> 8) & 0xFF), (uint8_t)(y & 0xFF), (uint8_t)host::mouse_menu::take_css_back(),
+             (uint8_t)host::mouse_menu::hand_covered()};   // 8th: the window's hand is on top, the game hides its own
         return true;
       }
       // 0x7B (lobby beta, owner 12-08): the Friends row opens this player's own room at once, as Create a room does.

@@ -3425,3 +3425,12 @@ void input_debug_snapshot(InputDebugSnapshot& snapshot) {
 }
 
 }  // namespace host
+
+// mouse_menu.h: the select's hand moved between the game and the window (a PC card opened or closed under a still mouse).
+#ifdef _WIN32
+void host::refresh_pointer() {
+  if (host::g_hwnd) PostMessageW(host::g_hwnd, WM_SETCURSOR, (WPARAM)host::g_hwnd, MAKELPARAM(HTCLIENT, WM_MOUSEMOVE));
+}
+#else
+void host::refresh_pointer() {}   // the SDL window sets its pointer every frame (mouse_menu_hand)
+#endif

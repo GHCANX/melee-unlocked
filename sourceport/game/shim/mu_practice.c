@@ -71,9 +71,11 @@ void mu_practice_enter_mode(int mode)
 }
 
 int mu_practice_bridge(int op, int* a, int n);
+void mu_lobby_css_build(CSSData* css);   /* mu_slippi_menu.c */
 void mu_friends_css_enter(CSSData* css)
 {
     static int applied;
+    mu_lobby_css_build(css);   /* every visit, before the event's one-time pick below */
     unsigned char query = 10, response[4];
     unsigned int got = 0;
     int a[3];

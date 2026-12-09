@@ -120,7 +120,8 @@ static constexpr bool kShowFasterSoundEffects = true;
 #include "../host/send_logs.h"   // Send logs from the game (Game > Help, F12)
 #ifndef MELEE_NO_SLIPPI
 #include "arena_panel.h"
-#include "chat_overlay.h"   // chat on screen
+#include "chat_overlay.h"
+#include "../host/mouse_menu.h"   // chat on screen
 #include "slippi_arena.h"
 static bool arena_capture() { return arena_panel::wants_capture(); }
 static uint16_t arena_withheld() { return arena_panel::withheld_buttons(); }
@@ -5568,6 +5569,10 @@ static void draw_chat(RenderOptions& options) {
     f.tags[i].x = true_widescreen_active() ? 320.0f + (p.tag_x - 320.0f) * true_widescreen_factor() : p.tag_x;
     f.tags[i].y = p.tag_y;
   }
+  // owner 12-08: the select's hand was drawn behind these (the Controls card, the help text). What they draw is
+  // checked against the hand's box below: where it overlaps, the window's hand (the same picture) is the pointer.
+  ImDrawList* const fg = ImGui::GetForegroundDrawList();
+  const int fg_idx0 = fg->IdxBuffer.Size;
   chat_overlay::door_voice_icons(f);   // owner 12-04: VM1 (VM2 an option) on the Friends lobby's doors
   chat_overlay::own_door_mark(f);     // owner's pick PZ2
   if (host::lobby_beta()) chat_overlay::select_top_buttons(f);   // Rules / Lobby (owner 12-08)
@@ -5577,6 +5582,40 @@ static void draw_chat(RenderOptions& options) {
   chat_overlay::frame(f);              // 12-06: the chat plate and the controller's keyboard over the door marks, never under them
   chat_overlay::door_menu(f);          // owner 12-04: KP2, the menu on another person's door
   chat_overlay::settings_panel(f);     // owner 12-04: LS2, the Lobby settings panel
+  if (host::mouse_menu::on()) {
+    bool covered = false;
+    float mx = 0, my = 0;
+    float cx = 0, cy = 0;   // the pointer as a 1440 x 1080 capture place (mouse_menu::pointer), onto this picture
+    if (f.many_doors && (host::mouse_menu::css_hand() || host::mouse_menu::hand_covered()) && host::mouse_menu::pointer(&cx, &cy)) {
+      const float gh = f.game_y1 - f.game_y0;
+      mx = (f.game_x0 + f.game_x1) * 0.5f + (cx - 720.0f) / 1080.0f * gh;
+      my = f.game_y0 + cy / 1080.0f * gh;
+      // The hand's picture: about 0.7 x its height wide, the fingertip near its top left (mouse_menu hand_image).
+      const float H = (float)host::mouse_menu::hand_height();
+      const float hx0 = mx - 0.25f * H, hy0 = my - 0.1f * H, hx1 = mx + 0.55f * H, hy1 = my + 0.9f * H;
+      for (const ImDrawCmd& cmd : fg->CmdBuffer)   // indices count from each command's VtxOffset
+      for (int i = std::max<int>((int)cmd.IdxOffset, fg_idx0); i + 2 < (int)(cmd.IdxOffset + cmd.ElemCount) && !covered; i += 3) {
+        const ImDrawVert& a = fg->VtxBuffer[cmd.VtxOffset + fg->IdxBuffer[i]];
+        const ImDrawVert& b = fg->VtxBuffer[cmd.VtxOffset + fg->IdxBuffer[i + 1]];
+        const ImDrawVert& c = fg->VtxBuffer[cmd.VtxOffset + fg->IdxBuffer[i + 2]];
+        if (((a.col >> IM_COL32_A_SHIFT) & 0xFF) < 64 && ((b.col >> IM_COL32_A_SHIFT) & 0xFF) < 64) continue;   // a faint shade
+        const float tx0 = std::min({a.pos.x, b.pos.x, c.pos.x}), tx1 = std::max({a.pos.x, b.pos.x, c.pos.x});
+        const float ty0 = std::min({a.pos.y, b.pos.y, c.pos.y}), ty1 = std::max({a.pos.y, b.pos.y, c.pos.y});
+        covered = tx0 < hx1 && tx1 > hx0 && ty0 < hy1 && ty1 > hy0;
+      }
+    }
+    if (host::test_env::getenv("MELEE_TEST_MOUSE")) {   // hidden runs: what the check saw, twice a second
+      static int n = 0;
+      if (++n % 30 == 0) {
+        float px = 0, py = 0;
+        const bool have = host::mouse_menu::pointer(&px, &py);
+        host::log("mouse (beta) test: doors %d css hand %d pointer %d at %.0f,%.0f, %d indices drawn, covered %d, menu door %d",
+                  f.many_doors ? 1 : 0, host::mouse_menu::css_hand() ? 1 : 0, have ? 1 : 0, px, py, fg->IdxBuffer.Size - fg_idx0,
+                  covered ? 1 : 0, f.menu_door);
+      }
+    }
+    host::mouse_menu::set_hand_covered(covered);
+  }
 }
 #endif
 
