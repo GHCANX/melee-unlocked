@@ -207,9 +207,11 @@ jobs:
             build-game/melee_source_compat.exe
           if-no-files-found: warn
 
-  # The release's StageBuilder/ folder: a self-contained hsdtool (no .NET needed) and the base stage plans, from the
-  # melee-stagebuilder commit the module was copied from (sourceport/game/mexstages/stagebuilder/UPSTREAM). The game
-  # runs it once to make the editor's base stage from the player's disc (mexstages/stagebuilder_fork/sb_base.c).
+  # The release's StageBuilder/ folder: the base stage overlays (data only: what the editor's base stage adds to the
+  # host's file, no game data) and VERSION, from the melee-stagebuilder commit the module was copied from
+  # (sourceport/game/mexstages/stagebuilder/UPSTREAM). The game joins an overlay onto the player's own retail stage
+  # file itself (mexstages/stagebuilder_fork/sb_base.c, sb_base_merge.c): no program ships or runs. The same files
+  # go in every zip (two artifact names for release-stagebuilder.yml).
   kit:
     runs-on: ubuntu-24.04
     steps:
@@ -240,37 +242,52 @@ jobs:
           SHA: ${{ steps.up.outputs.sha }}
         run: |
           python3 -m pip install -q -r _sb/requirements.txt
-          for rid in linux-x64 win-x64; do
-            out="kit/$rid/StageBuilder"
-            dotnet publish _sb/hsdtool -c Release -r "$rid" --self-contained -p:PublishSingleFile=true \
-              -p:EnableCompressionInSingleFile=true -p:DebugType=none -o "$out"
-            python3 _sb/stagebuilder/base_plan.py "$out"
-            echo "$SHA" > "$out/VERSION"
-            cp _sb/LICENSE.md "$out/LICENSE-hsdtool.md"
-            cp _sb/hsdtool/lib/*LICENSE* "$out/"
-            cat > "$out/README.txt" <<TXT
-          The Stage Builder's base stage kit, from GHCANX/melee-stagebuilder $SHA.
-          Keep this folder beside the game. The first Stage Builder session runs hsdtool once to make the editor's
-          base stage from your own disc (Mods/StageBuilder/base). hsdtool is under the PolyForm Noncommercial
-          license (LICENSE-hsdtool.md), a separate program from the GPL game library.
-          TXT
+          dotnet build _sb/hsdtool -c Release -o /tmp/hsdtool
+          out=kit/StageBuilder
+          mkdir -p "$out" /tmp/plans
+          python3 _sb/stagebuilder/base_plan.py /tmp/plans
+          for host in battlefield finaldestination; do
+            dotnet /tmp/hsdtool/hsdtool.dll base-overlay /tmp/plans/base_$host.plan.json "$out/base_$host.overlay.dat"
           done
-          ls -la kit/*/StageBuilder
+          echo "$SHA" > "$out/VERSION"
+          cp _sb/LICENSE.md "$out/LICENSE.md"
+          cat > "$out/README.txt" <<TXT
+          The Stage Builder's base stage kit, from GHCANX/melee-stagebuilder $SHA.
+          Keep this folder beside the game. The game joins these overlays (the editor's live pool, collision and
+          backdrop, no game data) onto the stage files from your own disc to make the editor's base stages, in
+          memory. Nothing in this folder is a program. The overlays are under PolyForm Noncommercial 1.0.0
+          (LICENSE.md), separate from the GPL game library.
+          TXT
+          ls -la "$out"
 
-      - name: The kit bakes a base stage
+      # The join against hsdtool's own bake on stand-in hosts (plain and closer to retail): the same stage, checked
+      # by hsdtool verify and compared joint by joint; then mutated inputs under ASan/UBSan.
+      - name: The game's join matches hsdtool's bake
         run: |
-          t=kit/linux-x64/StageBuilder
-          $t/hsdtool synth-base /tmp/GrNBa.dat
-          $t/hsdtool bake /tmp/GrNBa.dat $t/base_battlefield.plan.json /tmp/base.dat
-          $t/hsdtool verify /tmp/base.dat $t/base_battlefield.plan.json
-          strings /tmp/base.dat | grep -qx sb_behaviours
+          sudo apt-get install -y -q gcc >/dev/null
+          gcc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wall -Wextra -Werror -o /tmp/merge \
+            port/tests/sb_base_merge_test.c sourceport/game/mexstages/stagebuilder_fork/sb_base_merge.c
+          h="dotnet /tmp/hsdtool/hsdtool.dll"
+          for host in battlefield finaldestination; do
+            for kind in plain rich; do
+              $h synth-base /tmp/host.dat $host $kind
+              /tmp/merge /tmp/host.dat kit/StageBuilder/base_$host.overlay.dat /tmp/joined.dat
+              $h verify /tmp/joined.dat /tmp/plans/base_$host.plan.json
+              $h bake /tmp/host.dat /tmp/plans/base_$host.plan.json /tmp/baked.dat
+              $h dump-deep /tmp/joined.dat > /tmp/joined.txt
+              $h dump-deep /tmp/baked.dat > /tmp/baked.txt
+              diff -u /tmp/baked.txt /tmp/joined.txt
+            done
+            /tmp/merge /tmp/joined.dat kit/StageBuilder/base_$host.overlay.dat   # refuses a Stage Builder stage
+            /tmp/merge --fuzz /tmp/host.dat kit/StageBuilder/base_$host.overlay.dat 20000
+          done
 
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ inputs.artifact_prefix }}stagebuilder-kit-linux-x64
-          path: kit/linux-x64
+          path: kit
 
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ inputs.artifact_prefix }}stagebuilder-kit-win-x64
-          path: kit/win-x64
+          path: kit

@@ -22,9 +22,8 @@ pack() { # pack <artifact dir> <archive name> <kit: linux-x64 or win-x64>
   mkdir -p "$stage"
   cp "$d"/* "$stage/"
   chmod +x "$stage"/melee_source* 2>/dev/null || true
-  # The base stage kit, kept beside the game (the first Stage Builder session uses it; sb_base.c).
+  # The base stage kit (overlays, data only), kept beside the game (sb_base.c joins them onto the disc stages).
   cp -r "$art/stagebuilder-kit-$3/StageBuilder" "$stage/"
-  chmod +x "$stage/StageBuilder/hsdtool" 2>/dev/null || true
   cp "$root/LICENSE" "$stage/LICENSE-GPL-3.0.txt"
   cat > "$stage/SOURCE.md" <<MD
 # Melee Unlocked $ver game library with the Stage Builder
