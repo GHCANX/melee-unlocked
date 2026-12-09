@@ -73,7 +73,7 @@ bool g_tracking = false;
 std::wstring g_toast; ULONGLONG g_toast_until = 0;
 ULONG_PTR g_gdiplus = 0;
 
-enum Act { A_BUILD_MENU, A_PLAYER_MENU, A_ADD_TYPED, A_SIGN_IN, A_STATUS, A_RAIL_ART, A_WATCH_PLAYER, A_NAV, A_PLAY_OFFLINE, A_QUEUE, A_JOIN_CODE, A_CREATE, A_ROOM, A_WATCH, A_RAIL_TAB, A_ELO, A_TOOL, A_ME, A_MY_MAIN, A_LEAVE_ROOM, A_PLAY_LISTED, A_JOIN_PARTY, A_COPY_ROOM,
+enum Act { A_BUILD_MENU, A_PLAYER_MENU, A_ADD_TYPED, A_SIGN_IN, A_STATUS, A_RAIL_ART, A_WATCH_PLAYER, A_NAV, A_PLAY_OFFLINE, A_QUEUE, A_JOIN_CODE, A_CREATE, A_ROOM, A_WATCH, A_RAIL_TAB, A_ELO, A_TOOL, A_ME, A_MY_MAIN, A_LEAVE_ROOM, A_PLAY_LISTED, A_JOIN_PARTY, A_COPY_ROOM, A_PARTY_INVITE,
            A_CHAT_TIMES, A_PMENU_CLOSE, A_PMENU_KEEP, A_PMENU_ITEM,
            A_DM_TAB, A_DM_FOCUS, A_DM_CLOSE, A_DM_STYLE, A_DM_ADD, A_DM_SEND, A_DM_JOIN, A_CHAT_PARTY, A_CHAT_RAIL_KEEP,
            A_DM_PICK, A_DM_PICK_ITEM, A_DM_PICK_KEEP, A_DM_DRAG, A_SPLIT,
@@ -1007,6 +1007,7 @@ void act(int a, int arg) {
     case A_CREATE: if (g_beta) { beta_create_open(); InvalidateRect(g_window, nullptr, FALSE); return; }   // the beta: the Create room dialog first
       if (launcher::yglobby::repeat_press()) return; launcher::yglobby::create_room(true); return;
     case A_LEAVE_ROOM: launcher::room::leave(); toast(L"You left the room."); InvalidateRect(g_window, nullptr, FALSE); return;
+    case A_PARTY_INVITE: if (g_beta) party_invite_menu(); return;
     case A_COPY_ROOM: {   // your game room's code, to paste to a friend (they type it in Join)
       const auto lobby = launcher::yglobby::game_lobby();
       const std::string& code = lobby.short_code.empty() ? lobby.code : lobby.short_code;
@@ -1271,7 +1272,7 @@ void show() {
     g_cr_pass = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | ES_AUTOHSCROLL, 0, 0, 10, 10, g_window, nullptr, GetModuleHandleW(nullptr), nullptr);
     SendMessageW(g_cr_pass, WM_SETFONT, (WPARAM)g_f13, FALSE); SendMessageW(g_cr_pass, EM_LIMITTEXT, 24, 0);   // YouGame: at most 24
     SendMessageW(g_pub_edit, WM_SETFONT, (WPARAM)g_f13, FALSE); SendMessageW(g_pub_edit, EM_LIMITTEXT, 500, 0);
-    SendMessageW(g_pub_edit, EM_SETCUEBANNER, TRUE, (LPARAM)L10(L"Message everyone in Melee Unlocked").c_str());
+    SendMessageW(g_pub_edit, EM_SETCUEBANNER, TRUE, (LPARAM)L10(L"Message everyone").c_str());
     SetWindowSubclass(g_pub_edit, [](HWND e, UINT m, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR) -> LRESULT {
       if (m == WM_GETDLGCODE && lp && ((MSG*)lp)->message == WM_KEYDOWN && ((MSG*)lp)->wParam == VK_RETURN) return DLGC_WANTALLKEYS;
       // Tab: the next channel (All, Party, each friend's conversation; owner 12-08)

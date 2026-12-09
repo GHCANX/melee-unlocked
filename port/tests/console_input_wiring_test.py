@@ -107,6 +107,8 @@ void read_devices(PadState out[4],InputDebugSnapshot& debug,bool side_effects,Pa
 void current_scene(uint32_t* major,uint32_t* minor,uint32_t* frame) { *major=1; *minor=0; *frame=0; }
 int g_ui_start_waited[4]{};
 std::atomic<uint16_t> g_ui_withheld{0};
+std::atomic<int> g_shffl_online_dpad{0};   // the SHFFL online D-pad rule (window.cpp): off here
+bool replay_viewing() { return false; }
 namespace walter_egg { void watch_pads(const PadState*) {} }
 namespace send_logs { void note(const char*) {} void note_pad(int,uint16_t,bool) {} void request() {} }   // Send logs (send_logs.h)
 uint32_t retrace_count() { return 0; }

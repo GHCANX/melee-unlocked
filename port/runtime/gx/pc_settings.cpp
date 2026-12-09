@@ -6443,7 +6443,7 @@ static bool draw_control_options() {
                 slippi::online::is_online_match() || slippi::online::session_mode() >= 0 ? " (from the next match)" : "");
       changed = true;
     }
-    if (!engine) settings_hint("Source Port only.");
+    if (!engine) settings_hint("Source Port only: switch Game Build to Source Port in the launcher to use these.");
     else if (vanilla) settings_hint("Disabled for this vanilla-only session.");
 #ifdef MELEE_NO_SLIPPI
     settings_hint("(NOTE: Works offline)");
