@@ -76,6 +76,16 @@ jobs:
       - name: Gecko-hookable functions still eligible
         run: python3 tools/gecko_functions.py --check --linux --objdump objdump build-game/melee_game.dbg
 
+      # The stage transfer a peer and the game drive (port/runtime/hle/sb_stage_wire.h): its unit test, then a fuzz run
+      # under AddressSanitizer and UndefinedBehaviorSanitizer (decoder, offer assembly, chunked reads).
+      - name: Stage transfer tests and fuzzing
+        run: |
+          g++-14 -std=c++17 -Wall -Wextra -Werror -Iport/runtime/hle port/tests/sb_stage_wire_test.cpp -o "$RUNNER_TEMP/sb_wire_test"
+          "$RUNNER_TEMP/sb_wire_test"
+          g++-14 -std=c++17 -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=all -Wall -Wextra -Werror \
+            -Iport/runtime/hle port/tests/sb_stage_wire_fuzz.cpp -o "$RUNNER_TEMP/sb_wire_fuzz"
+          for seed in 1 2 3 4; do "$RUNNER_TEMP/sb_wire_fuzz" "$seed" 20000; done
+
       # The Source Port host itself (melee_source, melee_source_compat for SSE2), so the release can carry the
       # Stage Builder's online stage transfer (port/runtime/hle/sb_stage_wire.h) before upstream has it. It needs only
       # two generated headers, made from the symbol map (tools/gen_port_headers.py): no game data.

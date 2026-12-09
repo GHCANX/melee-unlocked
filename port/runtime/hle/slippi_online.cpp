@@ -5385,13 +5385,9 @@ bool handle(uint8_t cmd, const uint8_t* payload, uint32_t payload_len, std::vect
 namespace {
 // Stage Builder custom stages (sb_stage_wire.h): the game's offer as it arrives in parts, and the last answer.
 struct SbStageCmd {
-  uint8_t key[sb_stage::kKeyBytes] = {};
-  std::vector<uint8_t> offer;
-  uint32_t total = 0;
+  sb_stage::Offer offer;
   std::vector<uint8_t> got;
 } g_sb;
-
-uint32_t sb_be32(const uint8_t* p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
 
 bool sb_stage_command(const uint8_t* payload, uint32_t len, std::vector<uint8_t>& q) {
   if (!payload || len < 1 || !sb_stage_advertised()) return false;
@@ -5400,26 +5396,17 @@ bool sb_stage_command(const uint8_t* payload, uint32_t len, std::vector<uint8_t>
     case sb_stage::kOpProbe:
       q.push_back(sb_stage::kVersion);
       return true;
-    case sb_stage::kOpOfferBegin: {
-      if (len != 1 + sb_stage::kKeyBytes + 4) return false;
-      std::memcpy(g_sb.key, payload + 1, sb_stage::kKeyBytes);
-      g_sb.total = sb_be32(payload + 1 + sb_stage::kKeyBytes);
-      g_sb.offer.clear();
-      if (g_sb.total > sb_stage::kMaxBytes) g_sb.total = 0;
-      if (g_sb.total == 0 && g_netplay) g_netplay->SetSbStageOffer(g_sb.key, {});
+    case sb_stage::kOpOfferBegin:
+      if (!g_sb.offer.begin(payload + 1, len - 1)) return false;
+      if (g_sb.offer.total == 0 && g_netplay) g_netplay->SetSbStageOffer(g_sb.offer.key, {});
       return true;
-    }
-    case sb_stage::kOpOfferPart: {
-      if (len < 6 || len > 5 + sb_stage::kChunk || !g_sb.total) return false;
-      const uint32_t at = sb_be32(payload + 1), n = len - 5;
-      if (at != g_sb.offer.size() || at + n > g_sb.total) return false;   // in order, within the announced size
-      g_sb.offer.insert(g_sb.offer.end(), payload + 5, payload + len);
-      if (g_sb.offer.size() == g_sb.total && g_netplay) {
-        g_netplay->SetSbStageOffer(g_sb.key, g_sb.offer);
-        host::log("sb stage: offering a stage (%u bytes) for this match", (unsigned)g_sb.total);
+    case sb_stage::kOpOfferPart:
+      if (!g_sb.offer.part(payload + 1, len - 1)) return false;
+      if (g_sb.offer.complete() && g_netplay) {
+        g_netplay->SetSbStageOffer(g_sb.offer.key, g_sb.offer.bytes);
+        host::log("sb stage: offering a stage (%u bytes) for this match", (unsigned)g_sb.offer.total);
       }
       return true;
-    }
     case sb_stage::kOpFetch:
       if (len != 1 + sb_stage::kKeyBytes) return false;
       g_sb.got.clear();
@@ -5432,14 +5419,8 @@ bool sb_stage_command(const uint8_t* payload, uint32_t len, std::vector<uint8_t>
       q = {(uint8_t)st, (uint8_t)(n >> 24), (uint8_t)(n >> 16), (uint8_t)(n >> 8), (uint8_t)n};
       return true;
     }
-    case sb_stage::kOpRead: {
-      if (len != 5) return false;
-      const uint32_t at = sb_be32(payload + 1);
-      if (at > g_sb.got.size()) return false;
-      const size_t n = std::min(sb_stage::kChunk, g_sb.got.size() - at);
-      q.assign(g_sb.got.begin() + at, g_sb.got.begin() + at + n);
-      return true;
-    }
+    case sb_stage::kOpRead:
+      return sb_stage::read_chunk(g_sb.got, payload + 1, len - 1, q);
     default:
       return false;
   }
