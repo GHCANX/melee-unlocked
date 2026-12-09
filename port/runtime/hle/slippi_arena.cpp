@@ -2234,9 +2234,14 @@ void test_public_hooks() {
 // Under YouGame's launcher sign-in the Friends row's select (Direct on a YouGame row) is this player's own Friends
 // room (owner 12-03: one path, no Arena on YouGame): it opens there once per visit, so a friend who types this
 // player's code or name finds them in it. The app's own flow and Slippi rows are left alone.
+// The last automatic room opens (friends_home_tick): two that did not open in 30 s stop it. One that opened clears them.
+static uint64_t g_home_tries[2] = {0, 0};
 void friends_home_tick() {
   static bool asked = false;
   static int away = 0;
+  // A room that opened (its select, or the room armed) was not a failure: visits that worked never count toward the
+  // stop (12-08: a player who opened Friends, left and came back twice in 30 s was told the room could not open).
+  if (css_friends_lobby() || online::friends_lobby_armed()) g_home_tries[0] = g_home_tries[1] = 0;
   const auto scene = slippi::native_practice::snapshot();
   const bool on_css = scene.scene_major == 8 && scene.scene_minor == 0;
   if (!on_css || !online::in_online_menus()) { if (++away > 30) asked = false; return; }
@@ -2248,7 +2253,7 @@ void friends_home_tick() {
   asked = true;
   {   // A room that will not open (the service down, a refusal) brought the game back here every 2 s for good (agent test
       // 12-08): after two tries in 30 s it stops, says so, and waits for the player's own press.
-    static uint64_t tries[2] = {0, 0};
+    uint64_t* const tries = g_home_tries;
     const uint64_t t = now_ms();
     if (tries[0] && t - tries[0] < 30000 && tries[1] && t - tries[1] < 30000) {
       event("the Friends room did not open twice in 30 s; not trying again on its own");

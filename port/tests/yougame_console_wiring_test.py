@@ -57,7 +57,7 @@ class ConsoleWiring(unittest.TestCase):
         self.assertIn('page_lobby_lines.load(std::memory_order_acquire) ? std::string()', bar)
         practice = (ROOT / 'port/runtime/hle/native_practice.cpp').read_text()
         self.assertIn('!leave_line.empty() && !yougame::friends::page_lobby_lines.load', practice)
-        self.assertIn('broker_->open(ticket, room, timeout, session)', link)
+        self.assertIn('broker_->open(ticket, room, timeout, session, cancelled, pass)', link)   # 12-08: a room's password
         stream = read('port/runtime/hle/yougame_transport.h')
         self.assertIn('if (!session.empty()) q["session"] = session;', stream)
 
