@@ -19,6 +19,7 @@
 #include "slippi_arena.h"   // the Lobby: a typed code under YouGame by code (note_direct_code)
 #include "yougame_lobby_setup.h"
 #include "yougame_added_fighters.h"
+#include "sb_stage_wire.h"
 #include "yougame_lobby_screen.h"
 #include "../host/lobby_beta.h"
 #include "yougame_unranked.h"
@@ -5205,7 +5206,72 @@ bool handle(uint8_t cmd, const uint8_t* payload, uint32_t payload_len, std::vect
   return ok;
 }
 
+namespace {
+// Stage Builder custom stages (sb_stage_wire.h): the game's offer as it arrives in parts, and the last answer.
+struct SbStageCmd {
+  uint8_t key[sb_stage::kKeyBytes] = {};
+  std::vector<uint8_t> offer;
+  uint32_t total = 0;
+  std::vector<uint8_t> got;
+} g_sb;
+
+uint32_t sb_be32(const uint8_t* p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
+
+bool sb_stage_command(const uint8_t* payload, uint32_t len, std::vector<uint8_t>& q) {
+  if (!payload || len < 1 || !sb_stage_advertised()) return false;
+  const uint8_t op = payload[0];
+  switch (op) {
+    case sb_stage::kOpProbe:
+      q.push_back(sb_stage::kVersion);
+      return true;
+    case sb_stage::kOpOfferBegin: {
+      if (len != 1 + sb_stage::kKeyBytes + 4) return false;
+      std::memcpy(g_sb.key, payload + 1, sb_stage::kKeyBytes);
+      g_sb.total = sb_be32(payload + 1 + sb_stage::kKeyBytes);
+      g_sb.offer.clear();
+      if (g_sb.total > sb_stage::kMaxBytes) g_sb.total = 0;
+      if (g_sb.total == 0 && g_netplay) g_netplay->SetSbStageOffer(g_sb.key, {});
+      return true;
+    }
+    case sb_stage::kOpOfferPart: {
+      if (len < 6 || len > 5 + sb_stage::kChunk || !g_sb.total) return false;
+      const uint32_t at = sb_be32(payload + 1), n = len - 5;
+      if (at != g_sb.offer.size() || at + n > g_sb.total) return false;   // in order, within the announced size
+      g_sb.offer.insert(g_sb.offer.end(), payload + 5, payload + len);
+      if (g_sb.offer.size() == g_sb.total && g_netplay) {
+        g_netplay->SetSbStageOffer(g_sb.key, g_sb.offer);
+        host::log("sb stage: offering a stage (%u bytes) for this match", (unsigned)g_sb.total);
+      }
+      return true;
+    }
+    case sb_stage::kOpFetch:
+      if (len != 1 + sb_stage::kKeyBytes) return false;
+      g_sb.got.clear();
+      q.push_back(g_netplay ? (uint8_t)g_netplay->RequestSbStage(payload + 1) : (uint8_t)3);
+      return true;
+    case sb_stage::kOpStatus: {
+      if (len != 1) return false;
+      const int st = g_netplay ? g_netplay->SbStageAnswer(&g_sb.got) : 3;
+      const uint32_t n = st == 1 ? (uint32_t)g_sb.got.size() : 0;
+      q = {(uint8_t)st, (uint8_t)(n >> 24), (uint8_t)(n >> 16), (uint8_t)(n >> 8), (uint8_t)n};
+      return true;
+    }
+    case sb_stage::kOpRead: {
+      if (len != 5) return false;
+      const uint32_t at = sb_be32(payload + 1);
+      if (at > g_sb.got.size()) return false;
+      const size_t n = std::min(sb_stage::kChunk, g_sb.got.size() - at);
+      q.assign(g_sb.got.begin() + at, g_sb.got.begin() + at + n);
+      return true;
+    }
+    default:
+      return false;
+  }
+}
+}  // namespace
+
 bool handle_command(uint8_t cmd, const uint8_t* payload, uint32_t payload_len, std::vector<uint8_t>& q) {
+  if (cmd == sb_stage::kCommand) return sb_stage_command(payload, payload_len, q);
 #if MU_SQUAD
   // Based on Squad Strike by Chris (x9x9x9x9x9), https://github.com/x9x9x9x9x9/squad-strike v1.0.0, used with the author's permission (11-03-2026)
   if (cmd == MU_SQUAD_COMMAND) return squad_command(payload, payload_len, q);

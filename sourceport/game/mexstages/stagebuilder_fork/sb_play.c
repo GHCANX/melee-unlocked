@@ -1,5 +1,5 @@
 /* Custom stage on stage select (this fork only). A "Custom stage" tile in the top-left corner of VS stage select
- * opens a list of the .sbstage files in Mods/StageBuilder/exports (then imports); D-Pad Up/Down picks one, A plays
+ * opens a list of the .sbstage files in Mods/StageBuilder/exports (then imports, then downloads); D-Pad Up/Down picks one, A plays
  * it, B closes the list. The match then runs on the stage's host (Battlefield or Final Destination) with the VS
  * rules the players chose: the editor's base stage is served for the host's file (sb_base.c, sb_dvd_override) and
  * the module draws the stage's shapes with its live pool, with the editor shut (mu_gr_stagebuilder.c, sb_play_*).
@@ -46,7 +46,7 @@ int snprintf(char* buffer, __SIZE_TYPE__ size, const char* format, ...); /* the 
 #define SB_SSS_ROW_H (2.0f)
 #define SB_SSS_LABEL 16 /* characters of a stage name that fit the strip at the list's size */
 #define SB_SSS_ROWS 8 /* list rows shown at once */
-#define SB_SSS_MAX (2 * SB_IMPORT_MAX)
+#define SB_SSS_MAX (3 * SB_IMPORT_MAX)
 
 #define SB_PAD_DUP 0x0008u
 #define SB_PAD_DDOWN 0x0004u
@@ -80,9 +80,10 @@ void sb_p_free(void* p) __asm__("free");
 
 static void sb_sss_list(void)
 {
-    static const char* const dirs[2] = { SB_EXPORT_DIR, SB_IMPORT_DIR };
+    /* exports, imports, then stages downloaded from online opponents (sb_online.c) */
+    static const char* const dirs[3] = { SB_EXPORT_DIR, SB_IMPORT_DIR, "Mods/StageBuilder/downloads" };
     s_count = 0;
-    for (int d = 0; d < 2 && s_count < SB_SSS_MAX; d++) {
+    for (int d = 0; d < 3 && s_count < SB_SSS_MAX; d++) {
         uint32_t room = (uint32_t) (SB_SSS_MAX - s_count);
         uint32_t k = sb_list_sbstage(dirs[d], &s_names[s_count], room < SB_IMPORT_MAX ? room : SB_IMPORT_MAX);
         for (uint32_t i = 0; i < k; i++) {

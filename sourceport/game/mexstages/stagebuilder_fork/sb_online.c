@@ -1,4 +1,5 @@
-/* Custom stages online (this fork only), phase A: Slippi Direct 1v1, no download.
+/* Custom stages online (this fork only): Slippi Direct 1v1, with the stage downloaded from the opponent when the host
+ * can (phase B).
  *
  * On the online stage select the Custom stage tile works as offline, but a pick only says which stage this player
  * wants: the match is played on it only when both players have the very same .sbstage file. Slippi itself carries
@@ -8,10 +9,13 @@
  * as Melee Maker exchanges builds (maker/platform/online_sync.c): 3 bits per message plus a sequence bit, strict
  * ping-pong, resends on a timeout. Only when the stage the match is on is Battlefield or Final Destination:
  *
- *   - the player who picked a custom stage on that host (the proposer) sends a tag and a 64-bit hash of the file
- *     (SHA-256 of StageBuilder/VERSION and the whole .sbstage);
- *   - the other game looks through its exports, imports and downloads for a file with that hash and makes its base
- *     stage (sb_base.c), then answers HAVE or MISSING;
+ *   - the player who picked a custom stage on that host (the proposer) sends a tag and a 64-bit key: the first 8
+ *     bytes of SHA-256(StageBuilder/VERSION, the file's stage.json);
+ *   - the other game looks through its exports, imports and downloads for a stage with that key. Without one, and if
+ *     both hosts carry the Stage Builder transfer (NP_MSG_MU_SB_STAGE, port/runtime/hle/sb_stage_wire.h), it asks
+ *     the opponent's host for the stage.json the proposer offered, checks its hash, has the stage parsed, and only
+ *     then writes Mods/StageBuilder/downloads/<key>.sbstage, a name it makes itself. It makes its base stage
+ *     (sb_base.c) and answers HAVE or MISSING;
  *   - the proposer ends with the decision, sent a few times; both then play the custom stage (sb_play_begin with
  *     each player's own copy of the file, sb_dvd_override online) or the plain host stage.
  *
@@ -36,6 +40,16 @@ int sb_o_fclose(void* f) __asm__("fclose");
 void* sb_o_malloc(size_t n) __asm__("malloc");
 void sb_o_free(void* p) __asm__("free");
 
+int sb_o_rename(const char* from, const char* to) __asm__("rename");
+int sb_o_remove(const char* path) __asm__("remove");
+size_t sb_o_fwrite(const void* buf, size_t size, size_t n, void* f) __asm__("fwrite");
+#ifdef _WIN32
+int sb_o_mkdir(const char* path) __asm__("_mkdir");
+#else
+int sb_o_mkdir_m(const char* path, unsigned int mode) __asm__("mkdir");
+#define sb_o_mkdir(p) sb_o_mkdir_m((p), 0755u)
+#endif
+
 void sb_play_begin(const char* path); /* stagebuilder/mu_gr_stagebuilder.c */
 void sb_play_end(void);
 void sb_base_prepare(int stage);  /* sb_base.c */
@@ -56,6 +70,17 @@ int sb_base_ready(int stage);
 #define SB_ON_HASH_SYMS 22      /* 64 bits in 3-bit symbols */
 #define SB_ON_P1_SYMS (2 + SB_ON_HASH_SYMS)
 #define SB_ON_CHAT_DISABLED 0x10
+#define SB_ON_FETCH_MS 6000     /* the opponent's host sends the stage */
+#define SB_ON_DOWNLOADS_KEEP 24 /* downloads kept; the first by name goes to make room */
+/* The host's transfer (port/runtime/hle/sb_stage_wire.h): command and operations. */
+#define SB_ON_CMD 0xDAu
+#define SB_ON_OP_PROBE 0
+#define SB_ON_OP_OFFER_BEGIN 1
+#define SB_ON_OP_OFFER_PART 2
+#define SB_ON_OP_FETCH 3
+#define SB_ON_OP_STATUS 4
+#define SB_ON_OP_READ 5
+#define SB_ON_CHUNK 1024u
 
 static const unsigned char sb_on_chat_ids[16] = {
     0x81, 0x82, 0x84, 0x88, 0x11, 0x12, 0x14, 0x18, 0x21, 0x22, 0x24, 0x28, 0x41, 0x42, 0x44, 0x48,
@@ -77,7 +102,19 @@ static struct {
 #ifdef MU_NO_SLIPPI
 static int sb_on_opp_chat(void) { return 0; }
 static void sb_on_send(unsigned char id) { (void) id; }
+static int sb_on_host(const unsigned char* p, unsigned n, unsigned char* r, unsigned cap, unsigned* got)
+{
+    (void) p, (void) n, (void) r, (void) cap;
+    *got = 0;
+    return -1;
+}
 #else
+/* The host's Stage Builder transfer: 0 on success. A host without it answers "unknown command". */
+static int sb_on_host(const unsigned char* p, unsigned n, unsigned char* r, unsigned cap, unsigned* got)
+{
+    *got = 0;
+    return mu_slippi_cmd(SB_ON_CMD, p, n, r, cap, got);
+}
 static int sb_on_opp_chat(void)
 {
     MuMatchState m;
@@ -178,39 +215,105 @@ static void sb_sha_end(SbSha* s, unsigned char out[32])
 
 /* ---- the stage's identity ------------------------------------------------------------------------------------ */
 
-/* The first 64 bits of SHA-256(StageBuilder/VERSION, the file): 0 if it cannot be read. The release's version goes
- * in too, as the base stage each game makes for itself comes from that release's plan. */
-static uint64_t sb_on_file_hash(const char* path)
+static uint32_t sb_on_rd16(const unsigned char* p) { return (uint32_t) p[0] | (uint32_t) p[1] << 8; }
+static uint32_t sb_on_rd32(const unsigned char* p) { return sb_on_rd16(p) | sb_on_rd16(p + 2) << 16; }
+
+/* The stage.json in a .sbstage (a stored zip, as stagebuilder/sb_editor.c reads it), into json: its length, 0 if
+ * there is none. buf holds the file (SB_ON_MAX_FILE). */
+static uint32_t sb_on_read_json(const char* path, unsigned char* buf, const unsigned char** json)
+{
+    void* f = sb_o_fopen(path, "rb");
+    if (f == NULL) {
+        return 0;
+    }
+    const size_t n = sb_o_fread(buf, 1, SB_ON_MAX_FILE, f);
+    sb_o_fclose(f);
+    if (n < 22u || n >= SB_ON_MAX_FILE) {
+        return 0;
+    }
+    size_t eocd = n - 22u;
+    const size_t stop = n > 22u + 1024u ? n - 22u - 1024u : 0u;
+    while (sb_on_rd32(buf + eocd) != 0x06054b50u) {
+        if (eocd == stop) {
+            return 0;
+        }
+        eocd--;
+    }
+    const uint32_t count = sb_on_rd16(buf + eocd + 10), cd_off = sb_on_rd32(buf + eocd + 16);
+    size_t at = cd_off;
+    for (uint32_t i = 0; i < count && i < 3u; i++) {
+        if (at + 46u > eocd || sb_on_rd32(buf + at) != 0x02014b50u) {
+            return 0;
+        }
+        const uint32_t method = sb_on_rd16(buf + at + 10), csize = sb_on_rd32(buf + at + 20);
+        const uint32_t usize = sb_on_rd32(buf + at + 24), nlen = sb_on_rd16(buf + at + 28);
+        const uint32_t xlen = sb_on_rd16(buf + at + 30), clen = sb_on_rd16(buf + at + 32);
+        const uint32_t loff = sb_on_rd32(buf + at + 42);
+        if (at + 46u + nlen > eocd) {
+            return 0;
+        }
+        if (nlen == 10u && memcmp(buf + at + 46u, "stage.json", 10) == 0) {
+            if (method != 0u || csize != usize || usize == 0u || usize > SB_IMPORT_MAX_JSON ||
+                (size_t) loff + 30u > cd_off || sb_on_rd32(buf + loff) != 0x04034b50u)
+            {
+                return 0;
+            }
+            const size_t data = loff + 30u + sb_on_rd16(buf + loff + 26) + sb_on_rd16(buf + loff + 28);
+            if (data + usize > cd_off) {
+                return 0;
+            }
+            *json = buf + data;
+            return usize;
+        }
+        at += 46u + nlen + xlen + clen;
+    }
+    return 0;
+}
+
+/* SHA-256(StageBuilder/VERSION, stage.json). The release's version goes in too, as the base stage each game makes
+ * for itself comes from that release's plan. */
+static void sb_on_json_hash(const unsigned char* json, uint32_t len, unsigned char out[32])
+{
+    unsigned char v[256];
+    SbSha s;
+    sb_sha_init(&s);
+    void* f = sb_o_fopen("StageBuilder/VERSION", "rb");
+    if (f != NULL) {
+        const size_t n = sb_o_fread(v, 1, sizeof(v), f);
+        sb_o_fclose(f);
+        sb_sha_add(&s, v, n);
+    }
+    sb_sha_add(&s, (const unsigned char*) "\0sbstage-json\0", 14);
+    sb_sha_add(&s, json, len);
+    sb_sha_end(&s, out);
+}
+
+static uint64_t sb_on_key(const unsigned char d[32])
+{
+    uint64_t h = 0;
+    for (int i = 0; i < 8; i++) {
+        h = h << 8 | d[i];
+    }
+    return h != 0 ? h : 1;
+}
+
+/* The key of the stage in a .sbstage (0 if it cannot be read); its stage.json into *json_copy (malloc'd) if asked. */
+static uint64_t sb_on_file_key(const char* path, unsigned char** json_copy, uint32_t* json_len)
 {
     unsigned char* buf = (unsigned char*) sb_o_malloc(SB_ON_MAX_FILE);
     if (buf == NULL) {
         return 0;
     }
-    SbSha s;
-    sb_sha_init(&s);
-    void* f = sb_o_fopen("StageBuilder/VERSION", "rb");
-    if (f != NULL) {
-        const size_t n = sb_o_fread(buf, 1, 256, f);
-        sb_o_fclose(f);
-        sb_sha_add(&s, buf, n);
-    }
-    sb_sha_add(&s, (const unsigned char*) "\0sbstage\0", 9);
-    f = sb_o_fopen(path, "rb");
-    size_t n = 0;
-    if (f != NULL) {
-        n = sb_o_fread(buf, 1, SB_ON_MAX_FILE, f);
-        sb_o_fclose(f);
-    }
+    const unsigned char* json = NULL;
+    const uint32_t n = sb_on_read_json(path, buf, &json);
     uint64_t h = 0;
-    if (n >= 22u && n < SB_ON_MAX_FILE) {
+    if (n != 0) {
         unsigned char d[32];
-        sb_sha_add(&s, buf, n);
-        sb_sha_end(&s, d);
-        for (int i = 0; i < 8; i++) {
-            h = h << 8 | d[i];
-        }
-        if (h == 0) {
-            h = 1;
+        sb_on_json_hash(json, n, d);
+        h = sb_on_key(d);
+        if (json_copy != NULL && (*json_copy = (unsigned char*) sb_o_malloc(n)) != NULL) {
+            memcpy(*json_copy, json, n);
+            *json_len = n;
         }
     }
     sb_o_free(buf);
@@ -227,13 +330,236 @@ static int sb_on_find(uint64_t h)
         const uint32_t k = sb_list_sbstage(dirs[d], names, SB_IMPORT_MAX);
         for (uint32_t i = 0; i < k; i++) {
             snprintf(path, sizeof(path), "%s/%s", dirs[d], names[i]);
-            if (sb_on_file_hash(path) == h) {
+            if (sb_on_file_key(path, NULL, NULL) == h) {
                 snprintf(s_play_copy, sizeof(s_play_copy), "%s", path);
                 return 1;
             }
         }
     }
     return 0;
+}
+
+/* ---- the host's transfer (phase B) ------------------------------------------------------------------------------ */
+
+static int s_host_transfer; /* this match: the host carries the transfer */
+static uint32_t sb_on_now_ms(void);
+static void sb_on_wait_ms(uint32_t ms);
+
+static void sb_on_be32(unsigned char* p, uint32_t v)
+{
+    p[0] = (unsigned char) (v >> 24), p[1] = (unsigned char) (v >> 16), p[2] = (unsigned char) (v >> 8);
+    p[3] = (unsigned char) v;
+}
+
+static int sb_on_host_probe(void)
+{
+    unsigned char op = SB_ON_OP_PROBE, r[4];
+    unsigned got = 0;
+    return sb_on_host(&op, 1, r, sizeof(r), &got) == 0 && got >= 1 && r[0] >= 1;
+}
+
+/* The proposer's host keeps the stage.json to send if the opponent asks for it (empty: nothing offered). */
+static void sb_on_offer(uint64_t key, const unsigned char* json, uint32_t len)
+{
+    unsigned char b[5 + SB_ON_CHUNK], r[8];
+    unsigned got = 0;
+    b[0] = SB_ON_OP_OFFER_BEGIN;
+    for (int i = 0; i < 8; i++) {
+        b[1 + i] = (unsigned char) (key >> (56 - 8 * i));
+    }
+    sb_on_be32(b + 9, json != NULL ? len : 0);
+    if (sb_on_host(b, 13, r, sizeof(r), &got) != 0 || json == NULL) {
+        return;
+    }
+    for (uint32_t at = 0; at < len; at += SB_ON_CHUNK) {
+        const uint32_t n = len - at < SB_ON_CHUNK ? len - at : SB_ON_CHUNK;
+        b[0] = SB_ON_OP_OFFER_PART;
+        sb_on_be32(b + 1, at);
+        memcpy(b + 5, json + at, n);
+        if (sb_on_host(b, 5 + n, r, sizeof(r), &got) != 0) {
+            return;
+        }
+    }
+}
+
+static uint32_t s_crc[256];
+
+static uint32_t sb_on_crc32(const unsigned char* p, uint32_t n)
+{
+    if (s_crc[1] == 0) {
+        for (uint32_t i = 0; i < 256; i++) {
+            uint32_t c = i;
+            for (int k = 0; k < 8; k++) {
+                c = c & 1u ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+            }
+            s_crc[i] = c;
+        }
+    }
+    uint32_t c = 0xFFFFFFFFu;
+    while (n--) {
+        c = s_crc[(c ^ *p++) & 0xFFu] ^ (c >> 8);
+    }
+    return c ^ 0xFFFFFFFFu;
+}
+
+static void sb_on_le16(unsigned char* p, uint32_t v) { p[0] = (unsigned char) v, p[1] = (unsigned char) (v >> 8); }
+static void sb_on_le32(unsigned char* p, uint32_t v) { sb_on_le16(p, v), sb_on_le16(p + 2, v >> 16); }
+
+/* A stored zip of stage.json (the bytes the opponent sent, already checked) and a meta.json of our own. */
+static int sb_on_write_sbstage(const char* path, const unsigned char* json, uint32_t len)
+{
+    static const char meta[] = "{\n  \"format\": \"sbstage\",\n  \"format_version\": 1,\n"
+                               "  \"name\": \"Downloaded stage\",\n  \"source\": \"online\"\n}\n";
+    const char* names[2] = { "stage.json", "meta.json" };
+    const unsigned char* data[2] = { json, (const unsigned char*) meta };
+    const uint32_t sizes[2] = { len, (uint32_t) (sizeof(meta) - 1) };
+    uint32_t crcs[2], offs[2], at = 0;
+    unsigned char h[46];
+    void* f = sb_o_fopen(path, "wb");
+    if (f == NULL) {
+        return 0;
+    }
+    int ok = 1;
+    for (int i = 0; i < 2; i++) {
+        const uint32_t nl = (uint32_t) strlen(names[i]);
+        crcs[i] = sb_on_crc32(data[i], sizes[i]);
+        offs[i] = at;
+        memset(h, 0, 30);
+        sb_on_le32(h, 0x04034b50u);
+        sb_on_le16(h + 4, 20);
+        sb_on_le32(h + 14, crcs[i]);
+        sb_on_le32(h + 18, sizes[i]);
+        sb_on_le32(h + 22, sizes[i]);
+        sb_on_le16(h + 26, nl);
+        ok &= sb_o_fwrite(h, 1, 30, f) == 30 && sb_o_fwrite(names[i], 1, nl, f) == nl &&
+              sb_o_fwrite(data[i], 1, sizes[i], f) == sizes[i];
+        at += 30u + nl + sizes[i];
+    }
+    const uint32_t cd = at;
+    for (int i = 0; i < 2; i++) {
+        const uint32_t nl = (uint32_t) strlen(names[i]);
+        memset(h, 0, 46);
+        sb_on_le32(h, 0x02014b50u);
+        sb_on_le16(h + 4, 20);
+        sb_on_le16(h + 6, 20);
+        sb_on_le32(h + 16, crcs[i]);
+        sb_on_le32(h + 20, sizes[i]);
+        sb_on_le32(h + 24, sizes[i]);
+        sb_on_le16(h + 28, nl);
+        sb_on_le32(h + 42, offs[i]);
+        ok &= sb_o_fwrite(h, 1, 46, f) == 46 && sb_o_fwrite(names[i], 1, nl, f) == nl;
+        at += 46u + nl;
+    }
+    memset(h, 0, 22);
+    sb_on_le32(h, 0x06054b50u);
+    sb_on_le16(h + 8, 2);
+    sb_on_le16(h + 10, 2);
+    sb_on_le32(h + 12, at - cd);
+    sb_on_le32(h + 16, cd);
+    ok &= sb_o_fwrite(h, 1, 22, f) == 22;
+    sb_o_fclose(f);
+    return ok;
+}
+
+/* The stage with key h from the opponent's host, saved to downloads/ and into s_play_copy: 1 if it is here now.
+ * Nothing is written unless the bytes hash to h and the stage parses (sb_editor_import_sbstage, as Load stage). */
+static int sb_on_download(uint64_t h)
+{
+    unsigned char b[16], r[8];
+    unsigned got = 0;
+    b[0] = SB_ON_OP_FETCH;
+    for (int i = 0; i < 8; i++) {
+        b[1 + i] = (unsigned char) (h >> (56 - 8 * i));
+    }
+    if (sb_on_host(b, 9, r, sizeof(r), &got) != 0 || got < 1 || r[0] != 0) {
+        return 0;
+    }
+    uint32_t len = 0;
+    const uint32_t t = sb_on_now_ms();
+    for (;;) {
+        sb_on_wait_ms(20);
+        b[0] = SB_ON_OP_STATUS;
+        if (sb_on_host(b, 1, r, sizeof(r), &got) != 0 || got < 5 || r[0] >= 2) {
+            OSReport("sb_online: the opponent's host has no such stage\n");
+            return 0;
+        }
+        if (r[0] == 1) {
+            len = (uint32_t) r[1] << 24 | (uint32_t) r[2] << 16 | (uint32_t) r[3] << 8 | r[4];
+            break;
+        }
+        if (sb_on_now_ms() - t >= SB_ON_FETCH_MS) {
+            OSReport("sb_online: the stage did not arrive\n");
+            return 0;
+        }
+    }
+    if (len == 0 || len > SB_IMPORT_MAX_JSON) {
+        return 0;
+    }
+    unsigned char* json = (unsigned char*) sb_o_malloc(len);
+    if (json == NULL) {
+        return 0;
+    }
+    int ok = 1;
+    for (uint32_t at = 0; at < len && ok; at += SB_ON_CHUNK) {
+        static unsigned char part[SB_ON_CHUNK + 64];
+        const uint32_t n = len - at < SB_ON_CHUNK ? len - at : SB_ON_CHUNK;
+        b[0] = SB_ON_OP_READ;
+        sb_on_be32(b + 1, at);
+        ok = sb_on_host(b, 5, part, sizeof(part), &got) == 0 && got == n;
+        if (ok) {
+            memcpy(json + at, part, n);
+        }
+    }
+    unsigned char d[32];
+    if (ok) {
+        sb_on_json_hash(json, len, d);
+        ok = sb_on_key(d) == h;
+        if (!ok) {
+            OSReport("sb_online: the stage sent does not match its key: refused\n");
+        }
+    }
+    char path[96], tmp[100];
+    snprintf(path, sizeof(path), SB_ON_DOWNLOAD_DIR "/%08x%08x.sbstage", (unsigned) (h >> 32), (unsigned) h);
+    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+    if (ok) {
+        sb_o_mkdir("Mods");
+        sb_o_mkdir("Mods/StageBuilder");
+        sb_o_mkdir(SB_ON_DOWNLOAD_DIR);
+        /* room: the first download by name goes (only ever files in downloads/ named by this code) */
+        static char names[SB_IMPORT_MAX][SB_IMPORT_NAME];
+        const uint32_t k = sb_list_sbstage(SB_ON_DOWNLOAD_DIR, names, SB_IMPORT_MAX);
+        if (k >= SB_ON_DOWNLOADS_KEEP) {
+            char old[96];
+            snprintf(old, sizeof(old), SB_ON_DOWNLOAD_DIR "/%s", names[0]);
+            sb_o_remove(old);
+        }
+        ok = sb_on_write_sbstage(tmp, json, len);
+    }
+    sb_o_free(json);
+    if (ok) {
+        char err[48] = "out of memory";
+        SbEditor* probe = (SbEditor*) sb_o_malloc(sizeof(SbEditor));
+        ok = probe != NULL;
+        if (ok) {
+            sb_editor_init(probe, "Downloaded stage");
+            ok = sb_editor_import_sbstage(probe, tmp, err, sizeof(err)) == 0;
+            sb_o_free(probe);
+        }
+        if (!ok) {
+            OSReport("sb_online: the stage sent does not load (%s): refused\n", err);
+        }
+    }
+    if (ok) {
+        sb_o_remove(path); /* Windows rename does not replace */
+        ok = sb_o_rename(tmp, path) == 0;
+    }
+    if (!ok) {
+        sb_o_remove(tmp);
+        return 0;
+    }
+    snprintf(s_play_copy, sizeof(s_play_copy), "%s", path);
+    OSReport("sb_online: downloaded the opponent's stage to %s\n", path);
+    return 1;
 }
 
 /* ---- quick chat, as maker/platform/online_sync.c ---------------------------------------------------------------- */
@@ -407,7 +733,11 @@ static int sb_on_answer(uint32_t listen_ms, int stage)
     }
     sb_on_unpack(in + 2, &s_offer);
     s_have = 0;
-    if (sb_on_find(s_offer)) {
+    int downloaded = 0, found = sb_on_find(s_offer);
+    if (!found && s_host_transfer) {
+        found = downloaded = sb_on_download(s_offer);
+    }
+    if (found) {
         sb_base_prepare(stage);
         s_have = sb_base_ready(stage);
     }
@@ -428,7 +758,7 @@ static int sb_on_answer(uint32_t listen_ms, int stage)
         }
         if ((unsigned) ((m >> 3) & 1) == (s_x.k & 1u)) {
             const int play = (m & 7) == 1;
-            s_notice = play ? "" : s_have ? "no answer" : "you lack theirs";
+            s_notice = play ? (downloaded ? "got their stage" : "") : s_have ? "no answer" : "you lack theirs";
             return play && s_have;
         }
         if (s_x.have_reply) {
@@ -505,10 +835,18 @@ void sb_online_scene_enter(void)
         return;
     }
     uint64_t mine = 0;
+    s_host_transfer = sb_on_host_probe();
+    s_play_copy[0] = '\0';
     if (pick[0] && pick_stage == stage) {
         sb_base_prepare(stage);
         if (sb_base_ready(stage)) {
-            mine = sb_on_file_hash(pick);
+            unsigned char* json = NULL;
+            uint32_t len = 0;
+            mine = sb_on_file_key(pick, s_host_transfer ? &json : NULL, &len);
+            if (json != NULL) {
+                sb_on_offer(mine, json, len); /* for the opponent's host to ask for */
+                sb_o_free(json);
+            }
         }
     }
     s_x.k = 0;
@@ -545,6 +883,10 @@ void sb_online_scene_enter(void)
 /* maker/platform/hooks.c: a scene ends. After an online match on a custom stage, the stage goes. */
 void sb_online_scene_exit(void)
 {
+    if (s_host_transfer) {
+        s_host_transfer = 0;
+        sb_on_offer(0, NULL, 0); /* nothing offered any more */
+    }
     if (s_agreed) {
         s_agreed = 0;
         sb_play_end();
