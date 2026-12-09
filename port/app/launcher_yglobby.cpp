@@ -3400,6 +3400,9 @@ void take(const json& j) {
     }
     g_chat.lines.push_back(std::move(l));
   }
+  // Oldest first, by time (owner 12-09: lines from other days showed out of order). A line without a time reads as now.
+  const auto ms = [](const PublicLine& l) { return l.at <= 0 ? LLONG_MAX : l.at < 100000000000LL ? l.at * 1000 : l.at; };
+  std::stable_sort(g_chat.lines.begin(), g_chat.lines.end(), [&](const PublicLine& a, const PublicLine& b) { return ms(a) < ms(b); });
   if (g_chat.lines.size() > 200) g_chat.lines.erase(g_chat.lines.begin(), g_chat.lines.end() - 200);
 }
 void start() {

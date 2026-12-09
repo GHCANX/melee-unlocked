@@ -73,7 +73,7 @@ bool g_tracking = false;
 std::wstring g_toast; ULONGLONG g_toast_until = 0;
 ULONG_PTR g_gdiplus = 0;
 
-enum Act { A_BUILD_MENU, A_PLAYER_MENU, A_ADD_TYPED, A_SIGN_IN, A_STATUS, A_RAIL_ART, A_WATCH_PLAYER, A_NAV, A_PLAY_OFFLINE, A_QUEUE, A_JOIN_CODE, A_CREATE, A_ROOM, A_WATCH, A_RAIL_TAB, A_ELO, A_TOOL, A_ME, A_MY_MAIN, A_LEAVE_ROOM, A_PLAY_LISTED, A_JOIN_PARTY, A_COPY_ROOM, A_PARTY_INVITE,
+enum Act { A_BUILD_MENU, A_PLAYER_MENU, A_ADD_TYPED, A_SIGN_IN, A_STATUS, A_RAIL_ART, A_WATCH_PLAYER, A_NAV, A_PLAY_OFFLINE, A_QUEUE, A_JOIN_CODE, A_CREATE, A_ROOM, A_WATCH, A_RAIL_TAB, A_ELO, A_TOOL, A_ME, A_MY_MAIN, A_LEAVE_ROOM, A_PLAY_LISTED, A_JOIN_PARTY, A_COPY_ROOM, A_PARTY_INVITE, A_PARTY_START,
            A_CHAT_TIMES, A_PMENU_CLOSE, A_PMENU_KEEP, A_PMENU_ITEM,
            A_DM_TAB, A_DM_FOCUS, A_DM_CLOSE, A_DM_STYLE, A_DM_ADD, A_DM_SEND, A_DM_JOIN, A_CHAT_PARTY, A_CHAT_RAIL_KEEP,
            A_DM_PICK, A_DM_PICK_ITEM, A_DM_PICK_KEEP, A_DM_DRAG, A_SPLIT,
@@ -1008,6 +1008,14 @@ void act(int a, int arg) {
       if (launcher::yglobby::repeat_press()) return; launcher::yglobby::create_room(true); return;
     case A_LEAVE_ROOM: launcher::room::leave(); toast(L"You left the room."); InvalidateRect(g_window, nullptr, FALSE); return;
     case A_PARTY_INVITE: if (g_beta) party_invite_menu(); return;
+    case A_PARTY_START: {   // the party's Create room: everyone's game opens into one room
+      const auto party = launcher::room::current();
+      if (party.can_start()) { launcher::room::start(); toast(L"Creating a room with your party: everyone's game opens into it."); }
+      else if (party.members.size() < 2) toast(L"Invite a friend to your party first.");
+      else if (party.started || party.launching) toast(L"Your party's room is already starting.");
+      else toast(L"Waiting for everyone in your party: each needs Melee set up in the launcher.");
+      return;
+    }
     case A_COPY_ROOM: {   // your game room's code, to paste to a friend (they type it in Join)
       const auto lobby = launcher::yglobby::game_lobby();
       const std::string& code = lobby.short_code.empty() ? lobby.code : lobby.short_code;
