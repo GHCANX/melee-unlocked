@@ -239,6 +239,15 @@ HINTERNET http_session() {
 // ------------------------------------------------------------------ the desktop app's bridge
 // Taken out of the environment once (start()), so a program the game opens never inherits the token.
 std::string g_bridge_url, g_bridge_token;
+// owner 12-08: a launcher started again while this game stayed open hands over its own bridge (launcher.cpp
+// adopt_running_game, User/launcher-bridge.json); from then on requests go there. Empty: the start's.
+std::mutex g_bridge_now_mutex;
+std::string g_bridge_url_now, g_bridge_token_now;
+void bridge_now(std::string* url, std::string* token) {
+  std::lock_guard<std::mutex> lock(g_bridge_now_mutex);
+  *url = g_bridge_url_now.empty() ? g_bridge_url : g_bridge_url_now;
+  *token = g_bridge_token_now.empty() ? g_bridge_token : g_bridge_token_now;
+}
 bool g_stdio = false, g_embedded = false;
 bool g_embed_toplevel = false;
 uint32_t g_app_pid = 0;
@@ -306,6 +315,9 @@ std::atomic<uint64_t> g_probe_started{0};           // now_ms() when the last pr
 uint64_t since_probe() { const uint64_t at = g_probe_started.load(); return at ? now_ms() - at : 0; }
 relay_pads::State g_relay_pads([](const std::string& line) { host::log("%s", line.c_str()); }, false);
 std::atomic<uintptr_t> g_pad_mirror{0};
+// The lobby card's Kick and room-setting pushes, for the room loop (find_match) to apply to the held room.
+std::mutex g_card_mutex;
+std::vector<json> g_card_cmds;
 #ifndef _WIN32
 std::mutex g_pad_mirror_mutex;
 pad_mirror::Attachment g_pad_mirror_attachment;
@@ -334,8 +346,10 @@ bool g_hybrid_env = false;                      // started with MELEE_YOUGAME_MA
 // the new copy is signed in like this one. The launcher keeps its last few launch tokens, so this one
 // still answers.
 void restore_bridge_for_restart() {
-  _putenv_s("YOUGAME_BRIDGE", g_bridge_url.c_str());
-  _putenv_s("YOUGAME_TOKEN", g_bridge_token.c_str());
+  std::string url, token;
+  bridge_now(&url, &token);
+  _putenv_s("YOUGAME_BRIDGE", url.c_str());
+  _putenv_s("YOUGAME_TOKEN", token.c_str());
   _putenv_s(g_hybrid_env ? "MELEE_YOUGAME_MATCH_BRIDGE" : "MELEE_YOUGAME_LAUNCHER", "1");
 }
 std::atomic<bool> g_app_same_player{false};   // hybrid: the app's channel names the launcher's own player (identity())
@@ -539,6 +553,12 @@ void handle_app_line(const std::string& line) {
       if (g_stdio) ux::page_pause.push(push);
       if (push.value("cmd",json()) == "leave") {
         friends::lobby.leave(); console::entry.stop(); } // no-op outside a held room
+      // The lobby card's Kick and room settings (sdk.md "Lobby buttons"): the room loop applies them to the room this
+      // game holds (only the host's take effect there).
+      if (push.value("cmd",json()) == "kick" || push.value("cmd",json()) == "setting") {
+        std::lock_guard<std::mutex> lock(g_card_mutex);
+        if (g_card_cmds.size() < 8) g_card_cmds.push_back(push);
+      }
       if (!g_stdio && g_channel_allowed) { sign_in_push(push); update_push(push); }   // sign-in's pushes, gameUpdate
       const bool taken = friends::events.push(push, now_ms());
       if (taken && friends::version_reason(push)) log_friend_version();
@@ -852,8 +872,10 @@ class PendingHttp {
 // accepted: the token must never travel anywhere else.
 json bridge_http(const json& body, int timeout_ms, const std::function<bool()>& cancelled = {}) {
   if (g_bridge_url.empty() || g_bridge_token.empty()) throw std::runtime_error((g_launcher || g_match_bridge) ? "Start Melee Unlocked from its launcher to play YouGame modes" : "Start Melee from the YouGame app to play online");
+  std::string bridge_url_now, bridge_token_now;
+  bridge_now(&bridge_url_now, &bridge_token_now);
   Url u;
-  if (!parse_url(g_bridge_url + "/sdk", u) || u.secure || u.host != L"127.0.0.1") throw std::runtime_error((g_launcher || g_match_bridge) ? "The launcher's address is invalid" : "The YouGame app's address is invalid");
+  if (!parse_url(bridge_url_now + "/sdk", u) || u.secure || u.host != L"127.0.0.1") throw std::runtime_error((g_launcher || g_match_bridge) ? "The launcher's address is invalid" : "The YouGame app's address is invalid");
   HINTERNET session = http_session();
   if (!session) throw std::runtime_error("Networking is unavailable");
   HINTERNET conn = WinHttpConnect(session, u.host.c_str(), u.port, 0);
@@ -867,7 +889,7 @@ json bridge_http(const json& body, int timeout_ms, const std::function<bool()>& 
       DWORD never = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
       WinHttpSetOption(req, WINHTTP_OPTION_REDIRECT_POLICY, &never, sizeof never);
       WinHttpSetTimeouts(req, 5000, 5000, timeout_ms, timeout_ms);
-      std::wstring headers = wide("Authorization: Bearer " + g_bridge_token + "\r\nContent-Type: application/json\r\n");
+      std::wstring headers = wide("Authorization: Bearer " + bridge_token_now + "\r\nContent-Type: application/json\r\n");
       std::string data = body.dump();
       sent = WinHttpSendRequest(req, headers.c_str(), (DWORD)-1, data.data(), (DWORD)data.size(), (DWORD)data.size(), 0) &&
              WinHttpReceiveResponse(req, nullptr);
@@ -3930,6 +3952,31 @@ bool dm_inbox(std::vector<std::pair<std::string, std::string>>* out) {
     return true;
   } catch (const std::exception&) { return false; }
 }
+// The launcher that started this game went away and a new one handed over its bridge (launcher.cpp adopt_running_game):
+// taken once its file names this process. True when the bridge changed.
+bool adopt_launcher_handoff() {
+  FILE* f = std::fopen("User/launcher-bridge.json", "rb");
+  if (!f) return false;
+  std::string text(4096, ' ');
+  text.resize(std::fread(text.data(), 1, text.size(), f));
+  std::fclose(f);
+  const json j = json::parse(text, nullptr, false);
+  if (!j.is_object()) return false;
+  const std::string url = j.value("url", ""), token = j.value("token", "");
+#ifdef _WIN32
+  const unsigned long me = (unsigned long)GetCurrentProcessId();
+#else
+  const unsigned long me = 0;
+#endif
+  if (j.value("pid", 0ul) != me || url.rfind("http://127.0.0.1:", 0) != 0 || token.empty() || token.size() > 128) return false;
+  std::string url_was, token_was;
+  bridge_now(&url_was, &token_was);
+  if (url == url_was && token == token_was) return false;
+  { std::lock_guard<std::mutex> lock(g_bridge_now_mutex); g_bridge_url_now = url; g_bridge_token_now = token; }
+  std::remove("User/launcher-bridge.json");
+  host::log("yougame: the launcher started again; its bridge is taken over");
+  return true;
+}
 bool chat_inbox(std::vector<InboxLine>* out) {
   if (!(g_launcher || g_match_bridge) || g_bridge_url.empty() || g_bridge_token.empty()) return false;
   try {
@@ -3946,7 +3993,10 @@ bool chat_inbox(std::vector<InboxLine>* out) {
         out->push_back(std::move(l));
       }
     return true;
-  } catch (const std::exception&) { return false; }
+  } catch (const std::exception&) {
+    if (adopt_launcher_handoff()) return chat_inbox(out);   // once: the new launcher's bridge answers now
+    return false;
+  }
 }
 bool public_send(const std::string& text) {
   if (!(g_launcher || g_match_bridge) || g_bridge_url.empty() || g_bridge_token.empty() || text.empty()) return false;
@@ -6271,6 +6321,15 @@ Match find_match(const Search& search_in, const std::function<bool()>& cancel_re
     if (lobby_route && lobby_session) {
       if (search.lobby_control)
         search.lobby_control->run(*lobby_session, lobby_link_info(*lobby_session, participants, early.links.by_peer), room_code);
+      {   // the lobby card's presses (Kick, room settings), as the in-game door menu would make them
+        std::vector<json> cmds;
+        { std::lock_guard<std::mutex> lock(g_card_mutex); cmds.swap(g_card_cmds); }
+        for (const auto& c : cmds) {
+          const std::string cmd = c.value("cmd", "");
+          const bool done = cmd == "kick" ? lobby_session->kick_id(c.value("id", "")) : lobby_session->room_setting(c);
+          host::log("friends lobby: the lobby card's %s %s", cmd.c_str(), done ? "sent to the room" : "refused here (not the host, or a match on)");
+        }
+      }
       for (auto& f : lobby_session->due(now_ms())) room->socket->send(f);
       for (const auto& seated : lobby_session->take_seated())
         if (links_mode && !relay_self) early.links.open<update::Required>(room->socket->connection(), connection_of(seated.id), request_app);
@@ -6285,7 +6344,7 @@ Match find_match(const Search& search_in, const std::function<bool()>& cancel_re
         try {
           report_lobby(room_code, json{{"type", "mpRoom"}, {"code", room_code}, {"queue", "private"}, {"size", 6}, {"me", lobby_me},
                                        {"players", room->participants}, {"participants", room->participants}, {"revision", room->revision},
-                                       {"commands", json::array({"leave"})}});  // the overlay's Leave; its own menus do the rest
+                                       {"commands", json::array({"leave", "kick", "setting"})}});  // the card's Leave, Kick and room settings (owner 12-08)
         } catch (const update::Required&) { throw; } catch (...) {}
       }
       {

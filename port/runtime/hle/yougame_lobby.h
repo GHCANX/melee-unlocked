@@ -437,6 +437,30 @@ class Session {
       if (p.id == state_.seats[seat].id && !p.connection.empty()) { queue_.push_back({{"t", "kick"}, {"id", p.connection}}); return true; }
     return false;
   }
+  // YouGame's lobby card (sdk.md "Lobby buttons"): its Kick names a player by id (the room's participant id, or its
+  // connection id); the host alone, never themselves, friends rooms only.
+  bool kick_id(const std::string& id) {
+    if (doubles() || !host_can() || id.empty()) return false;
+    for (const auto& p : room_participants_)
+      if ((p.id == id || p.connection == id) && p.id != opt_.me && !p.connection.empty()) {
+        queue_.push_back({{"t", "kick"}, {"id", p.connection}});
+        return true;
+      }
+    return false;
+  }
+  // The card's room settings: fill (true or false) and the lobby code (up to 24 characters, null removes it).
+  bool room_setting(const json& push) {
+    if (doubles() || !host_can()) return false;
+    json f = {{"t", "setting"}};
+    const auto fill = push.find("fill");
+    if (fill != push.end() && fill->is_boolean()) f["fill"] = fill->get<bool>();
+    const auto pass = push.find("pass");
+    if (pass != push.end() && pass->is_null()) f["pass"] = nullptr;
+    else if (pass != push.end() && pass->is_string()) f["pass"] = pass->get<std::string>().substr(0, 24);
+    if (f.size() == 1) return false;
+    queue_.push_back(std::move(f));
+    return true;
+  }
   // Friends: the host is going to the stage select (or left it), so the guests follow it there and back.
   bool stage_select(bool open) {
     if (doubles() || !host_can()) return false;

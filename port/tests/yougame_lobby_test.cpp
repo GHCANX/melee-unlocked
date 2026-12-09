@@ -957,6 +957,39 @@ int main() {
     CHECK(s.receive(state(2, 0, seats, true)));
     CHECK(s.can_start() == StartBlock::TeamsRequired);
   }
+  {   // YouGame's lobby card (owner 12-08): Kick by participant or connection id, and room settings, from the host only
+    auto room_frames = [&](Session& x) {
+      std::vector<json> out;
+      for (const auto& f : x.due(now)) if (f.value("t", "") == "kick" || f.value("t", "") == "setting") out.push_back(f);
+      return out;
+    };
+    Session host(opts("a"));
+    CHECK(host.receive(state(3, 0, {seat_human(0, "a"), seat_human(1, "b"), seat_open(2), seat_open(3)})));
+    sync_rules_x_for_test(host);   // the rules first: it names its own participants
+    host.set_room_participants(json::array({{{"connectionId", "ca"}, {"id", "a"}, {"localIndex", 0}}, {{"connectionId", "cb"}, {"id", "b"}, {"localIndex", 0}}}));
+    host.due(now);
+    CHECK(host.is_host());
+    CHECK(!host.kick_id("a") && !host.kick_id("ca") && !host.kick_id("nobody") && !host.kick_id(""));   // never yourself or a stranger
+    CHECK(host.kick_id("b"));
+    auto f = room_frames(host);
+    CHECK(f.size() == 1 && f[0]["t"] == "kick" && f[0]["id"] == "cb");   // the room's kick takes the connection id
+    CHECK(host.kick_id("cb"));
+    CHECK(room_frames(host).size() == 1);
+    CHECK(host.room_setting({{"cmd", "setting"}, {"pass", "0123456789012345678901234567890"}, {"fill", false}}));
+    f = room_frames(host);
+    CHECK(f.size() == 1 && f[0]["pass"] == "012345678901234567890123" && f[0]["fill"] == false);
+    CHECK(host.room_setting({{"cmd", "setting"}, {"pass", nullptr}}));
+    f = room_frames(host);
+    CHECK(f.size() == 1 && f[0]["pass"].is_null() && !f[0].count("fill"));
+    CHECK(!host.room_setting({{"cmd", "setting"}}));                        // nothing to change: nothing sent
+    CHECK(!host.room_setting({{"cmd", "setting"}, {"pass", 5}}));           // not a code
+    Session guest(opts("b"));
+    CHECK(guest.receive(state(3, 0, {seat_human(0, "a"), seat_human(1, "b"), seat_open(2), seat_open(3)})));
+    guest.set_room_participants(json::array({{{"connectionId", "ca"}, {"id", "a"}, {"localIndex", 0}}, {{"connectionId", "cb"}, {"id", "b"}, {"localIndex", 0}}}));
+    guest.due(now);
+    CHECK(!guest.is_host() && !guest.kick_id("a") && !guest.room_setting({{"cmd", "setting"}, {"fill", true}}));
+    CHECK(room_frames(guest).empty());
+  }
   std::printf("ok\n");
   return 0;
 }

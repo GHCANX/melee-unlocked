@@ -325,6 +325,41 @@ HWND running_game_window(bool source_only = false) {
   }, (LPARAM)&f);
   return f.w;
 }
+// A game this install left open while the launcher was closed (owner 12-08: chat stayed "Chat unavailable", the launcher
+// "not answering"): its bridge token died with the old launcher. This launcher takes the game as its own: the build is
+// registered, and a fresh token goes into User/launcher-bridge.json with the game's process id; the game reads it when
+// the old launcher stops answering (yougame_link.cpp adopt_launcher_handoff) and talks to this one from then on.
+void log_line(const char* fmt, ...);
+bool vanilla_active();
+void adopt_running_game() {
+  if (vanilla_active()) return;
+  HWND game = running_game_window();
+  if (!game) return;
+  DWORD pid = 0;
+  GetWindowThreadProcessId(game, &pid);
+  const std::string url = launcher::yougame::bridge_url();
+  if (!pid || url.empty()) return;
+  HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+  if (!h) return;
+  wchar_t path[MAX_PATH] = {}; DWORD n = MAX_PATH;
+  const bool named = QueryFullProcessImageNameW(h, 0, path, &n) != FALSE;
+  CloseHandle(h);
+  if (!named) return;
+  const std::string exe = narrow(path), game_dir = exe.substr(0, exe.find_last_of("\\/"));
+  launcher::yougame::set_build(g_active_version.empty() ? std::string(MELEE_PORT_VERSION) : g_active_version.substr(0, g_active_version.find('-')),
+                               widen(exe), widen(game_dir + "\\melee_game.dll"));
+  const std::string token = launcher::yougame::new_launch_token();
+  const std::string dir = active_dir() + "\\User";
+  CreateDirectoryA(dir.c_str(), nullptr);
+  const std::string tmp = dir + "\\launcher-bridge.json.tmp", file = dir + "\\launcher-bridge.json";
+  FILE* f = std::fopen(tmp.c_str(), "wb");
+  if (!f) return;
+  const std::string body = nlohmann::json{{"url", url}, {"token", token}, {"pid", (unsigned long)pid}}.dump();
+  std::fwrite(body.data(), 1, body.size(), f);
+  std::fclose(f);
+  if (MoveFileExA(tmp.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING))
+    log_line("yougame: the game already open (process %lu) is handed this launcher's bridge", (unsigned long)pid);
+}
 // Hands the link to that game (it reads User/open-request.json once a second) and brings its window forward.
 void log_line(const char* fmt, ...);
 bool hand_link_to_running_game(const std::string& mode, int character) {
@@ -3280,6 +3315,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
           launcher::yougame::set_web_folder(widen(folder));
 #ifndef MELEE_YOUGAME_COMING_SOON
       if (std::string why; !launcher::yougame::start_bridge(&why)) log_line("yougame: the launcher's bridge did not start (%s)", why.c_str());
+      else adopt_running_game();   // owner 12-08: a game left open by an earlier launcher pairs with this one
       // Which builds YouGame allows: when it is on an older release, get that one beside this
       // version now, so the game's offer to restart in it is ready when a player takes it.
       launcher::yougame::set_restart_older(yougame_restart_older);
