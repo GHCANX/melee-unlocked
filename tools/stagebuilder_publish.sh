@@ -34,8 +34,8 @@ Built from [$GITHUB_REPOSITORY]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY) at commit
 GPL-3.0-or-later: the complete source is that commit, with its submodules.
 
 Use it only with Melee Unlocked $ver. Copy everything in this folder into your Melee Unlocked folder (keep a copy of
-the original melee_game and melee_source files): the game library replaces the install's, on Linux melee_source (or
-melee_source_compat) replaces the Source Port program with one that can send and receive Stage Builder stages online
+the original melee_game and melee_source files): the game library replaces the install's, melee_source (Windows:
+melee_source.exe; -compat zips: melee_source_compat) replaces the Source Port program with one that can send and receive Stage Builder stages online
 (port/runtime/hle/sb_stage_wire.h; otherwise upstream's), and the StageBuilder folder goes beside
 the game (VS Mode > Stage Builder uses it once to make the editor's base stage from your disc). Or start the game with
 MELEE_GAME_DLL pointing at this melee_game file and keep the StageBuilder folder in the folder you start it from.
