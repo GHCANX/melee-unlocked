@@ -1,13 +1,13 @@
 /* The in-game editor's base stage (this fork only). The editor draws every stage with its live pool, a set of
- * joints and collision lines the Stage Builder bakes into Battlefield's (or Final Destination's) file. So that
- * nobody has to bake anything or run a command, a Stage Builder session plays on a base stage: the host's file
- * from the player's own disc with only the live pool added. The game makes it itself, once:
+ * joints and collision lines the Stage Builder adds to Battlefield's (or Final Destination's) file. So that nobody
+ * has to bake anything or run a command, a Stage Builder session plays on a base stage: the host's file from the
+ * player's own disc with only the live pool added. The game makes it itself, in memory, when the stage select opens
+ * (sb_play.c) or a session starts:
  *
- *   1. read the retail GrNBa.dat (GrNLa.dat) from the disc and write it to Mods/StageBuilder/base/;
- *   2. run the self-contained hsdtool that ships in the release's StageBuilder/ folder on it, with the plan from the
- *      same folder (melee-stagebuilder stagebuilder/base_plan.py; no game data in either);
- *   3. keep the result as Mods/StageBuilder/base/GrNBa.dat, stamped with StageBuilder/VERSION, so a new release
- *      makes it again.
+ *   1. read the retail GrNBa.dat (GrNLa.dat) from the disc;
+ *   2. join the release's overlay onto it (StageBuilder/base_<host>.overlay.dat: what the base stage adds, made by
+ *      melee-stagebuilder `hsdtool base-overlay` with no game data; sb_base_merge.c). No helper program runs, so
+ *      nothing for Windows Security to stop.
  *
  * During a session the disc layer serves that file in place of the host's (shim/mu_dvd.c, sb_dvd_override), from
  * memory: no Mods/Files overlay, no restart, normal matches and online play keep the retail file, and Melee
@@ -25,6 +25,8 @@
 #endif
 #include <mu_shim.h>
 
+#include "sb_base_merge.h"
+
 int snprintf(char* buffer, __SIZE_TYPE__ size, const char* format, ...); /* the host's (as shim/mu_controls.c) */
 
 #define SB_BASE_DIR "Mods/StageBuilder/base"
@@ -37,56 +39,18 @@ size_t sb_b_fread(void* buf, size_t size, size_t n, void* f) __asm__("fread");
 size_t sb_b_fwrite(const void* buf, size_t size, size_t n, void* f) __asm__("fwrite");
 int sb_b_fclose(void* f) __asm__("fclose");
 int sb_b_remove(const char* path) __asm__("remove");
-int sb_b_rename(const char* from, const char* to) __asm__("rename");
 void* sb_b_malloc(size_t n) __asm__("malloc");
 void sb_b_free(void* p) __asm__("free");
 #ifdef _WIN32
 int sb_b_mkdir(const char* path) __asm__("_mkdir");
-/* kernel32, by name (windows.h does not mix with the decomp headers). x64 layouts: STARTUPINFOA 104 bytes,
- * PROCESS_INFORMATION 24. CreateProcess (not _spawnv) so the helper gets no console window of its own and the game
- * window keeps answering while it works. */
-typedef struct SbStartupInfo {
-    unsigned int cb;
-    char* reserved;
-    char* desktop;
-    char* title;
-    unsigned int x, y, x_size, y_size, x_chars, y_chars, fill, flags;
-    unsigned short show_window, reserved2_size;
-    unsigned char* reserved2;
-    void* std_in;
-    void* std_out;
-    void* std_err;
-} SbStartupInfo;
-typedef struct SbProcessInfo {
-    void* process;
-    void* thread;
-    unsigned int process_id, thread_id;
-} SbProcessInfo;
-_Static_assert(sizeof(void*) != 8 || sizeof(SbStartupInfo) == 104, "STARTUPINFOA layout");
-_Static_assert(sizeof(void*) != 8 || sizeof(SbProcessInfo) == 24, "PROCESS_INFORMATION layout");
-int sb_w_create_process(const char* app, char* cmd, void* pa, void* ta, int inherit, unsigned int flags, void* env,
-                        const char* dir, SbStartupInfo* si, SbProcessInfo* pi) __asm__("CreateProcessA");
-unsigned int sb_w_wait(void* handle, unsigned int ms) __asm__("WaitForSingleObject");
-int sb_w_exit_code(void* process, unsigned int* code) __asm__("GetExitCodeProcess");
-int sb_w_close(void* handle) __asm__("CloseHandle");
-#define SB_CREATE_NO_WINDOW 0x08000000u
-#define SB_WAIT_TIMEOUT 0x102u
-#define SB_HELPER SB_KIT_DIR "\\hsdtool.exe"
 #else
 int sb_b_mkdir_m(const char* path, unsigned int mode) __asm__("mkdir");
 #define sb_b_mkdir(p) sb_b_mkdir_m((p), 0755u)
-int sb_b_chmod(const char* path, unsigned int mode) __asm__("chmod");
-int sb_b_posix_spawn(int* pid, const char* path, const void* file_actions, const void* attr, char* const argv[],
-                     char* const envp[]) __asm__("posix_spawn");
-int sb_b_waitpid(int pid, int* status, int options) __asm__("waitpid");
-unsigned int sb_b_usleep(unsigned int us) __asm__("usleep");
-extern char** sb_b_environ __asm__("environ");
-#define SB_HELPER SB_KIT_DIR "/hsdtool"
 #endif
 
 typedef struct SbBase {
     const char* file;   /* the host's file name on the disc */
-    const char* plan;   /* the release's plan for it */
+    const char* overlay; /* the release's overlay for it */
     const char* marker; /* the public root every Stage Builder file of this host has */
     u8* data;
     uint32_t size;
@@ -94,8 +58,8 @@ typedef struct SbBase {
 } SbBase;
 
 static SbBase s_base[2] = {
-    { "GrNBa.dat", SB_KIT_DIR "/base_battlefield.plan.json", "sb_stage_battlefield", NULL, 0, 0 },
-    { "GrNLa.dat", SB_KIT_DIR "/base_finaldestination.plan.json", "sb_stage_finaldestination", NULL, 0, 0 },
+    { "GrNBa.dat", SB_KIT_DIR "/base_battlefield.overlay.dat", "sb_stage_battlefield", NULL, 0, 0 },
+    { "GrNLa.dat", SB_KIT_DIR "/base_finaldestination.overlay.dat", "sb_stage_finaldestination", NULL, 0, 0 },
 };
 
 static volatile int s_read_state;
@@ -195,151 +159,48 @@ static int sb_base_write_file(const char* path, const void* data, uint32_t size)
     return sb_b_fclose(f) == 0 && n == size;
 }
 
-/* The release's VERSION (one line), "" when the kit is missing. */
-static void sb_base_kit_version(char* out, size_t cap)
-{
-    uint32_t n = 0;
-    out[0] = '\0';
-    u8* v = sb_base_read_file(SB_KIT_DIR "/VERSION", &n);
-    if (v == NULL) {
-        return;
-    }
-    size_t k = 0;
-    for (uint32_t i = 0; i < n && k + 1 < cap && v[i] != '\n' && v[i] != '\r'; i++) {
-        out[k++] = (char) v[i];
-    }
-    out[k] = '\0';
-    sb_b_free(v);
-}
-
 static void sb_base_status(const char* text)
 {
+    sb_b_mkdir("Mods");
+    sb_b_mkdir("Mods/StageBuilder");
+    sb_b_mkdir(SB_BASE_DIR);
     sb_base_write_file(SB_BASE_DIR "/status.txt", text, (uint32_t) strlen(text));
     OSReport("sb_base: %s", text);
 }
 
-/* Run the release's hsdtool: bake retail plan out. 0 when it exits 0. */
-static int sb_base_run_helper(const char* retail, const char* plan, const char* out)
+/* Make the base stage for host 0 (Battlefield) or 1 (Final Destination) from the disc's file. */
+static void sb_base_make(SbBase* b, const u8* disc, uint32_t disc_size)
 {
-#ifdef _WIN32
-    char cmd[512];
-    SbStartupInfo si;
-    SbProcessInfo pi;
-    unsigned int code = 1;
-    snprintf(cmd, sizeof(cmd), "\"%s\" bake \"%s\" \"%s\" \"%s\"", SB_HELPER, retail, plan, out);
-    memset(&si, 0, sizeof(si));
-    memset(&pi, 0, sizeof(pi));
-    si.cb = sizeof(si);
-    if (!sb_w_create_process(SB_HELPER, cmd, NULL, NULL, 0, SB_CREATE_NO_WINDOW, NULL, NULL, &si, &pi)) {
-        return -1;
-    }
-    while (sb_w_wait(pi.process, 10u) == SB_WAIT_TIMEOUT) { /* keep the window answering (a second or two, once) */
-        mu_host->poll();
-    }
-    const int got = sb_w_exit_code(pi.process, &code);
-    sb_w_close(pi.thread);
-    sb_w_close(pi.process);
-    return got && code == 0 ? 0 : -1;
-#else
-    char* argv[] = { (char*) SB_HELPER, (char*) "bake", (char*) retail, (char*) plan, (char*) out, NULL };
-    int pid = 0, status = 0;
-    sb_b_chmod(SB_HELPER, 0755u); /* zip tools do not always keep the executable bit */
-    if (sb_b_posix_spawn(&pid, SB_HELPER, NULL, NULL, argv, sb_b_environ) != 0) {
-        return -1;
-    }
-    for (;;) { /* keep the window answering while it works (a second or two, once) */
-        const int r = sb_b_waitpid(pid, &status, 1 /* WNOHANG */);
-        if (r == pid) {
-            break;
-        }
-        if (r < 0) {
-            return -1;
-        }
-        mu_host->poll();
-        sb_b_usleep(10000u);
-    }
-    return (status & 0x7f) == 0 && ((status >> 8) & 0xff) == 0 ? 0 : -1; /* exited, code 0 */
-#endif
-}
-
-/* Make (or load) the base stage for host 0 (Battlefield) or 1 (Final Destination). */
-static void sb_base_make(SbBase* b)
-{
-    char version[64], stamp_path[96], stamp[64], out[96], tmp[112], retail[112];
+    char line[160];
     uint32_t n = 0;
-    snprintf(out, sizeof(out), SB_BASE_DIR "/%s", b->file);
-    snprintf(stamp_path, sizeof(stamp_path), "%s.version", out);
-    sb_base_kit_version(version, sizeof(version));
-
-    /* Made before by this release: use it. */
-    u8* have = sb_base_read_file(out, &b->size);
-    stamp[0] = '\0';
-    u8* st = sb_base_read_file(stamp_path, &n);
-    if (st != NULL) {
-        size_t k = 0;
-        for (uint32_t i = 0; i < n && k + 1 < sizeof(stamp) && st[i] != '\n' && st[i] != '\r'; i++) {
-            stamp[k++] = (char) st[i];
-        }
-        stamp[k] = '\0';
-        sb_b_free(st);
-    }
-    if (have != NULL && sb_base_has_root(have, b->size, "sb_behaviours") &&
-        (version[0] == '\0' || strcmp(stamp, version) == 0))
-    {
-        b->data = have;
-        b->state = 1;
-        return;
-    }
-    if (have != NULL) {
-        sb_b_free(have);
-    }
-    if (version[0] == '\0') {
-        sb_base_status("the StageBuilder folder from the release is missing beside the game\n");
+    u8* overlay = sb_base_read_file(b->overlay, &n);
+    if (overlay == NULL) {
+        snprintf(line, sizeof(line), "%s is missing: the StageBuilder folder from the release goes beside the game\n",
+                 b->overlay);
+        sb_base_status(line);
         b->state = -1;
         return;
     }
-
-    /* Make it from the disc. The copy of the retail file is the player's own disc's, and goes again at once. */
-    sb_b_mkdir("Mods");
-    sb_b_mkdir("Mods/StageBuilder");
-    sb_b_mkdir(SB_BASE_DIR);
-    u8* disc = sb_base_read_disc(b->file, &n);
-    if (disc == NULL) {
-        sb_base_status("cannot read the host stage from the disc\n");
-        b->state = -1;
-        return;
-    }
-    snprintf(retail, sizeof(retail), SB_BASE_DIR "/retail_%s", b->file);
-    snprintf(tmp, sizeof(tmp), "%s.tmp", out);
-    const int wrote = sb_base_write_file(retail, disc, n);
-    sb_b_free(disc);
-    if (!wrote) {
-        sb_base_status("cannot write Mods/StageBuilder/base\n");
-        b->state = -1;
-        return;
-    }
-    const int ok = sb_base_run_helper(retail, b->plan, tmp) == 0;
-    sb_b_remove(retail);
+    unsigned char* out = NULL;
+    unsigned int out_size = 0;
+    const char* why = NULL;
+    const int ok = sb_base_merge(disc, disc_size, overlay, n, &out, &out_size, &why);
+    sb_b_free(overlay);
     if (!ok) {
-        sb_b_remove(tmp);
-        sb_base_status("StageBuilder/hsdtool could not make the base stage\n");
+        snprintf(line, sizeof(line), "cannot make the %s base stage: %s\n", b->file, why != NULL ? why : "?");
+        sb_base_status(line);
         b->state = -1;
         return;
     }
-    sb_b_remove(out); /* Windows rename does not replace */
-    if (sb_b_rename(tmp, out) != 0 || (b->data = sb_base_read_file(out, &b->size)) == NULL ||
-        !sb_base_has_root(b->data, b->size, "sb_behaviours"))
-    {
-        sb_base_status("the base stage hsdtool made is unusable\n");
-        b->state = -1;
-        return;
-    }
-    sb_base_write_file(stamp_path, version, (uint32_t) strlen(version));
-    sb_base_status("ok\n");
+    b->data = out;
+    b->size = out_size;
     b->state = 1;
+    snprintf(line, sizeof(line), "%s base stage ready (%u bytes)\n", b->file, out_size);
+    sb_base_status(line);
 }
 
-/* A session is starting on external stage `stage` (mu_test_vs_stage): have its base stage ready. */
+/* Have the base stage for external stage `stage` (31 Battlefield, 32 Final Destination) ready: the stage select
+ * (sb_play.c), a session start (shim/mu_lab.c) and sb_online.c call it. Takes a few milliseconds, once a run. */
 void sb_base_prepare(int stage)
 {
     SbBase* b = stage == 31 ? &s_base[0] : stage == 32 ? &s_base[1] : NULL;
@@ -349,16 +210,18 @@ void sb_base_prepare(int stage)
     /* A Stage Builder stage installed in the host's own slot (Mods/Files) is played as installed. */
     uint32_t n = 0;
     u8* disc = sb_base_read_disc(b->file, &n);
-    if (disc != NULL) {
-        const int installed = sb_base_has_root(disc, n, b->marker);
-        sb_b_free(disc);
-        if (installed) {
-            OSReport("sb_base: %s is a Stage Builder stage already: no base stage\n", b->file);
-            b->state = -1;
-            return;
-        }
+    if (disc == NULL) {
+        sb_base_status("cannot read the host stage from the disc\n");
+        b->state = -1;
+        return;
     }
-    sb_base_make(b);
+    if (sb_base_has_root(disc, n, b->marker)) {
+        OSReport("sb_base: %s is a Stage Builder stage already: no base stage\n", b->file);
+        b->state = -1;
+    } else {
+        sb_base_make(b, disc, n);
+    }
+    sb_b_free(disc);
 }
 
 /* sb_online.c: whether the base stage for external stage `stage` is ready to serve. */

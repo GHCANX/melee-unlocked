@@ -20,7 +20,7 @@ upstream as it is:
 | A Stage Builder session skips stage select (`mu_test_vs_stage` returns the session's stage) | `sourceport/game/shim/mu_lab.c`, `sourceport/game/include/mu_native.h` |
 | `--match` starts the match from the main menu by itself, with 99 stocks, no time limit, pause allowed and each fighter in its own port (release builds refuse `--boot-match`) | `sourceport/game/shim/mu_boot_match.c`, `mu_vi.c` |
 | CI that builds the game library for Linux and Windows (AVX2 and SSE2 each) and checks the editor is in it (upstream's `source-checks.yml` still runs its own checks) | `.github/workflows/stagebuilder.yml` |
-| The editor's base stage: made once from the player's disc by the release's self-contained hsdtool, served from memory during sessions only | `sourceport/game/mexstages/stagebuilder_fork/sb_base.c`, `sourceport/game/shim/mu_dvd.c` (`sb_dvd_override`), `mu_lab.c` |
+| The editor's base stage: the release's overlay joined onto the player's own retail stage file by the game itself (no helper program), served from memory during sessions only | `sourceport/game/mexstages/stagebuilder_fork/sb_base.c`, `sb_base_merge.c`, `sourceport/game/shim/mu_dvd.c` (`sb_dvd_override`), `mu_lab.c` |
 | Automatic updates to each new upstream release, and release packages | `.github/workflows/sync-upstream.yml`, `release-stagebuilder.yml`, `tools/stagebuilder_publish.sh` |
 
 `VERSION` stays upstream's version: the host checks the game library's host API version (`MU_HOST_API_VERSION`
@@ -32,8 +32,8 @@ The fork's game library is a drop-in for the one in the matching Melee Unlocked 
 host API, built with the same switches as upstream's release (`--squad-strike --doubles`). Download the zip for
 your system from the `stagebuilder-vX.Y.Z` release that matches your Melee Unlocked version (`-compat` = for
 processors without AVX2) and copy everything in it into the install folder: `melee_game.so` / `melee_game.dll`
-replaces the install's (keep the originals), and the `StageBuilder/` folder (a self-contained `hsdtool`, the base
-stage plans and `VERSION`, built by `stagebuilder.yml`'s `kit` job from the melee-stagebuilder commit in
+replaces the install's (keep the originals), and the `StageBuilder/` folder (the base stage overlays, data only, and
+`VERSION`, built by `stagebuilder.yml`'s `kit` job from the melee-stagebuilder commit in
 `sourceport/game/mexstages/stagebuilder/UPSTREAM`) goes beside the game.
 
 In the game:
@@ -65,11 +65,10 @@ In the game:
   *Stage slot* in the browser editor) is played in that stage's slot. The baker pads the file to the slot's count of
   map parts, which Melee Unlocked requires of a replacement stage file. Offline only: online play keeps the retail
   stages.
-- **No commands, no baking.** The first session makes the editor's base stage (Battlefield or Final Destination
-  from your own disc with the editor's live pool) using `StageBuilder/hsdtool` from the release, in
-  `Mods/StageBuilder/base/`, and every later session uses it (a second or two, once; no console window opens and
-  the game window keeps answering). It is served from memory during Stage Builder sessions
-  only: normal and online matches keep the retail stage, and nothing goes into `Mods/Files`. If it cannot be made,
+- **No commands, no baking.** When the stage select opens, the game makes the editor's base stages (Battlefield and
+  Final Destination from your own disc with the editor's live pool) in memory, by joining the release's
+  `StageBuilder/base_<host>.overlay.dat` onto them (a few milliseconds; no program runs). They are served from
+  memory during Stage Builder sessions and agreed online custom stage matches only: normal and online matches keep the retail stage, and nothing goes into `Mods/Files`. If it cannot be made,
   `Mods/StageBuilder/base/status.txt` says why.
 - **Export** in the editor's stage menu writes `Mods/StageBuilder/exports/<name>.sbstage`, the shareable format.
 - **Load stage** (the stage menu's third page) lists the `.sbstage` files in `Mods/StageBuilder/imports/` and your

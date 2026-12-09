@@ -312,6 +312,10 @@ void sb_sss_enter(void* camera_gobj)
     s_hover = 0;
     s_row = 0;
     s_top = 0;
+    /* The editor's base stages, made now (a few milliseconds, once a run) so a pick, online too, never waits on it
+     * and an online opponent who downloads our stage can answer at once (sb_online.c). */
+    sb_base_prepare(31);
+    sb_base_prepare(32);
 }
 
 /* The cursor think, with the cursor's position: whether it is on the tile. */
