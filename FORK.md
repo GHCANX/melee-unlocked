@@ -44,6 +44,10 @@ In the game:
   installed in another slot when `Mods/StageBuilder/session_stage.txt` names one (`mu_export.py --install --slot`).
   Battlefield if neither. The baked stage's shapes can be edited there.
   Leaving to the menus ends the session.
+- **Custom stage** (VS stage select, top-left tile): A opens a list of your exported and imported `.sbstage` files;
+  D-Pad Up/Down picks, A plays it on its host with your VS rules (time, stocks, items), B closes. The editor is shut
+  during the match and your own editor stage is left alone. Offline only for now
+  (`mexstages/stagebuilder_fork/sb_play.c`, hooks in `mnstagesel.c` via `stagebuilder-native.patch`).
 - **Any stage slot**: a Stage Builder stage baked into another stage's file (`mu_export.py --slot GrXx`, or
   *Stage slot* in the browser editor) is played in that stage's slot. The baker pads the file to the slot's count of
   map parts, which Melee Unlocked requires of a replacement stage file. Offline only: online play keeps the retail

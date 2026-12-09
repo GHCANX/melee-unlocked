@@ -467,6 +467,15 @@ int sb_session_active(void);
 int sb_session_stage(void);   /* the external stage id the session plays on (31 Battlefield by default) */
 void sb_base_prepare(int stage);   /* mexstages/stagebuilder_fork/sb_base.c: the editor's base stage */
 const void* sb_dvd_override(const char* path, unsigned int* size);
+/* Custom stage on stage select (mexstages/stagebuilder_fork/sb_play.c; play state in the module): a picked
+ * .sbstage plays on its host with the match's own rules, offline. */
+void sb_play_begin(const char* path);
+void sb_play_end(void);
+int sb_play_active(void);
+void sb_sss_enter(void);
+void sb_sss_cursor(float x, float y);
+int sb_sss_hovered(void);
+int sb_sss_input(unsigned int pressed);   /* -1 not handled, -2 used, else the stage table index to play */
 /* A Stage Builder file installed in slot grkind plays with its host's row, offline (mexstages/stagebuilder_fork/
  * sb_slots.c): that row with the slot's file name, or NULL for the slot's own row. */
 struct StageData* sb_slot_stage_data(int grkind, struct StageData* retail);
