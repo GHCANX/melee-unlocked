@@ -475,6 +475,8 @@ int sb_play_active(void);
 void sb_sss_enter(void* camera_gobj); /* stage select's camera, made just before: the list's text draws with it */
 void sb_sss_cursor(float x, float y);
 float sb_sss_left(void);                  /* the cursor's left limit while the tile is offered */
+void sb_sss_tile(void* icon_jobj);         /* stage select made the tile's icon */
+int sb_sss_frame(float* x, float* y, float* scale); /* the hover frame on the tile, 1 if it is there */
 int sb_sss_hovered(void);
 int sb_sss_input(unsigned int pressed);   /* -1 not handled, -2 used, else the stage table index to play */
 /* A Stage Builder file installed in slot grkind plays with its host's row, offline (mexstages/stagebuilder_fork/

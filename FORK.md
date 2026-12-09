@@ -44,7 +44,7 @@ In the game:
   installed in another slot when `Mods/StageBuilder/session_stage.txt` names one (`mu_export.py --install --slot`).
   Battlefield if neither. The baked stage's shapes can be edited there.
   Leaving to the menus ends the session.
-- **Custom stage** (VS stage select, a tile in the strip left of the stage icons; the cursor goes further left to reach it): A opens a list of your exported and imported `.sbstage` files;
+- **Custom stage** (VS stage select, a stage icon of its own in the strip left of the stage icons; the cursor goes further left to reach it): A opens a list of your exported and imported `.sbstage` files;
   D-Pad Up/Down picks, A plays it on its host with your VS rules (time, stocks, items), B closes. The editor is shut
   during the match and your own editor stage is left alone. The camera limits and blast zone are the stage's own.
   Offline only for now
