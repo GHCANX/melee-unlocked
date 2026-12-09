@@ -9,6 +9,11 @@
 #include <mu_native.h>
 #include <sysdolphin/baselib/sislib.h>
 #include <sysdolphin/baselib/jobj.h>
+#include <sysdolphin/baselib/dobj.h>
+#include <sysdolphin/baselib/mobj.h>
+#include <sysdolphin/baselib/tobj.h>
+#include <sysdolphin/baselib/memory.h>
+#include "sb_tile_art.h"
 #include <string.h>
 #if defined(_WIN32) && !defined(_SSIZE_T_DEFINED)
 #define _SSIZE_T_DEFINED
@@ -29,7 +34,8 @@ int snprintf(char* buffer, __SIZE_TYPE__ size, const char* format, ...); /* the 
 #define SB_SSS_X1 (-30.2f)
 #define SB_SSS_Y0 (11.8f)
 #define SB_SSS_Y1 (19.2f)
-#define SB_SSS_ART 2 /* the icon's picture: Battlefield's, the editor's home stage */
+#define SB_SSS_ART 2 /* the icon's animation frame; its picture is then swapped for the tile's own art */
+#define SB_TILE_TOBJS 16
 /* Text positions on the canvas: font_size 0.1, so 10 text units per world unit; text y grows downwards, and a
  * line's position is the top of its letters. */
 #define SB_SSS_TX(x) ((x) * 10.0f)
@@ -166,6 +172,85 @@ static void sb_sss_draw(void)
     sb_sss_line(SB_SSS_ROWS + 2, s_open && s_top + SB_SSS_ROWS < s_count ? "  more" : "", 0);
 }
 
+/* The icon's textures, in walk order. */
+static int sb_tile_tobjs(HSD_JObj* j, HSD_TObj** out, int n)
+{
+    for (; j != NULL; j = j->next) {
+        if (!(j->flags & (JOBJ_PTCL | JOBJ_SPLINE))) {
+            for (HSD_DObj* d = j->u.dobj; d != NULL; d = d->next) {
+                for (HSD_TObj* t = d->mobj != NULL ? d->mobj->tobj : NULL; t != NULL && n < SB_TILE_TOBJS; t = t->next) {
+                    out[n++] = t;
+                }
+            }
+        }
+        if (!(j->flags & JOBJ_INSTANCE)) {
+            n = sb_tile_tobjs(j->child, out, n);
+        }
+    }
+    return n;
+}
+
+/* The tile's own picture in place of the stage picture the icon's animation chose. The picture is the texture that
+ * changes between two animation frames; it gets an RGBA8 image of the same size (the game's heap, freed with the
+ * scene), drawn by sb_tile_art. Anything unexpected leaves the stock picture. */
+static void sb_tile_picture(HSD_JObj* icon)
+{
+    HSD_TObj* t[SB_TILE_TOBJS];
+    struct HSD_ImageDesc* before[SB_TILE_TOBJS];
+    const int n = sb_tile_tobjs(icon, t, 0);
+    for (int i = 0; i < n; i++) {
+        before[i] = t[i]->imagedesc;
+    }
+    mnStageSel_SbTileArt(icon, SB_SSS_ART + 1);
+    HSD_TObj* pic = NULL;
+    for (int i = 0; i < n; i++) {
+        if (t[i]->imagedesc != before[i] && before[i] != NULL) {
+            pic = t[i];
+        }
+        t[i]->imagedesc = before[i];
+    }
+    mnStageSel_SbTileArt(icon, SB_SSS_ART);
+    if (pic == NULL || pic->imagedesc == NULL) {
+        OSReport("sb_play: tile picture not found (%d textures)\n", n);
+        return;
+    }
+    const int w = pic->imagedesc->width, h = pic->imagedesc->height;
+    if (w < 8 || h < 8 || w > 512 || h > 512 || (w & 3) || (h & 3)) {
+        OSReport("sb_play: tile picture %dx%d not replaced\n", w, h);
+        return;
+    }
+    unsigned char* rgba = (unsigned char*) HSD_MemAlloc(w * h * 4);
+    unsigned char* tex = (unsigned char*) HSD_MemAlloc(w * h * 4);
+    struct HSD_ImageDesc* desc = (struct HSD_ImageDesc*) HSD_MemAlloc(sizeof(struct HSD_ImageDesc));
+    if (rgba == NULL || tex == NULL || desc == NULL) {
+        return;
+    }
+    sb_tile_art(rgba, w, h);
+    /* GX RGBA8: 4x4 tiles, each 16 AR pairs then 16 GB pairs */
+    unsigned char* o = tex;
+    for (int ty = 0; ty < h; ty += 4) {
+        for (int tx = 0; tx < w; tx += 4) {
+            for (int k = 0; k < 16; k++) {
+                const unsigned char* p = rgba + 4 * ((ty + k / 4) * w + tx + k % 4);
+                o[2 * k] = p[3];
+                o[2 * k + 1] = p[0];
+                o[32 + 2 * k] = p[1];
+                o[32 + 2 * k + 1] = p[2];
+            }
+            o += 64;
+        }
+    }
+    *desc = *pic->imagedesc;
+    desc->image_ptr.raw = (u32) (uintptr_t) tex;
+    desc->format = GX_TF_RGBA8;
+    desc->mipmap = 0;
+    desc->minLOD = 0.0f;
+    desc->maxLOD = 0.0f;
+    pic->imagedesc = desc;
+    pic->tlut = NULL; /* the icon's animation is stopped (do_anim), so nothing swaps it back */
+    OSReport("sb_play: tile picture %dx%d drawn\n", w, h);
+}
+
 /* Stage select made the tile's icon (offline, retail layout): place it and give it its picture. */
 void sb_sss_tile(void* icon_jobj)
 {
@@ -174,6 +259,7 @@ void sb_sss_tile(void* icon_jobj)
         return;
     }
     mnStageSel_SbTileArt(s_icon, SB_SSS_ART);
+    sb_tile_picture(s_icon);
     HSD_JObjSetTranslateX(s_icon, SB_SSS_ICON_X);
     HSD_JObjSetTranslateY(s_icon, SB_SSS_ICON_Y);
     HSD_JObjSetScaleX(s_icon, SB_SSS_ICON_SCALE);
