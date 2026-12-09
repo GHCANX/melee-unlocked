@@ -48,7 +48,8 @@ void BAM_OnSceneEnter(void)
 {
     Bam_OnSceneEnter(NULL);
     Bam_OnlineSceneEnter();
-    sb_online_scene_enter(); /* Stage Builder fork: online custom stage agreement, after Maker's exchange */
+    /* Stage Builder fork: sb_online_scene_enter() is called from gm_1A3F.c (stagebuilder-native.patch), with or
+     * without Melee Maker. */
 }
 
 /* inject gm_801A4014 before the scene's state on_exit. */
@@ -58,7 +59,6 @@ void BAM_OnSceneExit(void)
     Bam_OnlineSceneExit();
     Bam_ReplayBuildsSceneExit();
     Bam_TrainingSceneExit();
-    sb_online_scene_exit();
 }
 
 /* inject gm_801A4014 after scene->on_enter(): the scene created its stage
