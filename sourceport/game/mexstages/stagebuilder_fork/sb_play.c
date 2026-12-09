@@ -16,14 +16,21 @@
 
 int snprintf(char* buffer, __SIZE_TYPE__ size, const char* format, ...); /* the host's (as sb_base.c) */
 
-/* The tile, in the stage select cursor's coordinates (it is clamped to x -27..27, y -19..19). */
-#define SB_SSS_X0 (-27.5f)
-#define SB_SSS_X1 (-15.0f)
-#define SB_SSS_Y0 (15.5f)
+/* The tile, in the stage select cursor's world coordinates. It sits in the empty strip left of the stage icons
+ * (screen x about 2-16%, measured in game: 1 unit = 1.19% of the width, 2.13% of the height, 0,0 at the centre);
+ * the cursor, normally clamped to x -27..27, may go left to SB_SSS_LEFT on this screen (mnstagesel.c). */
+#define SB_SSS_LEFT (-41.0f)
+#define SB_SSS_X0 (-41.5f)
+#define SB_SSS_X1 (-28.5f)
+#define SB_SSS_Y0 (12.0f)
 #define SB_SSS_Y1 (19.5f)
-/* Text positions: the menu's free text canvas, as the character select's labels use it (x * 10, -y * 10 + 30). */
+/* Text positions on the canvas: font_size 0.1, so 10 text units per world unit; text y grows downwards, and a
+ * line's position is the top of its letters. */
 #define SB_SSS_TX(x) ((x) * 10.0f)
-#define SB_SSS_TY(y) (-(y) * 10.0f + 30.0f)
+#define SB_SSS_TY(y) (-(y) * 10.0f)
+#define SB_SSS_LIST_Y (10.5f) /* the list's first row, under the tile */
+#define SB_SSS_ROW_H (2.0f)
+#define SB_SSS_LABEL 16 /* characters of a stage name that fit the strip at the list's size */
 #define SB_SSS_ROWS 8 /* list rows shown at once */
 #define SB_SSS_MAX (2 * SB_IMPORT_MAX)
 
@@ -39,12 +46,12 @@ static int s_open;
 static int s_row;
 static int s_top;
 static int s_hover;
-static HSD_Text* s_text; /* line 0 the tile, 1.. the list */
+static HSD_Text* s_text; /* line 0 the tile's name, 1 its hint, 2.. the list, then "more" */
 /* Stage select has no text canvas of its own (HSD_SisLib_803A5ACC faults on an empty camera list), so the list
  * gets one on stage select's camera, made the first time it draws: offline only, as the tile. */
 static HSD_GObj* s_cam;
 static int s_ctx = -1;
-static char s_shown[SB_SSS_ROWS + 2][64];
+static char s_shown[SB_SSS_ROWS + 3][64];
 /* A picked file is read once into a scratch editor first, for its host and to refuse a broken one. On the heap: the
  * game's image must stay inside the console's address window. */
 void* sb_p_malloc(__SIZE_TYPE__ n) __asm__("malloc");
@@ -68,6 +75,9 @@ static void sb_sss_list(void)
 static void sb_sss_label(char* out, size_t cap, const char* name)
 {
     size_t n = 0;
+    if (cap > SB_SSS_LABEL + 1) {
+        cap = SB_SSS_LABEL + 1;
+    }
     for (; *name && n + 1 < cap; name++) {
         if (strcmp(name, ".sbstage") == 0 || strcmp(name, ".SBSTAGE") == 0) {
             break;
@@ -82,7 +92,7 @@ static void sb_sss_line(int line, const char* str, int lit)
 {
     static GXColor white = { 255, 255, 255, 255 };
     static GXColor yellow = { 255, 220, 64, 255 };
-    if (s_text == NULL || line > SB_SSS_ROWS + 1) {
+    if (s_text == NULL || line > SB_SSS_ROWS + 2) {
         return;
     }
     if (strcmp(s_shown[line], str) != 0) {
@@ -111,31 +121,45 @@ static void sb_sss_draw(void)
         s_text->default_alignment = 0;
         s_text->font_size.x = 0.1f;
         s_text->font_size.y = 0.1f;
-        for (int i = 0; i < SB_SSS_ROWS + 2; i++) {
-            const int line = HSD_SisLib_803A6B98(s_text, SB_SSS_TX(SB_SSS_X0 + 1.0f),
-                                                 SB_SSS_TY(SB_SSS_Y1 - 1.0f - 2.2f * (float) i), " ");
-            HSD_SisLib_803A7548(s_text, line, 0.45f, 0.45f);
+        s_text->pos_z = 1.0f; /* in front of the menu's art */
+        for (int i = 0; i < SB_SSS_ROWS + 3; i++) {
+            float y, size;
+            if (i == 0) {
+                y = SB_SSS_Y1 - 1.6f, size = 0.4f;
+            } else if (i == 1) {
+                y = SB_SSS_Y1 - 4.4f, size = 0.3f;
+            } else {
+                y = SB_SSS_LIST_Y - SB_SSS_ROW_H * (float) (i - 2), size = 0.3f;
+            }
+            const int line = HSD_SisLib_803A6B98(s_text, SB_SSS_TX(SB_SSS_X0 + 1.0f), SB_SSS_TY(y), " ");
+            HSD_SisLib_803A7548(s_text, line, size, size);
             s_shown[i][0] = '\0';
         }
     }
-    sb_sss_line(0, s_open ? "Custom stage  B close" : "Custom stage", s_hover || s_open);
+    sb_sss_line(0, "Custom stage", s_hover || s_open);
+    sb_sss_line(1, s_open ? "B  close" : (s_hover ? "A  pick a stage" : "your exports"), 0);
     for (int i = 0; i < SB_SSS_ROWS; i++) {
         const int at = s_top + i;
         if (!s_open) {
             buf[0] = '\0';
         } else if (s_count == 0 && i == 0) {
-            snprintf(buf, sizeof(buf), "%s", "No stages in exports");
+            snprintf(buf, sizeof(buf), "%s", "No stages yet");
         } else if (at < s_count) {
             sb_sss_label(label, sizeof(label), s_names[at]);
             snprintf(buf, sizeof(buf), "%s %s", at == s_row ? ">" : " ", label);
         } else {
             buf[0] = '\0';
         }
-        sb_sss_line(1 + i, buf, s_open && at == s_row && at < s_count);
+        sb_sss_line(2 + i, buf, s_open && at == s_row && at < s_count);
     }
-    /* more below / above */
-    sb_sss_line(SB_SSS_ROWS + 1, s_open && s_count > SB_SSS_ROWS ? (s_top + SB_SSS_ROWS < s_count ? "  more" : " ") : "",
-                0);
+    /* more below */
+    sb_sss_line(SB_SSS_ROWS + 2, s_open && s_top + SB_SSS_ROWS < s_count ? "  more" : "", 0);
+}
+
+/* How far left the stage select cursor may go: past the stage icons to the tile, offline (mnstagesel.c). */
+float sb_sss_left(void)
+{
+    return SB_SSS_LEFT;
 }
 
 /* Stage select is being built, its camera made: nothing picked, nothing drawn yet (the scene freed the old text
