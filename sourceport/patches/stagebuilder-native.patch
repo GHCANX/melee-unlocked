@@ -19,6 +19,38 @@ index 94f61ae..e071740 100644
  #endif
      if ((rules->score_display != 0) && (rules->mode == 0)) {
          vs_data->start.rules.x3_0 = 1;
+diff --git a/src/melee/gm/gm_1A3F.c b/src/melee/gm/gm_1A3F.c
+index 675cb8c..29b42ba 100644
+--- a/src/melee/gm/gm_1A3F.c
++++ b/src/melee/gm/gm_1A3F.c
+@@ -240,6 +240,14 @@ void gm_801A4014(GameMode* mode)
+         extern void BAM_OnSceneEnter(void);
+         BAM_OnSceneEnter();
+     }
++#endif
++#ifdef MU_NATIVE
++    {
++        /* Stage Builder fork: online custom stage agreement (stagebuilder_fork/sb_online.c), with or without
++         * Melee Maker; after Maker's own exchange when it runs. */
++        extern void sb_online_scene_enter(void);
++        sb_online_scene_enter();
++    }
+ #endif
+     if (scene->on_enter != NULL) {
+         scene->on_enter(info->enter_data);
+@@ -265,6 +273,12 @@ mu_origin_scene_body:
+         extern void BAM_OnSceneExit(void);
+         BAM_OnSceneExit();
+     }
++#endif
++#ifdef MU_NATIVE
++    {
++        extern void sb_online_scene_exit(void); /* Stage Builder fork: withdraw the stage offered for download */
++        sb_online_scene_exit();
++    }
+ #endif
+     if (!gmMainLib_8046B0F0.resetting) {
+         if (state->on_exit != NULL) {
 diff --git a/src/melee/gr/grbattle.c b/src/melee/gr/grbattle.c
 index 70dd5e3..2c0a799 100644
 --- a/src/melee/gr/grbattle.c
