@@ -41,6 +41,7 @@ struct SubFrameStats { uint32_t draws = 0, paired = 0, rigid = 0, blended = 0, c
   uint32_t stage_locked = 0;
   // Menu draws whose vertex stream cannot blend (route 6), held or advanced this build.
   uint32_t menu_held = 0, menu_advanced = 0;
+  uint32_t menu_whole_held = 0;   // presents whose menu was drawn whole at the current frame (one timeline)
 };
 
 // Cached diagnostic bit 64, exposed so backend startup can report the legacy menu hold mode.

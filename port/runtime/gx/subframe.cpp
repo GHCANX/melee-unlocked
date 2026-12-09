@@ -1603,6 +1603,24 @@ bool SubFrameSolver::build(double t, bool interpolate, std::vector<DrawMatrices>
     for (uint32_t c : skinned_poses) stats->posed_skinned += c;
     for (uint32_t c : menu_holds) stats->menu_held += c;
     for (uint32_t c : menu_advances) stats->menu_advanced += c;
+    // Menus are drawn at the game's own frame (owner, Sept to Dec: menu flicker on Interpolate and Predict, the Online
+    // menu's gold plate rims flashing; "with it Off it doesn't flicker"). Measured 12-08 with --flicker-scan at 240 fps:
+    // a menu rebuilds pieces on most ticks (the selected plate's glow and highlight appear and go), so some pieces have
+    // no previous frame and others change bindings, and any mix of in-between and current pieces put a rim or glow off
+    // its plate for part of a tick. Holding only those ticks still flashed where the treatment changed from one tick to
+    // the next. The whole menu at the current frame is what the game itself shows, with nothing to flash; matches keep
+    // their sub-frame motion. MELEE_SUBFRAME_DIAG bit 1024 brings back in-between menus for an A/B.
+    if (menus && !(diag & 1024)) {
+      for (size_t i = 0; i < n; ++i) {
+        const DrawCall& d = cur_->draws[i];
+        std::memcpy(out[i].pos, d.posMatrices, sizeof out[i].pos);
+        std::memcpy(out[i].nrm, d.normalMatrices, sizeof out[i].nrm);
+        out[i].vertices = nullptr;
+        out[i].has_projection = false;
+        routes_[i] = 9;
+      }
+      ++stats->menu_whole_held;
+    }
     // Predict: one fighter on one timeline. A draw of a fighter whose pose could not be sampled this
     // present (a bone chain whose animation was swapped, a part placed by the game's own matrix such as
     // Jigglypuff's bow or headband, a reconstruction that did not match) used to stay at the game's pose
