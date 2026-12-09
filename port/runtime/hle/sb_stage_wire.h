@@ -70,4 +70,44 @@ inline bool decode(const uint8_t* p, size_t n, Message* m) {
   return true;
 }
 
+// The host's side of the game command (slippi_online.cpp): the game's offer as it arrives in parts, and reads of
+// the stage that arrived. Pure, so tests/fuzzing reach the same code the host runs.
+struct Offer {
+  uint8_t key[kKeyBytes] = {};
+  uint32_t total = 0;          // announced size; 0 = no offer
+  std::vector<uint8_t> bytes;  // complete once bytes.size() == total
+
+  // kOpOfferBegin payload (after the op byte): key[8] total u32. False if malformed. A size over kMaxBytes offers
+  // nothing.
+  bool begin(const uint8_t* p, size_t n) {
+    if (!p || n != kKeyBytes + 4) return false;
+    std::memcpy(key, p, kKeyBytes);
+    total = (uint32_t)p[kKeyBytes] << 24 | (uint32_t)p[kKeyBytes + 1] << 16 | (uint32_t)p[kKeyBytes + 2] << 8 |
+            p[kKeyBytes + 3];
+    bytes.clear();
+    if (total > kMaxBytes) total = 0;
+    return true;
+  }
+  // kOpOfferPart payload: offset u32, then at most kChunk bytes, in order and within the announced size.
+  bool part(const uint8_t* p, size_t n) {
+    if (!p || n < 5 || n > 4 + kChunk || !total) return false;
+    const uint32_t at = (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
+    const size_t len = n - 4;
+    if (at != bytes.size() || (size_t)at + len > total) return false;
+    bytes.insert(bytes.end(), p + 4, p + n);
+    return true;
+  }
+  bool complete() const { return total != 0 && bytes.size() == total; }
+};
+
+// kOpRead payload: offset u32. Up to kChunk bytes of got from there into out; false past the end or malformed.
+inline bool read_chunk(const std::vector<uint8_t>& got, const uint8_t* p, size_t n, std::vector<uint8_t>& out) {
+  if (!p || n != 4) return false;
+  const uint32_t at = (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
+  if (at > got.size()) return false;
+  const size_t len = got.size() - at < kChunk ? got.size() - at : kChunk;
+  out.assign(got.begin() + at, got.begin() + at + len);
+  return true;
+}
+
 }  // namespace sb_stage
