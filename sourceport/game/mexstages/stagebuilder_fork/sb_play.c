@@ -40,6 +40,10 @@ static int s_row;
 static int s_top;
 static int s_hover;
 static HSD_Text* s_text; /* line 0 the tile, 1.. the list */
+/* Stage select has no text canvas of its own (HSD_SisLib_803A5ACC faults on an empty camera list), so the list
+ * gets one on stage select's camera, made the first time it draws: offline only, as the tile. */
+static HSD_GObj* s_cam;
+static int s_ctx = -1;
 static char s_shown[SB_SSS_ROWS + 2][64];
 /* A picked file is read once into a scratch editor first, for its host and to refuse a broken one. On the heap: the
  * game's image must stay inside the console's address window. */
@@ -92,7 +96,14 @@ static void sb_sss_draw(void)
 {
     char buf[64], label[48];
     if (s_text == NULL) {
-        s_text = HSD_SisLib_803A6754(0, 0);
+        if (s_cam == NULL) {
+            return;
+        }
+        if (s_ctx < 0) {
+            /* As the character select's canvas (class 7, link 8), drawn on the camera's object layer (4) last. */
+            s_ctx = HSD_SisLib_803A611C(0, s_cam, 7, 8, 0x80, 4, 0xFF, 0);
+        }
+        s_text = HSD_SisLib_803A6754(0, s_ctx);
         if (s_text == NULL) {
             return;
         }
@@ -127,10 +138,13 @@ static void sb_sss_draw(void)
                 0);
 }
 
-/* Stage select is being built: nothing picked, nothing drawn yet (the scene freed the old text). */
-void sb_sss_enter(void)
+/* Stage select is being built, its camera made: nothing picked, nothing drawn yet (the scene freed the old text
+ * and text canvases with the text heap). */
+void sb_sss_enter(void* camera_gobj)
 {
     sb_play_end();
+    s_cam = (HSD_GObj*) camera_gobj;
+    s_ctx = -1;
     s_text = NULL;
     s_open = 0;
     s_hover = 0;
