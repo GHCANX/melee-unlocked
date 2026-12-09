@@ -119,6 +119,9 @@ enum NetMsg : uint8_t {
   // has none. Sent to every peer once a match; only a peer whose build carried MU_BUILD_CAPS5_ADDED_FIGHTERS is waited
   // for. Reliable, on the control channel.
   NP_MSG_MU_FIGHTERS = 0xEE,
+  // Melee Unlocked with the Stage Builder: a custom stage asked for, sent, or refused (sb_stage_wire.h). Sent only to a
+  // peer whose build carried MU_BUILD_CAPS5_SB_STAGE. Reliable, on the control channel; never part of the game.
+  NP_MSG_MU_SB_STAGE = 0xEF,
 };
 static_assert(NP_MSG_MU_SETUP_HASH == MU_SETUP_HASH_MSG, "one setup hash id");
 // The warm-up message's id on the wire toward (and from) Melee Unlocked 0.9.215 and 0.9.216, which have
@@ -172,6 +175,9 @@ constexpr uint8_t MU_BUILD_CAPS5_MELEEVS = 0x02;
 // match on every game (its game would play the room's stand-in).
 constexpr uint8_t MU_BUILD_CAPS5_ADDED_FIGHTERS = 0x04;
 bool added_fighters_advertised();   // this build sends it (tests can leave it out: MELEE_TEST_NO_ADDED_FIGHTERS)
+// 0x08 this game sends and answers Stage Builder custom stages (NP_MSG_MU_SB_STAGE, sb_stage_wire.h).
+constexpr uint8_t MU_BUILD_CAPS5_SB_STAGE = 0x08;
+bool sb_stage_advertised();   // this build sends them (tests can leave it out: MELEE_TEST_NO_SB_STAGE)
 
 // sf::Packet wire format: integers big-endian, bool as one byte, strings as u32 length + bytes.
 class Packet {
@@ -447,6 +453,7 @@ class NetplayClient {
                        bool controls6 = false;        // MU_BUILD_CAPS5_CONTROLS6 (wire v2, ports 0-5)
                        bool meleevs = false;          // MU_BUILD_CAPS5_MELEEVS
                        bool added_fighters = false;   // MU_BUILD_CAPS5_ADDED_FIGHTERS (NP_MSG_MU_FIGHTERS)
+                       bool sb_stage = false;         // MU_BUILD_CAPS5_SB_STAGE (NP_MSG_MU_SB_STAGE)
                        bool melee103 = false;         // MU_BUILD_CAPS4_20XX103
                        bool arena_stage_pick = false; // MU_BUILD_CAPS4_ARENA_STAGE_PICK
                        bool frozen_stadium = false;   // MU_BUILD_CAPS4_FROZEN_STADIUM
@@ -493,6 +500,13 @@ class NetplayClient {
   struct PeerFighters { bool received = false; std::vector<uint8_t> bytes; };
   void SendFighters(const uint8_t* bytes, size_t size);
   PeerFighters GetFighters(int index);
+  // Stage Builder custom stages (sb_stage_wire.h). SetSbStageOffer keeps the stage this game offers for the match
+  // (empty bytes: none); a peer's request for its key is answered from the network thread. RequestSbStage asks every
+  // peer that takes them for the stage with `key` and forgets the last answer; SbStageAnswer gives it: 0 none yet,
+  // 1 bytes, 2 every asked peer has none, 3 no peer takes them.
+  void SetSbStageOffer(const uint8_t key[8], std::vector<uint8_t> bytes);
+  int RequestSbStage(const uint8_t key[8]);
+  int SbStageAnswer(std::vector<uint8_t>* bytes);
   uint64_t ConnectedAtMs() const { return connected_at_ms_.load(std::memory_order_acquire); }
   // Early inputs. SendEarlyPad goes to the peers that take them (any thread: it only queues).
   // EarlyPads gives remote `index`'s early pads for frames after `latest` (its confirmed pads reach
@@ -632,6 +646,14 @@ class NetplayClient {
   RemoteBuild remote_build_[REMOTE_PLAYER_MAX];
   PeerSetupHash setup_hash_[REMOTE_PLAYER_MAX];   // under build_mutex_
   PeerFighters fighters_[REMOTE_PLAYER_MAX];      // under build_mutex_
+  struct SbStage {                                 // under build_mutex_
+    uint8_t offer_key[8] = {};
+    std::vector<uint8_t> offer;
+    uint8_t want_key[8] = {};
+    bool wanted = false;
+    int asked = 0, refused = 0;
+    std::vector<uint8_t> got;
+  } sb_stage_;
   std::atomic<uint64_t> connected_at_ms_{0};
   host::early_input::Buffer early_pads_[REMOTE_PLAYER_MAX];   // under pad_mutex_
   std::mutex arena_mutex_;                       // arena_inbox_ (network thread in, game thread out)
