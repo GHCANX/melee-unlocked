@@ -19,7 +19,7 @@ int snprintf(char* buffer, __SIZE_TYPE__ size, const char* format, ...); /* the 
 /* The tile, in the stage select cursor's world coordinates. It sits in the empty strip left of the stage icons
  * (screen x about 2-16%, measured in game: 1 unit = 1.19% of the width, 2.13% of the height, 0,0 at the centre);
  * the cursor, normally clamped to x -27..27, may go left to SB_SSS_LEFT on this screen (mnstagesel.c). */
-#define SB_SSS_LEFT (-41.0f)
+#define SB_SSS_LEFT (-39.5f) /* the cursor ring stays on screen */
 #define SB_SSS_X0 (-41.5f)
 #define SB_SSS_X1 (-28.5f)
 #define SB_SSS_Y0 (12.0f)
