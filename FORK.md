@@ -97,7 +97,6 @@ By hand:
 ```sh
 git remote add upstream https://github.com/hero88go/melee-unlocked
 git fetch upstream tag vX.Y.Z
-git config merge.ours.driver true   # keeps the fork's README.md (.gitattributes)
 git merge vX.Y.Z
 ```
 
