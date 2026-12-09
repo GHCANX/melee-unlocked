@@ -94,8 +94,12 @@ typedef struct MuReplayStart {
     uint32_t codes;             /* MU_REPLAY_CODE_*: the gameplay codes in the replay's code list */
     uint8_t is_pal, preload_ps, frozen_ps, resync;
     uint8_t ps_frozen_toggle;   /* the data byte of the replay's IngameCheckIfFrozen code */
-    uint8_t reserved[3];
+    uint8_t flags;              /* MU_REPLAY_START_NAMES: names below are filled (older hosts leave 0) */
+    uint8_t reserved[2];
+    char names[4][32];          /* each port's name over its fighter (Shift JIS, NUL ended): the display name, else the
+                                   connect code, as Slippi's player shows them; empty with Hide player names in replays */
 } MuReplayStart;
+#define MU_REPLAY_START_NAMES 0x01u
 
 /* One character's record in a fetched frame (Dolphin's prepareCharacterFrameData). */
 typedef struct MuReplayCharacter {

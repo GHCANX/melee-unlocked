@@ -1484,6 +1484,42 @@ static std::filesystem::path launcher_folder() {
       return dir;
   return {};
 }
+// The launcher's replay list draws each player's own costume (12-08: a green Falcon showed in his first colours): the
+// disc's stock icons, written once beside the launcher as User\StockIcons\<character>-<costume>.rgba (two little-endian
+// 32-bit sizes, then straight RGBA). Nothing of the game ships with the launcher; this is the player's own disc.
+void write_stock_icon_cache() {
+#ifdef _WIN32
+  static bool done = false;
+  if (done) return;
+  done = true;
+  const std::filesystem::path base = launcher_folder();
+  if (base.empty()) return;
+  const std::filesystem::path dir = base / "User" / "StockIcons";
+  std::error_code ec;
+  if (std::filesystem::is_regular_file(dir / "done", ec)) return;   // written before (for this disc)
+  std::filesystem::create_directories(dir, ec);
+  int written = 0;
+  for (int c = 0; c < 26; ++c)
+    for (int k = 0; k < 6; ++k) {
+      std::vector<uint8_t> rgba;
+      int w = 0, h = 0;
+      if (!cosmetics::standard_stock_icon(c, k, &rgba, &w, &h) || w <= 0 || h <= 0 || rgba.size() < size_t(w) * size_t(h) * 4) continue;
+      const auto path = dir / (std::to_string(c) + "-" + std::to_string(k) + ".rgba");
+      const auto tmp = std::filesystem::path(path).concat(".tmp");
+      {
+        std::ofstream out(tmp, std::ios::binary);
+        const uint32_t size[2] = {(uint32_t)w, (uint32_t)h};
+        out.write(reinterpret_cast<const char*>(size), sizeof size);
+        out.write(reinterpret_cast<const char*>(rgba.data()), std::streamsize(size_t(w) * size_t(h) * 4));
+        if (!out) continue;
+      }
+      std::filesystem::rename(tmp, path, ec);
+      if (!ec) ++written;
+    }
+  if (written > 0) std::ofstream(dir / "done") << written;
+  log("replays: %d stock icons written for the launcher's replay list", written);
+#endif
+}
 bool engine_switch_available() {
   wchar_t module[MAX_PATH]{};
   if (!GetModuleFileNameW(nullptr, module, MAX_PATH)) return false;

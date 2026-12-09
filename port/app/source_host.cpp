@@ -5433,6 +5433,7 @@ void h_replay_finished() {}
 std::string g_replay_path;
 std::unique_ptr<Slippi::SlippiGame> g_replay;
 MuReplayStart g_replay_start{};
+char g_replay_names[4][32] = {};   // the replay's names, as recorded (h_replay_start shows them or not)
 std::vector<uint8_t> g_replay_game_start;   // the original Game Start payload (command 0x36), reused
 std::vector<uint8_t> g_replay_game_end;
 slippi::NativeReplayStream g_replay_stream;
@@ -5919,7 +5920,17 @@ void write_replay_recording(bool in_background) {
   }).detach();
 }
 
-const MuReplayStart* h_replay_start() { return g_replay ? &g_replay_start : nullptr; }
+// The names over the fighters, unless Settings > Hide player names in replays. The settings file is read after the
+// replay and after the game first asks for this block, so each fetched frame keeps them in step with the setting.
+void replay_names_sync() {
+  if (host::g_replay_hide_names.load(std::memory_order_relaxed)) std::memset(g_replay_start.names, 0, sizeof g_replay_start.names);
+  else std::memcpy(g_replay_start.names, g_replay_names, sizeof g_replay_start.names);
+}
+const MuReplayStart* h_replay_start() {
+  if (!g_replay) return nullptr;
+  replay_names_sync();
+  return &g_replay_start;
+}
 
 // A recording that was never finished (the game or Dolphin closed in the middle of the match, so the
 // file has no Game End and no metadata) gets no more frames. The game does not stop on a frame it
@@ -6013,6 +6024,7 @@ static void replay_hold_for_live_frame(int32_t frame) {
 }
 
 void h_replay_frame(int32_t frame, MuReplayFrame* out) {
+  replay_names_sync();
   *out = MuReplayFrame{};
   if (!g_replay) { out->result = MU_REPLAY_TERMINATE; return; }
   // A replay still being written (a live broadcast the Slippi Launcher saves as it arrives) has no
@@ -6070,6 +6082,7 @@ void h_replay_event(uint8_t command, const uint8_t* payload, uint32_t size) {
 #endif
   if (!g_replay && command == 0x36) {
     write_replay_recording();
+    host::write_stock_icon_cache();   // once: the launcher's replay list shows each player's costume
 #if MU_SQUAD
     // Based on Squad Strike by Chris (x9x9x9x9x9), https://github.com/x9x9x9x9x9/squad-strike v1.0.0, used with the author's permission (11-03-2026)
     // Save/skip the PREVIOUS recording before replacing its policy with this match's.
@@ -6809,6 +6822,24 @@ bool set_replay(const char* path) {
   g_replay_start.frozen_ps = s->isFrozenPS;
   g_replay_start.resync = std::getenv("MELEE_REPLAY_RESYNC") != nullptr;   // Legacy plays without resync too
   g_replay_start.codes = replay_codes(*s, &g_replay_start.ps_frozen_toggle);
+  // The players' names over their fighters, as Slippi's replay player shows them (12-08: none showed here).
+  // Kept aside: the settings (Hide player names in replays) are read after the replay, so h_replay_start copies them.
+  g_replay_start.flags = MU_REPLAY_START_NAMES;
+  std::memset(g_replay_start.names, 0, sizeof g_replay_start.names);
+  std::memset(g_replay_names, 0, sizeof g_replay_names);
+  {
+    for (int i = 0; i < 4; ++i) {
+      if (!g_replay->DoesPlayerExist((int8_t)i)) continue;
+      const auto& p = s->players[(uint8_t)i];
+      const auto copy = [&](const auto& from) {
+        size_t n = 0;
+        for (; n < from.size() && n < sizeof g_replay_names[i] - 1 && from[n] != 0; ++n) g_replay_names[i][n] = (char)from[n];
+        g_replay_names[i][n] = 0;
+        return n;
+      };
+      if (copy(p.displayName) == 0) copy(p.connectCode);
+    }
+  }
   host::log("replay: %s, Slippi %s, frames %d..%d, stage %u, seed %08X, frozen PS %u (code toggle %u)%s",
             path, g_replay->GetVersionString().c_str(), Slippi::GAME_FIRST_FRAME, g_replay->GetLatestIndex(),
             (unsigned)s->stage, s->randomSeed, (unsigned)s->isFrozenPS, (unsigned)g_replay_start.ps_frozen_toggle,

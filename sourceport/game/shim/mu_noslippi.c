@@ -132,6 +132,7 @@ void mu_replay_input(Fighter* fp) { (void) fp; }
 void mu_ghost_post_frame(Fighter* fp);
 void mu_replay_post_frame(Fighter* fp) { mu_ghost_post_frame(fp); }
 int mu_replay_ps_frozen(void) { return mu_stadium_frozen_option(); }   /* no playback: the offline option */
+const char* mu_replay_abi_name(int port) { (void) port; return NULL; }   /* no playback: no names */
 void mu_replay_online_start(StartMeleeData* data, const unsigned char* msrb) { (void) data; (void) msrb; }
 void mu_replay_flush_frame(void) {}
 void mu_replay_lcancel_reset(Fighter* fp) { (void) fp; }

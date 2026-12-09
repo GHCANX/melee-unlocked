@@ -251,6 +251,7 @@ bool restart_after_device_loss(const char* why, bool (*switch_backend)());
 // engine-switch.request and this game closes; on seeing the game end, the launcher picks the
 // Static Recomp and starts it. Available when that launcher and the Static Recomp's program are there.
 bool engine_switch_available();
+void write_stock_icon_cache();   // the disc's costume stock icons beside the launcher, once (its replay list)
 bool request_engine_switch();
 // A Static Recomp mod disc session (--iso <mod> --mod-base-iso <game>) starts again as the standard
 // game with that disc's looks (--iso <game> --look-iso <mod>): the form Unranked and Party play.

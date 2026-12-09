@@ -80,8 +80,50 @@ void shade(HDC dc,RECT r,COLORREF c,BYTE alpha) {
   AlphaBlend(dc,r.left,r.top,r.right-r.left,r.bottom-r.top,md,0,0,1,1,f);
   SelectObject(md,old); DeleteObject(b); DeleteDC(md);
 }
-void char_icon(HDC dc,int character,int x,int y,int size) {
+// The player's own costume (12-08: a green Falcon showed in his first colours): the disc's stock icon the game wrote
+// beside the launcher (host write_stock_icon_cache, User\StockIcons\<character>-<costume>.rgba); else the built-in icon.
+struct CostumeIcon { HBITMAP bitmap=nullptr; int w=0,h=0; bool tried=false; };
+bool costume_icon(HDC dc,int character,int costume,int x,int y,int size) {
+  if(character<0||character>=26||costume<1||costume>5) return false;   // costume 0: the built-in icon is that one
+  static CostumeIcon cache[26][6];
+  CostumeIcon& c=cache[character][costume];
+  if(!c.tried) {
+    c.tried=true;
+    wchar_t module[MAX_PATH]{};
+    if(GetModuleFileNameW(nullptr,module,MAX_PATH)) {
+      const std::filesystem::path path=std::filesystem::path(module).parent_path()/L"User"/L"StockIcons"/
+                                       (std::to_wstring(character)+L"-"+std::to_wstring(costume)+L".rgba");
+      std::ifstream in(path,std::ios::binary);
+      uint32_t wh[2]{};
+      if(in.read(reinterpret_cast<char*>(wh),sizeof wh) && wh[0]>0 && wh[0]<=256 && wh[1]>0 && wh[1]<=256) {
+        std::vector<uint8_t> rgba(size_t(wh[0])*wh[1]*4);
+        if(in.read(reinterpret_cast<char*>(rgba.data()),std::streamsize(rgba.size()))) {
+          BITMAPINFO bi{}; bi.bmiHeader.biSize=sizeof bi.bmiHeader; bi.bmiHeader.biWidth=int(wh[0]); bi.bmiHeader.biHeight=-int(wh[1]);
+          bi.bmiHeader.biPlanes=1; bi.bmiHeader.biBitCount=32; bi.bmiHeader.biCompression=BI_RGB;
+          void* bits=nullptr;
+          if(HBITMAP bm=CreateDIBSection(nullptr,&bi,DIB_RGB_COLORS,&bits,nullptr,0)) {
+            uint8_t* d=static_cast<uint8_t*>(bits);
+            for(size_t i=0;i<rgba.size();i+=4) {   // premultiplied BGRA, as AlphaBlend takes it
+              const unsigned a=rgba[i+3];
+              d[i]=uint8_t(rgba[i+2]*a/255); d[i+1]=uint8_t(rgba[i+1]*a/255); d[i+2]=uint8_t(rgba[i]*a/255); d[i+3]=uint8_t(a);
+            }
+            c.bitmap=bm; c.w=int(wh[0]); c.h=int(wh[1]);
+          }
+        }
+      }
+    }
+  }
+  if(!c.bitmap) return false;
+  HDC md=CreateCompatibleDC(dc); HGDIOBJ old=SelectObject(md,c.bitmap);
+  SetStretchBltMode(dc,HALFTONE);
+  BLENDFUNCTION f{AC_SRC_OVER,0,255,AC_SRC_ALPHA};
+  const BOOL ok=AlphaBlend(dc,x,y,size,size,md,0,0,c.w,c.h,f);
+  SelectObject(md,old); DeleteDC(md);
+  return ok!=FALSE;
+}
+void char_icon(HDC dc,int character,int x,int y,int size,int costume=0) {
   if(character<0||character>=26) return;
+  if(costume_icon(dc,character,costume,x,y,size)) return;
   HICON icon=(HICON)LoadImageW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(100+character),IMAGE_ICON,size,size,LR_SHARED);
   if(icon) DrawIconEx(dc,x,y,icon,size,size,0,nullptr,DI_NORMAL);
 }
@@ -849,7 +891,7 @@ bool replay_game_done(DWORD code) {
 // ---------------------------------------------------------------------------- the list
 // A player: character icon, then a pill in the port's colour with the connect code, a crown on the winner.
 int draw_player_chip(HDC dc,const launcher::replay::Player& p,bool winner,int x,int cy,COLORREF under) {
-  char_icon(dc,p.character,x,cy-S(12),S(24)); x+=S(28);
+  char_icon(dc,p.character,x,cy-S(12),S(24),p.costume); x+=S(28);
   const auto tag=player_tag(p); HFONT f=replay_font(12,FW_BOLD);
   const int w=text_width(dc,tag,f)+S(22);
   RECT pill{x,cy-S(11),x+w,cy+S(11)};
@@ -1078,7 +1120,7 @@ std::vector<StatRow> overall_rows(const launcher::replay::Info& r) {
 // A table's header strip: the player's icon and name.
 void player_header(HDC dc,RECT r,const launcher::replay::Player& p) {
   fill(dc,r,C_HEAD);
-  char_icon(dc,p.character,r.left+S(10),(r.top+r.bottom)/2-S(11),S(22));
+  char_icon(dc,p.character,r.left+S(10),(r.top+r.bottom)/2-S(11),S(22),p.costume);
   replay_name(dc,p,RECT{r.left+S(40),r.top,r.right-S(8),r.bottom},14);
 }
 void cell(HDC dc,const std::wstring& s,RECT r,COLORREF c,HFONT f=nullptr,UINT align=DT_LEFT) {
@@ -1188,7 +1230,7 @@ int draw_stats(HDC dc,int width,int y) {
   draw_text(dc,L"Overall",RECT{X0,y+S(8),X0+W,y+S(40)},replay_font(20,FW_SEMIBOLD),C_TEXT,DT_LEFT|DT_VCENTER|DT_SINGLELINE); y+=S(48);
   const int c0=W*43/100, cw=(W-c0)/2;
   fill(dc,RECT{X0,y,X0+W,y+S(40)},C_HEAD);
-  for(int p=0;p<2;++p) { const int x=X0+c0+p*cw; char_icon(dc,r.players[p].character,x+S(10),y+S(9),S(22)); replay_name(dc,r.players[p],RECT{x+S(38),y,x+cw-S(6),y+S(40)},14); }
+  for(int p=0;p<2;++p) { const int x=X0+c0+p*cw; char_icon(dc,r.players[p].character,x+S(10),y+S(9),S(22),r.players[p].costume); replay_name(dc,r.players[p],RECT{x+S(38),y,x+cw-S(6),y+S(40)},14); }
   y+=S(40);
   int n=0;
   for(const auto& row:overall_rows(r)) {
@@ -1266,7 +1308,7 @@ int draw_stats(HDC dc,int width,int y) {
         ++lost; fill(dc,RECT{x,ty,x+half,ty+S(30)},C_SECTION);
         for(int s=0;s<std::max(opp.start_stocks,lost);++s) {
           RECT ic{x+S(10)+s*S(22),ty+S(6),x+S(28)+s*S(22),ty+S(24)};
-          char_icon(dc,opp.character,ic.left,ic.top,S(18));
+          char_icon(dc,opp.character,ic.left,ic.top,S(18),opp.costume);
           if(s>=opp.start_stocks-lost) shade(dc,ic,C_SECTION,170);
         }
         ty+=S(30);
@@ -1430,7 +1472,7 @@ void paint_replays(HDC dc) {
       const int cy=two_rows ? S(i<2 ? 29 : 61) : S(42);
       if(i==2) x=S(262);
       if(i%2) { draw_text(dc,r.players.size()==2?L"vs":L"\x00B7",RECT{x,cy-S(12),x+S(30),cy+S(12)},replay_font(14,FW_SEMIBOLD),C_DIM,DT_CENTER|DT_VCENTER|DT_SINGLELINE); x+=S(34); }
-      char_icon(dc,p.character,x,cy-S(16),S(32)); x+=S(38);
+      char_icon(dc,p.character,x,cy-S(16),S(32),p.costume); x+=S(38);
       const auto name=replay_player_name(p);
       const int cap=std::max(S(38),available/std::max(1,columns));
       const auto nf=replay_name_font(dc,name,cap,15);

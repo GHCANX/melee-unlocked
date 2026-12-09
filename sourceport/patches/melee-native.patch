@@ -146293,7 +146293,7 @@ index f8c4573e8..c87a678cc 100644
 +const char* mu_pro_tag_text(int slot);   /* shim/mu_practice_cpu.c: a pro AI's name, or NULL */
 +int mu_pro_tag_port_plate(int slot);      /* shim: draw that name on the port's coloured plate */
 +int mu_tag_icon_room(int slot);           /* shim: 1 when the tag leaves room after the name (robot, DEV) */
-+int mu_code_tag(int slot);                /* shim: a player tag code's tag, 1 name, 2 heart, 3 arrow, 0 none */
++int mu_code_tag(int slot);                /* shim: a player tag code's tag, 1 name, 2 heart, 3 arrow, 0 none */ int mu_replay_tag(int slot);
 +static float mu_pro_tag_shift(int slot);   /* below: the name moves left for the robot */
 +#endif
  static inline bool has_nametag(int slot)
@@ -146357,7 +146357,7 @@ index f8c4573e8..c87a678cc 100644
 +         /* PC settings, "Always show player tags": display only */
 +         || mu_player_tags_always()
 +         /* A player tag code's name ("Force Nametag for Local Player"): always shown, as the code does */
-+         || mu_code_tag(*slot) == 1
++         || mu_code_tag(*slot) == 1 || mu_replay_tag(*slot)   /* a replay's recorded name (12-08) */
 +#endif
 +        )
 +#ifdef MU_NATIVE

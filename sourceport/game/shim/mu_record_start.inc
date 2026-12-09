@@ -60,6 +60,7 @@ enum {
     GS_SIZE = GS_IS_BOT + GS_IS_BOT_LENGTH,   /* 0x33D: the command byte and 828 payload bytes */
 };
 int mu_ps_frozen_toggle(void);
+int mu_stadium_frozen_match(void);   /* mu_online_rules.c */
 
 static void emit_game_start(const StartMeleeData* data, const u8* msrb)
 {
@@ -105,7 +106,8 @@ static void emit_game_start(const StartMeleeData* data, const u8* msrb)
         }
     }
     b[GS_PAL] = 0;
-    b[GS_FROZEN_PS] = (u8) (msrb != NULL ? msrb[MSRB_ALT_STAGE_MODE] : mu_ps_frozen_toggle());
+    /* What the match does (12-08: a frozen match was saved as one that transforms). */
+    b[GS_FROZEN_PS] = (u8) (msrb != NULL ? msrb[MSRB_ALT_STAGE_MODE] != 0 : mu_stadium_frozen_match());   /* online: the byte play reads */
     b[GS_MINOR] = gm_GetCurrentSceneIndex();
     b[GS_MAJOR] = gm_GetCurrentGameMode();
     if (msrb != NULL) {
