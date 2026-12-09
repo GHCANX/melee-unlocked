@@ -475,6 +475,7 @@ int sb_play_active(void);
 void sb_sss_enter(void* camera_gobj); /* stage select's camera, made just before: the list's text draws with it */
 void sb_sss_cursor(float x, float y);
 float sb_sss_left(void);                  /* the cursor's left limit while the tile is offered */
+int sb_sss_offered(void);                 /* the tile is offered here: offline, online Direct */
 void sb_sss_tile(void* icon_jobj);         /* stage select made the tile's icon */
 int sb_sss_frame(float* x, float* y, float* scale); /* the hover frame on the tile, 1 if it is there */
 int sb_sss_hovered(void);

@@ -267,8 +267,8 @@ diff --git a/src/melee/mn/mnstagesel.c b/src/melee/mn/mnstagesel.c
          return;
      }
  #ifdef MU_NATIVE
-+    /* Stage Builder fork: the Custom stage tile and its list (stagebuilder_fork/sb_play.c), offline, retail layout. */
-+    if (mexsel_map == NULL && !mu_slippi_on_online_sss()) {
++    /* Stage Builder fork: the Custom stage tile and its list (stagebuilder_fork/sb_play.c), retail layout. */
++    if (mexsel_map == NULL && sb_sss_offered()) {
 +        const int sb = sb_sss_input(mnStageSel_804D6CA0);
 +        if (sb == -2) {
 +            return;
@@ -287,8 +287,8 @@ diff --git a/src/melee/mn/mnstagesel.c b/src/melee/mn/mnstagesel.c
      sp1C.x = 0.03f * mnStageSel_804D6CAC + sp1C.x;
 +#ifdef MU_NATIVE
 +    {
-+        /* Stage Builder fork: offline, the cursor may go on left of the icons to the Custom stage tile. */
-+        const f32 left = (mexsel_map == NULL && !mu_slippi_on_online_sss()) ? sb_sss_left() : -27.0F;
++        /* Stage Builder fork: the cursor may go on left of the icons to the Custom stage tile. */
++        const f32 left = (mexsel_map == NULL && sb_sss_offered()) ? sb_sss_left() : -27.0F;
 +        if (left > sp1C.x) {
 +            sp1C.x = left;
 +        }
@@ -366,8 +366,8 @@ diff --git a/src/melee/mn/mnstagesel.c b/src/melee/mn/mnstagesel.c
              }
          }
 +#ifdef MU_NATIVE
-+        if (!mu_slippi_on_online_sss()) {
-+            mnStageSel_SbTile(); /* Stage Builder fork: the Custom stage tile, offline */
++        if (sb_sss_offered()) {
++            mnStageSel_SbTile(); /* Stage Builder fork: the Custom stage tile (offline, online Direct) */
 +        }
 +#endif
          }
