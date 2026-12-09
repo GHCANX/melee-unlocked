@@ -289,13 +289,13 @@ diff --git a/src/melee/mn/mnstagesel.c b/src/melee/mn/mnstagesel.c
      if (mexsel_map != NULL) {
          mnStageSel_MexHover(&sp1C);
          return;
-@@ -1302,6 +1314,9 @@
-         mnStageSel_804D6CAC = 0;
-         mnStageSel_804D6CAD = 0;
- #ifdef MU_NATIVE
-+        sb_sss_enter(); /* Stage Builder fork: no custom stage picked yet */
-+#endif
+@@ -1321,6 +1333,9 @@
+             GObj_SetupGXLinkMax(gobj, HSD_GObj_803910D8, 0);
+             gobj->gxlink_prios = 0x11;
+             HSD_GObj_SetupProc(gobj, mn_8022BA1C, 5);
 +#ifdef MU_NATIVE
-         mnStageSel_804D6CAE = mexsel_map != NULL ? (u8) mexsel_count : 0x1E;   /* m-ex +78 */
- #else
-         mnStageSel_804D6CAE = 0x1E;
++            sb_sss_enter(gobj); /* Stage Builder fork: no custom stage picked yet; the tile's text uses this camera */
++#endif
+         }
+ 
+         {

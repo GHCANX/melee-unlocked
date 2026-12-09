@@ -472,7 +472,7 @@ const void* sb_dvd_override(const char* path, unsigned int* size);
 void sb_play_begin(const char* path);
 void sb_play_end(void);
 int sb_play_active(void);
-void sb_sss_enter(void);
+void sb_sss_enter(void* camera_gobj); /* stage select's camera, made just before: the list's text draws with it */
 void sb_sss_cursor(float x, float y);
 int sb_sss_hovered(void);
 int sb_sss_input(unsigned int pressed);   /* -1 not handled, -2 used, else the stage table index to play */
