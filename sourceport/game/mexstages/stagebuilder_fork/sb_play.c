@@ -4,8 +4,8 @@
  * rules the players chose: the editor's base stage is served for the host's file (sb_base.c, sb_dvd_override) and
  * the module draws the stage's shapes with its live pool, with the editor shut (mu_gr_stagebuilder.c, sb_play_*).
  *
- * Offline only for now: online, both machines would need the same stage (a hash check and a download from the host
- * come later), so the tile is not offered there (mnstagesel.c only calls in here off the online screen). */
+ * Online (Slippi Direct) the tile works the same, but the pick goes to sb_online.c: the match is played on it only
+ * if the opponent has the very same file, else on the plain host stage (sb_online.c). */
 #include <mu_native.h>
 #include <sysdolphin/baselib/sislib.h>
 #include <sysdolphin/baselib/jobj.h>
@@ -65,7 +65,12 @@ static HSD_Text* s_text; /* line 0 the tile's name, 1 its hint, 2.. the list, th
  * gets one on stage select's camera, made the first time it draws: offline only, as the tile. */
 static HSD_GObj* s_cam;
 static int s_ctx = -1;
-static HSD_JObj* s_icon; /* the tile's stage icon, NULL off the offline screen */
+static HSD_JObj* s_icon; /* the tile's stage icon, NULL where the tile is not offered */
+void sb_online_pick(const char* path, int host_stage); /* sb_online.c */
+void sb_online_clear(void);
+const char* sb_online_notice(void);
+void sb_online_notice_clear(void);
+int sb_online_offered(void);
 void mnStageSel_SbTileArt(HSD_JObj* jobj, int frame); /* mnstagesel.c: an icon's picture */
 static char s_shown[SB_SSS_ROWS + 3][64];
 /* A picked file is read once into a scratch editor first, for its host and to refuse a broken one. On the heap: the
@@ -153,7 +158,9 @@ static void sb_sss_draw(void)
         }
     }
     sb_sss_line(0, "Custom stage", s_hover || s_open);
-    sb_sss_line(1, s_open ? "B  close" : (s_hover ? "A  pick a stage" : "your exports"), 0);
+    const char* notice = mu_slippi_on_online_sss() ? sb_online_notice() : "";
+    sb_sss_line(1, s_open ? "B  close" : (s_hover ? "A  pick a stage" : (notice[0] ? notice : "your exports")),
+                notice[0] && !s_open && !s_hover);
     for (int i = 0; i < SB_SSS_ROWS; i++) {
         const int at = s_top + i;
         if (!s_open) {
@@ -251,7 +258,13 @@ static void sb_tile_picture(HSD_JObj* icon)
     OSReport("sb_play: tile picture %dx%d drawn\n", w, h);
 }
 
-/* Stage select made the tile's icon (offline, retail layout): place it and give it its picture. */
+/* Where the tile is offered: offline, and on the online stage select in Slippi Direct (mnstagesel.c). */
+int sb_sss_offered(void)
+{
+    return !mu_slippi_on_online_sss() || sb_online_offered();
+}
+
+/* Stage select made the tile's icon (retail layout): place it and give it its picture. */
 void sb_sss_tile(void* icon_jobj)
 {
     s_icon = (HSD_JObj*) icon_jobj;
@@ -278,7 +291,7 @@ int sb_sss_frame(float* x, float* y, float* scale)
     return 1;
 }
 
-/* How far left the stage select cursor may go: past the stage icons to the tile, offline (mnstagesel.c). */
+/* How far left the stage select cursor may go: past the stage icons to the tile (mnstagesel.c). */
 float sb_sss_left(void)
 {
     return SB_SSS_LEFT;
@@ -289,6 +302,7 @@ float sb_sss_left(void)
 void sb_sss_enter(void* camera_gobj)
 {
     sb_play_end();
+    sb_online_clear();
     s_cam = (HSD_GObj*) camera_gobj;
     s_ctx = -1;
     s_icon = NULL;
@@ -317,6 +331,7 @@ int sb_sss_input(unsigned int pressed)
     if (!s_open) {
         if (s_hover && (pressed & SB_PAD_A)) {
             sb_sss_list();
+            sb_online_notice_clear();
             s_open = 1;
             s_row = 0;
             s_top = 0;
@@ -343,7 +358,11 @@ int sb_sss_input(unsigned int pressed)
             }
             if (host_stage != 0) {
                 sb_base_prepare(host_stage);
-                sb_play_begin(s_paths[s_row]);
+                if (mu_slippi_on_online_sss()) {
+                    sb_online_pick(s_paths[s_row], host_stage); /* played only if the opponent has it too */
+                } else {
+                    sb_play_begin(s_paths[s_row]);
+                }
                 s_open = 0;
                 OSReport("sb_play: %s on stage %d\n", s_paths[s_row], host_stage);
                 result = host_stage == 32 ? 25 : 24; /* their rows in the stage select table */

@@ -15,6 +15,8 @@ void Bam_OnlineSceneEnter(void);
 void Bam_OnlineSceneReady(void);
 void Bam_OnlineSceneExit(void);
 void Bam_ReplayBuildsSceneExit(void);
+void sb_online_scene_enter(void); /* Stage Builder fork: mexstages/stagebuilder_fork/sb_online.c */
+void sb_online_scene_exit(void);
 
 /* inject Fighter_800679B0+0x10: r4 = size HSD_ObjAllocInit will use for
  * Fighter structs (retail 0x23EC, Slippi's ExtendPlayerBlock makes 0x2600).
@@ -46,6 +48,7 @@ void BAM_OnSceneEnter(void)
 {
     Bam_OnSceneEnter(NULL);
     Bam_OnlineSceneEnter();
+    sb_online_scene_enter(); /* Stage Builder fork: online custom stage agreement, after Maker's exchange */
 }
 
 /* inject gm_801A4014 before the scene's state on_exit. */
@@ -55,6 +58,7 @@ void BAM_OnSceneExit(void)
     Bam_OnlineSceneExit();
     Bam_ReplayBuildsSceneExit();
     Bam_TrainingSceneExit();
+    sb_online_scene_exit();
 }
 
 /* inject gm_801A4014 after scene->on_enter(): the scene created its stage

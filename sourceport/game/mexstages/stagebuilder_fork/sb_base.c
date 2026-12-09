@@ -361,11 +361,22 @@ void sb_base_prepare(int stage)
     sb_base_make(b);
 }
 
+/* sb_online.c: whether the base stage for external stage `stage` is ready to serve. */
+int sb_base_ready(int stage)
+{
+    const SbBase* b = stage == 31 ? &s_base[0] : stage == 32 ? &s_base[1] : NULL;
+    return b != NULL && b->state == 1 && b->data != NULL;
+}
+
+int sb_online_agreed(void); /* sb_online.c */
+
 /* shim/mu_dvd.c: the bytes to serve for disc path `path` now, or NULL for the disc's own. Only while a Stage Builder
- * session is on or a custom stage is being played (sb_play.c), offline. */
+ * session is on or a custom stage is being played (sb_play.c): offline, or online once both players agreed on the
+ * stage (sb_online.c). */
 const void* sb_dvd_override(const char* path, unsigned int* size)
 {
-    if (path == NULL || (!sb_session_active() && !sb_play_active()) || mu_online_active() || mu_online_pending() ||
+    const int online = mu_online_active() || mu_online_pending();
+    if (path == NULL || (!sb_session_active() && !sb_play_active()) || (online && !sb_online_agreed()) ||
         mu_console_rollback_active())
     {
         return NULL;

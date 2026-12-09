@@ -47,8 +47,14 @@ In the game:
 - **Custom stage** (VS stage select, a stage icon of its own in the strip left of the stage icons; the cursor goes further left to reach it): A opens a list of your exported and imported `.sbstage` files;
   D-Pad Up/Down picks, A plays it on its host with your VS rules (time, stocks, items), B closes. The editor is shut
   during the match and your own editor stage is left alone. The camera limits and blast zone are the stage's own.
-  Offline only for now
   (`mexstages/stagebuilder_fork/sb_play.c`, hooks in `mnstagesel.c` via `stagebuilder-native.patch`).
+- **Custom stage online** (Slippi Direct, 1v1): the same tile on the online stage select. The match is played on the
+  custom stage only if both players have the very same `.sbstage` (exports, imports or `Mods/StageBuilder/downloads`)
+  and the same Stage Builder release; otherwise both play the plain host stage, and the tile's hint on the next stage
+  select says why (`they lack it`, `you lack theirs`, `no answer`). When the match scene starts on Battlefield or Final
+  Destination, the games compare a 64-bit SHA-256 of the file over quick chat, as Melee Maker exchanges builds (quick
+  chat must be on); a match there with nobody's custom stage starts up to 1.5 s later. No download yet: nothing is
+  written (`mexstages/stagebuilder_fork/sb_online.c`, called from `maker/platform/hooks.c`).
 - **Any stage slot**: a Stage Builder stage baked into another stage's file (`mu_export.py --slot GrXx`, or
   *Stage slot* in the browser editor) is played in that stage's slot. The baker pads the file to the slot's count of
   map parts, which Melee Unlocked requires of a replacement stage file. Offline only: online play keeps the retail
