@@ -11,3 +11,5 @@ release/build-102/*.patch -text whitespace=-blank-at-eol,-blank-at-eof
 # upstream stays the real hunks (core.autocrlf=true would otherwise store them as LF).
 sourceport/game/include/mu_native.h -text
 sourceport/game/shim/mu_online_abi.c -text
+# README.md is the fork's own; upstream merges keep it (needs: git config merge.ours.driver true).
+README.md merge=ours

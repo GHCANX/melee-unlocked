@@ -97,6 +97,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git fetch upstream "refs/tags/$TAG:refs/tags/$TAG"
           git checkout -B "$BRANCH"
+          git config merge.ours.driver true  # README.md is the fork's own (.gitattributes)
           if ! git merge --no-edit -m "Merge upstream Melee Unlocked $TAG" "$TAG"; then
             git diff --name-only --diff-filter=U
             git merge --abort || true
@@ -172,6 +173,7 @@ jobs:
           if [ "$CONFLICT" = "1" ]; then
             # Leave the conflicted merge in the work tree for Claude Code to resolve.
             git checkout -B "$BRANCH"
+            git config merge.ours.driver true
             git merge --no-edit -m "Merge upstream Melee Unlocked $TAG" "$TAG" || true
             {
               echo "Merging hero88go/melee-unlocked $TAG into this fork's main conflicts in:"
