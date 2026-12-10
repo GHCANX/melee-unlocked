@@ -131,14 +131,35 @@ constexpr int kRestStick = 48, kRestTrigger = 160;
 // Takes the neutral point from this report. When any stick axis or trigger is clearly held (a
 // held stick can sit near centre on its other axis), the whole neutral point stays the last one
 // taken at rest for that port, or the centre when there is none.
+// The trigger trick (help-me 12-09): on a console, a trigger held fully while the controller is plugged in becomes
+// that trigger's zero, so only its click shields (no light shield). Taken here when a controller is plugged in (a
+// port's first connection, or after it sat empty for half a second) with the sticks at rest; an adapter dropping a
+// port for a report keeps the zero it had, so a shield held then never turns into a missing light shield.
+bool g_port_seen[4] = {};
+struct Trick { bool on = false; uint8_t tl = 0, tr = 0; } g_trick[4];   // kept until unplugged or the game restarts
+bool g_port_empty[4] = {};
+std::chrono::steady_clock::time_point g_port_empty_at[4];
 void take_origin(int port, const uint8_t* c) {
   Origin& o = g_origin[port];
   auto off = [](uint8_t v) { return std::abs((int)v - 128) > kRestStick; };
-  const bool held = off(c[3]) || off(c[4]) || off(c[5]) || off(c[6]) || (c[2] & 0x0C) || c[7] > kRestTrigger || c[8] > kRestTrigger;
+  const bool sticks_held = off(c[3]) || off(c[4]) || off(c[5]) || off(c[6]);
+  const bool held = sticks_held || (c[2] & 0x0C) || c[7] > kRestTrigger || c[8] > kRestTrigger;
+  const bool trick = held && !sticks_held && !g_port_seen[port];
+  g_port_seen[port] = true;
+  if (trick) {
+    o = g_rest_origin[port];
+    o.sx = c[3]; o.sy = c[4]; o.cx = c[5]; o.cy = c[6]; o.tl = c[7]; o.tr = c[8];
+    o.set = true;
+    g_trick[port] = {true, c[7], c[8]};
+    log("gc adapter: port %d connected with a trigger held (triggers %u,%u): taken as their zero, the trigger trick "
+        "(only the click shields until it is unplugged or the game restarts)", port + 1, c[7], c[8]);
+    return;
+  }
   if (held) o = g_rest_origin[port];
   else { o.sx = c[3]; o.sy = c[4]; o.cx = c[5]; o.cy = c[6]; o.tl = c[7]; o.tr = c[8]; }
   o.set = true;
   if (!held) g_rest_origin[port] = o;
+  if (g_trick[port].on) { o.tl = g_trick[port].tl; o.tr = g_trick[port].tr; }   // the trick outlasts a reconnect
   if (held)
     log("gc adapter: port %d connected with a stick or trigger held (stick %u,%u c-stick %u,%u triggers %u,%u): "
         "neutral stick %u,%u c-stick %u,%u triggers %u,%u kept", port + 1, c[3], c[4], c[5], c[6], c[7], c[8],
@@ -1067,7 +1088,19 @@ uint32_t gcadapter_poll(PadState out[4]) {
   for (int port = 0; port < 4; ++port) {
     const uint8_t* c = rep + 1 + port * 9;
     uint8_t status = c[0] & 0x30;
-    if (!status) { g_origin[port].set = false; continue; }
+    if (!status) {
+      g_origin[port].set = false;
+      if (!g_port_empty[port]) { g_port_empty[port] = true; g_port_empty_at[port] = std::chrono::steady_clock::now(); }
+      continue;
+    }
+    if (g_port_empty[port]) {
+      // Empty for half a second or more: unplugged and plugged in again (a new controller, or the trigger trick
+      // done by replugging), not an adapter dropping the port for a report. It connects as new.
+      g_port_empty[port] = false;
+      if (std::chrono::steady_clock::now() - g_port_empty_at[port] >= std::chrono::milliseconds(500)) {
+        g_port_seen[port] = false; g_trick[port] = {};
+      }
+    }
     Origin& o = g_origin[port];
     if (!o.set) take_origin(port, c);
     PadState& p = out[port];

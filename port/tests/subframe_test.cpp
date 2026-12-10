@@ -423,11 +423,10 @@ int main() {
     check(menu.stats().paired == 2, "menu row and end cap pair");
     std::vector<gx::DrawMatrices> mm;
     menu.build(0.5, true, mm, true);
-    // 12-08 (the flashing plate outlines): menus are drawn at the game's own frame, every piece of them, so none
-    // can sit a phase apart from another. MELEE_SUBFRAME_DIAG bit 1024 brings the in-between menus back.
-    check(mm.size() == 2 && !mm[0].vertices && near(mm[0].pos[3], 6.0f),
-          "a menu draw is drawn at the game's current frame");
-    check(near(mm[1].pos[3], 6.0f), "a menu draw whose matrix binding changed is at the current frame too");
+    // Menus are in-between again (owner 12-09: high fps menus); the whole-menu hold is MELEE_SUBFRAME_DIAG bit 1024.
+    check(mm.size() == 2 && !mm[0].vertices && near(mm[0].pos[3], 3.0f),
+          "a menu draw that cannot blend its stream still advances with the rest of the menu");
+    check(near(mm[1].pos[3], 6.0f), "a menu draw whose matrix binding changed holds its current frame");
     check(menu.stats().menu_advanced == 1, "unchanged menu route-6 bindings count as advanced");
     check(menu.stats().menu_held == 1, "changed menu route-6 posmtx counts as held");
     menu.build(0.75, true, mm, true);

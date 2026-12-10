@@ -107,7 +107,26 @@ double seats(HDC dc, const launcher::yglobby::Room& r, double x, double y, doubl
   }
   return x;
 }
-std::wstring clock_text(const SYSTEMTIME& t) { const int h = t.wHour % 12 == 0 ? 12 : t.wHour % 12; wchar_t b[16]; swprintf_s(b, L"%d:%02d", h, t.wMinute); return b; }
+// A chat time (owner 12-09: "chat doesn't show date and am/pm"): "2:30 PM" today, "Yesterday 2:30 PM", else "Dec 8 2:30 PM".
+std::wstring chat_stamp(std::time_t secs) {
+  std::tm t{}, now{};
+  const std::time_t now_s = std::time(nullptr);
+  if (secs <= 0 || localtime_s(&t, &secs) != 0 || localtime_s(&now, &now_s) != 0) return {};
+  wchar_t b[40]{};
+  const int h = t.tm_hour % 12 == 0 ? 12 : t.tm_hour % 12;
+  const wchar_t* ap = t.tm_hour < 12 ? L"AM" : L"PM";
+  std::tm y = now; y.tm_mday -= 1; y.tm_hour = 12; std::mktime(&y);
+  static const wchar_t* kMon[] = {L"Jan", L"Feb", L"Mar", L"Apr", L"May", L"Jun", L"Jul", L"Aug", L"Sep", L"Oct", L"Nov", L"Dec"};
+  if (t.tm_year == now.tm_year && t.tm_yday == now.tm_yday) swprintf_s(b, L"%d:%02d %s", h, t.tm_min, ap);
+  else if (t.tm_year == y.tm_year && t.tm_yday == y.tm_yday) swprintf_s(b, L"Yesterday %d:%02d %s", h, t.tm_min, ap);
+  else swprintf_s(b, L"%s %d %d:%02d %s", kMon[t.tm_mon % 12], t.tm_mday, h, t.tm_min, ap);
+  return b;
+}
+std::wstring clock_text(const SYSTEMTIME& st) {
+  std::tm t{}; t.tm_year = st.wYear - 1900; t.tm_mon = st.wMonth - 1; t.tm_mday = st.wDay;
+  t.tm_hour = st.wHour; t.tm_min = st.wMinute; t.tm_sec = st.wSecond; t.tm_isdst = -1;
+  return chat_stamp(std::mktime(&t));
+}
 void note_rooms(const launcher::yglobby::Data& d) {
   if (!d.known) return;
   const bool first_directory = !std::exchange(g_seen_room_directory, true);
@@ -184,6 +203,13 @@ void beta_rooms(HDC dc, const launcher::yglobby::Data& d, double rt, double rb) 
     const wchar_t* room_label = in_room ? L"Leave room" : L"Create room";
     const double cw = mw(dc, room_label, 21) * 96.0 / dpi() + 30, cx = kRoomsL + kRoomsW - 18 - cw;
     frame_button(dc, cx, rt + 14, cw, 32, room_label, 21, in_room ? A_LEAVE_ROOM : A_CREATE);
+  } else if (launcher::room::current().hosting()) {
+    // In your party (owner 12-08: "make a room with them in it"): the leader's Create room starts one game room with
+    // everyone in the party (each member's game opens into it); dark until a friend is in and every game can open.
+    const auto party = launcher::room::current();
+    const double cw = mw(dc, L"Create room", 21) * 96.0 / dpi() + 30, cx = kRoomsL + kRoomsW - 18 - cw;
+    frame_button(dc, cx, rt + 14, cw, 32, L"Create room", 21, A_PARTY_START, 0, !party.can_start());
+    if (!party.can_start()) hit(R(cx, rt + 14, cw, 32), A_PARTY_START, 0);   // dark still says why
   }
   hline(dc, kRoomsL + 1, rt + 59, kRoomsW - 2, P.soft_page);
   // Join belongs to the room directory, not to the public conversation.
@@ -389,16 +415,13 @@ void beta_chat(HDC dc, const launcher::yglobby::Data& d, double rt, double rb) {
     if (!draw_newer_rooms(line_ms)) break;
     double x = kChatL + 18;
     const double right = kChatL + kChatW - 18;
-    wchar_t label[16]{};
-    if (g_chat_times && it->at > 0) {
-      const auto secs = (std::time_t)(it->at >= 100000000000LL ? it->at / 1000 : it->at);
-      std::tm local{};
-      if (localtime_s(&local, &secs) == 0)
-        swprintf_s(label, L"%d:%02d", local.tm_hour % 12 == 0 ? 12 : local.tm_hour % 12, local.tm_min);
-    }
+    wchar_t label[40]{};
+    if (g_chat_times && it->at > 0)
+      wcsncpy_s(label, chat_stamp((std::time_t)(it->at >= 100000000000LL ? it->at / 1000 : it->at)).c_str(), _TRUNCATE);
     const auto* sender = public_chat_player(*it, d);
     const int main = it->main >= 0 ? it->main : sender ? sender->main : -1;
-    const double icon_x = x + (g_chat_times ? time_w + 7 : 0);
+    const double stamp_w = *label ? text_w(dc, g_f11, label) * 96.0 / dpi() : 0.0;   // a dated stamp is wider than 88:88
+    const double icon_x = x + (*label ? std::max(time_w, stamp_w) + 7 : g_chat_times ? time_w + 7 : 0);
     const double name_x = icon_x + 21;
     const double name_w = std::min(104.0, text_w(dc, g_chat_name, it->name) * 96.0 / dpi());
     const double body_x = name_x + name_w + 6;
@@ -408,7 +431,7 @@ void beta_chat(HDC dc, const launcher::yglobby::Data& d, double rt, double rb) {
     y -= h;
     const int saved = SaveDC(dc);
     IntersectClipRect(dc, X(x), X(top), X(right), X(msg_bottom));
-    if (*label) tx(dc, label, x, y + time_offset, g_f11, P.dim, time_w, DT_RIGHT);
+    if (*label) tx(dc, label, x, y + time_offset, g_f11, P.dim, std::max(time_w, stamp_w), DT_RIGHT);
     avatar(dc, main, icon_x, y + (21 - 16) / 2, 16, sender ? sender->avatar : std::string(), it->name);
     tx(dc, it->name, name_x, y + name_offset, g_chat_name, it->mine ? kOk : P.accent, name_w + 2);
     public_body_draw(dc, it->body, x, body_x, right, y, inline_body);
@@ -1233,9 +1256,7 @@ std::wstring pf13_chat_time(std::uint64_t at_ms) {
   const auto seconds = static_cast<std::time_t>(at_ms / 1000);
   std::tm t{};
   if (localtime_s(&t, &seconds) != 0) return {};
-  wchar_t text[24]{};
-  swprintf_s(text, L"%d:%02d", t.tm_hour % 12 == 0 ? 12 : t.tm_hour % 12, t.tm_min);
-  return text;
+  return chat_stamp(seconds);
 }
 
 std::wstring pf13_chat_name(const std::string& utf8) {
