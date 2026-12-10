@@ -81,6 +81,7 @@ int sb_base_ready(int stage);
 #define SB_ON_OP_STATUS 4
 #define SB_ON_OP_READ 5
 #define SB_ON_CHUNK 1024u
+#define SB_ON_FETCH_OFF 4u      /* kOpFetch's reply: Opponent stages is off in the launcher (sb_stage_wire.h kFetchOff) */
 
 static const unsigned char sb_on_chat_ids[16] = {
     0x81, 0x82, 0x84, 0x88, 0x11, 0x12, 0x14, 0x18, 0x21, 0x22, 0x24, 0x28, 0x41, 0x42, 0x44, 0x48,
@@ -240,8 +241,15 @@ static uint32_t sb_on_read_json(const char* path, unsigned char* buf, const unsi
         eocd--;
     }
     const uint32_t count = sb_on_rd16(buf + eocd + 10), cd_off = sb_on_rd32(buf + eocd + 16);
+    /* As the importer (sb_editor_import_sbstage), which plays the file: at most 3 entries, each name once, so the
+     * stage.json this key is made from is the one the game loads. */
+    if (count == 0u || count > 3u) {
+        return 0;
+    }
+    const unsigned char* found = NULL;
+    uint32_t found_len = 0;
     size_t at = cd_off;
-    for (uint32_t i = 0; i < count && i < 3u; i++) {
+    for (uint32_t i = 0; i < count; i++) {
         if (at + 46u > eocd || sb_on_rd32(buf + at) != 0x02014b50u) {
             return 0;
         }
@@ -253,21 +261,24 @@ static uint32_t sb_on_read_json(const char* path, unsigned char* buf, const unsi
             return 0;
         }
         if (nlen == 10u && memcmp(buf + at + 46u, "stage.json", 10) == 0) {
-            if (method != 0u || csize != usize || usize == 0u || usize > SB_IMPORT_MAX_JSON ||
+            if (found != NULL || method != 0u || csize != usize || usize == 0u || usize > SB_IMPORT_MAX_JSON ||
                 (size_t) loff + 30u > cd_off || sb_on_rd32(buf + loff) != 0x04034b50u)
             {
-                return 0;
+                return 0; /* stage.json twice: the importer refuses the file */
             }
             const size_t data = loff + 30u + sb_on_rd16(buf + loff + 26) + sb_on_rd16(buf + loff + 28);
             if (data + usize > cd_off) {
                 return 0;
             }
-            *json = buf + data;
-            return usize;
+            found = buf + data;
+            found_len = usize;
         }
         at += 46u + nlen + xlen + clen;
     }
-    return 0;
+    if (found != NULL) {
+        *json = found;
+    }
+    return found_len;
 }
 
 /* SHA-256(StageBuilder/VERSION, stage.json). The release's version goes in too, as the base stage each game makes
@@ -320,6 +331,24 @@ static uint64_t sb_on_file_key(const char* path, unsigned char** json_copy, uint
     return h;
 }
 
+/* Whether the game will play the file (sb_editor_import_sbstage, as sb_play_begin loads it): a copy that has the key
+ * but does not load would be played as the starter stage on this side only. */
+static int sb_on_loads(const char* path)
+{
+    char err[48];
+    SbEditor* probe = (SbEditor*) sb_o_malloc(sizeof(SbEditor));
+    if (probe == NULL) {
+        return 0;
+    }
+    sb_editor_init(probe, "Custom stage");
+    const int ok = sb_editor_import_sbstage(probe, path, err, sizeof(err)) == 0;
+    sb_o_free(probe);
+    if (!ok) {
+        OSReport("sb_online: %s has the stage's key but does not load (%s): not used\n", path, err);
+    }
+    return ok;
+}
+
 /* This player's copy of the stage with hash h, into s_play_copy: 1 if found. */
 static int sb_on_find(uint64_t h)
 {
@@ -330,7 +359,7 @@ static int sb_on_find(uint64_t h)
         const uint32_t k = sb_list_sbstage(dirs[d], names, SB_IMPORT_MAX);
         for (uint32_t i = 0; i < k; i++) {
             snprintf(path, sizeof(path), "%s/%s", dirs[d], names[i]);
-            if (sb_on_file_key(path, NULL, NULL) == h) {
+            if (sb_on_file_key(path, NULL, NULL) == h && sb_on_loads(path)) {
                 snprintf(s_play_copy, sizeof(s_play_copy), "%s", path);
                 return 1;
             }
@@ -342,6 +371,7 @@ static int sb_on_find(uint64_t h)
 /* ---- the host's transfer (phase B) ------------------------------------------------------------------------------ */
 
 static int s_host_transfer; /* this match: the host carries the transfer */
+static int s_downloads_off; /* this match: a download was skipped, Opponent stages is off in the launcher */
 static uint32_t sb_on_now_ms(void);
 static void sb_on_wait_ms(uint32_t ms);
 
@@ -472,6 +502,9 @@ static int sb_on_download(uint64_t h)
         b[1 + i] = (unsigned char) (h >> (56 - 8 * i));
     }
     if (sb_on_host(b, 9, r, sizeof(r), &got) != 0 || got < 1 || r[0] != 0) {
+        if (got >= 1 && r[0] == SB_ON_FETCH_OFF) {
+            s_downloads_off = 1; /* the player has Opponent stages off in the launcher */
+        }
         return 0;
     }
     uint32_t len = 0;
@@ -761,7 +794,8 @@ static int sb_on_answer(uint32_t listen_ms, int stage)
         }
         if ((unsigned) ((m >> 3) & 1) == (s_x.k & 1u)) {
             const int play = (m & 7) == 1;
-            s_notice = play ? (downloaded ? "got their stage" : "") : s_have ? "no answer" : "you lack theirs";
+            s_notice = play ? (downloaded ? "got their stage" : "")
+                            : s_have ? "no answer" : s_downloads_off ? "downloads off" : "you lack theirs";
             return play && s_have;
         }
         if (s_x.have_reply) {
@@ -839,6 +873,7 @@ void sb_online_scene_enter(void)
     }
     uint64_t mine = 0;
     s_host_transfer = sb_on_host_probe();
+    s_downloads_off = 0;
     s_play_copy[0] = '\0';
     if (pick[0] && pick_stage == stage) {
         sb_base_prepare(stage);
@@ -873,6 +908,11 @@ void sb_online_scene_enter(void)
         if (play < 0) {
             play = 0; /* nobody proposed: the plain stage, nothing to tell */
         }
+    }
+    if (s_host_transfer && mine != 0) {
+        /* The opponent had its one chance to download the stage during the check: nothing is offered during the
+         * match itself, so a modified game cannot keep asking for it (the host also answers each peer once). */
+        sb_on_offer(0, NULL, 0);
     }
     sb_on_flush(SB_ON_FLUSH_MS); /* the decision's repeats, before Melee Maker's second exchange */
     OSReport("sb_online: %s on stage %d after %u ms%s%s\n", play > 0 ? "custom stage" : "plain stage", stage,
