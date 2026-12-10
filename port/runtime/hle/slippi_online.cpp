@@ -5393,7 +5393,7 @@ struct SbStageCmd {
 // custom stage is downloaded only when the player turned it on. Plain getenv, as lobby_beta.h: it must work under
 // YouGame. Offering this player's own stage to others does not depend on it.
 bool sb_downloads_on() {
-  static const bool on = [] { const char* v = std::getenv("MELEE_SB_DOWNLOADS"); return v && v[0] == '1' && v[1] == 0; }();
+  static const bool on = sb_stage::downloads_on(std::getenv("MELEE_SB_DOWNLOADS"));
   return on;
 }
 
@@ -5440,7 +5440,12 @@ bool sb_stage_command(const uint8_t* payload, uint32_t len, std::vector<uint8_t>
       int takers = 0;
       const int games = g_netplay ? g_netplay->SbStagePeers(&takers) : 0;
       const int port = g_netplay ? (int)g_netplay->LocalPlayerPort() : 0xFF;
-      q = {(uint8_t)games, (uint8_t)takers, (uint8_t)port};
+      // What kind of match: 2 a YouGame Doubles match (matchmade, its stage drawn by the room), 1 another Friends
+      // lobby match, 0 anything else.
+      const yougame::FriendsLobby lobby = yougame::friends_lobby();
+      const bool planned = lobby.open && lobby.plan && lobby.plan->ok;
+      const uint8_t kind = planned ? (lobby.plan->doubles ? 2 : 1) : 0;
+      q = {(uint8_t)games, (uint8_t)takers, (uint8_t)port, kind};
       return true;
     }
     case sb_stage::kOpSay:
