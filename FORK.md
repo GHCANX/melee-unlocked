@@ -44,7 +44,7 @@ In the game:
   installed in another slot when `Mods/StageBuilder/session_stage.txt` names one (`mu_export.py --install --slot`).
   Battlefield if neither. The baked stage's shapes can be edited there.
   Leaving to the menus ends the session.
-- **Custom stage** (VS stage select, a stage icon of its own in the strip left of the stage icons; the cursor goes further left to reach it): A opens a list of your exported and imported `.sbstage` files;
+- **Custom stage** (VS stage select, a stage icon of its own left of the random icon, inside the stage grid so 4:3 shows it too): A opens a list of your exported and imported `.sbstage` files;
   D-Pad Up/Down picks, A plays it on its host with your VS rules (time, stocks, items), B closes. The editor is shut
   during the match and your own editor stage is left alone. The camera limits and blast zone are the stage's own.
   (`mexstages/stagebuilder_fork/sb_play.c`, hooks in `mnstagesel.c` via `stagebuilder-native.patch`).
@@ -70,7 +70,11 @@ In the game:
   `StageBuilder/base_<host>.overlay.dat` onto them (a few milliseconds; no program runs). They are served from
   memory during Stage Builder sessions and agreed online custom stage matches only: normal and online matches keep the retail stage, and nothing goes into `Mods/Files`. If it cannot be made,
   `Mods/StageBuilder/base/status.txt` says why.
-- **Export** in the editor's stage menu writes `Mods/StageBuilder/exports/<name>.sbstage`, the shareable format.
+- **Stage menu**: press **Y** in the editor with nothing selected (it was Z + D-Pad Up, which Melee Unlocked's lobby chat
+  also uses).
+- **Export** in the stage menu writes `Mods/StageBuilder/exports/<name>.sbstage`, the shareable format. Set the name on
+  the stage page's **Name** row: a named stage exports as `<name>.sbstage` (exporting again overwrites it); an unnamed
+  one gets a dated file name.
 - **Load stage** (the stage menu's third page) lists the `.sbstage` files in `Mods/StageBuilder/imports/` and your
   exports, and loads the one you pick into the editor. Offline only.
 

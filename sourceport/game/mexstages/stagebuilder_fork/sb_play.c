@@ -23,28 +23,31 @@
 int snprintf(char* buffer, __SIZE_TYPE__ size, const char* format, ...); /* the host's (as sb_base.c) */
 
 /* The tile: a stage icon of its own (mnstagesel.c builds it like the special row's icons and hands it over with
- * sb_sss_tile), in the empty strip left of the stage icons, with its name and hint under it and the list below.
- * Stage select's world coordinates, measured in game: 1 unit = 1.19% of the width, 2.13% of the height, 0,0 at the
- * centre; the cursor, normally clamped to x -27..27, may go left to SB_SSS_LEFT on this screen (mnstagesel.c). */
-#define SB_SSS_LEFT (-39.5f) /* the cursor ring stays on screen */
-#define SB_SSS_ICON_X (-35.0f)
-#define SB_SSS_ICON_Y (15.5f)
-#define SB_SSS_ICON_SCALE (1.6f) /* of a special-row icon; their hover frame is 0.8 */
-#define SB_SSS_X0 (-39.8f)
-#define SB_SSS_X1 (-30.2f)
-#define SB_SSS_Y0 (11.8f)
-#define SB_SSS_Y1 (19.2f)
+ * sb_sss_tile), inside the retail grid so 4:3 shows it too: the empty space left of the random icon, beside the
+ * middle rows, with its name and hint under it and the list below.
+ * Stage select's world coordinates: 1 unit = 1.19% of the width (16:9), 2.13% of the height, 0,0 at the centre;
+ * 4:3 shows x -31.5..31.5 and the cursor is clamped to x -27..27. Retail icon centres (MnSlMap.usd layout, after the
+ * slide-in): random -14.1,3.6 (half size 3.6 x 2.7); middle stacked columns from x -4.6, rows y 3.7 and -1.9; top
+ * row's large icons -23.1,13.7 and 23.1,14.0; special row y -9.1 from x 1.3. */
+#define SB_SSS_LEFT (-27.0f) /* the retail clamp: the tile is inside it */
+#define SB_SSS_ICON_X (-22.6f)
+#define SB_SSS_ICON_Y (0.9f)
+#define SB_SSS_ICON_SCALE (1.2f) /* of a special-row icon; their hover frame is 0.8 */
+#define SB_SSS_X0 (-26.2f)
+#define SB_SSS_X1 (-19.0f)
+#define SB_SSS_Y0 (-1.9f)
+#define SB_SSS_Y1 (3.7f)
 #define SB_SSS_ART 2 /* the icon's animation frame; its picture is then swapped for the tile's own art */
 #define SB_TILE_TOBJS 16
 /* Text positions on the canvas: font_size 0.1, so 10 text units per world unit; text y grows downwards, and a
  * line's position is the top of its letters. */
 #define SB_SSS_TX(x) ((x) * 10.0f)
 #define SB_SSS_TY(y) (-(y) * 10.0f)
-#define SB_SSS_NAME_Y (11.0f)
-#define SB_SSS_HINT_Y (8.6f)
-#define SB_SSS_LIST_Y (6.0f) /* the list's first row */
+#define SB_SSS_NAME_Y (SB_SSS_Y0 - 0.8f)
+#define SB_SSS_HINT_Y (SB_SSS_Y0 - 3.2f)
+#define SB_SSS_LIST_Y (SB_SSS_Y0 - 5.8f) /* the list's first row; 8 rows end near y -21.7, on screen */
 #define SB_SSS_ROW_H (2.0f)
-#define SB_SSS_LABEL 16 /* characters of a stage name that fit the strip at the list's size */
+#define SB_SSS_LABEL 16 /* characters of a stage name that fit beside the middle rows at the list's size */
 #define SB_SSS_ROWS 8 /* list rows shown at once */
 #define SB_SSS_MAX (3 * SB_IMPORT_MAX)
 
@@ -292,7 +295,7 @@ int sb_sss_frame(float* x, float* y, float* scale)
     return 1;
 }
 
-/* How far left the stage select cursor may go: past the stage icons to the tile (mnstagesel.c). */
+/* How far left the stage select cursor may go (mnstagesel.c): the retail limit, since the tile is inside it. */
 float sb_sss_left(void)
 {
     return SB_SSS_LEFT;
