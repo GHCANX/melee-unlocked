@@ -4,10 +4,12 @@ name: Stage Builder build
 # upstream's release (tools/build_linux_release.sh: --squad-strike --doubles), checks the editor is in it;
 # upstream's own source-checks.yml runs its Python checks.
 
+# Runs only on the staging branch (owner 12-10: not on every commit and branch): work is merged into staging, each
+# push there is built once, then staging goes into main by pull request. Run workflow still works anywhere, and
+# sync-upstream.yml and release-stagebuilder.yml call it on the commit they build.
 on:
   push:
-    branches: [main]
-  pull_request:
+    branches: [staging]
   workflow_dispatch:
   # sync-upstream.yml and release-stagebuilder.yml build a given branch or commit with it.
   workflow_call:

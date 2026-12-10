@@ -1,9 +1,9 @@
 name: Source checks
 
+# This fork: only on the staging branch (owner 12-10; FORK.md). Upstream runs it on main and pull requests.
 on:
   push:
-    branches: [main]
-  pull_request:
+    branches: [staging]
   workflow_dispatch:
 
 permissions:
