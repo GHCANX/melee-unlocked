@@ -1,0 +1,98 @@
+name: Announce release (Discord, Twitch, YouTube, Kick)
+
+# Builds the ssbm.win release card and the post text for each platform (tools/announce_release.py), shows them in
+# the run summary and keeps them as the "announcement" artifact. Discord (webhook, with the card) and Twitch (chat
+# announcement) are posted from here. YouTube community posts and Kick chat have no public posting API for this
+# channel, so their text and card are in the artifact for posting by hand or with Claude in Chrome.
+#
+# finish-release.yml starts this when it publishes a release: releases it makes with the workflow token raise no
+# release event. A release published by hand on the GitHub page starts it through the release event.
+#
+# Nothing is posted until the repository variable ANNOUNCE_LIVE is "true" (Settings > Secrets and variables >
+# Actions > Variables). Before then every run only builds the preview. A platform without its secrets is skipped.
+#   Discord: secret STAGEBUILDER_DISCORD_WEBHOOK (Channel settings > Integrations > Webhooks > Copy Webhook URL).
+#            Optional variable DISCORD_PING_ROLE_ID to ping a role.
+#   Twitch:  secrets TWITCH_CLIENT_ID, TWITCH_CLIENT_SECRET, TWITCH_REFRESH_TOKEN (broadcaster's token with
+#            moderator:manage:announcements), TWITCH_BROADCASTER_ID.
+
+on:
+  release:
+    types: [released]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release to announce, e.g. v0.7.12 (empty: latest)"
+        required: false
+        default: ""
+      mode:
+        description: "auto: post if ANNOUNCE_LIVE is true. preview: build only. post: post now"
+        required: false
+        default: auto
+        type: choice
+        options: [auto, preview, post]
+      platforms:
+        description: "Platforms to post to"
+        required: false
+        default: "discord,twitch"
+
+concurrency:
+  group: announce-${{ inputs.tag || github.event.release.tag_name || 'latest' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  announce:
+    if: github.event_name != 'release' || startsWith(github.event.release.tag_name, 'v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            tools/announce_release.py
+            .github/announce
+          sparse-checkout-cone-mode: false
+      - run: pip install --quiet "pillow>=10.1"
+      - name: Build and post
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.event.release.tag_name || 'latest' }}
+          MODE: ${{ inputs.mode || 'auto' }}
+          PLATFORMS: ${{ inputs.platforms || 'discord,twitch' }}
+          LIVE: ${{ vars.ANNOUNCE_LIVE }}
+          DISCORD_PING_ROLE_ID: ${{ vars.DISCORD_PING_ROLE_ID }}
+          STAGEBUILDER_DISCORD_WEBHOOK: ${{ secrets.STAGEBUILDER_DISCORD_WEBHOOK }}
+          TWITCH_CLIENT_ID: ${{ secrets.TWITCH_CLIENT_ID }}
+          TWITCH_CLIENT_SECRET: ${{ secrets.TWITCH_CLIENT_SECRET }}
+          TWITCH_REFRESH_TOKEN: ${{ secrets.TWITCH_REFRESH_TOKEN }}
+          TWITCH_BROADCASTER_ID: ${{ secrets.TWITCH_BROADCASTER_ID }}
+        run: |
+          set -uo pipefail
+          send=""
+          if [ "$MODE" = post ] || { [ "$MODE" = auto ] && [ "$LIVE" = true ]; }; then
+            for p in ${PLATFORMS//,/ }; do
+              case "$p" in
+                discord) [ -n "$STAGEBUILDER_DISCORD_WEBHOOK" ] && send="$send,discord" \
+                           || echo "::notice::Discord skipped: STAGEBUILDER_DISCORD_WEBHOOK is not set" ;;
+                twitch)  [ -n "$TWITCH_REFRESH_TOKEN" ] && send="$send,twitch" \
+                           || echo "::notice::Twitch skipped: Twitch secrets are not set" ;;
+                *) echo "::notice::$p has no automatic sender; post it from the announcement artifact" ;;
+              esac
+            done
+          else
+            echo "::notice::Preview only (mode=$MODE, ANNOUNCE_LIVE=${LIVE:-unset}); nothing was posted"
+          fi
+          python3 tools/announce_release.py --tag "$TAG" --out announcement --send "${send#,}"
+          status=$?
+          if [ -f announcement/preview.md ]; then
+            posted="${send#,}"
+            { echo "Posted to: ${posted:-nothing (preview only)}"; echo; cat announcement/preview.md; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit $status
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: announcement
+          path: announcement/
+          if-no-files-found: ignore
