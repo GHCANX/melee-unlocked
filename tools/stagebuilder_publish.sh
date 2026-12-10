@@ -35,10 +35,9 @@ GPL-3.0-or-later: the complete source is that commit, with its submodules.
 Use it only with Melee Unlocked $ver. Copy everything in this folder into your Melee Unlocked folder (keep a copy of
 the original melee_game and melee_source files): the game library replaces the install's, melee_source (Windows:
 melee_source.exe; -compat zips: melee_source_compat) replaces the Source Port program with one that can send and receive Stage Builder stages online
-(port/runtime/hle/sb_stage_wire.h; otherwise upstream's), on Windows MeleeUnlockedLauncher.exe replaces the
-launcher with one that has the "Opponent stages" switch under the Beta lobby's (off: a Slippi Direct opponent's custom
-stage is never downloaded; on Linux, start the game with --sb-downloads instead; if the launcher updates itself, copy
-it again), and the StageBuilder folder goes beside
+(port/runtime/hle/sb_stage_wire.h; otherwise upstream's), the launcher (Windows: MeleeUnlockedLauncher.exe, Linux:
+MeleeUnlocked) replaces the install's with one that has the "Opponent stages" switch under the Beta lobby's (off: a
+Slippi Direct opponent's custom stage is never downloaded; if the launcher updates itself, copy it again), and the StageBuilder folder goes beside
 the game (VS Mode > Stage Builder uses it once to make the editor's base stage from your disc). Or start the game with
 MELEE_GAME_DLL pointing at this melee_game file and keep the StageBuilder folder in the folder you start it from.
 Shared stages (.sbstage files) go in Mods/StageBuilder/imports; load them from the editor's stage menu, Load stage.

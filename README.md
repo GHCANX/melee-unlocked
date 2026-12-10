@@ -53,13 +53,17 @@ This repository is a mod and extension of Melee Unlocked that adds a
   `.sbstage` file.
 - **Custom stage matches in local VS.** The stage select gets a **Custom stage** tile next to the stage icons.
   Pick any stage you made or imported and play it with your normal VS rules (time, stocks, items).
-- **Custom stage matches online.** The same tile is on the online stage select in **Slippi Direct**. If your
-  opponent doesn't have your stage yet, their game downloads it from yours during the match check (only the
-  stage data, size-checked and verified before it's saved), and you both play on it.
+- **Custom stage matches online.** The same tile is on the online stage select in **Slippi Direct** and, for the
+  room's host, in **YouGame Friends rooms** of up to six players, Team Battle included. In **matchmade Doubles**
+  the home's owner picks one on the Doubles panel with D-Pad Left/Right, and the strangers the search finds play it
+  too. If someone doesn't have your
+  stage yet, their game downloads it from yours during the match check (only the stage data, size-checked and
+  verified before it's saved), and you all play on it. If even one player can't get it, everyone plays the normal
+  stage.
 - **Share stages.** Exported and downloaded stages are plain files you can trade with friends or post anywhere.
 
-> **Online today:** custom stages work in **1v1 Slippi Direct** matches. Doubles, Friends lobbies,
-> Unranked and Ranked still play the normal stages.
+> **Online today:** custom stages work in **Slippi Direct**, **YouGame Friends rooms** (2 to 6 players, teams
+> too) and **matchmade Doubles**. Unranked and Ranked 1v1 still play the normal stages.
 
 Everything else is Melee Unlocked, unchanged: the rest of this README is Melee Unlocked's own (also on
 [their repository](https://github.com/hero88go/melee-unlocked#readme)). The fork is kept small so it follows

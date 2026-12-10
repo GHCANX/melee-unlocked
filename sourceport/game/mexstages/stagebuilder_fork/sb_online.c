@@ -23,6 +23,19 @@
  * listens for a short while, so a match on Battlefield or Final Destination with nobody's custom stage (or against
  * a game without this fork) starts at most SB_ON_LISTEN_MS later. Any failure plays the plain host stage on both.
  *
+ * With more than one opponent (a YouGame Friends room of 3 to 6, Team Battle included: Slippi Direct for this game,
+ * and only its host picks the stage) quick chat cannot tell who said what, so the games agree over their hosts'
+ * Stage Builder channel instead (sb_on_group, sb_stage_wire.h Agreement). Every game's host must carry it: the
+ * player who picked the stage proposes its key to all; each other game looks for the stage, downloads it if it may,
+ * and answers HAVE or MISSING; the proposer decides PLAY only when every other game has it, else PLAIN. Each game
+ * plays the custom stage only on the proposer's PLAY, so one player without the stage means the plain host stage
+ * for everyone (a match where some play another stage would not stay in sync).
+ *
+ * A matchmade YouGame Doubles match has no stage select: the room draws the stage. A Doubles home picks its custom
+ * stage on the home's panel instead (D-Pad Left/Right, sb_online_doubles_input), and the same agreement runs at the
+ * splash, before the match's stage is preloaded (sb_online_splash, from mu_slippi_splash_init). When every game has
+ * the stage, each one replaces the drawn stage with the custom stage's host, so all four play the same stage.
+ *
  * Called from: maker/platform/hooks.c (scene enter and exit), sb_play.c (the pick), sb_base.c (sb_dvd_override).
  * State: the pick until the next online match, the agreement during it. */
 #include <mu_native.h>
@@ -82,6 +95,18 @@ int sb_base_ready(int stage);
 #define SB_ON_OP_READ 5
 #define SB_ON_CHUNK 1024u
 #define SB_ON_FETCH_OFF 4u      /* kOpFetch's reply: Opponent stages is off in the launcher (sb_stage_wire.h kFetchOff) */
+/* The agreement with several opponents (sb_stage_wire.h kOpPeers..kOpReset and kPropose..kPlain). */
+#define SB_ON_OP_PEERS 6
+#define SB_ON_OP_SAY 7
+#define SB_ON_OP_HEARD 8
+#define SB_ON_OP_TALLY 9
+#define SB_ON_OP_RESET 10
+#define SB_ON_K_PROPOSE 4
+#define SB_ON_K_HAVE 5
+#define SB_ON_K_MISSING 6
+#define SB_ON_K_PLAY 7
+#define SB_ON_K_PLAIN 8
+#define SB_ON_GROUP_DECIDE_MS (SB_ON_CHECK_MS + 5000) /* an answerer waits for the decision a little past the proposer */
 
 static const unsigned char sb_on_chat_ids[16] = {
     0x81, 0x82, 0x84, 0x88, 0x11, 0x12, 0x14, 0x18, 0x21, 0x22, 0x24, 0x28, 0x41, 0x42, 0x44, 0x48,
@@ -90,6 +115,7 @@ static const unsigned char sb_on_chat_ids[16] = {
 static char s_pick_path[96];
 static int s_pick_stage;
 static int s_agreed;
+static int s_splash; /* a Doubles match agreed at the splash: 1 until the splash scene ends, 2 until the match starts */
 static char s_play_copy[96];
 static const char* s_notice = ""; /* the last online match's outcome, for the tile's hint (sb_play.c) */
 
@@ -823,6 +849,174 @@ static int sb_on_stage(int* local, int* remote)
 #endif
 }
 
+/* ---- several opponents (a Friends room of 3 to 6): agreement over the hosts' channel ----------------------------- */
+
+static void sb_on_key8(unsigned char* b, uint64_t h)
+{
+    for (int i = 0; i < 8; i++) {
+        b[i] = (unsigned char) (h >> (56 - 8 * i));
+    }
+}
+
+static uint64_t sb_on_unkey8(const unsigned char* b)
+{
+    uint64_t h = 0;
+    for (int i = 0; i < 8; i++) {
+        h = h << 8 | b[i];
+    }
+    return h;
+}
+
+/* The other games in this match (one per connection) and those whose host takes Stage Builder messages; this game's
+ * port. -1 when this host has no such operation (an older Stage Builder host). */
+static int s_match_kind; /* the last sb_on_peers: 2 a YouGame Doubles match, 1 another Friends lobby match, 0 other */
+
+static int sb_on_peers(int* takers, int* port)
+{
+    unsigned char op = SB_ON_OP_PEERS, r[8];
+    unsigned got = 0;
+    s_match_kind = 0;
+    if (sb_on_host(&op, 1, r, sizeof(r), &got) != 0 || got < 3) {
+        return -1;
+    }
+    *takers = r[1];
+    *port = r[2];
+    s_match_kind = got >= 4 ? r[3] : 0;
+    return r[0];
+}
+
+/* Sends kind (SB_ON_K_*) about the stage with key h to every other game that takes it. */
+static void sb_on_say(unsigned kind, uint64_t h)
+{
+    unsigned char b[10], r[4];
+    unsigned got = 0;
+    b[0] = SB_ON_OP_SAY;
+    b[1] = (unsigned char) kind;
+    sb_on_key8(b + 2, h);
+    (void) sb_on_host(b, sizeof(b), r, sizeof(r), &got);
+}
+
+/* The proposal heard from the lowest port: that port, with its key in *h, or -1. */
+static int sb_on_heard(uint64_t* h)
+{
+    unsigned char op = SB_ON_OP_HEARD, r[16];
+    unsigned got = 0;
+    if (sb_on_host(&op, 1, r, sizeof(r), &got) != 0 || got != 10 || r[0] != 1) {
+        return -1;
+    }
+    *h = sb_on_unkey8(r + 2);
+    return r[1];
+}
+
+/* About the stage with key h: how many other games answered (asking for it counts), have it, lack it; and what the
+ * game at `port` decided (0 nothing yet, 1 play, 2 plain). */
+static void sb_on_tally(uint64_t h, int port, int* answered, int* have, int* missing, int* decision)
+{
+    unsigned char b[10], r[8];
+    unsigned got = 0;
+    b[0] = SB_ON_OP_TALLY;
+    sb_on_key8(b + 1, h);
+    b[9] = (unsigned char) port;
+    *answered = *have = *missing = *decision = 0;
+    if (sb_on_host(b, sizeof(b), r, sizeof(r), &got) == 0 && got == 4) {
+        *answered = r[0], *have = r[1], *missing = r[2], *decision = r[3];
+    }
+}
+
+/* Forget what the other games proposed, answered and decided (after a match). */
+static void sb_on_reset(void)
+{
+    unsigned char op = SB_ON_OP_RESET, r[4];
+    unsigned got = 0;
+    (void) sb_on_host(&op, 1, r, sizeof(r), &got);
+}
+
+static int sb_on_dbl_host(const char* path); /* below: a stage file's host, 0 if it does not load */
+static int s_play_host; /* the host of the stage sb_on_group agreed to play (31 or 32) */
+
+/* The agreement with `games` other games, every one of them taking Stage Builder messages. mine: this game's pick's
+ * key (0: none), its copy already in s_play_copy and offered to the host. Returns 1 to play the custom stage (the copy
+ * in s_play_copy, on host s_play_host), 0 for the plain host stage. stage: the match's host stage, or 0 when the
+ * stage found decides it (a Doubles match, sb_online_splash). */
+static int sb_on_group(uint64_t mine, int stage, int games, int my_port)
+{
+    const uint32_t t = sb_on_now_ms();
+    s_play_host = stage;
+    int proposing = mine != 0;
+    int answered_port = -1, have = 0, downloaded = 0;
+    uint64_t answered_key = 0;
+    if (proposing) {
+        sb_on_say(SB_ON_K_PROPOSE, mine);
+    }
+    for (;;) {
+        sb_on_wait_ms(20);
+        const uint32_t elapsed = sb_on_now_ms() - t;
+        uint64_t heard = 0;
+        const int port = sb_on_heard(&heard);
+        if (proposing && port >= 0 && port < my_port) {
+            /* Another game proposed too (it should not happen: only a Friends room's host picks): the lower port
+             * goes first, this game answers it. */
+            OSReport("sb_online: port %d proposed too, answering it\n", port);
+            proposing = 0;
+        }
+        int answered = 0, yes = 0, no = 0, decision = 0;
+        if (proposing) {
+            sb_on_tally(mine, my_port, &answered, &yes, &no, &decision);
+            const int all = yes >= games;
+            if (all || no > 0 || (answered < games && elapsed >= SB_ON_CONTACT_MS) || elapsed >= SB_ON_CHECK_MS) {
+                sb_on_say(all ? SB_ON_K_PLAY : SB_ON_K_PLAIN, mine);
+                OSReport("sb_online: %d of %d have the stage, %d lack it: %s\n", yes, games, no,
+                         all ? "custom stage" : "plain stage");
+                s_notice = all ? "" : no > 0 ? "someone lacks it" : "no answer";
+                return all;
+            }
+            continue;
+        }
+        if (port < 0) {
+            if (elapsed >= SB_ON_LISTEN_MS) {
+                return 0; /* nobody proposed: the plain stage, nothing to tell */
+            }
+            continue;
+        }
+        if (port != answered_port || heard != answered_key) {
+            /* A proposal (or a lower port's, after ours): look for the stage, download it if this game may. */
+            s_play_copy[0] = '\0';
+            downloaded = 0;
+            int found = sb_on_find(heard);
+            if (!found && s_host_transfer) {
+                found = downloaded = sb_on_download(heard);
+            }
+            have = 0;
+            if (found) {
+                const int host = stage != 0 ? stage : sb_on_dbl_host(s_play_copy);
+                if (host != 0) {
+                    sb_base_prepare(host);
+                    have = sb_base_ready(host);
+                    s_play_host = host;
+                }
+            }
+            OSReport("sb_online: port %d offered %08x%08x: %s\n", port, (unsigned) (heard >> 32), (unsigned) heard,
+                     have ? s_play_copy : "not here");
+            sb_on_say(have ? SB_ON_K_HAVE : SB_ON_K_MISSING, heard);
+            answered_port = port;
+            answered_key = heard;
+        }
+        sb_on_tally(heard, port, &answered, &yes, &no, &decision);
+        if (decision == 1) {
+            if (!have) {
+                OSReport("sb_online: the proposer decided to play a stage this game lacks: plain stage\n");
+            }
+            s_notice = have ? (downloaded ? "got their stage" : "") : "you lack theirs";
+            return have;
+        }
+        if (decision == 2 || elapsed >= SB_ON_GROUP_DECIDE_MS) {
+            s_notice = !have ? (s_downloads_off ? "downloads off" : "you lack theirs")
+                             : decision == 2 ? "someone lacks it" : "no answer";
+            return 0;
+        }
+    }
+}
+
 /* ---- entry points ---------------------------------------------------------------------------------------------- */
 
 /* sb_play.c: a custom stage picked on the online stage select, played only if the opponent has it too. */
@@ -848,13 +1042,21 @@ void sb_online_notice_clear(void) { s_notice = ""; }
 /* sb_base.c: the players agreed to play a custom stage in this online match. */
 int sb_online_agreed(void) { return s_agreed; }
 
-/* The tile is offered on the online stage select in Slippi Direct only (1v1, players who know each other). */
+/* The tile is offered on the online stage select in Slippi Direct only: players who know each other, 1v1 or a
+ * YouGame Friends room (which is Direct for this game; only its host's stage select takes input). */
 int sb_online_offered(void) { return mu_slippi_selected_mode() == SB_ON_DIRECT; }
 
 /* maker/platform/hooks.c: a scene starts, its stage not loaded yet. */
 void sb_online_scene_enter(void)
 {
     if (!mu_slippi_in_online_game()) {
+        return;
+    }
+    if (s_splash) {
+        /* a Doubles match agreed before its splash: the splash (1) and then the match (2) keep its stage */
+        if (s_splash == 2) {
+            s_splash = 0;
+        }
         return;
     }
     s_agreed = 0;
@@ -868,11 +1070,29 @@ void sb_online_scene_enter(void)
     }
     int local = -1, remote = -1;
     const int stage = sb_on_stage(&local, &remote);
-    if ((stage != 31 && stage != 32) || local > 1 || remote > 1 || local == remote) {
+    if (stage != 31 && stage != 32) {
+        return;
+    }
+    s_host_transfer = sb_on_host_probe();
+    /* How many other games: one is the quick chat exchange below, more is the agreement over the hosts (sb_on_group,
+     * which needs every game's host to take Stage Builder messages). */
+    int takers = 0, my_port = 0;
+    const int games = s_host_transfer ? sb_on_peers(&takers, &my_port) : -1;
+    const int group = games >= 2;
+    if (s_match_kind == 2) {
+        return; /* a Doubles match agrees at its splash (sb_online_splash) */
+    }
+    if (group && takers < games) {
+        OSReport("sb_online: %d of %d other games take Stage Builder messages: plain stage\n", takers, games);
+        if (pick[0] && pick_stage == stage) {
+            s_notice = "someone lacks it";
+        }
+        return;
+    }
+    if (!group && (local > 1 || remote > 1 || local == remote)) {
         return;
     }
     uint64_t mine = 0;
-    s_host_transfer = sb_on_host_probe();
     s_downloads_off = 0;
     s_play_copy[0] = '\0';
     if (pick[0] && pick_stage == stage) {
@@ -887,11 +1107,28 @@ void sb_online_scene_enter(void)
             }
         }
     }
+    const uint32_t t = sb_on_now_ms();
+    int play = 0;
+    if (group) {
+        if (mine != 0) {
+            snprintf(s_play_copy, sizeof(s_play_copy), "%s", pick);
+        }
+        play = sb_on_group(mine, stage, games, my_port);
+        if (s_host_transfer && mine != 0) {
+            sb_on_offer(0, NULL, 0); /* as below: nothing offered during the match */
+        }
+        OSReport("sb_online: %s on stage %d with %d other games after %u ms%s%s\n",
+                 play > 0 ? "custom stage" : "plain stage", stage, games, (unsigned) (sb_on_now_ms() - t),
+                 play > 0 ? ": " : "", play > 0 ? s_play_copy : "");
+        if (play > 0) {
+            s_agreed = 1;
+            sb_play_begin(s_play_copy);
+        }
+        return;
+    }
     s_x.k = 0;
     s_x.have_reply = 0;
     sb_on_flush(SB_ON_FLUSH_MS);
-    const uint32_t t = sb_on_now_ms();
-    int play = 0;
     if (mine != 0 && local == 0) {
         play = sb_on_propose(mine, SB_ON_CONTACT_MS);
         snprintf(s_play_copy, sizeof(s_play_copy), "%s", pick);
@@ -926,12 +1163,196 @@ void sb_online_scene_enter(void)
 /* maker/platform/hooks.c: a scene ends. After an online match on a custom stage, the stage goes. */
 void sb_online_scene_exit(void)
 {
+    if (s_splash == 1) {
+        s_splash = 2; /* the splash scene ends: the agreed stage goes on into the match */
+        return;
+    }
     if (s_host_transfer) {
         s_host_transfer = 0;
         sb_on_offer(0, NULL, 0); /* nothing offered any more */
+        sb_on_reset();           /* and what the other games said about this match is over */
     }
     if (s_agreed) {
         s_agreed = 0;
         sb_play_end();
     }
+}
+
+/* ---- matchmade Doubles: the home's pick, and the agreement at the splash ---------------------------------------- */
+
+static char s_dbl_path[96];   /* the Doubles home's custom stage, "" none */
+static int s_dbl_stage;       /* its host, 31 or 32 */
+static int s_dbl_index = -1;  /* its place in the list the last press saw */
+static char s_dbl_line[48];
+
+/* The .sbstage files a pick can choose from (exports, imports, downloads), into paths; their count. */
+static int sb_on_dbl_list(char (*paths)[96], int max)
+{
+    static const char* const dirs[3] = { SB_EXPORT_DIR, SB_IMPORT_DIR, SB_ON_DOWNLOAD_DIR };
+    static char names[SB_IMPORT_MAX][SB_IMPORT_NAME];
+    int n = 0;
+    for (int d = 0; d < 3 && n < max; d++) {
+        const uint32_t k = sb_list_sbstage(dirs[d], names, SB_IMPORT_MAX);
+        for (uint32_t i = 0; i < k && n < max; i++) {
+            snprintf(paths[n++], 96, "%s/%s", dirs[d], names[i]);
+        }
+    }
+    return n;
+}
+
+/* The stage's host (31 Battlefield, 32 Final Destination) if the file loads, else 0. */
+static int sb_on_dbl_host(const char* path)
+{
+    if (path == NULL || !path[0]) {
+        return 0;
+    }
+    char err[48];
+    int host = 0;
+    SbEditor* probe = (SbEditor*) sb_o_malloc(sizeof(SbEditor));
+    if (probe == NULL) {
+        return 0;
+    }
+    sb_editor_init(probe, "Custom stage");
+    if (sb_editor_import_sbstage(probe, path, err, sizeof(err)) == 0) {
+        host = probe->doc.host % 2u ? 32 : 31;
+    } else {
+        OSReport("sb_online: %s does not load (%s)\n", path, err);
+    }
+    sb_o_free(probe);
+    return host;
+}
+
+/* mu_friends4_css.inc, each frame of the Doubles home: D-Pad Right/Left steps through the stages (and "off") while the
+ * home is idle (not searching, no match started). */
+void sb_online_doubles_input(unsigned int trigger, int idle)
+{
+    const int step = (trigger & 0x2u) ? 1 : (trigger & 0x1u) ? -1 : 0; /* HSD_PAD_DPADRIGHT, HSD_PAD_DPADLEFT */
+    if (!idle || step == 0) {
+        return;
+    }
+    static char paths[3 * SB_IMPORT_MAX][96];
+    const int n = sb_on_dbl_list(paths, 3 * SB_IMPORT_MAX);
+    int at = s_dbl_index;
+    if (at >= n) {
+        at = -1;
+    }
+    /* -1 is "off"; a file that does not load is skipped, at most once round the list */
+    for (int tries = 0; tries <= n; tries++) {
+        at += step;
+        if (at >= n) {
+            at = -1;
+        } else if (at < -1) {
+            at = n - 1;
+        }
+        if (at < 0) {
+            s_dbl_path[0] = '\0';
+            s_dbl_stage = 0;
+            break;
+        }
+        const int host = sb_on_dbl_host(paths[at]);
+        if (host != 0) {
+            snprintf(s_dbl_path, sizeof(s_dbl_path), "%s", paths[at]);
+            s_dbl_stage = host;
+            sb_base_prepare(host);
+            break;
+        }
+    }
+    s_dbl_index = at;
+    s_notice = "";
+    OSReport("sb_online: Doubles custom stage %s\n", s_dbl_path[0] ? s_dbl_path : "off");
+}
+
+/* The Doubles panel's row: the pick (or how to make one), and why it did not play last time. At most 30 letters. */
+const char* sb_online_doubles_line(void)
+{
+    if (!s_dbl_path[0]) {
+        return "D-Pad: custom stage";
+    }
+    /* the file's name without its folder and ".sbstage" (MSL has no strrchr / strstr under MU_NATIVE) */
+    const char* name = s_dbl_path;
+    for (const char* c = s_dbl_path; *c; c++) {
+        if (*c == '/') {
+            name = c + 1;
+        }
+    }
+    size_t len = strlen(name);
+    if (len > 8 && memcmp(name + len - 8, ".sbstage", 8) == 0) {
+        len -= 8;
+    }
+    char shown[24];
+    if (len > sizeof(shown) - 1) {
+        len = sizeof(shown) - 1;
+    }
+    memcpy(shown, name, len);
+    shown[len] = '\0';
+    if (s_notice[0]) {
+        snprintf(s_dbl_line, sizeof(s_dbl_line), "%.12s: %.16s", shown, s_notice);
+    } else {
+        snprintf(s_dbl_line, sizeof(s_dbl_line), "Stage: %.22s", shown);
+    }
+    return s_dbl_line;
+}
+
+/* mu_slippi_splash_init, after the match's setup is in the VS data: a Doubles match's agreement, before its stage is
+ * preloaded. Returns the stage every game plays instead of the drawn one (31 or 32), or 0 to keep the drawn stage. */
+int sb_online_splash(void)
+{
+    s_splash = 0;
+    if (s_agreed) {
+        s_agreed = 0; /* a match before this one that never reached its end hook */
+        sb_play_end();
+    }
+    s_host_transfer = sb_on_host_probe();
+    if (!s_host_transfer) {
+        return 0;
+    }
+    int takers = 0, my_port = 0;
+    const int games = sb_on_peers(&takers, &my_port);
+    if (s_match_kind != 2 || games < 1) {
+        return 0;
+    }
+    s_downloads_off = 0;
+    s_play_copy[0] = '\0';
+    if (takers < games) {
+        OSReport("sb_online: Doubles: %d of %d other games take Stage Builder messages: the drawn stage\n", takers,
+                 games);
+        if (s_dbl_path[0]) {
+            s_notice = "someone lacks it";
+        }
+        return 0;
+    }
+    /* Every game gets this far; the agreement decides, and the splash's end and the match scene keep what it decided
+     * (sb_online_scene_exit, sb_online_scene_enter). */
+    s_splash = 1;
+    uint64_t mine = 0;
+    int stage = 0;
+    if (s_dbl_path[0] && (s_dbl_stage == 31 || s_dbl_stage == 32)) {
+        sb_base_prepare(s_dbl_stage);
+        if (sb_base_ready(s_dbl_stage)) {
+            unsigned char* json = NULL;
+            uint32_t len = 0;
+            mine = sb_on_file_key(s_dbl_path, &json, &len);
+            if (json != NULL) {
+                sb_on_offer(mine, json, len);
+                sb_o_free(json);
+            }
+            if (mine != 0) {
+                snprintf(s_play_copy, sizeof(s_play_copy), "%s", s_dbl_path);
+                stage = s_dbl_stage;
+            }
+        }
+    }
+    const uint32_t t = sb_on_now_ms();
+    const int play = sb_on_group(mine, stage, games, my_port);
+    if (mine != 0) {
+        sb_on_offer(0, NULL, 0);
+    }
+    OSReport("sb_online: Doubles: %s with %d other games after %u ms%s%s\n", play > 0 ? "custom stage" : "drawn stage",
+             games, (unsigned) (sb_on_now_ms() - t), play > 0 ? ": " : "", play > 0 ? s_play_copy : "");
+    if (play <= 0 || (s_play_host != 31 && s_play_host != 32)) {
+        return 0;
+    }
+    s_agreed = 1;
+    sb_play_begin(s_play_copy);
+    return s_play_host;
 }
