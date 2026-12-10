@@ -23,6 +23,7 @@ upstream as it is:
 | The editor's base stage: the release's overlay joined onto the player's own retail stage file by the game itself (no helper program), served from memory during sessions only | `sourceport/game/mexstages/stagebuilder_fork/sb_base.c`, `sb_base_merge.c`, `sourceport/game/shim/mu_dvd.c` (`sb_dvd_override`), `mu_lab.c` |
 | The launcher's **Opponent stages** switch (beside the Beta lobby's, both looks; `launcher.ini` `sbdownloads=1`, passed to the game as `MELEE_SB_DOWNLOADS`, or `--sb-downloads`), shipped in the zips as `MeleeUnlockedLauncher.exe` (Windows) and `MeleeUnlocked` (Linux, a checkbox under the Beta's) | `port/app/launcher.cpp`, `launcher_skin.cpp`, `launcher_skin.h`, `main.cpp`, `port/runtime/host/send_logs.cpp`, `port/linux/launcher/launcher_linux.cpp` |
 | CI runs only on pushes to the `staging` branch (work is merged into `staging`, then `staging` into `main` by pull request); upstream's checks are kept but triggered the same way | `.github/workflows/stagebuilder.yml`, `source-checks.yml` (`on:` only) |
+| Matchmade Doubles: the home owner's custom stage pick on the Doubles panel (D-Pad Left/Right while the home is idle), and the agreement before the splash that can replace the stage the room drew | `sourceport/game/include/mu_friends4_css.inc` (`mu_f4_panel`), `sourceport/game/shim/mu_slippi_menu.c` (`mu_slippi_splash_init`) |
 | Automatic updates to each new upstream release, and release packages | `.github/workflows/sync-upstream.yml`, `release-stagebuilder.yml`, `tools/stagebuilder_publish.sh` |
 
 `VERSION` stays upstream's version: the host checks the game library's host API version (`MU_HOST_API_VERSION`
@@ -66,8 +67,16 @@ In the game:
   other game has it. Each game plays the custom stage only on that PLAY, so a single player without the stage, or
   a game whose host lacks the channel (a stock host, or a Stage Builder release older than v0.7.14), means the plain
   host stage for everyone. The tile's hint then says `someone lacks it`. A match with nobody's custom stage on
-  Battlefield or Final Destination starts up to 1.5 s later. The matchmade Doubles queue has no stage select and
-  keeps its stage rotation; a two-player room uses the quick chat check above.
+  Battlefield or Final Destination starts up to 1.5 s later. A two-player room uses the quick chat check above.
+- **Custom stage in matchmade YouGame Doubles**: the queue has no stage select (Rooms draws the stage), so the home's
+  owner picks a stage on the Doubles panel's grey row with D-Pad Left/Right while the home is idle (`D-Pad: custom
+  stage`, then `Stage: <name>`). When the match is set up, `mu_slippi_splash_init` calls `sb_online_splash` before
+  the splash preloads the stage: the host's `kOpPeers` reply says it is a Doubles match (4th byte 2), and the same
+  agreement as above runs among all four games. The owner whose game has the lowest port proposes, if both homes
+  picked one; each answerer checks it can join the stage onto its own disc stage before saying HAVE. On PLAY every
+  game swaps the drawn stage for the custom stage's Battlefield or Final Destination; otherwise the drawn stage
+  stays and the panel row shows why (`someone lacks it`, `no answer`). A Doubles match with nobody's pick reaches
+  its splash up to 1.5 s later; the replay and the match report still name the drawn stage.
 - **Stage download online**: when both games' hosts carry the Stage Builder transfer (`NP_MSG_MU_SB_STAGE` 0xEF, caps5
   bit 0x80, game command 0xCD; `port/runtime/hle/sb_stage_wire.h`), a player who lacks the opponent's stage gets its
   `stage.json` (at most 32000 bytes, nothing else) from the opponent's host during the check. The game keeps it only if

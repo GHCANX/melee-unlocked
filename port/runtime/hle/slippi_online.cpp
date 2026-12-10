@@ -5440,7 +5440,12 @@ bool sb_stage_command(const uint8_t* payload, uint32_t len, std::vector<uint8_t>
       int takers = 0;
       const int games = g_netplay ? g_netplay->SbStagePeers(&takers) : 0;
       const int port = g_netplay ? (int)g_netplay->LocalPlayerPort() : 0xFF;
-      q = {(uint8_t)games, (uint8_t)takers, (uint8_t)port};
+      // What kind of match: 2 a YouGame Doubles match (matchmade, its stage drawn by the room), 1 another Friends
+      // lobby match, 0 anything else.
+      const yougame::FriendsLobby lobby = yougame::friends_lobby();
+      const bool planned = lobby.open && lobby.plan && lobby.plan->ok;
+      const uint8_t kind = planned ? (lobby.plan->doubles ? 2 : 1) : 0;
+      q = {(uint8_t)games, (uint8_t)takers, (uint8_t)port, kind};
       return true;
     }
     case sb_stage::kOpSay:
