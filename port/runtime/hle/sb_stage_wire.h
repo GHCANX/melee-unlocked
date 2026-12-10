@@ -9,9 +9,9 @@
 //
 // Wire (after the message id): 'S' 'B' version kind key[8], then for kData: u32 length (big-endian) and the bytes.
 //
-// With more than one opponent (a Friends room of 3 to 6), the games also agree over this channel instead of quick
-// chat: the player who picked a custom stage sends kPropose; every other game answers kHave or kMissing once it has
-// looked for the stage (and downloaded it, if it may); the proposer then sends kPlay, only when every peer answered
+// With more than one opponent (a Friends room of 3 to 6, or a matchmade Doubles match), the games also agree over
+// this channel instead of quick chat: the player who picked a custom stage sends kPropose; every other game answers
+// kHave or kMissing once it has looked for the stage (and downloaded it, if it may); the proposer then sends kPlay, only when every peer answered
 // kHave, else kPlain. Every game plays the custom stage only on the proposer's kPlay, so one player without the stage
 // means the plain host stage for all (Agreement, below). Each of these carries just the key.
 #pragma once
@@ -48,8 +48,12 @@ constexpr uint8_t kOpRead = 5;        // offset u32; reply: up to kChunk bytes
 constexpr size_t kChunk = 1024;
 // kOpFetch's reply when the player has "Opponent stages" off in the launcher (MELEE_SB_DOWNLOADS): nothing is asked.
 constexpr uint8_t kFetchOff = 4;
+// "Opponent stages": on only when MELEE_SB_DOWNLOADS is exactly "1" (both launchers set it so; --sb-downloads too).
+// Missing, empty or anything else is off, so a stage is never downloaded by mistake.
+inline bool downloads_on(const char* env) { return env && env[0] == '1' && env[1] == 0; }
 // The agreement with several peers (kPropose..kPlain above):
-constexpr uint8_t kOpPeers = 6;   // reply: remote players, those whose build takes these messages, this game's port
+constexpr uint8_t kOpPeers = 6;   // reply: other games, those whose build takes these messages, this game's port,
+                                  // the match kind (0 other, 1 a Friends lobby match, 2 a YouGame Doubles match)
 constexpr uint8_t kOpSay = 7;     // kind key[8] (kind kPropose..kPlain): sent to every peer that takes them
 constexpr uint8_t kOpHeard = 8;   // reply: 1 port key[8] for the lowest port's proposal, else 0
 constexpr uint8_t kOpTally = 9;   // key[8] port; reply: answered, have, missing, port's decision (0 none, 1 play, 2 plain)
