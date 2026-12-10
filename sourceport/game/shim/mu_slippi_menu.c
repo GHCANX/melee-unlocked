@@ -148,6 +148,7 @@ static void yg_beta_frame(MainMenuData* data, int idle);
 static void yg_root_frame(HSD_GObj* menu, int idle);
 static void yg_forget(void);
 static int yg_beta_think(u32 buttons);
+static int lobbies_page_open(void);
 static float yg_row_sy[8];   /* each row's centre on screen (mu_slippi_menu_rows), for the mouse */
 static int yg_row_n;
 static u32 yg_mouse_buttons(void);
@@ -1261,7 +1262,7 @@ void mu_slippi_online_menu_think(HSD_GObj* gp)
     buttons = mn_80229624(4);
     buttons |= yg_mouse_buttons();   /* the mouse on YouGame's page (Beta): its hover, clicks and wheel */
     if (lobby_test_press()) buttons = MenuInput_XButton;   /* X on Friends opens the Lobbies page */
-    if (yg_beta_think(buttons)) return;
+    if (!lobby_page && yg_beta_think(buttons)) return;   /* the Lobbies page owns the pad while it shows */
     if (lobby_think(gp, buttons)) return;
     if (yg_wait_slot >= 0) {
         /* A YouGame row was picked before YouGame was connected: look again about once a second and
