@@ -79128,7 +79128,7 @@ index ef9c7233a..7e967c78e 100644
                          dobj = fp->x203C.data[bone->xD];
                      } else {
                          dobj = fp->dobj_list.data[bone->xD];
-@@ -3150,7 +3247,7 @@ void ftKb_SpecialN_800EF69C(Fighter_GObj* gobj, int arg1, KirbyHatStruct* hat)
+@@ -3150,18 +3247,78 @@ void ftKb_SpecialN_800EF69C(Fighter_GObj* gobj, int arg1, KirbyHatStruct* hat)
          HSD_ObjFree(&fighter_x2040_alloc_data, fp->u.kb.hat.x1C.data);
          fp->u.kb.hat.x14.data = NULL;
      }
@@ -79137,10 +79137,58 @@ index ef9c7233a..7e967c78e 100644
      if (mask != 0) {
          ftKb_RemoveHatParts(gobj, mask);
      }
-@@ -3158,10 +3255,22 @@ void ftKb_SpecialN_800EF69C(Fighter_GObj* gobj, int arg1, KirbyHatStruct* hat)
+ }
  
++#if defined(MU_NATIVE) && !MU_ROGUE
++/* Based on Squad Strike by Chris (x9x9x9x9x9), https://github.com/x9x9x9x9x9/squad-strike v1.1.03, used with the
++ * author's permission (11-03-2026). A copy that swaps out Kirby's body (Donkey Kong's, and the others that load
++ * through ftKb_LoadHatParts) brings two bodies: hat.x14, drawn normally, and hat.x1C, drawn while Kirby is metal.
++ * The hook below switches them through the parts table in hat.x24, but only a hat with a model of its own
++ * (hat.jobj) fills that table in, so for these copies both bodies stayed on and the metal one drew over the other
++ * (Kirby's Donkey Kong copy as silver "goo"). With no table, the two lists are switched whole, following the
++ * hook's own branches: the metal group (2) is x1C, every other group x14, and the inflated bodies (model
++ * variants 2-6) hide the hat. The Game & Watch copy fills the table in, so it is left to the hook. */
++static void ftKb_SetHatDObjsHidden(DObjList* list, bool hidden)
++{
++    u32 i;
++    if (list->data == NULL) {
++        return;
++    }
++    for (i = 0; i < list->count; i++) {
++        HSD_DObj* dobj = list->data[i];
++        if (dobj == NULL) {
++            continue;
++        }
++        if (hidden) {
++            HSD_DObjSetFlags(dobj, 1);
++        } else {
++            HSD_DObjClearFlags(dobj, 1);
++        }
++    }
++}
++
++static void ftKb_PartsHatVis(Fighter* fp, int group, bool show)
++{
++    DObjList* list;
++    s8 idx = fp->x5F4_arr[0].idx;
++    if (fp->u.kb.hat.x14.data == NULL || fp->u.kb.hat.jobj != NULL ||
++        fp->u.kb.hat.x24.model_num != 0)
++    {
++        return;
++    }
++    list = (group == 2) ? &fp->u.kb.hat.x1C : &fp->u.kb.hat.x14;
++    if (show && idx >= 2 && idx <= 6) {
++        show = false;
++    }
++    ftKb_SetHatDObjsHidden(list, !show);
++}
++#endif
++
  void ftKb_UnkIntBoolFunc0(Fighter* fp, int arg1, bool arg2)
  {
++#if defined(MU_NATIVE) && !MU_ROGUE
++    ftKb_PartsHatVis(fp, arg1, arg2);
++#endif
 +#if MU_ROGUE  /* rogueMelee */
 +    union Fighter_FighterVars* vars =
 +        MU_BM_Vars(fp, Ft_Kind_Kirby);
@@ -79160,7 +79208,7 @@ index ef9c7233a..7e967c78e 100644
                  return;
              }
              {
-@@ -3173,27 +3282,54 @@ void ftKb_UnkIntBoolFunc0(Fighter* fp, int arg1, bool arg2)
+@@ -3173,27 +3330,54 @@ void ftKb_UnkIntBoolFunc0(Fighter* fp, int arg1, bool arg2)
                      var_r0 = 0;
                  }
                  if (var_r0 != 0) {
@@ -79215,7 +79263,7 @@ index ef9c7233a..7e967c78e 100644
          }
      }
  }
-@@ -3201,16 +3337,32 @@ void ftKb_UnkIntBoolFunc0(Fighter* fp, int arg1, bool arg2)
+@@ -3201,16 +3385,32 @@ void ftKb_UnkIntBoolFunc0(Fighter* fp, int arg1, bool arg2)
  void ftKb_Init_UnkCallbackPairs0_0(Fighter_GObj* gobj)
  {
      Fighter* fp = GET_FIGHTER(gobj);
@@ -79248,7 +79296,7 @@ index ef9c7233a..7e967c78e 100644
      }
  }
  
-@@ -3222,7 +3374,7 @@ void ftKb_SpecialN_800EFA40(HSD_GObj* gobj)
+@@ -3222,7 +3422,7 @@ void ftKb_SpecialN_800EFA40(HSD_GObj* gobj)
          Kirby_Unk* unk = ft_80459B88.x0;
          fp->u.kb.hat.x14.data = HSD_ObjAlloc(&fighter_x2040_alloc_data);
          ftPartsPObjSetDefaultClass();
@@ -79257,7 +79305,7 @@ index ef9c7233a..7e967c78e 100644
          fp->x2225_b2 = true;
          ftPartsPObjClearDefaultClass();
          ftParts_80075650(gobj, fp->u.kb.hat.jobj, &fp->u.kb.hat.x14);
-@@ -3252,7 +3404,7 @@ static inline void ftKb_LoadHat(Fighter_GObj* gobj, Fighter* fp,
+@@ -3252,7 +3452,7 @@ static inline void ftKb_LoadHat(Fighter_GObj* gobj, Fighter* fp,
  {
      fp->u.kb.hat.x14.data = HSD_ObjAlloc(&fighter_x2040_alloc_data);
      ftPartsPObjSetDefaultClass();
@@ -79266,7 +79314,7 @@ index ef9c7233a..7e967c78e 100644
      fp->x2225_b2 = true;
      ftPartsPObjClearDefaultClass();
      ftParts_80075650(gobj, fp->u.kb.hat.jobj, &fp->u.kb.hat.x14);
-@@ -3454,7 +3606,7 @@ void ftKb_SpecialN_800F07C0(Fighter_GObj* gobj)
+@@ -3454,7 +3654,7 @@ void ftKb_SpecialN_800F07C0(Fighter_GObj* gobj)
  
  void ftKb_SpecialN_800F081C(Fighter_GObj* gobj)
  {
@@ -79275,7 +79323,7 @@ index ef9c7233a..7e967c78e 100644
          Fighter* fp = HSD_GObjGetUserData(gobj);
          KirbyHatStruct** hats = ft_80459B88.hats;
          KirbyHatStruct* hat = hats[Ft_Kind_Luigi];
-@@ -3571,44 +3723,40 @@ void ftKb_SpecialN_800F0F5C(Fighter_GObj* gobj)
+@@ -3571,44 +3771,40 @@ void ftKb_SpecialN_800F0F5C(Fighter_GObj* gobj)
      ftKb_SpecialN_800EFAF0_inline(gobj);
      ftCo_UnloadDynamicBones(fp);
  }
@@ -79349,7 +79397,7 @@ index ef9c7233a..7e967c78e 100644
  
  void ftKb_SpecialN_800F10A4(Fighter_GObj* gobj)
  {
-@@ -3616,27 +3764,15 @@ void ftKb_SpecialN_800F10A4(Fighter_GObj* gobj)
+@@ -3616,27 +3812,15 @@ void ftKb_SpecialN_800F10A4(Fighter_GObj* gobj)
  }
  
  /// Load Yoshi's hat for Kirby copy ability.
@@ -79382,7 +79430,7 @@ index ef9c7233a..7e967c78e 100644
  
  void ftKb_SpecialN_800F11AC(Fighter_GObj* gobj)
  {
-@@ -3646,27 +3782,15 @@ void ftKb_SpecialN_800F11AC(Fighter_GObj* gobj)
+@@ -3646,27 +3830,15 @@ void ftKb_SpecialN_800F11AC(Fighter_GObj* gobj)
  }
  
  /// Load Jigglypuff's hat for Kirby copy ability.
@@ -79415,7 +79463,7 @@ index ef9c7233a..7e967c78e 100644
  
  void ftKb_SpecialN_800F12C8(Fighter_GObj* gobj)
  {
-@@ -3676,25 +3800,14 @@ void ftKb_SpecialN_800F12C8(Fighter_GObj* gobj)
+@@ -3676,25 +3848,14 @@ void ftKb_SpecialN_800F12C8(Fighter_GObj* gobj)
  }
  
  /// Load Dr. Mario's hat for Kirby copy ability.
@@ -79445,7 +79493,7 @@ index ef9c7233a..7e967c78e 100644
  
  void ftKb_SpecialN_800F13F0(Fighter_GObj* gobj)
  {
-@@ -3709,8 +3822,8 @@ u8* ftKb_SpecialN_800F1420(Fighter_GObj* gobj, const u32* arg1)
+@@ -3709,8 +3870,8 @@ u8* ftKb_SpecialN_800F1420(Fighter_GObj* gobj, const u32* arg1)
      u8* p;
      for (i = 0; i < lookup->x0; i++) {
          int j;
@@ -79456,7 +79504,7 @@ index ef9c7233a..7e967c78e 100644
  
          for (j = 0; j < entry->x0; j++, p++) {
              HSD_DObj* dobj = fp->u.kb.hat.x14.data[*p];
-@@ -3733,32 +3846,24 @@ u8* ftKb_SpecialN_800F1420(Fighter_GObj* gobj, const u32* arg1)
+@@ -3733,32 +3894,24 @@ u8* ftKb_SpecialN_800F1420(Fighter_GObj* gobj, const u32* arg1)
      return p;
  }
  
@@ -79503,7 +79551,7 @@ index ef9c7233a..7e967c78e 100644
  
  void ftKb_SpecialN_800F15D8(Fighter_GObj* gobj)
  {
-@@ -3774,6 +3879,16 @@ void ftKb_SpecialN_Enter(Fighter_GObj* gobj)
+@@ -3774,6 +3927,16 @@ void ftKb_SpecialN_Enter(Fighter_GObj* gobj)
  {
      Fighter* fp = GET_FIGHTER(gobj);
  
@@ -79520,7 +79568,7 @@ index ef9c7233a..7e967c78e 100644
      if (ftKb_Init_803C9DD0[fp->u.kb.hat.kind] != NULL) {
          ftKb_Init_803C9DD0[fp->u.kb.hat.kind](gobj);
      } else {
-@@ -3784,6 +3899,15 @@ void ftKb_SpecialN_Enter(Fighter_GObj* gobj)
+@@ -3784,6 +3947,15 @@ void ftKb_SpecialN_Enter(Fighter_GObj* gobj)
  void ftKb_SpecialAirN_Enter(Fighter_GObj* gobj)
  {
      Fighter* fp = GET_FIGHTER(gobj);
@@ -79536,7 +79584,7 @@ index ef9c7233a..7e967c78e 100644
      if (ftKb_Init_803C9E54[fp->u.kb.hat.kind] != NULL) {
          ftKb_Init_803C9E54[fp->u.kb.hat.kind](gobj);
      } else {
-@@ -3797,102 +3921,108 @@ void ftKb_SpecialN_800F16D0(Fighter_GObj* gobj, FighterKind kind)
+@@ -3797,102 +3969,108 @@ void ftKb_SpecialN_800F16D0(Fighter_GObj* gobj, FighterKind kind)
      KirbyHatStruct* hat;
      PAD_STACK(8);
  
@@ -79674,7 +79722,7 @@ index ef9c7233a..7e967c78e 100644
                      It_Kind_Kirby_YoshiEggLay);
          break;
      default:
-@@ -3988,6 +4118,12 @@ void ftKb_SpecialN_800F1A8C(Fighter_GObj* gobj)
+@@ -3988,6 +4166,12 @@ void ftKb_SpecialN_800F1A8C(Fighter_GObj* gobj)
      Fighter* fp = GET_FIGHTER(gobj);
      FighterKind kind = fp->u.kb.hat.kind;
  
@@ -79687,7 +79735,7 @@ index ef9c7233a..7e967c78e 100644
      switch (kind) {
      case Ft_Kind_Popo:
          ftKb_SpecialNIc_80108D04(gobj);
-@@ -4036,6 +4172,12 @@ void ftKb_Init_UnkMotionStates3(Fighter_GObj* gobj)
+@@ -4036,6 +4220,12 @@ void ftKb_Init_UnkMotionStates3(Fighter_GObj* gobj)
      Fighter* fp = GET_FIGHTER(gobj);
      FighterKind kind = fp->u.kb.hat.kind;
  
@@ -79700,7 +79748,7 @@ index ef9c7233a..7e967c78e 100644
      switch (kind) {
      case Ft_Kind_Koopa:
      case Ft_Kind_GKoops:
-@@ -4051,9 +4193,28 @@ void ftKb_SpecialN_800F1BAC(Fighter_GObj* gobj, s32 kind, bool arg2)
+@@ -4051,9 +4241,28 @@ void ftKb_SpecialN_800F1BAC(Fighter_GObj* gobj, s32 kind, bool arg2)
      Fighter* fp = gobj->user_data;
      HSD_GObjEvent cb;
  
