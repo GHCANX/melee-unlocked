@@ -131,14 +131,33 @@ constexpr int kRestStick = 48, kRestTrigger = 160;
 // Takes the neutral point from this report. When any stick axis or trigger is clearly held (a
 // held stick can sit near centre on its other axis), the whole neutral point stays the last one
 // taken at rest for that port, or the centre when there is none.
+// The trigger trick (help-me 12-09): on a console, a trigger held fully while the controller is plugged in becomes
+// that trigger's zero, so only its click shields (no light shield). Taken here on a port's first connection this
+// session with the sticks at rest; a reconnect mid-session (an adapter dropping a port for one report) keeps the
+// rest point as above, so a shield held then never turns into a missing light shield.
+bool g_port_seen[4] = {};
+struct Trick { bool on = false; uint8_t tl = 0, tr = 0; } g_trick[4];   // kept until the game restarts
 void take_origin(int port, const uint8_t* c) {
   Origin& o = g_origin[port];
   auto off = [](uint8_t v) { return std::abs((int)v - 128) > kRestStick; };
-  const bool held = off(c[3]) || off(c[4]) || off(c[5]) || off(c[6]) || (c[2] & 0x0C) || c[7] > kRestTrigger || c[8] > kRestTrigger;
+  const bool sticks_held = off(c[3]) || off(c[4]) || off(c[5]) || off(c[6]);
+  const bool held = sticks_held || (c[2] & 0x0C) || c[7] > kRestTrigger || c[8] > kRestTrigger;
+  const bool trick = held && !sticks_held && !g_port_seen[port];
+  g_port_seen[port] = true;
+  if (trick) {
+    o = g_rest_origin[port];
+    o.sx = c[3]; o.sy = c[4]; o.cx = c[5]; o.cy = c[6]; o.tl = c[7]; o.tr = c[8];
+    o.set = true;
+    g_trick[port] = {true, c[7], c[8]};
+    log("gc adapter: port %d connected with a trigger held (triggers %u,%u): taken as their zero, the trigger trick "
+        "(only the click shields until the game restarts)", port + 1, c[7], c[8]);
+    return;
+  }
   if (held) o = g_rest_origin[port];
   else { o.sx = c[3]; o.sy = c[4]; o.cx = c[5]; o.cy = c[6]; o.tl = c[7]; o.tr = c[8]; }
   o.set = true;
   if (!held) g_rest_origin[port] = o;
+  if (g_trick[port].on) { o.tl = g_trick[port].tl; o.tr = g_trick[port].tr; }   // the trick outlasts a reconnect
   if (held)
     log("gc adapter: port %d connected with a stick or trigger held (stick %u,%u c-stick %u,%u triggers %u,%u): "
         "neutral stick %u,%u c-stick %u,%u triggers %u,%u kept", port + 1, c[3], c[4], c[5], c[6], c[7], c[8],
