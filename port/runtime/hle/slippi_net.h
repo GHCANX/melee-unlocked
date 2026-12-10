@@ -514,6 +514,14 @@ class NetplayClient {
   void SetSbStageOffer(const uint8_t key[8], std::vector<uint8_t> bytes);
   int RequestSbStage(const uint8_t key[8]);
   int SbStageAnswer(std::vector<uint8_t>* bytes);
+  // The agreement with several peers (sb_stage_wire.h Agreement): other games (one per connection) and those that
+  // take these messages; send kPropose..kPlain to every peer that takes them; the lowest port's proposal (-1 none); a tally of
+  // the answers to `key` and what the peer at `port` decided for it; forget it all.
+  int SbStagePeers(int* takers);
+  void SaySbStage(uint8_t kind, const uint8_t key[8]);
+  int SbStageProposal(uint8_t key[8]);
+  void SbStageTally(const uint8_t key[8], int port, int* answered, int* have, int* missing, int* decision);
+  void ResetSbStageAgreement();
   uint64_t ConnectedAtMs() const { return connected_at_ms_.load(std::memory_order_acquire); }
   // Early inputs. SendEarlyPad goes to the peers that take them (any thread: it only queues).
   // EarlyPads gives remote `index`'s early pads for frames after `latest` (its confirmed pads reach
@@ -661,6 +669,7 @@ class NetplayClient {
     int asked = 0, refused = 0;
     std::vector<uint8_t> got;
     sb_stage::PeerGuard guard[REMOTE_PLAYER_MAX];   // per peer: rate, and the offer sent once (sb_stage_wire.h)
+    sb_stage::Agreement agreement;                   // with several peers: proposals, answers, decisions
   } sb_stage_;
   std::atomic<uint64_t> connected_at_ms_{0};
   host::early_input::Buffer early_pads_[REMOTE_PLAYER_MAX];   // under pad_mutex_

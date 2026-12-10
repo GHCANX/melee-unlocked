@@ -1,5 +1,5 @@
 // Fuzzing the Stage Builder stage transfer (port/runtime/hle/sb_stage_wire.h): the peer message decoder, the host's
-// offer assembly from the game, and its chunked reads. Every byte here can come from an online opponent (messages)
+// offer assembly from the game, its chunked reads, and the agreement with several peers. Every byte here can come from an online opponent (messages)
 // or from the game (commands). Built with AddressSanitizer and UndefinedBehaviorSanitizer in stagebuilder.yml; any
 // memory error or undefined behaviour aborts.
 //
@@ -47,8 +47,9 @@ int main(int argc, char** argv) {
       uint8_t key[sb_stage::kKeyBytes];
       for (auto& b : key) b = (uint8_t)rnd();
       std::vector<uint8_t> body(rndn(50) == 0 ? sb_stage::kMaxBytes - 1 + rndn(3) : rndn(300), (uint8_t)rnd());
-      const uint8_t kinds[] = {sb_stage::kRequest, sb_stage::kData, sb_stage::kNone};
-      auto msg = sb_stage::encode(kinds[rndn(3)], key, body.data(), body.size());
+      const uint8_t kinds[] = {sb_stage::kRequest, sb_stage::kData, sb_stage::kNone, sb_stage::kPropose,
+                               sb_stage::kHave, sb_stage::kMissing, sb_stage::kPlay, sb_stage::kPlain};
+      auto msg = sb_stage::encode(kinds[rndn(8)], key, body.data(), body.size());
       for (uint32_t r = rndn(4); r-- && !msg.empty();) {
         const uint32_t op = rndn(4), at = rndn((uint32_t)msg.size());
         if (op == 0) msg[at] ^= (uint8_t)(1u << rndn(8));
@@ -61,6 +62,19 @@ int main(int argc, char** argv) {
         if (m.bytes.size() > sb_stage::kMaxBytes) fail("decoded a stage over kMaxBytes", i);
         if (m.kind == sb_stage::kData && m.bytes.empty()) fail("decoded an empty stage", i);
         if (m.kind != sb_stage::kData && !m.bytes.empty()) fail("bytes on a request or refusal", i);
+        // Whatever a peer sends, at any index or port, the agreement stays inside its peers and its answers add up.
+        static sb_stage::Agreement agreement;
+        if (rndn(64) == 0) agreement.reset();
+        (void)agreement.receive((int)rndn(sb_stage::kPeersMax + 2) - 1, (int)rndn(8), m);
+        uint8_t heard[sb_stage::kKeyBytes];
+        const int count = (int)rndn(sb_stage::kPeersMax + 3) - 1;
+        const int who = agreement.proposal(count, heard);
+        if (who >= sb_stage::kPeersMax || (who >= 0 && who >= count)) fail("proposal from outside the peers", i);
+        int answered = 0, have = 0, missing = 0;
+        agreement.tally(count, m.key, &answered, &have, &missing);
+        if (have + missing > answered || answered > sb_stage::kPeersMax || answered < 0) fail("tally does not add up", i);
+        const uint8_t d = agreement.decision(count, (int)rndn(8), m.key);
+        if (d != 0 && d != sb_stage::kPlay && d != sb_stage::kPlain) fail("decision is not play or plain", i);
       }
       if (!msg.empty()) {  // a slice of it, always inside the buffer
         const uint32_t at = rndn((uint32_t)msg.size());

@@ -57,6 +57,17 @@ In the game:
   Destination, the games compare a 64-bit SHA-256 of the file over quick chat, as Melee Maker exchanges builds (quick
   chat must be on); a match there with nobody's custom stage starts up to 1.5 s later
   (`mexstages/stagebuilder_fork/sb_online.c`, called from `maker/platform/hooks.c`).
+- **Custom stage in YouGame Friends rooms of 3 to 6** (Team Battle included): the room's host has the same tile on
+  its stage select (a Friends room is Slippi Direct for the game; guests only watch the host's stage select). Quick
+  chat cannot tell several senders apart, so the games agree over their hosts' Stage Builder channel instead
+  (`sb_on_group`; `sb_stage_wire.h` kinds `kPropose`..`kPlain`, game operations `kOpPeers`..`kOpReset`, state
+  `Agreement`): the host's game proposes the stage's key to every other game, each one looks for the stage (and
+  downloads it, with Opponent stages on), answers HAVE or MISSING, and the proposer decides PLAY only when every
+  other game has it. Each game plays the custom stage only on that PLAY, so a single player without the stage, or
+  a game whose host lacks the channel (a stock host, or a Stage Builder release older than v0.7.14), means the plain
+  host stage for everyone. The tile's hint then says `someone lacks it`. A match with nobody's custom stage on
+  Battlefield or Final Destination starts up to 1.5 s later. The matchmade Doubles queue has no stage select and
+  keeps its stage rotation; a two-player room uses the quick chat check above.
 - **Stage download online**: when both games' hosts carry the Stage Builder transfer (`NP_MSG_MU_SB_STAGE` 0xEF, caps5
   bit 0x80, game command 0xCD; `port/runtime/hle/sb_stage_wire.h`), a player who lacks the opponent's stage gets its
   `stage.json` (at most 32000 bytes, nothing else) from the opponent's host during the check. The game keeps it only if
