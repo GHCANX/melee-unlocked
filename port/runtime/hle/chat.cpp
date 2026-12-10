@@ -393,7 +393,9 @@ void send_locked(std::string text, bool team, int socket, const DesktopPartySend
 std::vector<int> channels_locked() {
   std::vector<int> c;
   if (g_room) c.push_back(kChParty);
-  else if (match_chat_locked()) {
+  // In a match the match comes first (owner 12-09: chat opened on Public in a match and Tab could not leave it, when
+  // nobody else there takes chat: a CPU, a local player, chat off on their side). Public and DMs follow on Tab.
+  else if (match_chat_locked() || g_in_match) {
     c.push_back(kChAll);
     if (g_session.teams && g_session.local_team != 0xFF) c.push_back(kChTeam);
   }
@@ -427,7 +429,7 @@ void selected_channel_locked(int channel, const std::string& text, int socket) {
   if (text.empty()) { note("Type a message after the channel command"); return; }
   if (channel == kChPublic) { public_say_locked(text); return; }
   const auto channels = channels_locked();
-  if ((channel == kChAll && (g_room || !match_chat_locked())) ||
+  if ((channel == kChAll && (g_room || (!match_chat_locked() && !g_in_match))) ||
       std::find(channels.begin(), channels.end(), channel) == channels.end()) {
     note("That chat channel isn't available here. Use Tab to see available channels."); return;
   }
