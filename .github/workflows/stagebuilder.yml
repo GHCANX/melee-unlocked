@@ -28,6 +28,14 @@ on:
 permissions:
   contents: read
 
+# The host programs (melee_source, the Windows launcher) are built from port/ and the shared shim and headers, not
+# from the Stage Builder module or the decomp, so most pushes do not change them: each job reuses the host built from
+# the same files (the host cache key: every file but .git, the decomp and its patches, the mexstages sources apart
+# from stagebuilder_fork's headers, docs and release notes) and builds it only when one of them changed. The key
+# leaves out the runner image: GitHub rolls a new image out over days, so two jobs of one run often get different
+# ones. The game library is always built, through ccache (a module change recompiles only what it touches). A
+# release always builds both afresh, on the current image.
+
 env:
   GAME_FLAGS: >-
     -DCMAKE_BUILD_TYPE=Release -DYOUGAME_AGENT_TEST_HOOK=OFF -DYOUGAME_RANKED_BRANCH=ON
@@ -40,6 +48,9 @@ jobs:
       fail-fast: false
       matrix:
         cpu: [AVX2, SSE2]
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 500M
     steps:
       - uses: actions/checkout@v4
         with:
@@ -50,8 +61,28 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Host cache key
+        id: host
+        run: echo "key=host-linux-${{ matrix.cpu }}-${{ hashFiles('**', '!.git/**', '!sourceport/extern/**', '!sourceport/patches/**', '!sourceport/game/mexstages/**', 'sourceport/game/mexstages/stagebuilder_fork/*.h', '!docs/**', '!release-notes/**') }}" >> "$GITHUB_OUTPUT"
+
+      - name: Reuse the host built from the same files
+        id: host-cache
+        if: github.workflow != 'Release Stage Builder game libraries'
+        uses: actions/cache/restore@v4
+        with:
+          path: host-bin
+          key: ${{ steps.host.outputs.key }}
+
       - name: Install GCC 14
-        run: sudo apt-get update -q && sudo apt-get install -y -q gcc-14 g++-14 ninja-build
+        run: sudo apt-get update -q && sudo apt-get install -y -q gcc-14 g++-14 ninja-build ccache
+
+      - name: Compiler cache for the game library
+        if: github.workflow != 'Release Stage Builder game libraries'
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-linux-${{ matrix.cpu }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-linux-${{ matrix.cpu }}-
 
       - name: Prepare the decomp sources (upstream patches, then stagebuilder-native.patch)
         run: python3 tools/prepare_native_sources.py
@@ -59,8 +90,11 @@ jobs:
       - name: Build melee_game.so
         run: |
           cmake -S sourceport/game -B build-game -G Ninja -DCMAKE_C_COMPILER=gcc-14 -DCMAKE_CXX_COMPILER=g++-14 \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DMELEE_CPU_BASELINE=${{ matrix.cpu }} $GAME_FLAGS
+          ccache -z
           cmake --build build-game --target melee_game --parallel
+          ccache -s
 
       - name: Check the editor is in the library
         run: |
@@ -78,26 +112,18 @@ jobs:
       - name: Gecko-hookable functions still eligible
         run: python3 tools/gecko_functions.py --check --linux --objdump objdump build-game/melee_game.dbg
 
-      # The stage transfer a peer and the game drive (port/runtime/hle/sb_stage_wire.h): its unit test, then a fuzz run
-      # under AddressSanitizer and UndefinedBehaviorSanitizer (decoder, offer assembly, chunked reads).
-      - name: Stage transfer tests and fuzzing
-        run: |
-          g++-14 -std=c++17 -Wall -Wextra -Werror -Iport/runtime/hle port/tests/sb_stage_wire_test.cpp -o "$RUNNER_TEMP/sb_wire_test"
-          "$RUNNER_TEMP/sb_wire_test"
-          g++-14 -std=c++17 -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=all -Wall -Wextra -Werror \
-            -Iport/runtime/hle port/tests/sb_stage_wire_fuzz.cpp -o "$RUNNER_TEMP/sb_wire_fuzz"
-          for seed in 1 2 3 4; do "$RUNNER_TEMP/sb_wire_fuzz" "$seed" 20000; done
-
       # The Source Port host itself (melee_source, melee_source_compat for SSE2), so the release can carry the
       # Stage Builder's online stage transfer (port/runtime/hle/sb_stage_wire.h) before upstream has it. It needs only
       # two generated headers, made from the symbol map (tools/gen_port_headers.py): no game data.
       - name: Install the host's libraries
+        if: steps.host-cache.outputs.cache-hit != 'true'
         run: |
           sudo apt-get install -y -q libcurl4-openssl-dev libusb-1.0-0-dev libsdl2-dev libglew-dev libgl-dev \
             libx11-dev libxext-dev libssl-dev libavformat-dev libavcodec-dev libswscale-dev libswresample-dev \
             libavutil-dev glslang-tools spirv-cross
 
       - name: Build the host
+        if: steps.host-cache.outputs.cache-hit != 'true'
         run: |
           python3 tools/gen_port_headers.py "$RUNNER_TEMP/port-gen"
           cmake -S . -B build-host -G Ninja -DCMAKE_C_COMPILER=gcc-14 -DCMAKE_CXX_COMPILER=g++-14 \
@@ -112,6 +138,18 @@ jobs:
           test "$("build-game/$name" --version)" = "$(tr -d '[:space:]' < VERSION)"
           strings "build-game/$name" | grep -q "sb stage: port" || { echo "::error::no stage transfer in the host"; exit 1; }
           ls -la "build-game/$name"
+          mkdir -p host-bin && cp "build-game/$name" host-bin/
+
+      - name: Keep the host for the next push
+        if: steps.host-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: host-bin
+          key: ${{ steps.host.outputs.key }}
+
+      - name: Use the host built from the same files (checked when it was built)
+        if: steps.host-cache.outputs.cache-hit == 'true'
+        run: cp -v host-bin/* build-game/
 
       - uses: actions/upload-artifact@v4
         with:
@@ -124,6 +162,27 @@ jobs:
             build-game/melee_source_compat
           if-no-files-found: warn
 
+  # The stage transfer a peer and the game drive (port/runtime/hle/sb_stage_wire.h): its unit test, then a fuzz run
+  # under AddressSanitizer and UndefinedBehaviorSanitizer (decoder, offer assembly, chunked reads). It needs no build
+  # of the game, so it runs on its own beside the builds.
+  stage-wire:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Install GCC 14
+        run: sudo apt-get update -q && sudo apt-get install -y -q gcc-14 g++-14
+
+      - name: Stage transfer tests and fuzzing
+        run: |
+          g++-14 -std=c++17 -Wall -Wextra -Werror -Iport/runtime/hle port/tests/sb_stage_wire_test.cpp -o "$RUNNER_TEMP/sb_wire_test"
+          "$RUNNER_TEMP/sb_wire_test"
+          g++-14 -std=c++17 -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=all -Wall -Wextra -Werror \
+            -Iport/runtime/hle port/tests/sb_stage_wire_fuzz.cpp -o "$RUNNER_TEMP/sb_wire_fuzz"
+          for seed in 1 2 3 4; do "$RUNNER_TEMP/sb_wire_fuzz" "$seed" 20000; done
+
   windows:
     # windows-2022: the host's leaf stencils (tools/extract_ppc_stencils.py) need Visual Studio 2022's compiler, as
     # upstream builds it; VS 2026's (windows-latest) gives mu_stencil_rlwimi a stack frame and the build refuses it.
@@ -132,6 +191,9 @@ jobs:
       fail-fast: false
       matrix:
         cpu: [AVX2, SSE2]
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 500M
     defaults:
       run:
         shell: msys2 {0}
@@ -140,6 +202,20 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
           submodules: recursive
+
+      - name: Host cache key
+        id: host
+        shell: pwsh
+        run: |
+          "key=host-win-${{ matrix.cpu }}-${{ hashFiles('**', '!.git/**', '!sourceport/extern/**', '!sourceport/patches/**', '!sourceport/game/mexstages/**', 'sourceport/game/mexstages/stagebuilder_fork/*.h', '!docs/**', '!release-notes/**') }}" >> $env:GITHUB_OUTPUT
+
+      - name: Reuse the host built from the same files
+        id: host-cache
+        if: github.workflow != 'Release Stage Builder game libraries'
+        uses: actions/cache/restore@v4
+        with:
+          path: host-bin
+          key: ${{ steps.host.outputs.key }}
 
       # Upstream builds melee_game.dll with MinGW GCC (winlibs 15.x); it needs GCC 14 or newer.
       - uses: msys2/setup-msys2@v2
@@ -153,6 +229,15 @@ jobs:
             mingw-w64-x86_64-ninja
             mingw-w64-x86_64-python
             mingw-w64-x86_64-binutils
+            mingw-w64-x86_64-ccache
+
+      - name: Compiler cache for the game library
+        if: github.workflow != 'Release Stage Builder game libraries'
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-win-${{ matrix.cpu }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-win-${{ matrix.cpu }}-
 
       - name: Prepare the decomp sources
         run: python tools/prepare_native_sources.py
@@ -160,8 +245,11 @@ jobs:
       - name: Build melee_game.dll
         run: |
           gcc --version | head -1
-          cmake -S sourceport/game -B build-game -G Ninja -DMELEE_CPU_BASELINE=${{ matrix.cpu }} $GAME_FLAGS
+          cmake -S sourceport/game -B build-game -G Ninja -DMELEE_CPU_BASELINE=${{ matrix.cpu }} $GAME_FLAGS \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          ccache -z
           cmake --build build-game --target melee_game --parallel
+          ccache -s
 
       - name: Check the editor is in the library
         run: |
@@ -176,6 +264,7 @@ jobs:
       # stage transfer, as on Linux. Upstream builds it with MSVC (Visual Studio 2022, as upstream) (docs: -DMELEE_BUILD_EXPERIMENTAL_PORT=ON); it runs
       # melee_game.dll, not translated code, so the generated folder holds only the two headers and empty stubs.
       - name: Build the host (MSVC)
+        if: steps.host-cache.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -188,7 +277,10 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           # The launcher too (MeleeUnlockedLauncher.exe): it carries the Stage Builder's "Opponent stages" switch
           # (MELEE_SB_DOWNLOADS), beside the Beta lobby's.
-          cmake --build build-host --config Release --target melee_source melee_unlocked --parallel
+          # UseMultiToolTask: MSBuild compiles a project's files in parallel too (else one cl at a time per project,
+          # and the host's runtime library alone is ~150 files).
+          cmake --build build-host --config Release --target melee_source melee_unlocked --parallel -- `
+            /p:UseMultiToolTask=true /p:EnforceProcessCountAcrossBuilds=true
           if ($LASTEXITCODE) { exit 1 }
           Copy-Item build-host/port/Release/MeleeUnlockedLauncher.exe build-game/MeleeUnlockedLauncher.exe
           $lb = [IO.File]::ReadAllText((Resolve-Path build-game/MeleeUnlockedLauncher.exe), [Text.Encoding]::Unicode)
@@ -202,6 +294,20 @@ jobs:
           $bytes = [IO.File]::ReadAllText((Resolve-Path "build-game/$name"), [Text.Encoding]::ASCII)
           if (-not $bytes.Contains('sb stage: port')) { Write-Host "::error::no stage transfer in the host"; exit 1 }
           Get-Item "build-game/$name" | Format-List Name, Length
+          New-Item -ItemType Directory -Force host-bin | Out-Null
+          Copy-Item "build-game/$name", build-game/MeleeUnlockedLauncher.exe host-bin/
+
+      - name: Keep the host for the next push
+        if: steps.host-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: host-bin
+          key: ${{ steps.host.outputs.key }}
+
+      - name: Use the host built from the same files (checked when it was built)
+        if: steps.host-cache.outputs.cache-hit == 'true'
+        shell: pwsh
+        run: Copy-Item -Verbose host-bin/* build-game/
 
       - uses: actions/upload-artifact@v4
         with:
