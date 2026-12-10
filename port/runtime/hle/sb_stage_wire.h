@@ -8,6 +8,12 @@
 // parses the stage before it writes anything, always to a path it makes itself.
 //
 // Wire (after the message id): 'S' 'B' version kind key[8], then for kData: u32 length (big-endian) and the bytes.
+//
+// With more than one opponent (a Friends room of 3 to 6), the games also agree over this channel instead of quick
+// chat: the player who picked a custom stage sends kPropose; every other game answers kHave or kMissing once it has
+// looked for the stage (and downloaded it, if it may); the proposer then sends kPlay, only when every peer answered
+// kHave, else kPlain. Every game plays the custom stage only on the proposer's kPlay, so one player without the stage
+// means the plain host stage for all (Agreement, below). Each of these carries just the key.
 #pragma once
 #include <cstddef>
 #include <cstdint>
@@ -20,6 +26,11 @@ constexpr uint8_t kVersion = 1;
 constexpr uint8_t kRequest = 1;   // "send me the stage with this key"
 constexpr uint8_t kData = 2;      // the stage
 constexpr uint8_t kNone = 3;      // "I have no stage with this key"
+constexpr uint8_t kPropose = 4;   // "let's play the stage with this key" (the player who picked it)
+constexpr uint8_t kHave = 5;      // "I have it and can play it"
+constexpr uint8_t kMissing = 6;   // "I don't have it"
+constexpr uint8_t kPlay = 7;      // the proposer: everyone has it, play it
+constexpr uint8_t kPlain = 8;     // the proposer: play the plain host stage
 constexpr size_t kKeyBytes = 8;
 constexpr size_t kMaxBytes = 32000;   // the game's SB_IMPORT_MAX_JSON
 constexpr size_t kHeader = 4 + kKeyBytes;
@@ -37,6 +48,12 @@ constexpr uint8_t kOpRead = 5;        // offset u32; reply: up to kChunk bytes
 constexpr size_t kChunk = 1024;
 // kOpFetch's reply when the player has "Opponent stages" off in the launcher (MELEE_SB_DOWNLOADS): nothing is asked.
 constexpr uint8_t kFetchOff = 4;
+// The agreement with several peers (kPropose..kPlain above):
+constexpr uint8_t kOpPeers = 6;   // reply: remote players, those whose build takes these messages, this game's port
+constexpr uint8_t kOpSay = 7;     // kind key[8] (kind kPropose..kPlain): sent to every peer that takes them
+constexpr uint8_t kOpHeard = 8;   // reply: 1 port key[8] for the lowest port's proposal, else 0
+constexpr uint8_t kOpTally = 9;   // key[8] port; reply: answered, have, missing, port's decision (0 none, 1 play, 2 plain)
+constexpr uint8_t kOpReset = 10;  // forget what peers proposed, answered and decided (a match ended, a stage select)
 
 struct Message {
   uint8_t kind = 0;
@@ -64,7 +81,7 @@ inline bool decode(const uint8_t* p, size_t n, Message* m) {
   m->kind = p[3];
   std::memcpy(m->key, p + 4, kKeyBytes);
   m->bytes.clear();
-  if (m->kind == kRequest || m->kind == kNone) return n == kHeader;
+  if (m->kind == kRequest || m->kind == kNone || (m->kind >= kPropose && m->kind <= kPlain)) return n == kHeader;
   if (m->kind != kData || n < kHeader + 4) return false;
   const size_t len = (size_t)p[kHeader] << 24 | (size_t)p[kHeader + 1] << 16 | (size_t)p[kHeader + 2] << 8 |
                      p[kHeader + 3];
@@ -124,6 +141,85 @@ struct PeerGuard {
     if (answered) return false;
     answered = true;
     return true;
+  }
+};
+
+// What the peers said about playing a custom stage this match (kPropose..kPlain, and kRequest as a sign of life),
+// by peer index (the netplay client's remote index) with each peer's port. Pure, so tests reach what the host runs.
+constexpr int kPeersMax = 5;
+struct Agreement {
+  struct Peer {
+    int port = -1;
+    bool proposed = false;
+    uint8_t proposal[kKeyBytes] = {};
+    uint8_t answer = 0;              // kHave, kMissing or kRequest (still looking), for answer_key
+    uint8_t answer_key[kKeyBytes] = {};
+    uint8_t decision = 0;            // kPlay or kPlain, for decision_key
+    uint8_t decision_key[kKeyBytes] = {};
+  };
+  Peer peers[kPeersMax];
+
+  void reset() { for (auto& p : peers) p = Peer{}; }
+
+  // A decoded message from peer `idx` at `port`. False when it is not about the agreement (or idx is out of range).
+  bool receive(int idx, int port, const Message& m) {
+    if (idx < 0 || idx >= kPeersMax) return false;
+    Peer& p = peers[idx];
+    p.port = port;
+    switch (m.kind) {
+      case kPropose:
+        p.proposed = true;
+        std::memcpy(p.proposal, m.key, kKeyBytes);
+        return true;
+      case kRequest:
+        // Asking for the stage means "still looking": it never replaces a final answer for that key.
+        if (p.answer != 0 && std::memcmp(p.answer_key, m.key, kKeyBytes) == 0) return false;
+        p.answer = kRequest;
+        std::memcpy(p.answer_key, m.key, kKeyBytes);
+        return false;   // also handled as a request
+      case kHave:
+      case kMissing:
+        p.answer = m.kind;
+        std::memcpy(p.answer_key, m.key, kKeyBytes);
+        return true;
+      case kPlay:
+      case kPlain:
+        p.decision = m.kind;
+        std::memcpy(p.decision_key, m.key, kKeyBytes);
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  // The proposal of the lowest port among the first `count` peers: its index, or -1 with none.
+  int proposal(int count, uint8_t key[kKeyBytes]) const {
+    int best = -1;
+    for (int i = 0; i < count && i < kPeersMax; ++i)
+      if (peers[i].proposed && (best < 0 || peers[i].port < peers[best].port)) best = i;
+    if (best >= 0) std::memcpy(key, peers[best].proposal, kKeyBytes);
+    return best;
+  }
+
+  // For a proposal with `key`: how many of the first `count` peers answered at all (kRequest included), have it,
+  // and do not.
+  void tally(int count, const uint8_t key[kKeyBytes], int* answered, int* have, int* missing) const {
+    *answered = *have = *missing = 0;
+    for (int i = 0; i < count && i < kPeersMax; ++i) {
+      const Peer& p = peers[i];
+      if (p.answer == 0 || std::memcmp(p.answer_key, key, kKeyBytes) != 0) continue;
+      ++*answered;
+      if (p.answer == kHave) ++*have;
+      if (p.answer == kMissing) ++*missing;
+    }
+  }
+
+  // What the peer at `port` decided for `key`: kPlay, kPlain, or 0 not yet.
+  uint8_t decision(int count, int port, const uint8_t key[kKeyBytes]) const {
+    for (int i = 0; i < count && i < kPeersMax; ++i)
+      if (peers[i].port == port && peers[i].decision != 0 && std::memcmp(peers[i].decision_key, key, kKeyBytes) == 0)
+        return peers[i].decision;
+    return 0;
   }
 };
 

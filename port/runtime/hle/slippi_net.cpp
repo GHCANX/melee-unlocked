@@ -1272,7 +1272,12 @@ void NetplayClient::OnData(Packet& packet, ENetPeer* peer) {
           g.warned = true;
           break;
         }
-        if (m.kind == sb_stage::kRequest) {
+        if (st.agreement.receive(pidx, sender, m)) {
+          host::log("sb stage: port %d %s", sender,
+                    m.kind == sb_stage::kPropose ? "proposes a custom stage" : m.kind == sb_stage::kHave ? "has the stage" :
+                    m.kind == sb_stage::kMissing ? "lacks the stage" : m.kind == sb_stage::kPlay ? "decided: custom stage" :
+                    "decided: plain stage");
+        } else if (m.kind == sb_stage::kRequest) {
           const bool match = !st.offer.empty() && std::memcmp(st.offer_key, m.key, sizeof m.key) == 0;
           const bool have = match && g.send_offer();   // the offer goes to each peer once
           reply = have ? sb_stage::encode(sb_stage::kData, m.key, st.offer.data(), st.offer.size())
@@ -1790,6 +1795,47 @@ int NetplayClient::SbStageAnswer(std::vector<uint8_t>* bytes) {
     return 1;
   }
   return sb_stage_.refused >= sb_stage_.asked ? 2 : 0;
+}
+
+// Other games (a build arrives once per connection, so a game with a local partner counts once), and those whose
+// build takes Stage Builder messages. Each of them answers a proposal once.
+int NetplayClient::SbStagePeers(int* takers) {
+  std::lock_guard<std::mutex> lk(build_mutex_);
+  int games = 0, n = 0;
+  for (int i = 0; i < remote_player_count_ && i < REMOTE_PLAYER_MAX; ++i) {
+    if (!remote_build_[i].received) continue;
+    ++games;
+    if (remote_build_[i].sb_stage) ++n;
+  }
+  if (takers) *takers = n;
+  return games;
+}
+
+void NetplayClient::SaySbStage(uint8_t kind, const uint8_t key[8]) {
+  if (kind < sb_stage::kPropose || kind > sb_stage::kPlain) return;
+  const std::vector<uint8_t> msg = sb_stage::encode(kind, key);
+  auto p = std::make_unique<Packet>();
+  *p << (uint8_t)NP_MSG_MU_SB_STAGE;
+  p->append(msg.data(), msg.size());
+  SendAsync(std::move(p));   // reliable, ordered channel 0, to every peer (only those that take them read it)
+}
+
+int NetplayClient::SbStageProposal(uint8_t key[8]) {
+  std::lock_guard<std::mutex> lk(build_mutex_);
+  const int i = sb_stage_.agreement.proposal(remote_player_count_, key);
+  return i < 0 ? -1 : sb_stage_.agreement.peers[i].port;
+}
+
+void NetplayClient::SbStageTally(const uint8_t key[8], int port, int* answered, int* have, int* missing,
+                                 int* decision) {
+  std::lock_guard<std::mutex> lk(build_mutex_);
+  sb_stage_.agreement.tally(remote_player_count_, key, answered, have, missing);
+  *decision = sb_stage_.agreement.decision(remote_player_count_, port, key);
+}
+
+void NetplayClient::ResetSbStageAgreement() {
+  std::lock_guard<std::mutex> lk(build_mutex_);
+  sb_stage_.agreement.reset();
 }
 
 NetplayClient::PeerFighters NetplayClient::GetFighters(int index) {
