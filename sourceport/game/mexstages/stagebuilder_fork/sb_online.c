@@ -73,7 +73,7 @@ int sb_base_ready(int stage);
 #define SB_ON_FETCH_MS 6000     /* the opponent's host sends the stage */
 #define SB_ON_DOWNLOADS_KEEP 24 /* downloads kept; the first by name goes to make room */
 /* The host's transfer (port/runtime/hle/sb_stage_wire.h): command and operations. */
-#define SB_ON_CMD 0xDAu
+#define SB_ON_CMD 0xCDu         /* host command (port/runtime/hle/sb_stage_wire.h kCommand); 0xDA clashed with 1.0.65+ CSS frames */
 #define SB_ON_OP_PROBE 0
 #define SB_ON_OP_OFFER_BEGIN 1
 #define SB_ON_OP_OFFER_PART 2
@@ -509,6 +509,9 @@ static int sb_on_download(uint64_t h)
         if (ok) {
             memcpy(json + at, part, n);
         }
+    }
+    if (!ok) {
+        OSReport("sb_online: reading the stage from the host failed\n");
     }
     unsigned char d[32];
     if (ok) {
