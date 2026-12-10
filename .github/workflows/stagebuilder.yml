@@ -30,10 +30,11 @@ permissions:
 
 # The host programs (melee_source, the Windows launcher) are built from port/ and the shared shim and headers, not
 # from the Stage Builder module or the decomp, so most pushes do not change them: each job reuses the host built from
-# the same files on the same runner image (host_key below: every file but .git, the decomp and its patches, the
-# mexstages sources apart from stagebuilder_fork's headers, docs and release notes), and builds it only when one of
-# them changed. The game library is always built, through ccache (a module change recompiles only what it touches).
-# A release always builds both afresh.
+# the same files (the host cache key: every file but .git, the decomp and its patches, the mexstages sources apart
+# from stagebuilder_fork's headers, docs and release notes) and builds it only when one of them changed. The key
+# leaves out the runner image: GitHub rolls a new image out over days, so two jobs of one run often get different
+# ones. The game library is always built, through ccache (a module change recompiles only what it touches). A
+# release always builds both afresh, on the current image.
 
 env:
   GAME_FLAGS: >-
@@ -62,7 +63,7 @@ jobs:
 
       - name: Host cache key
         id: host
-        run: echo "key=host-linux-${{ matrix.cpu }}-$ImageVersion-${{ hashFiles('**', '!.git/**', '!sourceport/extern/**', '!sourceport/patches/**', '!sourceport/game/mexstages/**', 'sourceport/game/mexstages/stagebuilder_fork/*.h', '!docs/**', '!release-notes/**') }}" >> "$GITHUB_OUTPUT"
+        run: echo "key=host-linux-${{ matrix.cpu }}-${{ hashFiles('**', '!.git/**', '!sourceport/extern/**', '!sourceport/patches/**', '!sourceport/game/mexstages/**', 'sourceport/game/mexstages/stagebuilder_fork/*.h', '!docs/**', '!release-notes/**') }}" >> "$GITHUB_OUTPUT"
 
       - name: Reuse the host built from the same files
         id: host-cache
@@ -206,7 +207,7 @@ jobs:
         id: host
         shell: pwsh
         run: |
-          "key=host-win-${{ matrix.cpu }}-$($env:ImageVersion)-${{ hashFiles('**', '!.git/**', '!sourceport/extern/**', '!sourceport/patches/**', '!sourceport/game/mexstages/**', 'sourceport/game/mexstages/stagebuilder_fork/*.h', '!docs/**', '!release-notes/**') }}" >> $env:GITHUB_OUTPUT
+          "key=host-win-${{ matrix.cpu }}-${{ hashFiles('**', '!.git/**', '!sourceport/extern/**', '!sourceport/patches/**', '!sourceport/game/mexstages/**', 'sourceport/game/mexstages/stagebuilder_fork/*.h', '!docs/**', '!release-notes/**') }}" >> $env:GITHUB_OUTPUT
 
       - name: Reuse the host built from the same files
         id: host-cache
