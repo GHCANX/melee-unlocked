@@ -21,6 +21,8 @@ upstream as it is:
 | `--match` starts the match from the main menu by itself, with 99 stocks, no time limit, pause allowed and each fighter in its own port (release builds refuse `--boot-match`) | `sourceport/game/shim/mu_boot_match.c`, `mu_vi.c` |
 | CI that builds the game library for Linux and Windows (AVX2 and SSE2 each) and checks the editor is in it (upstream's `source-checks.yml` still runs its own checks) | `.github/workflows/stagebuilder.yml` |
 | The editor's base stage: the release's overlay joined onto the player's own retail stage file by the game itself (no helper program), served from memory during sessions only | `sourceport/game/mexstages/stagebuilder_fork/sb_base.c`, `sb_base_merge.c`, `sourceport/game/shim/mu_dvd.c` (`sb_dvd_override`), `mu_lab.c` |
+| The launcher's **Opponent stages** switch (beside the Beta lobby's, both looks; `launcher.ini` `sbdownloads=1`, passed to the game as `MELEE_SB_DOWNLOADS`, or `--sb-downloads`), shipped in the Windows zips as `MeleeUnlockedLauncher.exe` | `port/app/launcher.cpp`, `launcher_skin.cpp`, `launcher_skin.h`, `main.cpp`, `port/runtime/host/send_logs.cpp` |
+| CI runs only on pushes to the `staging` branch (work is merged into `staging`, then `staging` into `main` by pull request); upstream's checks are kept but triggered the same way | `.github/workflows/stagebuilder.yml`, `source-checks.yml` (`on:` only) |
 | Automatic updates to each new upstream release, and release packages | `.github/workflows/sync-upstream.yml`, `release-stagebuilder.yml`, `tools/stagebuilder_publish.sh` |
 
 `VERSION` stays upstream's version: the host checks the game library's host API version (`MU_HOST_API_VERSION`
@@ -61,6 +63,9 @@ In the game:
   it hashes to the key both agreed on and parses as a stage, then writes `Mods/StageBuilder/downloads/<key>.sbstage`
   (a name it makes itself; the oldest of 24 goes to make room). Downloads show in the Custom stage list. A stock
   Melee Unlocked host answers "unknown command" to 0xCD and the game plays as above (both need the file already).
+  Downloads happen only with **Opponent stages** on in the launcher (off by default; the tile then says "downloads
+  off"). A host sends its stage to each peer once per offer, drops a peer's stage messages past 4 a second, and stops
+  offering once the pre-match check ends, so an opponent cannot make it upload the stage over and over.
 - **Any stage slot**: a Stage Builder stage baked into another stage's file (`mu_export.py --slot GrXx`, or
   *Stage slot* in the browser editor) is played in that stage's slot. The baker pads the file to the slot's count of
   map parts, which Melee Unlocked requires of a replacement stage file. Offline only: online play keeps the retail
