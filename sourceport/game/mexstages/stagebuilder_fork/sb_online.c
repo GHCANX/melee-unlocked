@@ -240,8 +240,15 @@ static uint32_t sb_on_read_json(const char* path, unsigned char* buf, const unsi
         eocd--;
     }
     const uint32_t count = sb_on_rd16(buf + eocd + 10), cd_off = sb_on_rd32(buf + eocd + 16);
+    /* As the importer (sb_editor_import_sbstage), which plays the file: at most 3 entries, each name once, so the
+     * stage.json this key is made from is the one the game loads. */
+    if (count == 0u || count > 3u) {
+        return 0;
+    }
+    const unsigned char* found = NULL;
+    uint32_t found_len = 0;
     size_t at = cd_off;
-    for (uint32_t i = 0; i < count && i < 3u; i++) {
+    for (uint32_t i = 0; i < count; i++) {
         if (at + 46u > eocd || sb_on_rd32(buf + at) != 0x02014b50u) {
             return 0;
         }
@@ -253,21 +260,24 @@ static uint32_t sb_on_read_json(const char* path, unsigned char* buf, const unsi
             return 0;
         }
         if (nlen == 10u && memcmp(buf + at + 46u, "stage.json", 10) == 0) {
-            if (method != 0u || csize != usize || usize == 0u || usize > SB_IMPORT_MAX_JSON ||
+            if (found != NULL || method != 0u || csize != usize || usize == 0u || usize > SB_IMPORT_MAX_JSON ||
                 (size_t) loff + 30u > cd_off || sb_on_rd32(buf + loff) != 0x04034b50u)
             {
-                return 0;
+                return 0; /* stage.json twice: the importer refuses the file */
             }
             const size_t data = loff + 30u + sb_on_rd16(buf + loff + 26) + sb_on_rd16(buf + loff + 28);
             if (data + usize > cd_off) {
                 return 0;
             }
-            *json = buf + data;
-            return usize;
+            found = buf + data;
+            found_len = usize;
         }
         at += 46u + nlen + xlen + clen;
     }
-    return 0;
+    if (found != NULL) {
+        *json = found;
+    }
+    return found_len;
 }
 
 /* SHA-256(StageBuilder/VERSION, stage.json). The release's version goes in too, as the base stage each game makes
@@ -320,6 +330,24 @@ static uint64_t sb_on_file_key(const char* path, unsigned char** json_copy, uint
     return h;
 }
 
+/* Whether the game will play the file (sb_editor_import_sbstage, as sb_play_begin loads it): a copy that has the key
+ * but does not load would be played as the starter stage on this side only. */
+static int sb_on_loads(const char* path)
+{
+    char err[48];
+    SbEditor* probe = (SbEditor*) sb_o_malloc(sizeof(SbEditor));
+    if (probe == NULL) {
+        return 0;
+    }
+    sb_editor_init(probe, "Custom stage");
+    const int ok = sb_editor_import_sbstage(probe, path, err, sizeof(err)) == 0;
+    sb_o_free(probe);
+    if (!ok) {
+        OSReport("sb_online: %s has the stage's key but does not load (%s): not used\n", path, err);
+    }
+    return ok;
+}
+
 /* This player's copy of the stage with hash h, into s_play_copy: 1 if found. */
 static int sb_on_find(uint64_t h)
 {
@@ -330,7 +358,7 @@ static int sb_on_find(uint64_t h)
         const uint32_t k = sb_list_sbstage(dirs[d], names, SB_IMPORT_MAX);
         for (uint32_t i = 0; i < k; i++) {
             snprintf(path, sizeof(path), "%s/%s", dirs[d], names[i]);
-            if (sb_on_file_key(path, NULL, NULL) == h) {
+            if (sb_on_file_key(path, NULL, NULL) == h && sb_on_loads(path)) {
                 snprintf(s_play_copy, sizeof(s_play_copy), "%s", path);
                 return 1;
             }
