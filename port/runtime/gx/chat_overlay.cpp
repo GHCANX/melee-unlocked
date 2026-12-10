@@ -469,6 +469,11 @@ void input_line(float x0, float y0, float x1, float y1, float u, float px, const
       x += practice_menu::text_width(px, n.c_str()) + px * 0.35f;
     }
   } else {
+  // The typed text keeps room for at least eight letters (chiakii 12-10: in a match the Team box showed nothing typed,
+  // the name and "Team:" took the whole plate): the name gives way first.
+  if (show_name && !t->name.empty() &&
+      x1 - pad - px * 1.1f - x - practice_menu::text_width(px, t->name.c_str()) - practice_menu::text_width(px, (channel_name + ":").c_str()) - px < px * 8)
+    show_name = false;
   if (show_name && !t->name.empty()) {
     practice_menu::text(dl(), x, ty, px, port_colour(t->colour), t->name.c_str(), 0.0f, true);
     x += practice_menu::text_width(px, t->name.c_str()) + px * 0.45f;
