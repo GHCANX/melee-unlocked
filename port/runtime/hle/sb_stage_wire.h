@@ -24,9 +24,10 @@ constexpr size_t kKeyBytes = 8;
 constexpr size_t kMaxBytes = 32000;   // the game's SB_IMPORT_MAX_JSON
 constexpr size_t kHeader = 4 + kKeyBytes;
 
-// The game's side (slippi_command, private to Melee Unlocked; D0-D8 are Slippi's, D9 the lobby's). First payload
+// The game's side (slippi_command, private to Melee Unlocked: C0-C9, D0-DF, E1-FE are taken; 0xDA, used here up to
+// v0.7.10, is the character select frame since 1.0.65 and source_host.cpp answered our reads with it). First payload
 // byte: kOp*. A host without it answers "unknown command", which the game reads as "no transfer here".
-constexpr uint8_t kCommand = 0xDA;
+constexpr uint8_t kCommand = 0xCD;
 constexpr uint8_t kOpProbe = 0;       // reply: kVersion
 constexpr uint8_t kOpOfferBegin = 1;  // key[8] total u32 (0: offer nothing)
 constexpr uint8_t kOpOfferPart = 2;   // offset u32, bytes (at most kChunk); the offer stands once all arrived

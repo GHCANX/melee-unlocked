@@ -56,11 +56,11 @@ In the game:
   chat must be on); a match there with nobody's custom stage starts up to 1.5 s later
   (`mexstages/stagebuilder_fork/sb_online.c`, called from `maker/platform/hooks.c`).
 - **Stage download online**: when both games' hosts carry the Stage Builder transfer (`NP_MSG_MU_SB_STAGE` 0xEF, caps5
-  bit 0x80, game command 0xDA; `port/runtime/hle/sb_stage_wire.h`), a player who lacks the opponent's stage gets its
+  bit 0x80, game command 0xCD; `port/runtime/hle/sb_stage_wire.h`), a player who lacks the opponent's stage gets its
   `stage.json` (at most 32000 bytes, nothing else) from the opponent's host during the check. The game keeps it only if
   it hashes to the key both agreed on and parses as a stage, then writes `Mods/StageBuilder/downloads/<key>.sbstage`
   (a name it makes itself; the oldest of 24 goes to make room). Downloads show in the Custom stage list. A stock
-  Melee Unlocked host answers "unknown command" to 0xDA and the game plays as above (both need the file already).
+  Melee Unlocked host answers "unknown command" to 0xCD and the game plays as above (both need the file already).
 - **Any stage slot**: a Stage Builder stage baked into another stage's file (`mu_export.py --slot GrXx`, or
   *Stage slot* in the browser editor) is played in that stage's slot. The baker pads the file to the slot's count of
   map parts, which Melee Unlocked requires of a replacement stage file. Offline only: online play keeps the retail
