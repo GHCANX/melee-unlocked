@@ -31,10 +31,12 @@ constexpr uint8_t kCommand = 0xCD;
 constexpr uint8_t kOpProbe = 0;       // reply: kVersion
 constexpr uint8_t kOpOfferBegin = 1;  // key[8] total u32 (0: offer nothing)
 constexpr uint8_t kOpOfferPart = 2;   // offset u32, bytes (at most kChunk); the offer stands once all arrived
-constexpr uint8_t kOpFetch = 3;       // key[8]; reply: 0 asked, 3 no peer takes them
+constexpr uint8_t kOpFetch = 3;       // key[8]; reply: 0 asked, 3 no peer takes them, kFetchOff downloads are off
 constexpr uint8_t kOpStatus = 4;      // reply: state (0 waiting, 1 here, 2 refused, 3 nobody), total u32
 constexpr uint8_t kOpRead = 5;        // offset u32; reply: up to kChunk bytes
 constexpr size_t kChunk = 1024;
+// kOpFetch's reply when the player has "Opponent stages" off in the launcher (MELEE_SB_DOWNLOADS): nothing is asked.
+constexpr uint8_t kFetchOff = 4;
 
 struct Message {
   uint8_t kind = 0;
@@ -99,6 +101,30 @@ struct Offer {
     return true;
   }
   bool complete() const { return total != 0 && bytes.size() == total; }
+};
+
+// A peer's messages, so a peer cannot make this game upload its stage over and over (a 12-byte request costs this
+// game up to kMaxBytes on the reliable channel). A game asks once per match (RequestSbStage), so:
+//  - at most kMaxPerSecond messages a second from one peer, the rest dropped before they are even decoded;
+//  - the offer is sent to each peer at most once (until the game offers again), later requests get kNone.
+constexpr uint32_t kMaxPerSecond = 4;
+struct PeerGuard {
+  uint64_t window_ms = 0;   // start of the current second
+  uint32_t count = 0;       // messages in it
+  bool answered = false;    // the offer already went to this peer
+  bool warned = false;      // dropped messages logged once
+
+  // False when this message is over the rate (drop it).
+  bool allow(uint64_t now_ms) {
+    if (count == 0 || now_ms - window_ms >= 1000) { window_ms = now_ms; count = 0; }
+    return ++count <= kMaxPerSecond;
+  }
+  // True the first time a request for the offer is answered with it; false after (answer kNone).
+  bool send_offer() {
+    if (answered) return false;
+    answered = true;
+    return true;
+  }
 };
 
 // kOpRead payload: offset u32. Up to kChunk bytes of got from there into out; false past the end or malformed.
