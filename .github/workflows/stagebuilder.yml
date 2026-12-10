@@ -32,7 +32,8 @@ permissions:
 # from the Stage Builder module or the decomp, so most pushes do not change them: each job reuses the host built from
 # the same files on the same runner image (host_key below: every file but .git, the decomp and its patches, the
 # mexstages sources apart from stagebuilder_fork's headers, docs and release notes), and builds it only when one of
-# them changed. The game library is always built. A release always builds the host afresh.
+# them changed. The game library is always built, through ccache (a module change recompiles only what it touches).
+# A release always builds both afresh.
 
 env:
   GAME_FLAGS: >-
@@ -46,6 +47,9 @@ jobs:
       fail-fast: false
       matrix:
         cpu: [AVX2, SSE2]
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 500M
     steps:
       - uses: actions/checkout@v4
         with:
@@ -69,7 +73,15 @@ jobs:
           key: ${{ steps.host.outputs.key }}
 
       - name: Install GCC 14
-        run: sudo apt-get update -q && sudo apt-get install -y -q gcc-14 g++-14 ninja-build
+        run: sudo apt-get update -q && sudo apt-get install -y -q gcc-14 g++-14 ninja-build ccache
+
+      - name: Compiler cache for the game library
+        if: github.workflow != 'Release Stage Builder game libraries'
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-linux-${{ matrix.cpu }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-linux-${{ matrix.cpu }}-
 
       - name: Prepare the decomp sources (upstream patches, then stagebuilder-native.patch)
         run: python3 tools/prepare_native_sources.py
@@ -77,8 +89,11 @@ jobs:
       - name: Build melee_game.so
         run: |
           cmake -S sourceport/game -B build-game -G Ninja -DCMAKE_C_COMPILER=gcc-14 -DCMAKE_CXX_COMPILER=g++-14 \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DMELEE_CPU_BASELINE=${{ matrix.cpu }} $GAME_FLAGS
+          ccache -z
           cmake --build build-game --target melee_game --parallel
+          ccache -s
 
       - name: Check the editor is in the library
         run: |
@@ -95,16 +110,6 @@ jobs:
 
       - name: Gecko-hookable functions still eligible
         run: python3 tools/gecko_functions.py --check --linux --objdump objdump build-game/melee_game.dbg
-
-      # The stage transfer a peer and the game drive (port/runtime/hle/sb_stage_wire.h): its unit test, then a fuzz run
-      # under AddressSanitizer and UndefinedBehaviorSanitizer (decoder, offer assembly, chunked reads).
-      - name: Stage transfer tests and fuzzing
-        run: |
-          g++-14 -std=c++17 -Wall -Wextra -Werror -Iport/runtime/hle port/tests/sb_stage_wire_test.cpp -o "$RUNNER_TEMP/sb_wire_test"
-          "$RUNNER_TEMP/sb_wire_test"
-          g++-14 -std=c++17 -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=all -Wall -Wextra -Werror \
-            -Iport/runtime/hle port/tests/sb_stage_wire_fuzz.cpp -o "$RUNNER_TEMP/sb_wire_fuzz"
-          for seed in 1 2 3 4; do "$RUNNER_TEMP/sb_wire_fuzz" "$seed" 20000; done
 
       # The Source Port host itself (melee_source, melee_source_compat for SSE2), so the release can carry the
       # Stage Builder's online stage transfer (port/runtime/hle/sb_stage_wire.h) before upstream has it. It needs only
@@ -156,6 +161,27 @@ jobs:
             build-game/melee_source_compat
           if-no-files-found: warn
 
+  # The stage transfer a peer and the game drive (port/runtime/hle/sb_stage_wire.h): its unit test, then a fuzz run
+  # under AddressSanitizer and UndefinedBehaviorSanitizer (decoder, offer assembly, chunked reads). It needs no build
+  # of the game, so it runs on its own beside the builds.
+  stage-wire:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Install GCC 14
+        run: sudo apt-get update -q && sudo apt-get install -y -q gcc-14 g++-14
+
+      - name: Stage transfer tests and fuzzing
+        run: |
+          g++-14 -std=c++17 -Wall -Wextra -Werror -Iport/runtime/hle port/tests/sb_stage_wire_test.cpp -o "$RUNNER_TEMP/sb_wire_test"
+          "$RUNNER_TEMP/sb_wire_test"
+          g++-14 -std=c++17 -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=all -Wall -Wextra -Werror \
+            -Iport/runtime/hle port/tests/sb_stage_wire_fuzz.cpp -o "$RUNNER_TEMP/sb_wire_fuzz"
+          for seed in 1 2 3 4; do "$RUNNER_TEMP/sb_wire_fuzz" "$seed" 20000; done
+
   windows:
     # windows-2022: the host's leaf stencils (tools/extract_ppc_stencils.py) need Visual Studio 2022's compiler, as
     # upstream builds it; VS 2026's (windows-latest) gives mu_stencil_rlwimi a stack frame and the build refuses it.
@@ -164,6 +190,9 @@ jobs:
       fail-fast: false
       matrix:
         cpu: [AVX2, SSE2]
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 500M
     defaults:
       run:
         shell: msys2 {0}
@@ -199,6 +228,15 @@ jobs:
             mingw-w64-x86_64-ninja
             mingw-w64-x86_64-python
             mingw-w64-x86_64-binutils
+            mingw-w64-x86_64-ccache
+
+      - name: Compiler cache for the game library
+        if: github.workflow != 'Release Stage Builder game libraries'
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-win-${{ matrix.cpu }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-win-${{ matrix.cpu }}-
 
       - name: Prepare the decomp sources
         run: python tools/prepare_native_sources.py
@@ -206,8 +244,11 @@ jobs:
       - name: Build melee_game.dll
         run: |
           gcc --version | head -1
-          cmake -S sourceport/game -B build-game -G Ninja -DMELEE_CPU_BASELINE=${{ matrix.cpu }} $GAME_FLAGS
+          cmake -S sourceport/game -B build-game -G Ninja -DMELEE_CPU_BASELINE=${{ matrix.cpu }} $GAME_FLAGS \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          ccache -z
           cmake --build build-game --target melee_game --parallel
+          ccache -s
 
       - name: Check the editor is in the library
         run: |
