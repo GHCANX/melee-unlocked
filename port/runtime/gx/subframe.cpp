@@ -1609,8 +1609,10 @@ bool SubFrameSolver::build(double t, bool interpolate, std::vector<DrawMatrices>
     // no previous frame and others change bindings, and any mix of in-between and current pieces put a rim or glow off
     // its plate for part of a tick. Holding only those ticks still flashed where the treatment changed from one tick to
     // the next. The whole menu at the current frame is what the game itself shows, with nothing to flash; matches keep
-    // their sub-frame motion. MELEE_SUBFRAME_DIAG bit 1024 brings back in-between menus for an A/B.
-    if (menus && !(diag & 1024)) {
+    // their sub-frame motion.
+    // Owner 12-09: the outlines still flashed with it, and menus then ran at the game's 60 instead of high fps. Menus
+    // are in-between again; MELEE_SUBFRAME_DIAG bit 1024 turns this whole-menu hold on for the flicker work.
+    if (menus && (diag & 1024)) {
       for (size_t i = 0; i < n; ++i) {
         const DrawCall& d = cur_->draws[i];
         std::memcpy(out[i].pos, d.posMatrices, sizeof out[i].pos);
