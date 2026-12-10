@@ -659,8 +659,36 @@ void slippi_profile_refresh(const std::string& uid) {
     if (g_main) PostMessageW(g_main, WM_APP_SLIPPI_PROFILE, 0, 0);
   }).detach();
 }
+// Slippi accounts this launcher has seen (nano 12-09: "make it switch from MU"): each account's sign-in file is kept
+// in User/Slippi/accounts/<uid>.json when it is read, and the Slippi status offers them. Picking one makes it this
+// install's own User/Slippi/user.json, which the game and launcher read before the Slippi Launcher's. A new account
+// still signs in once in the Slippi Launcher (its login is Slippi's).
+std::filesystem::path slippi_accounts_dir() { return std::filesystem::path(g_dir) / "User" / "Slippi" / "accounts"; }
+void slippi_account_keep(const slippi::account::Profile& profile) {
+  const std::string uid = slippi::account::text(profile.data, "uid");
+  if (uid.empty() || uid.size() > 64 || uid.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") != std::string::npos) return;
+  std::error_code ec;
+  std::filesystem::create_directories(slippi_accounts_dir(), ec);
+  const auto file = slippi_accounts_dir() / (uid + ".json");
+  if (auto kept = slippi::account::read(file); kept && kept.data == profile.data) return;
+  std::ofstream(file, std::ios::binary | std::ios::trunc) << profile.data.dump(2);
+}
+struct SlippiAccount { std::string uid, name, code; nlohmann::json data; };
+std::vector<SlippiAccount> slippi_accounts() {
+  std::vector<SlippiAccount> out;
+  std::error_code ec;
+  for (std::filesystem::directory_iterator it(slippi_accounts_dir(), ec), end; !ec && it != end; it.increment(ec)) {
+    if (it->path().extension() != ".json") continue;
+    if (auto p = slippi::account::read(it->path()))
+      out.push_back({slippi::account::text(p.data, "uid"), slippi::account::text(p.data, "displayName"),
+                     slippi::account::text(p.data, "connectCode"), p.data});
+  }
+  std::sort(out.begin(), out.end(), [](const SlippiAccount& a, const SlippiAccount& b) { return a.code < b.code; });
+  return out;
+}
 std::string slippi_account_line() {
   if (auto profile = slippi::account::resolve(std::filesystem::path(g_dir) / "User" / "Slippi")) {
+    slippi_account_keep(profile);
     auto name = slippi::account::text(profile.data, "displayName");
     auto code = slippi::account::text(profile.data, "connectCode");
     const auto uid = slippi::account::text(profile.data, "uid");
@@ -4345,8 +4373,63 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int show) {
                                 return s;
                               },
                               [](int part) {
-                                if (part == 0) { HoldDrawing hold; g_tab = -1; select_tab(0); launcher::skin::compact(2); }   // the account in full
-                                else if (part == 1) { if (launcher::yougame::account().signed_in) ShellExecuteW(nullptr, L"open", widen(launcher::yougame::open_target()).c_str(), nullptr, nullptr, SW_SHOWNORMAL); else yougame_connect(); }
+                                if (part == 0) {
+#ifndef MELEE_NO_SLIPPI
+                                  // The Slippi accounts this launcher has seen, to switch between (nano 12-09).
+                                  const auto accounts = slippi_accounts();
+                                  const auto local = std::filesystem::path(g_dir) / "User" / "Slippi" / "user.json";
+                                  const auto current = slippi::account::resolve(local.parent_path());
+                                  const std::string current_uid = current ? slippi::account::text(current.data, "uid") : std::string();
+                                  HMENU m = CreatePopupMenu();
+                                  for (size_t i = 0; i < accounts.size() && i < 30; ++i)
+                                    AppendMenuW(m, MF_STRING | (accounts[i].uid == current_uid ? MF_CHECKED : 0), (UINT)(10 + i),
+                                                widen((accounts[i].name.empty() ? std::string("?") : accounts[i].name) + "  (" + accounts[i].code + ")").c_str());
+                                  if (accounts.empty()) AppendMenuW(m, MF_STRING | MF_GRAYED, 0, launcher::lang::txw(L"No Slippi account yet").c_str());
+                                  AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+                                  AppendMenuW(m, MF_STRING | (slippi::account::read(local) ? 0 : MF_GRAYED), 2,
+                                              launcher::lang::txw(L"Use the Slippi Launcher's account").c_str());
+                                  AppendMenuW(m, MF_STRING | MF_GRAYED, 0,
+                                              launcher::lang::txw(L"Another account: log in once in the Slippi Launcher").c_str());
+                                  AppendMenuW(m, MF_STRING, 1, launcher::lang::txw(L"Show my account").c_str());
+                                  POINT at{}; GetCursorPos(&at);
+                                  const int pick = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN, at.x, at.y, 0, g_main, nullptr);
+                                  DestroyMenu(m);
+                                  if (pick == 0) return;
+                                  if (pick >= 2 && (g_playing || running_game_window())) {
+                                    launcher::skin::toast_text(L"Close the game first: it keeps the account it started with.");
+                                    return;
+                                  }
+                                  std::error_code ec;
+                                  if (pick >= 10 && pick - 10 < (int)accounts.size()) {
+                                    std::filesystem::create_directories(local.parent_path(), ec);
+                                    std::ofstream(local, std::ios::binary | std::ios::trunc) << accounts[(size_t)pick - 10].data.dump(2);
+                                    log_line("slippi: switched to the saved account %s", accounts[(size_t)pick - 10].code.c_str());
+                                  } else if (pick == 2) {
+                                    if (auto own = slippi::account::read(local)) slippi_account_keep(own);   // kept before it goes
+                                    std::filesystem::remove(local, ec);
+                                    log_line("slippi: back to the Slippi Launcher's account");
+                                  }
+                                  if (pick >= 2) {
+                                    refresh_account_line();
+                                    RedrawWindow(g_main, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN);   // the skin too
+                                    return;
+                                  }
+#endif
+                                  HoldDrawing hold; g_tab = -1; select_tab(0); launcher::skin::compact(2);   // the account in full
+                                }
+                                else if (part == 1) {
+                                  // Signed in (nano 12-09: "a way to switch accounts"): Open YouGame, or Disconnect to
+                                  // sign in with another account (the skinned looks had only the site).
+                                  if (!launcher::yougame::account().signed_in) { yougame_connect(); return; }
+                                  HMENU m = CreatePopupMenu();
+                                  AppendMenuW(m, MF_STRING, 1, launcher::lang::txw(L"Open YouGame").c_str());
+                                  AppendMenuW(m, MF_STRING, 2, launcher::lang::txw(L"Disconnect (switch account)").c_str());
+                                  POINT at{}; GetCursorPos(&at);
+                                  const int pick = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN, at.x, at.y, 0, g_main, nullptr);
+                                  DestroyMenu(m);
+                                  if (pick == 1) ShellExecuteW(nullptr, L"open", widen(launcher::yougame::open_target()).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                                  else if (pick == 2) yougame_connect();   // asks, then signs out; Connect then signs in again
+                                }
                                 else if (part == 2) { HoldDrawing hold; mod_manager::open(); launcher::skin::compact(4); }
                                 else if (part == 3) choose_version();
                                 else if (part == 4) PostMessageW(g_main, WM_COMMAND, ID_UPDATE, 0);

@@ -487,6 +487,7 @@ class Session {
   // Doubles: seat 0 owns the partner seat, whoever opened the home.
   bool is_host() const { return my_seat() >= 0 && state_.host == my_seat(); }
   bool password_sent_ = false;   // Options::password went out (adopt, as host)
+  int64_t friends_restore_rev_ = -1;   // the state revision a Doubles-left room was turned back to Friends at
   bool doubles() const { return (known_ ? state_.mode : opt_.mode) == "doubles"; }
   Profile profile() const { return opt_.profile; }
   bool searching() const { return state_.searching; }
@@ -688,6 +689,15 @@ class Session {
     state_ = s;
     state_.error.clear(); state_.action.clear(); state_.has_refused_seat = false;
     known_ = true;
+    // Entered through Friends into this player's own room left in Doubles by the Doubles home (FLiiNcHy 12-09:
+    // "when I open friends lobby, teams lobby opens up"): the room goes back to Friends rules, as the Doubles home
+    // turns a Friends room into Doubles below. Once per state revision.
+    if (opt_.mode != "doubles" && opt_.profile == Profile::FriendsV2 && state_.mode == "doubles" && is_host() &&
+        state_.setup.is_null() && !state_.searching && friends_restore_rev_ != state_.rev) {
+      friends_restore_rev_ = state_.rev;
+      shared(rules_frame(Rules{}, state_.rev, "ffa"));
+      host::log("friends lobby: the room was left in Doubles: back to Friends (free-for-all)");
+    }
     if (!doubles() && is_host() && state_.setup.is_null() && !state_.searching) {
       if (!opt_.password.empty() && !password_sent_) {
         queue_.push_back({{"t", "setting"}, {"pass", opt_.password}});
