@@ -5393,7 +5393,7 @@ struct SbStageCmd {
 // custom stage is downloaded only when the player turned it on. Plain getenv, as lobby_beta.h: it must work under
 // YouGame. Offering this player's own stage to others does not depend on it.
 bool sb_downloads_on() {
-  static const bool on = [] { const char* v = std::getenv("MELEE_SB_DOWNLOADS"); return v && v[0] == '1' && v[1] == 0; }();
+  static const bool on = sb_stage::downloads_on(std::getenv("MELEE_SB_DOWNLOADS"));
   return on;
 }
 

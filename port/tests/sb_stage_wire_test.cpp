@@ -66,6 +66,16 @@ int main() {
     CHECK(sent == 1);
   }
 
+  {
+    // "Opponent stages": only "1" turns downloads on (slippi_online.cpp sb_downloads_on).
+    CHECK(!sb_stage::downloads_on(nullptr));
+    CHECK(!sb_stage::downloads_on(""));
+    CHECK(!sb_stage::downloads_on("0"));
+    CHECK(!sb_stage::downloads_on("10"));
+    CHECK(!sb_stage::downloads_on("true"));
+    CHECK(sb_stage::downloads_on("1"));
+  }
+
   if (failures) return 1;
   std::printf("sb stage wire: ok\n");
   return 0;

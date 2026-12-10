@@ -37,6 +37,9 @@ constexpr uint8_t kOpRead = 5;        // offset u32; reply: up to kChunk bytes
 constexpr size_t kChunk = 1024;
 // kOpFetch's reply when the player has "Opponent stages" off in the launcher (MELEE_SB_DOWNLOADS): nothing is asked.
 constexpr uint8_t kFetchOff = 4;
+// "Opponent stages": on only when MELEE_SB_DOWNLOADS is exactly "1" (both launchers set it so; --sb-downloads too).
+// Missing, empty or anything else is off, so a stage is never downloaded by mistake.
+inline bool downloads_on(const char* env) { return env && env[0] == '1' && env[1] == 0; }
 
 struct Message {
   uint8_t kind = 0;
