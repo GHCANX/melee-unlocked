@@ -34,10 +34,7 @@ bool friend_info(const std::string& code_or_name, std::string* name, bool* in_ma
 bool players_open();                // A on the players-online line: the list (NC3)
 bool players_close();               // B in it: back to the line
 bool join_player();                 // A in it: that player's game
-bool join_focus();
-// The Lobbies page: the launcher's rooms (friends' first), your party and friends; A joins one by its code.
-std::vector<yg_panel::Room> lobby_rooms(std::vector<yg_panel::Member>* party = nullptr, std::vector<yg_panel::Friend>* friends = nullptr);
-bool join_room_code(const std::string& code);                  // A on a room: the typed-code route into it (slippi::online::join_friends_typed)
+bool join_focus();                  // A on a room: the typed-code route into it (slippi::online::join_friends_typed)
 void closed();                      // the page went away: the worker stops asking
 int layout();
 uint8_t list_serial();   // changes when the players list is drawn again (its own fetch)                       // 0 friends, rooms, chat; 1 the YouGame style (Join bar, lobbies, chat)

@@ -659,7 +659,7 @@ Image panel(const Model& m) {
   const int front = m.area == 1 && carousel_on(m) ? carousel_front(m) : -1;
   const char* hint = m.focus >= 0 ? "A: join. B: back to the menu." :
                      front >= 0 ? (!m.friends[front].watch_room.empty() ? "L/R: turn   A: watch   B: back" : "L/R: turn   A: join   B: back") :
-                     m.main_menu && m.area == 0 ? (m.show_chat ? "X: Lobbies   Y / Enter: chat" : "X: Lobbies") :
+                     m.main_menu && m.area == 0 ? (m.show_chat ? "X: browse   Y / Enter: chat" : "X: browse friends and rooms") :
                      m.show_chat ? "Y / Enter: chat" : "Chat unavailable";
   text(c, hint, L, kNfFooter + 12, 22, kSoft, R-L);
   return to_gx(c);
