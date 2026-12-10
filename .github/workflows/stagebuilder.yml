@@ -132,13 +132,17 @@ jobs:
             -DYOUGAME_AGENT_TEST_HOOK=OFF -DYOUGAME_RANKED_BRANCH=ON -DMELEE_DOUBLES=ON -DMELEE_SQUAD_STRIKE=ON \
             -DMELEE_PORT_GEN="$RUNNER_TEMP/port-gen"
           name=melee_source; [ "${{ matrix.cpu }}" = AVX2 ] || name=melee_source_compat
-          cmake --build build-host --target "$name" --parallel
+          # The launcher too (MeleeUnlocked): it carries the Stage Builder's "Opponent stages" switch, as on Windows.
+          cmake --build build-host --target "$name" melee_launcher --parallel
+          cp "build-host/port/linux/full/launcher/MeleeUnlocked" build-game/MeleeUnlocked
+          strip --strip-unneeded build-game/MeleeUnlocked
+          strings build-game/MeleeUnlocked | grep -q "MELEE_SB_DOWNLOADS" || { echo "::error::no Opponent stages switch in the launcher"; exit 1; }
           cp "build-host/port/linux/full/$name" build-game/
           strip --strip-unneeded "build-game/$name"
           test "$("build-game/$name" --version)" = "$(tr -d '[:space:]' < VERSION)"
           strings "build-game/$name" | grep -q "sb stage: port" || { echo "::error::no stage transfer in the host"; exit 1; }
           ls -la "build-game/$name"
-          mkdir -p host-bin && cp "build-game/$name" host-bin/
+          mkdir -p host-bin && cp "build-game/$name" build-game/MeleeUnlocked host-bin/
 
       - name: Keep the host for the next push
         if: steps.host-cache.outputs.cache-hit != 'true'
@@ -160,6 +164,7 @@ jobs:
             build-game/melee_game.snapexcl
             build-game/melee_source
             build-game/melee_source_compat
+            build-game/MeleeUnlocked
           if-no-files-found: warn
 
   # The stage transfer a peer and the game drive (port/runtime/hle/sb_stage_wire.h): its unit test, then a fuzz run

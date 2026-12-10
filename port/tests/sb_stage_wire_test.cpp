@@ -66,6 +66,16 @@ int main() {
     CHECK(sent == 1);
   }
 
+  {
+    // "Opponent stages": only "1" turns downloads on (slippi_online.cpp sb_downloads_on).
+    CHECK(!sb_stage::downloads_on(nullptr));
+    CHECK(!sb_stage::downloads_on(""));
+    CHECK(!sb_stage::downloads_on("0"));
+    CHECK(!sb_stage::downloads_on("10"));
+    CHECK(!sb_stage::downloads_on("true"));
+    CHECK(sb_stage::downloads_on("1"));
+  }
+
   // The agreement's messages carry just the key; anything longer is refused.
   for (uint8_t kind = sb_stage::kPropose; kind <= sb_stage::kPlain; ++kind) {
     auto msg = sb_stage::encode(kind, key);
