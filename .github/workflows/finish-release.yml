@@ -21,6 +21,7 @@ on:
 
 permissions:
   contents: write
+  actions: write   # starts announce-release.yml once the release is final
 
 jobs:
   finish:
@@ -41,6 +42,9 @@ jobs:
           test -f "$notes" || { echo "::error::$notes is missing"; exit 1; }
           mkdir -p "$RUNNER_TEMP/zips" && cd "$RUNNER_TEMP/zips"
           gh release download "$from" --repo "$GITHUB_REPOSITORY" --pattern '*.zip'
+          # A release that is already final was announced when it was published (release event).
+          was_final=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isPrerelease \
+            --jq 'if .isPrerelease then "no" else "yes" end' 2>/dev/null || echo no)
           if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             first=$(ls ./*.zip | head -1)
             built=$(unzip -p "$first" '*/SOURCE.md' | grep -o 'commit `[0-9a-f]*`' | tr -dc '0-9a-f' | sed 's/^.*\(.\{40\}\)$/\1/')
@@ -59,3 +63,8 @@ jobs:
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TITLE" --notes-file "$GITHUB_WORKSPACE/$notes" \
             --prerelease=false
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json name,assets --jq '.name, (.assets[].name)'
+          # Releases made with the workflow token raise no release event, so start the announcement here.
+          if [ "$was_final" = no ]; then
+            gh workflow run announce-release.yml --repo "$GITHUB_REPOSITORY" --ref "${{ github.ref_name }}" -f tag="$TAG" \
+              || echo "::warning::could not start announce-release.yml; run it by hand for $TAG"
+          fi

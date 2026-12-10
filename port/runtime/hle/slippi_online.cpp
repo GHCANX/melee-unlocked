@@ -5434,6 +5434,39 @@ bool sb_stage_command(const uint8_t* payload, uint32_t len, std::vector<uint8_t>
     }
     case sb_stage::kOpRead:
       return sb_stage::read_chunk(g_sb.got, payload + 1, len - 1, q);
+    // The agreement with several peers (sb_stage_wire.h Agreement), for a Friends room of 3 to 6.
+    case sb_stage::kOpPeers: {
+      if (len != 1) return false;
+      int takers = 0;
+      const int games = g_netplay ? g_netplay->SbStagePeers(&takers) : 0;
+      const int port = g_netplay ? (int)g_netplay->LocalPlayerPort() : 0xFF;
+      q = {(uint8_t)games, (uint8_t)takers, (uint8_t)port};
+      return true;
+    }
+    case sb_stage::kOpSay:
+      if (len != 2 + sb_stage::kKeyBytes || payload[1] < sb_stage::kPropose || payload[1] > sb_stage::kPlain) return false;
+      if (g_netplay) g_netplay->SaySbStage(payload[1], payload + 2);
+      return true;
+    case sb_stage::kOpHeard: {
+      if (len != 1) return false;
+      uint8_t key[sb_stage::kKeyBytes] = {};
+      const int port = g_netplay ? g_netplay->SbStageProposal(key) : -1;
+      q = {(uint8_t)(port >= 0), (uint8_t)(port >= 0 ? port : 0xFF)};
+      q.insert(q.end(), key, key + sb_stage::kKeyBytes);
+      return true;
+    }
+    case sb_stage::kOpTally: {
+      if (len != 2 + sb_stage::kKeyBytes) return false;
+      int answered = 0, have = 0, missing = 0, decision = 0;
+      if (g_netplay) g_netplay->SbStageTally(payload + 1, payload[1 + sb_stage::kKeyBytes], &answered, &have, &missing, &decision);
+      q = {(uint8_t)answered, (uint8_t)have, (uint8_t)missing,
+           (uint8_t)(decision == sb_stage::kPlay ? 1 : decision == sb_stage::kPlain ? 2 : 0)};
+      return true;
+    }
+    case sb_stage::kOpReset:
+      if (len != 1) return false;
+      if (g_netplay) g_netplay->ResetSbStageAgreement();
+      return true;
     default:
       return false;
   }

@@ -76,6 +76,70 @@ int main() {
     CHECK(sb_stage::downloads_on("1"));
   }
 
+  // The agreement's messages carry just the key; anything longer is refused.
+  for (uint8_t kind = sb_stage::kPropose; kind <= sb_stage::kPlain; ++kind) {
+    auto msg = sb_stage::encode(kind, key);
+    CHECK(msg.size() == sb_stage::kHeader);
+    CHECK(sb_stage::decode(msg.data(), msg.size(), &m) && m.kind == kind && m.bytes.empty());
+    msg.push_back(0);
+    CHECK(!sb_stage::decode(msg.data(), msg.size(), &m));
+  }
+
+  // The agreement with several peers (a Friends room of four: this game and three peers).
+  {
+    auto msg = [&](uint8_t kind, const uint8_t* k) {
+      sb_stage::Message out;
+      auto bytes = sb_stage::encode(kind, k);
+      CHECK(sb_stage::decode(bytes.data(), bytes.size(), &out));
+      return out;
+    };
+    const uint8_t other[8] = {9, 9, 9, 9, 9, 9, 9, 9};
+    sb_stage::Agreement a;
+    uint8_t heard[8] = {};
+    int answered = 0, have = 0, missing = 0;
+    CHECK(a.proposal(3, heard) < 0);
+
+    // Peer 1 (port 2) proposes; peer 0 (port 3) proposes another stage: the lower port's proposal is the one heard.
+    CHECK(a.receive(1, 2, msg(sb_stage::kPropose, key)));
+    CHECK(a.receive(0, 3, msg(sb_stage::kPropose, other)));
+    CHECK(a.proposal(3, heard) == 1 && heard[0] == 1);
+    // Only the first `count` peers count (a peer index past the match's players is never read).
+    CHECK(a.proposal(1, heard) == 0 && heard[0] == 9);
+
+    // Asking for the stage is a sign of life, not an answer of HAVE or MISSING.
+    CHECK(!a.receive(0, 3, msg(sb_stage::kRequest, key)));
+    a.tally(3, key, &answered, &have, &missing);
+    CHECK(answered == 1 && have == 0 && missing == 0);
+    CHECK(a.receive(0, 3, msg(sb_stage::kHave, key)));
+    CHECK(!a.receive(0, 3, msg(sb_stage::kRequest, key)));   // a late request never takes back HAVE
+    CHECK(a.receive(2, 4, msg(sb_stage::kMissing, key)));
+    a.tally(3, key, &answered, &have, &missing);
+    CHECK(answered == 2 && have == 1 && missing == 1);
+    // Answers about another key are not counted for this one.
+    a.tally(3, other, &answered, &have, &missing);
+    CHECK(answered == 0 && have == 0 && missing == 0);
+
+    // A decision is read from the proposer's port, for that key only.
+    CHECK(a.decision(3, 2, key) == 0);
+    CHECK(a.receive(1, 2, msg(sb_stage::kPlain, key)));
+    CHECK(a.decision(3, 2, key) == sb_stage::kPlain);
+    CHECK(a.decision(3, 2, other) == 0);
+    CHECK(a.decision(3, 3, key) == 0);   // another port's decision is not the proposer's
+    CHECK(a.receive(1, 2, msg(sb_stage::kPlay, key)));
+    CHECK(a.decision(3, 2, key) == sb_stage::kPlay);
+
+    // A data, refusal or out-of-range peer is not about the agreement.
+    CHECK(!a.receive(0, 3, msg(sb_stage::kNone, key)));
+    CHECK(!a.receive(sb_stage::kPeersMax, 6, msg(sb_stage::kPropose, key)));
+    CHECK(!a.receive(-1, 6, msg(sb_stage::kPropose, key)));
+
+    // After a match everything is forgotten.
+    a.reset();
+    CHECK(a.proposal(3, heard) < 0);
+    a.tally(3, key, &answered, &have, &missing);
+    CHECK(answered == 0 && a.decision(3, 2, key) == 0);
+  }
+
   if (failures) return 1;
   std::printf("sb stage wire: ok\n");
   return 0;
