@@ -48,6 +48,24 @@ int main() {
     if (sb_stage::decode(r.data(), r.size(), &m)) CHECK(m.bytes.size() <= sb_stage::kMaxBytes);
   }
 
+  // A peer's messages: at most kMaxPerSecond a second, and the offer sent to it once.
+  {
+    sb_stage::PeerGuard g;
+    for (uint32_t i = 0; i < sb_stage::kMaxPerSecond; ++i) CHECK(g.allow(5000));
+    CHECK(!g.allow(5000));
+    CHECK(!g.allow(5999));          // the same second: still dropped
+    CHECK(g.allow(6000));           // a new second
+    CHECK(g.send_offer());          // the first request gets the stage
+    CHECK(!g.send_offer());         // a second one does not
+    g.answered = false;             // the game offered again (SetSbStageOffer)
+    CHECK(g.send_offer());
+    // A flood of requests in one match costs one stage upload, whatever the rate.
+    sb_stage::PeerGuard f;
+    int sent = 0;
+    for (uint64_t t = 0; t < 60000; t += 10) if (f.allow(t) && f.send_offer()) ++sent;
+    CHECK(sent == 1);
+  }
+
   if (failures) return 1;
   std::printf("sb stage wire: ok\n");
   return 0;

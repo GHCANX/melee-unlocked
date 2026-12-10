@@ -3,6 +3,7 @@
 // with the same wire formats, so the port can play against stock Slippi clients.
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
+#include "sb_stage_wire.h"
 #include "slippi_game_prep.h"
 #include "opponent_display.h"
 #include "slippi_mm_service.h"
@@ -659,6 +660,7 @@ class NetplayClient {
     bool wanted = false;
     int asked = 0, refused = 0;
     std::vector<uint8_t> got;
+    sb_stage::PeerGuard guard[REMOTE_PLAYER_MAX];   // per peer: rate, and the offer sent once (sb_stage_wire.h)
   } sb_stage_;
   std::atomic<uint64_t> connected_at_ms_{0};
   host::early_input::Buffer early_pads_[REMOTE_PLAYER_MAX];   // under pad_mutex_

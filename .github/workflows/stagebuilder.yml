@@ -184,8 +184,13 @@ jobs:
             "-DPORT_GEN=$gen" -DMELEE_CPU_BASELINE=${{ matrix.cpu }} -DYOUGAME_AGENT_TEST_HOOK=OFF `
             -DYOUGAME_RANKED_BRANCH=ON -DMELEE_DOUBLES=ON -DMELEE_SQUAD_STRIKE=ON
           if ($LASTEXITCODE) { exit 1 }
-          cmake --build build-host --config Release --target melee_source --parallel
+          # The launcher too (MeleeUnlockedLauncher.exe): it carries the Stage Builder's "Opponent stages" switch
+          # (MELEE_SB_DOWNLOADS), beside the Beta lobby's.
+          cmake --build build-host --config Release --target melee_source melee_unlocked --parallel
           if ($LASTEXITCODE) { exit 1 }
+          Copy-Item build-host/port/Release/MeleeUnlockedLauncher.exe build-game/MeleeUnlockedLauncher.exe
+          $lb = [IO.File]::ReadAllText((Resolve-Path build-game/MeleeUnlockedLauncher.exe), [Text.Encoding]::Unicode)
+          if (-not $lb.Contains('MELEE_SB_DOWNLOADS')) { Write-Host "::error::no Opponent stages switch in the launcher"; exit 1 }
           $name = if ('${{ matrix.cpu }}' -eq 'AVX2') { 'melee_source.exe' } else { 'melee_source_compat.exe' }
           Copy-Item build-host/port/Release/melee_source.exe "build-game/$name"
           $ver = (Get-Content VERSION -Raw).Trim()
@@ -205,6 +210,7 @@ jobs:
             build-game/melee_game.snapexcl
             build-game/melee_source.exe
             build-game/melee_source_compat.exe
+            build-game/MeleeUnlockedLauncher.exe
           if-no-files-found: warn
 
   # The release's StageBuilder/ folder: the base stage overlays (data only: what the editor's base stage adds to the

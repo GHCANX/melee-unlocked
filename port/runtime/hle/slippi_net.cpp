@@ -1248,26 +1248,37 @@ void NetplayClient::OnData(Packet& packet, ENetPeer* peer) {
     }
     case NP_MSG_MU_SB_STAGE: {
       // A Stage Builder custom stage (sb_stage_wire.h): only from a connected peer whose build said it sends them.
-      sb_stage::Message m;
-      if (packet.size() < 1 || !sb_stage::decode(packet.data() + 1, packet.size() - 1, &m)) {
-        host::log("sb stage: malformed message rejected (%u bytes)", (unsigned)packet.size());
-        break;
-      }
       const int sender = SenderPort(peer);
       const uint8_t pidx = sender >= 0 ? PlayerIdxFromPort((uint8_t)sender) : (uint8_t)0xFF;
       std::vector<uint8_t> reply;
       {
         std::lock_guard<std::mutex> lk(build_mutex_);
-        if (pidx >= remote_player_count_ || !remote_build_[pidx].sb_stage) {
-          host::log("sb stage: message from a peer that does not send them, rejected");
-          break;
+        if (pidx >= remote_player_count_ || pidx >= REMOTE_PLAYER_MAX || !remote_build_[pidx].sb_stage) {
+          break;   // a peer that does not send them (not logged: a peer could fill the log)
         }
         SbStage& st = sb_stage_;
+        // Before decoding: a peer sending them in a loop is dropped, so it cannot make this game upload the stage
+        // over and over during the match, nor fill the log (sb_stage_wire.h PeerGuard).
+        sb_stage::PeerGuard& g = st.guard[pidx];
+        const uint64_t now_ms = time_ms();
+        if (!g.allow(now_ms)) {
+          if (!g.warned) host::log("sb stage: port %d sends too many stage messages: dropping them", sender);
+          g.warned = true;
+          break;
+        }
+        sb_stage::Message m;
+        if (packet.size() < 1 || !sb_stage::decode(packet.data() + 1, packet.size() - 1, &m)) {
+          if (!g.warned) host::log("sb stage: malformed message rejected (%u bytes)", (unsigned)packet.size());
+          g.warned = true;
+          break;
+        }
         if (m.kind == sb_stage::kRequest) {
-          const bool have = !st.offer.empty() && std::memcmp(st.offer_key, m.key, sizeof m.key) == 0;
+          const bool match = !st.offer.empty() && std::memcmp(st.offer_key, m.key, sizeof m.key) == 0;
+          const bool have = match && g.send_offer();   // the offer goes to each peer once
           reply = have ? sb_stage::encode(sb_stage::kData, m.key, st.offer.data(), st.offer.size())
                        : sb_stage::encode(sb_stage::kNone, m.key);
-          host::log("sb stage: port %d asked for a stage: %s", sender, have ? "sending it" : "not offered here");
+          host::log("sb stage: port %d asked for a stage: %s", sender,
+                    have ? "sending it" : match ? "already sent to it" : "not offered here");
         } else if (st.wanted && std::memcmp(st.want_key, m.key, sizeof m.key) == 0) {
           if (m.kind == sb_stage::kData && st.got.empty()) {
             st.got = std::move(m.bytes);
@@ -1747,6 +1758,7 @@ void NetplayClient::SetSbStageOffer(const uint8_t key[8], std::vector<uint8_t> b
   std::lock_guard<std::mutex> lk(build_mutex_);
   std::memcpy(sb_stage_.offer_key, key, sizeof sb_stage_.offer_key);
   sb_stage_.offer = std::move(bytes);
+  for (auto& g : sb_stage_.guard) g.answered = false;   // a new offer may go to each peer once
 }
 
 int NetplayClient::RequestSbStage(const uint8_t key[8]) {
