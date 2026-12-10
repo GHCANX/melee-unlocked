@@ -4346,7 +4346,19 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int show) {
                               },
                               [](int part) {
                                 if (part == 0) { HoldDrawing hold; g_tab = -1; select_tab(0); launcher::skin::compact(2); }   // the account in full
-                                else if (part == 1) { if (launcher::yougame::account().signed_in) ShellExecuteW(nullptr, L"open", widen(launcher::yougame::open_target()).c_str(), nullptr, nullptr, SW_SHOWNORMAL); else yougame_connect(); }
+                                else if (part == 1) {
+                                  // Signed in (nano 12-09: "a way to switch accounts"): Open YouGame, or Disconnect to
+                                  // sign in with another account (the skinned looks had only the site).
+                                  if (!launcher::yougame::account().signed_in) { yougame_connect(); return; }
+                                  HMENU m = CreatePopupMenu();
+                                  AppendMenuW(m, MF_STRING, 1, launcher::lang::txw(L"Open YouGame").c_str());
+                                  AppendMenuW(m, MF_STRING, 2, launcher::lang::txw(L"Disconnect (switch account)").c_str());
+                                  POINT at{}; GetCursorPos(&at);
+                                  const int pick = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN, at.x, at.y, 0, g_main, nullptr);
+                                  DestroyMenu(m);
+                                  if (pick == 1) ShellExecuteW(nullptr, L"open", widen(launcher::yougame::open_target()).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                                  else if (pick == 2) yougame_connect();   // asks, then signs out; Connect then signs in again
+                                }
                                 else if (part == 2) { HoldDrawing hold; mod_manager::open(); launcher::skin::compact(4); }
                                 else if (part == 3) choose_version();
                                 else if (part == 4) PostMessageW(g_main, WM_COMMAND, ID_UPDATE, 0);
