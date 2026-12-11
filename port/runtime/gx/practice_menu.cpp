@@ -326,6 +326,9 @@ int css_kind_of(const char* name) {
   static const char* const kNames[] = {"Captain Falcon", "Donkey Kong", "Fox", "Mr. Game & Watch", "Kirby", "Bowser",
       "Link", "Luigi", "Mario", "Marth", "Mewtwo", "Ness", "Peach", "Pikachu", "Ice Climbers", "Jigglypuff",
       "Samus", "Yoshi", "Zelda", "Sheik", "Falco", "Young Link", "Dr. Mario", "Roy", "Pichu", "Ganondorf"};
+  // Sheik is not on the select (Melee folds her into Zelda): training against Jmook asked for kind 19 and got another
+  // fighter (therajah 12-11). Zelda is asked for; a CPU whose pro plays Sheik starts as Sheik (mu_cpu_pro_plays_sheik).
+  if (name && std::strcmp(name, "Sheik") == 0) return 18;
   for (int i = 0; i < (int)(sizeof kNames / sizeof kNames[0]); ++i)
     if (name && std::strcmp(name, kNames[i]) == 0) return i;
   return -1;
