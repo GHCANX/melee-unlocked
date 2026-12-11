@@ -255,6 +255,12 @@ def agent_test_hook_enabled(executable):
     return b'agent-test.json' in executable.read_bytes()
 
 
+def needed_libraries(binary: Path):
+    """The DT_NEEDED names of an ELF file."""
+    dynamic = subprocess.run(['readelf', '-d', str(binary)], capture_output=True, text=True, check=True).stdout
+    return {line.split('[', 1)[1].split(']', 1)[0] for line in dynamic.splitlines() if '(NEEDED)' in line}
+
+
 def package_snapexcl(source: Path, library: Path, original: Path):
     """Only non-loaded debug sections change in packaging; offsets stay fixed.
 
@@ -469,8 +475,13 @@ def main():
             run('patchelf', '--set-rpath', '$ORIGIN', path)
     for path in qt_plugins:
         run('patchelf', '--set-rpath', '$ORIGIN/../../..', path)
-    run('patchelf', '--set-rpath', '$ORIGIN/lib', folder / 'melee_game.so')
-    run('patchelf', '--set-rpath', '$ORIGIN/lib', folder / 'melee_game_compat.so')
+    # The game libraries get a RUNPATH only when they need a bundled library. They are linked at a fixed
+    # address with their own layout, and patchelf can damage that: on Debian 13 (binutils 2.44,
+    # patchelf 0.18) it moved .dynstr and wrote a wrong .gnu.hash header, so the loader crashed opening
+    # melee_game.so (signal 11 in ld-linux). Today they need only libc and libm, which are the system's.
+    for game_library in (folder / 'melee_game.so', folder / 'melee_game_compat.so'):
+        if needed_libraries(game_library) & {p.name for p in lib.iterdir()}:
+            run('patchelf', '--set-rpath', '$ORIGIN/lib', game_library)
     # Last step that changes either game library: bind the snapshot ranges to the shipped size now.
     package_snapexcl(snapexcl, folder / 'melee_game.so', game)
     package_snapexcl(compat_snapexcl, folder / 'melee_game_compat.so', compat_game)
@@ -497,6 +508,13 @@ def main():
     if wrong:
         raise SystemExit('bundled libraries do not resolve inside lib/:\n  ' + '\n  '.join(wrong[:20]))
     print('lib: every bundled dependency resolves inside lib/')
+    # And each game library still loads: the launcher's crash report showed only the loader for this.
+    for game_library in (folder / 'melee_game.so', folder / 'melee_game_compat.so'):
+        loaded = subprocess.run([sys.executable, '-I', '-c', 'import ctypes, sys; ctypes.CDLL(sys.argv[1], mode=1)',
+                                 str(game_library)], capture_output=True, text=True, env=env, timeout=120)
+        if loaded.returncode != 0:
+            raise SystemExit(f'{game_library.name} does not load (exit {loaded.returncode}): {loaded.stderr.strip()[-300:]}')
+    print('game: melee_game.so and melee_game_compat.so load')
 
     # The game files, as in the Windows release.
     sys_src = ROOT / 'port/slippi_sys'
