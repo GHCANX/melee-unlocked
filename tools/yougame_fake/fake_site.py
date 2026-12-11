@@ -42,6 +42,11 @@ WATCH_ROOM = re.compile(r'[a-zA-Z0-9_-]{1,32}')
 WATCH_BYTES = 8 * 1024 * 1024
 
 
+# A room roster's names by player (tests that sign in as named players set it: YouGame's roster carries the player's
+# name, not their connection id).
+ROSTER_NAMES = {}
+
+
 def player_of(cid):
     return cid[2:].split('~')[0] if cid.startswith('c-') else cid
 
@@ -452,7 +457,7 @@ class Handler(socketserver.BaseRequestHandler):
                 return [{'id': c.id, 'connectionId': c.id, 'slot': i, 'localIndex': 0, 'user': c.id, 'hn': True, 'name': c.id}
                         for i, c in enumerate(cs)]
             return [{'id': player_of(c.id), 'connectionId': c.id, 'slot': i, 'localIndex': 0, 'user': player_of(c.id), 'hn': True,
-                     'name': player_of(c.id).replace('user-', '').split('@')[0]} for i, c in enumerate(cs)]
+                     'name': ROSTER_NAMES.get(player_of(c.id), player_of(c.id).replace('user-', '').split('@')[0])} for i, c in enumerate(cs)]
         with s.lock:
             if not room.get('host') or room['host'] not in [c.id for c in room['conns']]:
                 room['host'] = conns[0].id   # the room's host: the first one in, then the next (Rooms moves it on)

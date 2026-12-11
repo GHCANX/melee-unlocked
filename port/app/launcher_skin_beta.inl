@@ -679,7 +679,7 @@ double beta_party(HDC dc, const launcher::yglobby::Data& d, double x0, double y)
     auto same = [&](const std::wstring& a) { return _wcsicmp(bare_name(a).c_str(), bare_name(name).c_str()) == 0; };
     if (d.me_known && (same(d.me.name) || same(d.me.code))) { main = d.me.main; pic = d.me.avatar; }
     else for (const auto& pl : d.players) if (same(pl.name) || same(pl.code)) { main = pl.main; pic = pl.avatar; break; }
-    avatar(dc, main, mx + (sw - 32) / 2, my, 32, pic);
+    avatar(dc, main, mx + (sw - 32) / 2, my, 32, pic, name);   // the letter the online list shows when there is no picture (12-11: grey heads)
     if (!host.empty() && m.name == host) tx(dc, L"★", mx + (sw + 32) / 2 - 4, my - 6, g_f12, kTier[2]);
     party_name(dc, bare_name(name), mx, my + 36, sw, shown, P.text);
     const bool leader = !host.empty() && m.name == host;
@@ -697,7 +697,7 @@ double beta_party(HDC dc, const launcher::yglobby::Data& d, double x0, double y)
     if (shown == 4) break;
     int main = -1; std::string pic;
     for (const auto& pl : d.players) if (_wcsicmp(pl.name.c_str(), inv.name.c_str()) == 0 || _wcsicmp(pl.code.c_str(), std::wstring(inv.user.begin(), inv.user.end()).c_str()) == 0) { main = pl.main; pic = pl.avatar; break; }
-    avatar(dc, main, mx + (sw - 32) / 2, my, 32, pic);
+    avatar(dc, main, mx + (sw - 32) / 2, my, 32, pic, inv.name);
     {
       static HDC tint = nullptr;
       if (!tint) { tint = CreateCompatibleDC(nullptr); HBITMAP bm = CreateCompatibleBitmap(GetDC(nullptr), 1, 1); SelectObject(tint, bm); }

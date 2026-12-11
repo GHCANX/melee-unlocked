@@ -5764,6 +5764,7 @@ bool handle_command(uint8_t cmd, const uint8_t* payload, uint32_t payload_len, s
             const bool moved = host::mouse_menu::moved();
             const bool main_menu = payload_len >= 2 && payload[1] == 1;
             const yg_page::MouseResult mr = yg_page::mouse(mx, my, have, moved, ev.left, ev.right + ev.back, ev.wheel, main_menu);
+            if (ev.left || ev.right || ev.back || ev.wheel) yg_page::test_nav("mouse");   // tests: what a click or a notch did
             const uint32_t s = yg_page::poll(main_menu);
             const uint32_t cs = yg_page::carousel_serial();
             q = {1, (uint8_t)(s >> 24), (uint8_t)(s >> 16), (uint8_t)(s >> 8), (uint8_t)s, (uint8_t)(int8_t)yg_page::focus(),
@@ -5791,7 +5792,7 @@ bool handle_command(uint8_t cmd, const uint8_t* payload, uint32_t payload_len, s
             q.insert(q.end(), im.gx.begin(), im.gx.end());
             break;
           }
-          case 0x72: yg_page::tab(payload_len >= 2 && payload[1] != 0xFF ? payload[1] : -1); break;
+          case 0x72: yg_page::tab(payload_len >= 2 && payload[1] != 0xFF ? payload[1] : -1); yg_page::test_nav("tab"); break;
           case 0x73: {
             const int op = payload_len >= 2 ? payload[1] : 0;
             // 0 back to the rows, 1 up, 2 down, 3 into the panel (X), 4 left, 5 right (the carousel). Reply: focus, area.
@@ -5801,12 +5802,14 @@ bool handle_command(uint8_t cmd, const uint8_t* payload, uint32_t payload_len, s
             else if (op == 3) yg_page::panel_enter();
             else if (op == 4 || op == 5) { if (!yg_page::panel_turn(op == 4 ? -1 : 1) && op == 4) yg_page::focus_set(-1); }
             q = {(uint8_t)(int8_t)yg_page::focus(), (uint8_t)yg_page::area()};
+            { static const char* const kOps[6] = {"back", "up", "down", "enter", "left", "right"}; yg_page::test_nav(op < 6 ? kOps[op] : "op"); }
             break;
           }
           case 0x74: {   // A: the line opens the players list, the list joins, a friend joins, a room joins
             const int a = yg_page::area();
             const bool ok = a == 5 ? yg_page::join_typed() : a == 4 ? yg_page::players_open() : a == 3 ? yg_page::join_player() : a == 1 ? yg_page::join_friend() : yg_page::join_focus();
             q.assign(1, ok ? 1 : 0);
+            yg_page::test_nav(ok ? "a_ok" : "a_no");
             break;
           }
           case 0x75: yg_page::closed(); break;
@@ -5899,7 +5902,16 @@ bool handle_command(uint8_t cmd, const uint8_t* payload, uint32_t payload_len, s
             if (yg_page::on()) yg_page::lobby_rooms(&party);
             int in = 0;
             for (const auto& m : party) if (!m.invited) ++in;
-            q.push_back((uint8_t)std::clamp(in, 1, 8)); q.push_back((uint8_t)std::clamp(std::max(in, 4), 4, 8));
+            // The size the launcher's party card shows (12-11 test: the page said 4 beside the launcher's 1/6).
+            const int size = yg_page::on() ? yg_page::party_size() : 4;
+            q.push_back((uint8_t)std::clamp(in, 1, 8)); q.push_back((uint8_t)std::clamp(std::max(in, size), 2, 8));
+          }
+          if (host::test_env::getenv("MELEE_TEST_LOBBY_DUMP")) {   // tests: what the page lists
+            std::string s = "party\t" + std::to_string(q[1]) + "\t" + std::to_string(q[2]) + "\n";
+            for (const Row& r : rows)
+              s += "row\t" + r.name + "\t" + r.line + "\t" + r.code + "\t" + std::to_string(r.have) + "\t" + std::to_string(r.size) + "\t" +
+                   std::to_string(r.kind) + "\t" + r.mode + "\t" + r.rules + "\n";
+            yg_page::test_dump("page_rows.txt", s);
           }
           for (const Row& r : rows) {
             q.push_back(r.have); q.push_back(r.size); q.push_back(r.kind);
@@ -6130,7 +6142,16 @@ bool handle_command(uint8_t cmd, const uint8_t* payload, uint32_t payload_len, s
           q.push_back((uint8_t)seats.size());
           for (const auto& s : seats) { q.push_back(s.first); put(s.first == 0xFF && s.second.empty() ? std::string("Open seat") : s.second, 16); }
           std::vector<std::pair<uint8_t, std::string>> party;
+          std::vector<yg_panel::Member> launcher_party;
+          if (yg_page::on()) yg_page::lobby_rooms(&launcher_party);
+          launcher_party.erase(std::remove_if(launcher_party.begin(), launcher_party.end(), [](const yg_panel::Member& m) { return m.invited || m.name.empty(); }),
+                               launcher_party.end());
           if (const char* t = host::test_env::getenv("MELEE_TEST_PARTY"); t && *t) party = people(t);
+          else if (!launcher_party.empty()) {
+            // The lobby beta: the launcher's party, as its party card and the page's count show it (12-11 test: this
+            // column showed only this player while the launcher's party had four).
+            for (const auto& m : launcher_party) party.push_back({(uint8_t)(m.main >= 0 && m.main < 26 ? m.main : 0xFF), m.name});
+          }
           else if (const slippi::arena::View v = slippi::arena::view(); v.active && !v.room.members.empty()) {
             // In a room: its people are the party (owner 11-30: the party's "+" invites friends into it).
             for (const slippi::arena::Member& m : v.room.members)
@@ -6138,6 +6159,13 @@ bool handle_command(uint8_t cmd, const uint8_t* payload, uint32_t payload_len, s
           } else party.push_back({0xFF, yougame::identity().name.empty() ? std::string("You") : yougame::identity().name});
           q.push_back((uint8_t)std::min<size_t>(party.size(), 8));   // a party of up to 8 (owner 11-29), as an Arena room
           for (size_t i = 0; i < party.size() && i < 8; ++i) { q.push_back(party[i].first); put(party[i].second, 16); }
+          if (host::test_env::getenv("MELEE_TEST_LOBBY_DUMP")) {   // tests: the card and the party column
+            std::string s = "card\t" + r.name + "\t" + (r.mode.empty() ? r.line : r.mode) + "\t" + r.rules + "\n";
+            for (const auto& x : seats) s += "seat\t" + std::to_string(x.first) + "\t" + x.second + "\n";
+            for (size_t i = 0; i < party.size() && i < 8; ++i) s += "party\t" + std::to_string(party[i].first) + "\t" + party[i].second + "\n";
+            char name[32]; std::snprintf(name, sizeof name, "page_card_%02x.txt", payload[1]);
+            yg_page::test_dump(name, s);
+          }
           return true;
         }
         if (payload[0] == 0x66) {
@@ -6171,6 +6199,11 @@ bool handle_command(uint8_t cmd, const uint8_t* payload, uint32_t payload_len, s
           const auto put = [&](const std::string& s, size_t n) { std::string v = sis_text(s, n - 1); v.resize(n, '\0'); q.insert(q.end(), v.begin(), v.end()); };
           q.push_back((uint8_t)friends.size());
           for (size_t i = 0; i < friends.size(); ++i) { q.push_back(friends[i].first); put(friends[i].second, 16); put(status[i], 16); }
+          if (host::test_env::getenv("MELEE_TEST_LOBBY_DUMP")) {   // tests: the friends beside the list
+            std::string s;
+            for (size_t i = 0; i < friends.size(); ++i) s += "friend\t" + std::to_string(friends[i].first) + "\t" + friends[i].second + "\t" + status[i] + "\n";
+            yg_page::test_dump("page_friends.txt", s);
+          }
           return true;
         }
         if (payload[0] == 0x65 && payload_len >= 3) {

@@ -2114,7 +2114,7 @@ std::string lobby_view_json() {
   const unsigned theme_rgb = (unsigned(GetRValue(theme)) << 16) | (unsigned(GetGValue(theme)) << 8) | GetBValue(theme);
   return nlohmann::json{{"known", d.known}, {"online", d.online}, {"friends", friends}, {"rooms", rooms}, {"party", party}, {"players", players},
                         {"theme_rgb", theme_rgb},
-                        {"party_size", lobby.active ? lobby.capacity : 0}}.dump();
+                        {"party_size", lobby.active && lobby.capacity > 0 ? lobby.capacity : 6}}.dump();   // as Your party shows it ("1/6" alone)
 }
 // The game's YouGame row was pressed while the launcher is not signed in to YouGame (muOpenConnect, posted from the
 // bridge's thread): Connect's own sign-in starts, or its window comes to the front when it is already open. Unlike

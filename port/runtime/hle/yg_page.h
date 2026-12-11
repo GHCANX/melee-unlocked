@@ -5,6 +5,7 @@
 #pragma once
 #include "yg_panel.h"
 #include <cstdint>
+#include <string>
 
 namespace yg_page {
 bool on();                          // the lobby beta (host::lobby_beta) with a launcher to ask
@@ -51,4 +52,12 @@ struct MouseResult { int sound = 0, joined = -1, left = 0, right = 0, wheel = 0;
 MouseResult mouse(float cx, float cy, bool have, bool moved, int left, int right, int wheel, bool main_menu);
 // Friends (beta) on the menu, and the empty rooms' Create a room: this player's own room, at once (owner 12-08).
 bool create_room();
+// Hidden test runs only (MELEE_TEST_LOBBY_DUMP=<folder>): what the panel and the Lobbies page show, written to
+// <folder>/<name> so a test can check every screen against the launcher's data. Nothing is written otherwise.
+void test_dump(const char* name, const std::string& text);
+// The party's size as the launcher's party card shows it ("1/6"): its room's size, 6 when it has none yet.
+int party_size();
+// Tests (MELEE_TEST_LOBBY_DUMP): one line after each panel command: what, area, focus, tab, the carousel's front
+// friend, the rooms in the tab, appended to panel_nav.txt.
+void test_nav(const char* what);
 }  // namespace yg_page
