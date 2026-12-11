@@ -636,8 +636,17 @@ Image panel(const Model& m) {
     x += text(c, " is hosting ", x, cy + 7, 23, kWhite);
     if (R - 13 - x > 20) text(c, r.name, x, cy + 7, 23, kWhite, R - 13 - x);
     draw_room_rules(c, r.card_line, L + 13, cy + 35, L + 441);
-    for (int i = 0; i < std::min(r.size, 6); ++i)
-      disc(c, 319 + 11.0f * i, by + 12, 8, i < r.players ? kGreen : kRowInner);
+    // Codex's room cards: each seat as a face. A taken seat shows its player's shared main (a blank face when it is
+    // not known), an open seat an outline, laid right to left from the Join button.
+    {
+      const int seats = std::clamp(r.size, 0, 6);
+      const float face = 20, step = 22, x0 = 395 - 10 - step * seats;
+      for (int i = 0; i < seats; ++i) {
+        const float fx = x0 + step * i;
+        if (i < r.players) room_stock(c, i < (int)r.members.size() ? r.members[i] : -1, fx, by + 1.5f, face);
+        else line_box(c, fx + 3, by + 4.5f, face - 6, face - 6, 5, 1.5f, kSoft);
+      }
+    }
     fill_box(c, 395, by, 72, 23, 6, themed ? tone(0x473275) : kCard, themed ? tone(0x30224E) : kRow);
     line_box(c, 395, by, 72, 23, 6, 1.7f, themed ? tone(0x9C62F9) : kCardEdge);
     const float jw = text_w("A Join", 21);
@@ -904,7 +913,12 @@ void read_view(const std::string& text_json, Model* m) {
     Room room;
     room.name = r.value("name", std::string()); room.code = r.value("code", std::string()); room.host = r.value("host", std::string());
     room.players = r.value("players", 0); room.size = r.value("size", 2); room.in_game = r.value("in_game", false); room.by_friend = r.value("friend", false);
-    if (r.count("members") && r["members"].is_array()) for (const auto& x : r["members"]) if (x.is_number_integer()) room.members.push_back(x.get<int>());
+    // At most six; anything that is not a fighter (bad data) reads as unknown (Codex's room cards).
+    if (r.count("members") && r["members"].is_array()) for (const auto& x : r["members"]) {
+      if (room.members.size() == 6) break;
+      const int main = x.is_number_integer() ? x.get<int>() : -1;
+      room.members.push_back(main >= 0 && main < 26 ? main : -1);
+    }
     const std::string mode = r.value("mode", std::string());
     room.native_mode = r.value("native_mode", std::string());
     room.supported = r.value("supported", true);

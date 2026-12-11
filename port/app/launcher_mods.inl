@@ -653,7 +653,9 @@ std::string summary() {
 bool vanilla_iso_ok(const std::string& iso, std::string* why) {
   if (iso.empty() || !file_exists(iso)) { *why = "Choose your Melee disc image on the Play page first."; return false; }
   if (hash_file(widen(iso), BCRYPT_MD5_ALGORITHM) != kVanillaMd5) {
-    *why = "Choose an unmodified Melee NTSC 1.02 disc. Mods are built from your vanilla disc."; return false;
+    // Johnathan 12-10: the disc played (only its header is checked for play) but this said nothing about why.
+    *why = "Your disc plays, but it is not a clean Melee NTSC 1.02 copy (it was trimmed, compressed or modified), and mods "
+           "are built from a clean one. If it came from a .rvz or .nkit file, convert it back to a full .iso, or dump your disc again."; return false;
   }
   return true;
 }
