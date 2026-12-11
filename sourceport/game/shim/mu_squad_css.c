@@ -65,6 +65,7 @@ int snprintf(char* buffer, __SIZE_TYPE__ size, const char* format, ...);
 #include <melee/sc/types.h>
 #include <sysdolphin/baselib/aobj.h>
 #include <sysdolphin/baselib/gobjplink.h>
+#include <sysdolphin/baselib/gobjuserdata.h>
 #include <sysdolphin/baselib/tobj.h>
 int mu_console_active(void);
 
@@ -192,7 +193,33 @@ static u32 squad_marks_shown;
 static HSD_Archive* squad_icon_archive;
 static DynamicModelDesc* squad_icon_model;
 static HSD_GObj* squad_icons[4][SQUAD_ICONS_MAX];
+static void* squad_icon_objs[4][SQUAD_ICONS_MAX];   /* each icon's model, to know the GObj is still that icon */
 static u32 squad_icons_shown[4];
+
+/* Frees an icon only while its GObj is still that icon. The screen can be torn down under the row without
+ * mnCharSel_SquadReset (the Main Stage select hands the screen to the native Squad picker and back, 1.0.69):
+ * the pointer then names a freed GObj, often reused by something else, and freeing it again panicked in
+ * GObj_RemoveUserData (crash report 2026-12-11, online select). */
+static void squad_icon_free(int p, int i)
+{
+    HSD_GObj* g = squad_icons[p][i];
+    HSD_GObj* it;
+    bool alive = false;
+    squad_icons[p][i] = NULL;
+    if (g == NULL) return;
+    for (it = HSD_GObjPLinkHead != NULL ? HSD_GObjPLinkHead[5] : NULL; it != NULL; it = it->next) {
+        if (it == g) { alive = true; break; }
+    }
+    if (alive && g->classifier == 4 && g->user_data_kind == HSD_GOBJ_USER_DATA_NONE &&
+        g->hsd_obj == squad_icon_objs[p][i])
+    {
+        HSD_GObjFree(g);
+    } else {
+        static int told;
+        if (!told++) OSReport("squad: an icon was already gone with its screen; not freed again\n");
+    }
+    squad_icon_objs[p][i] = NULL;
+}
 /* squad_icons_load has run on this screen with Squad Strike on. */
 static bool squad_icons_tried;
 /* The icons' IfAll is a copy squad_icons_load read itself, not the preload cache's. */
@@ -261,10 +288,7 @@ static void squad_icons_check(void)
     }
     for (p = 0; p < 4; p++) {
         for (i = 0; i < SQUAD_ICONS_MAX; i++) {
-            if (squad_icons[p][i] != NULL) {
-                HSD_GObjFree(squad_icons[p][i]);
-                squad_icons[p][i] = NULL;
-            }
+            squad_icon_free(p, i);
         }
         squad_icons_shown[p] = 0;
     }
@@ -302,6 +326,7 @@ static void mnCharSel_SquadReset(int canvas)
         squad_seen_icon[i] = 0xFF;
         for (j = 0; j < SQUAD_ICONS_MAX; j++) {
             squad_icons[i][j] = NULL; /* freed with the last screen */
+            squad_icon_objs[i][j] = NULL;
         }
     }
     memset(squad_l_held, 0, sizeof(squad_l_held));
@@ -1329,10 +1354,7 @@ static bool squad_icon_row(int p, const MuLobbyView* v)
     squad_icons_shown[p] = key;
 
     for (i = 0; i < SQUAD_ICONS_MAX; i++) {
-        if (squad_icons[p][i] != NULL) {
-            HSD_GObjFree(squad_icons[p][i]);
-            squad_icons[p][i] = NULL;
-        }
+        squad_icon_free(p, i);
     }
     if (n == 0) {
         squad_slot_places(cks, 0, 0.0f, 0.0f, 0.0f);
@@ -1355,6 +1377,7 @@ static bool squad_icon_row(int p, const MuLobbyView* v)
             if (cks[i] != GMSQUAD_NONE) {
                 squad_icons[p][i] = squad_icon_create(cks[i], colors[i], x0 + squad_icon_gap * i,
                                                       cy + squad_icon_dy, cz + squad_icon_dz, 0.0f, true);
+                squad_icon_objs[p][i] = squad_icons[p][i] != NULL ? squad_icons[p][i]->hsd_obj : NULL;
             }
         }
         squad_slot_places(cks, n, x0, squad_icon_gap, cy + squad_icon_dy);
@@ -1398,6 +1421,7 @@ static bool squad_icon_row(int p, const MuLobbyView* v)
                 cks[i], colors[i], x0 + squad_icon_gap * i,
                 pos.y + 2.2f, pos.z + 0.5f + squad_icon_dz,
                 above + squad_icon_dy, false);
+            squad_icon_objs[p][i] = squad_icons[p][i] != NULL ? squad_icons[p][i]->hsd_obj : NULL;
         }
     }
     {
