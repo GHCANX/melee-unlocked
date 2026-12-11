@@ -45,6 +45,9 @@ WATCH_BYTES = 8 * 1024 * 1024
 # A room roster's names by player (tests that sign in as named players set it: YouGame's roster carries the player's
 # name, not their connection id).
 ROSTER_NAMES = {}
+# Rooms with a lobby code (YouGame's room.settings({ pass })): a socket without it, or with another, is refused as
+# locked, the way YouGame refuses a link-joiner (tests set it).
+ROOM_PASSWORDS = {}
 
 
 def player_of(cid):
@@ -438,6 +441,12 @@ class Handler(socketserver.BaseRequestHandler):
             body = json.dumps({'error': 'This room uses a different lobby protocol or configuration', 'code': 'lobby_mismatch'}).encode()
             sock.sendall(b'HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\nContent-Length: ' + str(len(body)).encode() + b'\r\nConnection: close\r\n\r\n' + body)
             s.log(route='room-refused', room=code, why='lobby_mismatch')
+            return
+        want = ROOM_PASSWORDS.get(code)
+        if want is not None and query.get('pass', '') != want:
+            body = json.dumps({'error': 'This room is locked: it needs its lobby code', 'code': 'locked'}).encode()
+            sock.sendall(b'HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\nContent-Length: ' + str(len(body)).encode() + b'\r\nConnection: close\r\n\r\n' + body)
+            s.log(route='room-refused', room=code, why='locked', had_pass=bool(query.get('pass')))
             return
         self.ws_upgrade(sock, headers)
         ticket = query.get('ticket', '')
