@@ -53,7 +53,7 @@ enum Screen {
   MAIN, STICK, CALIBRATE, ASTICKCAL, ANOTCHFIX, CSTICKCAL, CNOTCHFIX, FILTER, ASNAPBACK, AWAVE, ASMOOTH,
   CSNAPBACK, CWAVE, GEOM, CARDINALS, RADIUS, SETTINGS, SET_OVER, REMAP, TRIGGER, LTRIGGER, RTRIGGER,
   TOURNEY, RESET, SCOPE, INPUTVIEW, XYSCOPE, TIMESCOPE, PRESSTIME, REACTION, CONTSCOPE, GATE, EXPORT,
-  PHOBCHECK, SETUPS, COORDVIEW, SCREEN_COUNT
+  PHOBCHECK, SETUPS, COORDVIEW, PHOBGUIDE, SCREEN_COUNT
 };
 struct Node { Screen parent; const char* name; const char* about; };
 const Node& node(Screen s) {
@@ -94,6 +94,7 @@ const Node& node(Screen s) {
       {MAIN, "Phob Check", "What this controller sends, checked against Melee: the latest PhobScope results and the notch you hold."},
       {MAIN, "Setups", "Save these settings as a setup, switch between setups, or go back to the defaults. A setup works on a PhobGCC and on a stock controller alike."},
       {SCOPE, "Coordinate Viewer", "Your stick live over Melee's stickmaps, with the exact coordinate the game gets. Zoom in to read a notch one step at a time."},
+      {MAIN, "PhobGCC Controls", "Every button combo a PhobGCC (firmware .31) takes, and what each setting does. Watch the stick in the Coordinate Viewer while you use them (Controller: PhobGCC)."},
   };
   return nodes[s];
 }
@@ -298,6 +299,7 @@ std::vector<Row> rows_for(int port, MenuState& m) {
       // be saved and carried to a stock controller (where they run). Nothing is applied twice.
       rows.push_back(page(STICK));
       rows.push_back(page(SETTINGS));
+      rows.push_back(page(PHOBGUIDE));
       rows.push_back(page(SCOPE));
       rows.push_back(page(PHOBCHECK));
       rows.push_back(page(SETUPS, m.active_setup));
@@ -400,6 +402,39 @@ std::vector<Row> rows_for(int port, MenuState& m) {
       rows.push_back(action("Hard Reset", m.reset_pending == 1 ? "Press A again" : "", "This resets everything including stick cal. You'll need to perform stick calibration again.",
                             [&m, &s, port]() { if (m.reset_pending == 1) { host::phob_backup(port); hard_reset(s); m.reset_pending = -1; say(m, "Hard reset done."); } else m.reset_pending = 1; }));
       break;
+    case PHOBGUIDE: {
+      // tlted 12-11: the controller's own combos, organized, with what each setting does. From the PhobGCC
+      // controls sheet for firmware .31 (graphic by hq; PhobGCC by Phobos, Frost, CarVac, Rienne, Savestate,
+      // Bjartskular1) and PhobVision's descriptions (the filter rows above). A newer firmware may differ: see
+      // github.com/PhobGCC.
+      const auto about = [](Screen sc) { return std::string(node(sc).about); };
+      rows = {
+          info("Start Here", "B", "Plug in, start the game and press B to initialize the controller. Safe mode is on at first and blocks every combo below except these."),
+          info("Safe Mode Off", "A+X+Y+Start", "Turns safe mode off so the combos below work. This screen leaves the combo to your Phob when Controller is set to PhobGCC."),
+          info("Soft Reset", "A+B+Z+Start", "Settings back to their defaults; your stick calibration is kept."),
+          info("Auto Initialize", "A+X+Y+Z", "The controller initializes itself when plugged in, without the B press."),
+          info("Left Stick Cal", "A+X+Y+L", "Hold each notch in the order shown on screen and let the stick return to neutral between notches. The first pass calibrates, the second pass adjusts. Watch it in the Coordinate Viewer."),
+          info("C-Stick Cal", "A+X+Y+R", "The same steps for the C-stick."),
+          info("Next Notch", "L/R/A", "While calibrating: the next notch. Z goes back one."),
+          info("Adjust Notch", "X/Y/B", "Clockwise, counterclockwise, or reset it to where it was measured."),
+          info("Skip to Adjust", "Start", "Jumps from measuring to the adjustment pass."),
+          info("Snapback", "A+X / A+Y", "With D-pad Up or Down: X axis (A+X) or Y axis (A+Y). " + about(ASNAPBACK)),
+          info("Waveshaping", "L+X / L+Y", "With D-pad Up or Down: X axis (L+X) or Y axis (L+Y). " + about(AWAVE)),
+          info("Smoothing", "R+X / R+Y", "With D-pad Up or Down: X axis (R+X) or Y axis (R+Y). " + about(ASMOOTH) + " Tip: X smoothing 5 or more for single-motion ledgedashes."),
+          info("Stick Scaling", "L+A", "With D-pad Up or Down. " + about(RADIUS)),
+          info("C-Stick", "add Z", "Add Z to the snapback, waveshaping and scaling combos for the C-stick. The C-stick has no smoothing combo."),
+          info("Show Filters", "L/R+Start", "L+Start the left stick, R+Start the C-stick: snapback values show on the left stick, waveshaping on the triggers, smoothing on the C-stick."),
+          info("Raw Sensor", "L+R+D-pad", "L+R with D-pad Up or Down turns the raw, unfiltered sensor output on or off."),
+          info("Trigger Mode", "L/R+A+B", "Hold the trigger with A+B to cycle its mode: 1 OEM (analog and digital), 2 digital only, 3 analog only, 4 lightshield then digital, 5 analog off and the digital press sends a set analog value, 6 the same plus the digital press, 7 hair-trigger analog, 8 lightshield with digital off, 9 hair-trigger lightshield then digital."),
+          info("Trigger Value", "L/R+B", "With D-pad Up or Down, for modes 4-9: the analog value they send. 49-100 shows on the C-stick; 101 and up on the C-stick plus the left stick."),
+          info("Rumble", "A+B+D-pad", "Up or Down: strength 0-11; 9 is a stock controller. A+B+Start shows the setting on the C-stick."),
+          info("Remap", "B+X+Y", "Then press the buttons you want for A, B, D-pad Up, L, R, X, Y and Z, in that order. B+X+R resets the mapping. " + about(REMAP)),
+          info("Tourney Lockout", "Z+Start", "With the D-pad, cycles: default, D-pad Up held 1.5 s, D-pad Up off, Start held 1.5 s, Start and D-pad Up held 1.5 s, D-pad Up off and Start held 1.5 s."),
+          info("Version", "A+Z+Up", "Shows the firmware version on the C-stick."),
+          info("Shield Drop", "", "Shield drop Y: -0.7250 with UCF, -0.6750 on a stock game."),
+      };
+      break;
+    }
     case SCOPE: rows = {page(INPUTVIEW), page(XYSCOPE), page(COORDVIEW), page(TIMESCOPE), page(PRESSTIME), page(REACTION), page(CONTSCOPE), page(GATE), page(EXPORT)}; break;
     case COORDVIEW: {
       static const char* maps[7] = {"None", "Deadzones", "Wait Attacks", "Wait Movement", "Crouch", "Left Ledge", "Right Ledge"};
@@ -1260,6 +1295,21 @@ PhobNativeOut phob_native_frame(const PhobNativeIn& in_frame) {
                                 m.screen == REACTION || m.screen == CONTSCOPE || m.screen == GATE || m.screen == PHOBCHECK ||
                                 m.screen == COORDVIEW;
     Input in = listening ? Input{} : read_input(nav, !measures_stick);
+    // A PhobGCC calibrates in its own firmware with button combos (A+X+Y+Start leaves safe mode, the calibration
+    // combos hold several buttons): on the screens that watch the stick, a press with two or more other buttons held
+    // belongs to the controller, not to this menu, until every button is let go (tlted 12-11: A+X+Y+Start closed the
+    // stick visualizer, so a real Phob could not be calibrated while watching it).
+    {
+      static bool combo = false;
+      const uint16_t face = nav.buttons & (PAD_A | PAD_B | PAD_X | PAD_Y | PAD_Z | PAD_L | PAD_R | PAD_START);
+      int held = 0;
+      for (uint16_t f = face; f; f &= (uint16_t)(f - 1)) ++held;
+      if (m.s.phob_hardware && measures_stick && held >= 3) combo = true;
+      if (combo) {
+        if (!face) combo = false;
+        in = Input{};
+      }
+    }
     if (listening) g_prev = 0xFFFF;
     if (m.remap_step >= 0) {
       if (hpressed & PAD_START) m.remap_step = -1;
