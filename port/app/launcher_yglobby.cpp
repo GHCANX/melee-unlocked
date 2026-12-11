@@ -251,6 +251,9 @@ std::string lobby_now_host();                       // this PC's game: the host 
 int lobby_now_size();
 std::string lobby_now_mode();
 bool lobby_now_public(const std::string& code);
+bool lobby_now_locked();
+// Password rooms (12-11): the rooms known to need one (lock:<user> world entries, invites that say so), folded codes.
+std::set<std::string> g_locked_rooms, g_locked_local;
 int lobby_now_attributes(const std::string& code);
 int room_member_join_seats(const std::string& code) {
   std::lock_guard<std::mutex> lock(g_mains_mx);
@@ -482,6 +485,35 @@ bool visit_mains_world(bool staging, const std::string& version) {
         std::lock_guard<std::mutex> lock(g_mains_mx); g_member_lobby = std::move(in); g_member_lobby_size = std::move(seats); g_member_lobby_mode = std::move(modes);
         g_member_lobby_attributes = std::move(attributes);
       }
+      {   // Password rooms (owner 12-11: a lock, and the launcher asks before the game starts). lock:<user> = [room code,
+          // unix s] while that player's game hosts a room with a password, renewed every visit, cleared when it ends. The
+          // code only: never the password. A mark that is not theirs only makes a join ask for a password.
+        const long long unix_s = (long long)std::time(nullptr);
+        std::set<std::string> locked;
+        if (st.is_object()) for (auto e = st.begin(); e != st.end(); ++e) {
+          if (e.key().rfind("lock:", 0) != 0 || !e.value().is_array() || e.value().size() < 2) continue;
+          if (!e.value()[0].is_string() || !e.value()[1].is_number_integer()) continue;
+          const std::string code = e.value()[0].get<std::string>();
+          const long long at = e.value()[1].get<long long>();
+          if (launcher::room_sharing::valid_code(code) && unix_s - at < 600 && at - unix_s < 60) locked.insert(lobby_code::fold(code));
+        }
+        if (!me.empty()) {
+          const std::string room = lobby_now_host(), key = "lock:" + me;
+          const bool mine = !room.empty() && launcher::room_sharing::valid_code(room) && lobby_now_locked();
+          const json want = mine ? json::array({room, unix_s}) : json::array();
+          const json have = st.is_object() && st.count(key) ? st[key] : json();
+          const bool stale = have.is_array() && have.size() >= 2 && have[1].is_number_integer() && unix_s - have[1].get<long long>() > 60;
+          const bool same = have.is_array() && !have.empty() && have[0] == want[0];
+          if (mine ? !same || stale : have.is_array() && !have.empty()) {
+            const std::string out = json{{"t", "set"}, {"d", {{key, want}}}, {"id", 7}}.dump();
+            if (WinHttpWebSocketSend(ws, WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE, (PVOID)out.data(), (DWORD)out.size()) == NO_ERROR)
+              for (int i = 0; i < 20 && receive(msg); ++i) { const json m = json::parse(msg, nullptr, false); if (m.is_object() && m.value("t", std::string()) == "ack") break; }
+            trace(mine ? "lock: this player's room has a password: marked" : "lock: cleared");
+          }
+          if (mine) locked.insert(lobby_code::fold(room));
+        }
+        std::lock_guard<std::mutex> lock(g_mains_mx); g_locked_rooms = std::move(locked);
+      }
       // Signed in through the app, the list's own row may carry no username: the account's code is the same key,
       // so your last character still reaches everyone's list (it was never written then).
       if (me.empty()) me = lower(launcher::yougame::account().code);
@@ -578,6 +610,11 @@ std::string lobby_now_mode() {
   // Older game builds wrote the display mode only. Preserve their ordinary Friends room sharing.
   const std::string display_mode = j.value("mode", std::string());
   return display_mode == "singles" ? display_mode : std::string();
+}
+// This PC's game hosts a room with a password (lobby-now.json's "locked", never the password itself).
+bool lobby_now_locked() {
+  const auto lobby = game_lobby();
+  return lobby.active && lobby.hosting && lobby.locked;
 }
 bool lobby_now_public(const std::string& code) {
   if (!public_room_listed(code)) return false;
@@ -2588,9 +2625,83 @@ bool repeat_press() {
   const bool repeat = last && now - last < 1000; if (!repeat) last = now; return repeat;
 }
 void refresh() { publish_view(); }
+bool room_locked(const std::string& code) {
+  if (code.empty()) return false;
+  const std::string key = lobby_code::fold(code);
+  std::lock_guard<std::mutex> lock(g_mains_mx);
+  return g_locked_rooms.count(key) || g_locked_local.count(key);
+}
+void note_room_locked(const std::string& code) {
+  if (code.empty()) return;
+  std::lock_guard<std::mutex> lock(g_mains_mx);
+  g_locked_local.insert(lobby_code::fold(code));
+}
+// The launcher's own password box (owner 12-11: it asks before the game starts): the room's name, a masked line (up to
+// 24 characters, as Create room's), Join and Cancel. Tests: MELEE_LAUNCHER_TEST_ROOM_PASS answers it (cancel: Cancel).
+std::string g_join_friends_pass;
+static INT_PTR CALLBACK password_proc(HWND dlg, UINT m, WPARAM wp, LPARAM lp) {
+  if (m == WM_INITDIALOG) {
+    SetWindowLongPtrW(dlg, DWLP_USER, lp);
+    SendDlgItemMessageW(dlg, 101, EM_LIMITTEXT, 24, 0);
+    RECT r{}, o{}; GetWindowRect(dlg, &r); GetWindowRect(GetParent(dlg) ? GetParent(dlg) : GetDesktopWindow(), &o);
+    SetWindowPos(dlg, nullptr, (o.left + o.right - (r.right - r.left)) / 2, (o.top + o.bottom - (r.bottom - r.top)) / 2, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
+    SetFocus(GetDlgItem(dlg, 101));
+    return FALSE;
+  }
+  if (m == WM_COMMAND && (LOWORD(wp) == IDOK || LOWORD(wp) == IDCANCEL)) {
+    if (LOWORD(wp) == IDOK) {
+      wchar_t text[32] = {};
+      GetDlgItemTextW(dlg, 101, text, 25);
+      std::string* out = (std::string*)GetWindowLongPtrW(dlg, DWLP_USER);
+      out->clear();
+      for (const wchar_t* c = text; *c; ++c) if (*c >= 32 && *c < 127) *out += (char)*c;
+      if (out->empty()) { MessageBeep(MB_ICONWARNING); return TRUE; }
+    }
+    EndDialog(dlg, LOWORD(wp) == IDOK ? 1 : 0);
+    return TRUE;
+  }
+  return FALSE;
+}
+static bool ask_room_password(std::string* out) {
+  if (const char* t = std::getenv("MELEE_LAUNCHER_TEST") ? std::getenv("MELEE_LAUNCHER_TEST_ROOM_PASS") : nullptr) {
+    trace("join: the room has a password: asked (test answer)");
+    if (std::string(t) == "cancel") return false;
+    *out = std::string(t).substr(0, 24);
+    return true;
+  }
+  // An in-memory dialog: a line of text, the password box, Join and Cancel (dialog units).
+  std::vector<WORD> t(1024, 0);
+  WORD* p = t.data();
+  auto align = [&] { while ((ULONG_PTR)p % 4) ++p; };
+  auto str = [&](const wchar_t* s) { while (*s) *p++ = *s++; *p++ = 0; };
+  DLGTEMPLATE* d = (DLGTEMPLATE*)p;
+  d->style = DS_MODALFRAME | DS_SETFONT | WS_POPUP | WS_CAPTION | WS_SYSMENU; d->cdit = 4; d->cx = 200; d->cy = 72;
+  p = (WORD*)(d + 1);
+  *p++ = 0; *p++ = 0; str(L"Room password");
+  *p++ = 9; str(L"Segoe UI");
+  auto item = [&](DWORD style, short x, short y, short cx, short cy, WORD id, WORD cls, const wchar_t* text) {
+    align();
+    DLGITEMTEMPLATE* it = (DLGITEMTEMPLATE*)p;
+    it->style = style | WS_CHILD | WS_VISIBLE; it->x = x; it->y = y; it->cx = cx; it->cy = cy; it->id = id;
+    p = (WORD*)(it + 1);
+    *p++ = 0xFFFF; *p++ = cls; str(text); *p++ = 0;
+  };
+  item(SS_LEFT, 8, 8, 184, 10, 100, 0x0082, L"This room needs a password.");
+  item(ES_PASSWORD | ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP, 8, 22, 184, 13, 101, 0x0081, L"");
+  item(BS_DEFPUSHBUTTON | WS_TABSTOP, 86, 46, 50, 16, IDOK, 0x0080, L"Join");
+  item(BS_PUSHBUTTON | WS_TABSTOP, 142, 46, 50, 16, IDCANCEL, 0x0080, L"Cancel");
+  return DialogBoxIndirectParamW(GetModuleHandleW(nullptr), d, g_owner, password_proc, (LPARAM)out) == 1;
+}
 static void queue_room_join(std::string code, int players, void (*feedback)(const std::wstring&)) {
   if (repeat_press()) return;
-  { std::lock_guard<std::mutex> lk(g_board_mx); g_join_friends_room = std::move(code); g_join_friends_players = players; }
+  std::string pass;
+  // A room with a password (its host's mark, or the invite said so): the launcher asks first (owner 12-11), so the
+  // game goes straight in with it.
+  if (room_locked(code)) {
+    if (!ask_room_password(&pass)) { feedback(L"Join cancelled."); return; }
+    trace("join: a password for this room is passed to the game");
+  }
+  { std::lock_guard<std::mutex> lk(g_board_mx); g_join_friends_room = std::move(code); g_join_friends_players = players; g_join_friends_pass = std::move(pass); }
   if (g_cb.play) g_cb.play(8);
   feedback(L"Joining the Friends room...");
 }
@@ -2815,6 +2926,10 @@ bool game_party_send(const std::string& scope, const std::string& text) {
   return ipc::publish(directory / ipc::kSend, {{"session", session}, {"body", body}}, false);
 }
 std::string take_join_lobby() { std::lock_guard<std::mutex> lk(g_board_mx); return std::exchange(g_join_lobby, std::string()); }
+std::string take_join_friends_pass() {
+  std::lock_guard<std::mutex> lk(g_board_mx);
+  return std::exchange(g_join_friends_pass, std::string());
+}
 std::string take_join_friends_room(int* players) {
   std::lock_guard<std::mutex> lk(g_board_mx);
   if (players) *players = std::exchange(g_join_friends_players, 0);

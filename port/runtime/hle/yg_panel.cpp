@@ -926,8 +926,13 @@ void read_view(const std::string& text_json, Model* m) {
   m->online = j.value("online", 0);
   m->friends.clear(); m->rooms.clear(); m->party.clear();
   for (const auto& f : j.value("friends", nlohmann::json::array()))
-    if (f.is_object()) m->friends.push_back({f.value("name", std::string()), f.value("where", std::string()), f.value("code", std::string()),
-                                             f.value("room", std::string()), f.value("main", -1), f.value("in_match", false), f.value("watch_room", std::string())});
+    if (f.is_object()) {
+      // A friend in a room with a password (the launcher's lock, 12-11): the place says so.
+      std::string where = f.value("where", std::string());
+      if (f.value("locked", false) && !f.value("in_match", false) && !where.empty() && where != "Menus") where += " (password)";
+      m->friends.push_back({f.value("name", std::string()), where, f.value("code", std::string()),
+                            f.value("room", std::string()), f.value("main", -1), f.value("in_match", false), f.value("watch_room", std::string())});
+    }
   for (const auto& r : j.value("rooms", nlohmann::json::array())) {
     if (!r.is_object()) continue;
     Room room;
@@ -950,6 +955,7 @@ void read_view(const std::string& text_json, Model* m) {
     }
     std::string rules = r.value("rules", std::string());
     if (rules == "Standard" || rules == mode) rules.clear();
+    if (r.value("locked", false)) rules = rules.empty() ? std::string("Password") : "Password, " + rules;   // 12-11: a lock
     for (size_t at; (at = rules.find(", ")) != std::string::npos;) rules.replace(at, 2, " . ");
     const auto attrs = r.find("room_attributes");
     if (attrs != r.end() && attrs->is_number_integer() && attrs->get<double>() >= 0 && attrs->get<double>() <= MU_ROOM_RULE_FLAGS)

@@ -480,7 +480,10 @@ launcher::yglobby::GameLobby party_lobby() {
 }
 // The chat line that carries a party invite; a chat window shows it as a Join card.
 std::wstring invite_text(const std::string& code) {
-  return L"Join my party in Melee Unlocked (party code " + std::wstring(code.begin(), code.end()) + L")";
+  // A room with a password says so (12-11): the friend's launcher asks for it before their game starts.
+  const auto lobby = launcher::yglobby::game_lobby();
+  const bool locked = lobby.active && lobby.hosting && lobby.locked && lobby.code == code;
+  return L"Join my party in Melee Unlocked (party code " + std::wstring(code.begin(), code.end()) + L")" + (locked ? L" (password)" : L"");
 }
 std::string invite_code_in(const std::string& text) {
   const std::string key = "(party code ";
@@ -489,7 +492,9 @@ std::string invite_code_in(const std::string& text) {
   const size_t end = text.find(')', at + key.size());
   if (end == std::string::npos) return {};
   const std::string code = text.substr(at + key.size(), end - at - key.size());
-  return launcher::room::valid_code(code) ? code : std::string();
+  if (!launcher::room::valid_code(code)) return {};
+  if (text.find("(password)", end) != std::string::npos) launcher::yglobby::note_room_locked(code);   // its Join asks first
+  return code;
 }
 void invite_to_party(const std::string& user, const std::wstring& name) {
   if (user.empty()) return;
@@ -823,7 +828,7 @@ void beta_player_menu(HDC dc, const launcher::yglobby::Data& d, int W, int H) {
   hit(R(x, y, mw_, mh), A_PMENU_KEEP);
   avatar(dc, pl.main, x + 11, y + 11, 26, pl.avatar, pl.name);
   tx(dc, pl.name, x + 44, y + 9, g_f13b, RGB(255, 255, 255), mw_ - 52);
-  tx(dc, !pl.party.empty() ? L"In a room" : pl.in_match ? L"In a match" : L"In menus", x + 44, y + 26, g_f12, pl.in_match ? kAmber : kOk);
+  tx(dc, !pl.party.empty() ? (launcher::yglobby::room_locked(std::string(pl.party.begin(), pl.party.end())) ? L"In a room (password)" : L"In a room") : pl.in_match ? L"In a match" : L"In menus", x + 44, y + 26, g_f12, pl.in_match ? kAmber : kOk);
   hline(dc, x + 1, y + hh - 4, mw_ - 2, P.line_strong);
   double iy = y + hh;
   for (const auto& it : items) {
@@ -1216,7 +1221,8 @@ void dm_bubbles(HDC dc, const launcher::yglobby::DmChat& c, double x, double top
       if (y < top) break;
       box(dc, x + 8, y, cw, ch, 9, &P.raised, &P.accent);
       tx(dc, m.mine ? L10(L"You invited them to your party") : fill(L"{} invited you to their party", bare_name(c.name)), x + 18, y + 8, g_f13b, RGB(255, 255, 255), cw - 20);
-      tx(dc, L10(L"Melee Unlocked") + L" \u00B7 " + std::wstring(1, L'#') + [&] { const std::string sc = lobby_code::short_code(code); return std::wstring(sc.begin(), sc.end()); }(), x + 18, y + 30, g_f12, P.dim, cw - 100);
+      tx(dc, L10(L"Melee Unlocked") + L" \u00B7 " + std::wstring(1, L'#') + [&] { const std::string sc = lobby_code::short_code(code); return std::wstring(sc.begin(), sc.end()); }() +
+             (launcher::yglobby::room_locked(code) ? L" \u00B7 " + L10(L"Password needed") : std::wstring()), x + 18, y + 30, g_f12, P.dim, cw - 100);
       if (!m.mine && (joined || expired)) {
         tx(dc, joined ? L10(L"Joined") : L10(L"Expired"), x + 8 + cw - 76, y + 30, g_f12, joined ? P.accent : P.dim, 64);
       } else if (!m.mine) {

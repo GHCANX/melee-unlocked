@@ -92,6 +92,12 @@ void set_seen_mains(std::map<std::string, int> seen);   // other players' last c
 void set_playing_probe(std::function<int()> probe);
 std::string take_join_lobby();
 std::string take_join_friends_room(int* players);
+// The password asked for the room take_join_friends_room gave (empty: none): passed to the game (12-11).
+std::string take_join_friends_pass();
+// Password rooms (12-11): whether a room is known to need one (its host's lock mark, or an invite that says so), and
+// an invite's mark of it.
+bool room_locked(const std::string& code);
+void note_room_locked(const std::string& code);
 // Challenge on a player (owner 12-01: "make a real room and invite the person I'm challenging"): their code from the names
 // the launchers share, then the game starts with this player's lobby open and that player invited (play(7)). False when
 // their code is not known (the lobby still opens; they type its code). take_challenge: the code for play(7).
