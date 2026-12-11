@@ -2239,9 +2239,12 @@ static uint64_t g_home_tries[2] = {0, 0};
 void friends_home_tick() {
   static bool asked = false;
   static int away = 0;
-  // A room that opened (its select, or the room armed) was not a failure: visits that worked never count toward the
-  // stop (12-08: a player who opened Friends, left and came back twice in 30 s was told the room could not open).
-  if (css_friends_lobby() || online::friends_lobby_armed()) g_home_tries[0] = g_home_tries[1] = 0;
+  // A room that opened was not a failure: visits that worked never count toward the stop (12-08: a player who opened
+  // Friends, left and came back twice in 30 s was told the room could not open). Only a room really entered counts:
+  // the select and the armed room come before a refusal too, and clearing on them let a room that never opened be
+  // asked for again every few seconds for good (12-11 test: 16 times in 50 s).
+  static uint32_t entries_seen = 0;
+  if (const uint32_t n = yougame::friends_room_entries(); n != entries_seen) { entries_seen = n; g_home_tries[0] = g_home_tries[1] = 0; }
   const auto scene = slippi::native_practice::snapshot();
   const bool on_css = scene.scene_major == 8 && scene.scene_minor == 0;
   if (!on_css || !online::in_online_menus()) { if (++away > 30) asked = false; return; }

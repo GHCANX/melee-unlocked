@@ -5,6 +5,7 @@
 #pragma once
 #include "yg_panel.h"
 #include <cstdint>
+#include <string>
 
 namespace yg_page {
 bool on();                          // the lobby beta (host::lobby_beta) with a launcher to ask
@@ -34,7 +35,10 @@ bool friend_info(const std::string& code_or_name, std::string* name, bool* in_ma
 bool players_open();                // A on the players-online line: the list (NC3)
 bool players_close();               // B in it: back to the line
 bool join_player();                 // A in it: that player's game
-bool join_focus();                  // A on a room: the typed-code route into it (slippi::online::join_friends_typed)
+bool join_focus();
+// The Lobbies page: the launcher's rooms (friends' first), your party and friends; A joins one by its code.
+std::vector<yg_panel::Room> lobby_rooms(std::vector<yg_panel::Member>* party = nullptr, std::vector<yg_panel::Friend>* friends = nullptr);
+bool join_room_code(const std::string& code);                  // A on a room: the typed-code route into it (slippi::online::join_friends_typed)
 void closed();                      // the page went away: the worker stops asking
 int layout();
 uint8_t list_serial();   // changes when the players list is drawn again (its own fetch)                       // 0 friends, rooms, chat; 1 the YouGame style (Join bar, lobbies, chat)
@@ -48,4 +52,12 @@ struct MouseResult { int sound = 0, joined = -1, left = 0, right = 0, wheel = 0;
 MouseResult mouse(float cx, float cy, bool have, bool moved, int left, int right, int wheel, bool main_menu);
 // Friends (beta) on the menu, and the empty rooms' Create a room: this player's own room, at once (owner 12-08).
 bool create_room();
+// Hidden test runs only (MELEE_TEST_LOBBY_DUMP=<folder>): what the panel and the Lobbies page show, written to
+// <folder>/<name> so a test can check every screen against the launcher's data. Nothing is written otherwise.
+void test_dump(const char* name, const std::string& text);
+// The party's size as the launcher's party card shows it ("1/6"): its room's size, 6 when it has none yet.
+int party_size();
+// Tests (MELEE_TEST_LOBBY_DUMP): one line after each panel command: what, area, focus, tab, the carousel's front
+// friend, the rooms in the tab, appended to panel_nav.txt.
+void test_nav(const char* what);
 }  // namespace yg_page
