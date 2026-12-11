@@ -113,7 +113,9 @@ std::vector<yg_panel::ChatLine> chat_lines(std::string* key) {
   const chat::View v = chat::view();
   for (const auto& l : v.lines) {
     yg_panel::ChatLine c;
-    c.tag = l.system ? "Note" : l.dm ? l.dm_with : l.pub ? "Public" : l.party ? "Party" : l.team ? "Team" : "All";
+    // YouGame's public chat is "[All]", as the launcher's Chat box and the NF4 mockup say it ("[Public]" ran out of
+    // its place: "[Publi..", 12-11 picture)
+    c.tag = l.system ? "Note" : l.dm ? l.dm_with : l.pub ? "All" : l.party ? "Party" : l.team ? "Team" : "All";
     c.channel = l.system ? 0 : l.team ? 1 : 0;
     c.name = l.system ? std::string() : l.name;
     c.text = l.text;
@@ -352,14 +354,20 @@ bool friend_info(const std::string& key, std::string* name, bool* in_match, std:
   return false;
 }
 const yg_panel::Image& image(int which) { static const yg_panel::Image none; return which == 5 ? g_join : which == 4 ? g_list : which == 3 ? g_car : which >= 0 && which < 3 ? g_img[which] : none; }
+static void set_tab_locked(int to);
 void tab(int to) {
   std::lock_guard<std::mutex> lock(g_mx);
   // A physical L/R press turns a focused carousel (NC1). L/R still choose the tabs from
-  // the stock rows or Rooms, and clicking the on-screen tabs always changes that filter.
+  // the stock rows or Rooms, and clicking the on-screen tabs always changes that filter (tab_clicked).
   if (yg_carousel::trigger_turns(to, g_model.area, (int)g_model.friends.size(), g_model.layout)) {
     g_spin.turn(to ? 1 : -1);
     return;
   }
+  set_tab_locked(to);
+}
+// A click on a tab pill: that tab (-1: the other one), wherever the cursor is.
+static void tab_clicked(int to) { std::lock_guard<std::mutex> lock(g_mx); set_tab_locked(to); }
+static void set_tab_locked(int to) {
   const int t = to < 0 ? 1 - g_model.tab : (to ? 1 : 0);
   if (t != g_model.tab) {
     g_model.tab = t; g_dirty = true;
@@ -567,7 +575,7 @@ bool join_typed_pending() { std::lock_guard<std::mutex> lock(g_mx); return !g_jo
 namespace {
 enum HitKind { kHitNone, kHitParty, kHitTop, kHitListRow, kHitList, kHitFace, kHitCarLeft, kHitCarRight, kHitCarFront,
                kHitCarSide, kHitCarRow, kHitTabs, kHitRoom, kHitPanel, kHitJoin, kHitJoinCard };
-struct Hit { HitKind kind = kHitNone; int index = -1; };
+struct Hit { HitKind kind = kHitNone; int index = -1; float x = 0; };   // x: the panel's own texels (the tab pills)
 constexpr float kTopX = 108, kTopY = 32, kTopW = 409, kTopH = 36.5f;         // yg_img[1]
 constexpr float kListX = 104, kListY = 234, kListW = 423, kListH = 463;      // yg_img[4]
 constexpr float kPartyX = 987, kPartyY = 26, kPartyW = 336, kPartyH = 50.6f;  // yg_img[2]
@@ -620,7 +628,7 @@ Hit hit_at(const yg_panel::Model& m, bool panel_shown, bool top_shown, float cx,
       if (std::fabs(tx - cols[i]) < X(68)) { h.kind = kHitFace; h.index = i; }
   }
   if (h.kind != kHitPanel) return h;
-  if (ty >= Y(150) && ty < Y(181)) { h.kind = kHitTabs; return h; }
+  if (ty >= Y(150) && ty < Y(181)) { h.kind = kHitTabs; h.x = tx; return h; }
   const auto layout = yg_panel::room_panel_layout(m);
   for (const auto& room : layout.rows)
     if (ty >= room.y && ty < room.y + room.height && tx >= X(15) && tx < X(434))
@@ -701,7 +709,13 @@ MouseResult mouse(float cx, float cy, bool have, bool moved, int left, int right
       case kHitCarLeft: panel_turn(-1); r.sound = 1; continue;
       case kHitCarRight: panel_turn(1); r.sound = 1; continue;
       case kHitCarRow: continue;
-      case kHitTabs: tab(-1); r.sound = 1; continue;
+      case kHitTabs: {   // the pill clicked, not the other one (12-11 test: a click on the tab already shown switched away)
+        int t = -1;
+        { std::lock_guard<std::mutex> lock(g_mx); t = yg_panel::tab_at(g_model, h.x); }
+        host::log("yougame page (beta): a click on the Rooms tabs at %.0f: %s", h.x, t == 0 ? "All" : t == 1 ? "Friends" : "the other tab");
+        tab_clicked(t);   // -1 (the L or R letter, a gap): the other tab, as before
+        r.sound = 1; continue;
+      }
       case kHitRoom: ok = h.index == -2 ? join_room_at(-2) : join_focus(); r.joined = 2; break;
       case kHitJoinCard: ok = join_room_at(h.index); r.joined = 2; break;
       case kHitJoin: {   // the Join bar: the cursor goes there and the keyboard types into it
