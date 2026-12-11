@@ -2103,7 +2103,7 @@ static int melee_main(int argc, char** argv) {
       continue;
     }
     if (a == "--room-pass") {   // after --join-friends-room: the password the launcher asked for (hex, 12-11)
-      if (g_launch_join_room.empty() || !slippi::native_practice::set_launch_join_password(g_launch_join_room, next())) return 2;
+      if (!slippi::native_practice::set_launch_join_password(g_launch_join_room, next())) return 2;   // any room: a party's
       continue;
     }
 #ifndef MELEE_NO_SLIPPI

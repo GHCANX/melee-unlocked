@@ -600,11 +600,23 @@ void beta_invite_banner(HDC dc, const launcher::yglobby::Data& d, int W) {
   outline_button(dc, l + w - 170, t + 17, 74, 28, L"Accept", true, false, A_INV_ACCEPT, 0);
   outline_button(dc, l + w - 88, t + 17, 74, 28, L"Decline", false, false, A_INV_DECLINE, 0);
 }
+// Joining a party from an invite or a chat card: a room that needs a password (the invite said so) asks for it here
+// first (owner 12-11), and keeps it for the party's game. False: Cancel.
+bool party_join(const std::string& code) {
+  if (launcher::yglobby::room_locked(code)) {
+    std::string pass;
+    if (!launcher::yglobby::ask_room_password(&pass)) { toast(L"Join cancelled."); return false; }
+    launcher::yglobby::set_party_pass(code, pass);
+  }
+  g_party_error_shown = {};
+  launcher::room::open(code, 0, false);
+  return true;
+}
 void beta_invite_action(int a) {
   const InviteBar b = g_invite_bar;
   if (b.code.empty() || beta_create_showing()) return;   // the Create room dialog owns the clicks while it is open
   g_invite_answered.emplace(b.user, b.code, b.stamp);
-  if (a == A_INV_ACCEPT) { g_party_error_shown = {}; launcher::room::open(b.code, 0, false); toast(fill(L"Joining {}'s party.", b.name)); }
+  if (a == A_INV_ACCEPT) { if (party_join(b.code)) toast(fill(L"Joining {}'s party.", b.name)); }
   else toast(fill(L"Declined {}'s invite.", b.name));
 }
 
@@ -1597,7 +1609,7 @@ void beta_dm_action(int a, int arg) {
       if (!user.empty()) { g_dm_drag = user; GetCursorPos(&g_dm_drag_at); select_dm(user); SetCapture(g_window); }
       return;
     case A_DM_JOIN:
-      if (arg >= 0 && arg < (int)g_dm_join_codes.size()) { g_party_error_shown = {}; launcher::room::open(g_dm_join_codes[arg], 0, false); toast(L"Joining their party."); }
+      if (arg >= 0 && arg < (int)g_dm_join_codes.size() && party_join(g_dm_join_codes[arg])) toast(L"Joining their party.");
       return;
     case A_DM_TAB: if (!user.empty()) {
       if (g_dm_focus == user) { launcher::yglobby::dm_toggle(user); select_dm({}); }

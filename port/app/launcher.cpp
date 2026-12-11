@@ -3993,6 +3993,11 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
           (launch->variant == 3 ? "on" : "off");
       const std::string disc = room_disc(launch->variant);
       if (!disc.empty()) g_yougame_launch_args += " --mod-iso \"" + disc + "\"";
+      if (const std::string pass = launcher::yglobby::party_pass(launch->code); !pass.empty()) {   // the party's room password (12-11)
+        std::string hex; for (unsigned char c : pass) { char b[3]; std::snprintf(b, sizeof b, "%02x", c); hex += b; }
+        g_yougame_launch_args += " --room-pass " + hex;
+        log_line("party: the room's password goes with the game");
+      }
       launch_game_now();
       g_yougame_launch_args.clear();
       g_engine = saved_engine; g_vanilla = saved_vanilla;

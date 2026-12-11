@@ -1059,10 +1059,15 @@ json tournament_bridge(const json& body, tourney::Deadline deadline, int answer_
 // Lobby codes for rooms this player joins (owner 12-08): the Join box's or the launcher's, by room code.
 std::mutex g_join_pass_mutex;
 std::map<std::string, std::string> g_join_pass;
+std::string g_next_join_pass;   // the launcher's password for this game's next room join (g_join_pass_mutex)
+uint64_t g_next_join_until = 0;
 std::string join_pass_for(const std::string& room) {
   std::lock_guard<std::mutex> lock(g_join_pass_mutex);
   const auto it = g_join_pass.find(room);
   if (it != g_join_pass.end()) return it->second;
+  // The password the launcher asked for answers the next room this game joins for three minutes (12-11): a room set
+  // up for another configuration is joined as a keyed copy, whose code is not the one the friend shared.
+  if (!g_next_join_pass.empty() && now_ms() < g_next_join_until) return g_next_join_pass;
   // Tests only (12-11): MELEE_TEST_JOIN_PASS=<password> is this player's answer for any room that wants one (the
   // password route on YouGame, where a guest's room code is only known once its host's code is looked up).
   if (const char* t = host::test_env::getenv("MELEE_TEST_JOIN_PASS"); t && *t) return std::string(t).substr(0, 24);
@@ -4077,6 +4082,11 @@ std::string locked_room() { return locked_room_now(); }
 std::atomic<uint32_t> g_friends_room_entries{0};
 uint32_t friends_room_entries() { return g_friends_room_entries.load(); }
 void set_room_join_password(const std::string& room, const std::string& pass) { set_join_password_now(room, pass); }
+void set_next_join_password(const std::string& pass) {
+  std::lock_guard<std::mutex> lock(g_join_pass_mutex);
+  g_next_join_pass = pass.substr(0, 24);
+  g_next_join_until = now_ms() + 180000;
+}
 void set_friends_room_settings(int privacy, int size, const std::string& password) {
   g_next_friends_visibility = privacy == 0 ? 1 : privacy == 2 ? 0 : -1;
   std::lock_guard<std::mutex> lock(g_create_settings_mutex);

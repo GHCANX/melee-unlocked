@@ -2662,11 +2662,16 @@ static INT_PTR CALLBACK password_proc(HWND dlg, UINT m, WPARAM wp, LPARAM lp) {
   }
   return FALSE;
 }
-static bool ask_room_password(std::string* out) {
+bool ask_room_password(std::string* out) {
   if (const char* t = std::getenv("MELEE_LAUNCHER_TEST") ? std::getenv("MELEE_LAUNCHER_TEST_ROOM_PASS") : nullptr) {
-    trace("join: the room has a password: asked (test answer)");
-    if (std::string(t) == "cancel") return false;
-    *out = std::string(t).substr(0, 24);
+    std::string answer = t;
+    while (!answer.empty() && (unsigned char)answer.back() <= ' ') answer.pop_back();
+    std::string folded = answer;
+    for (char& c : folded) c = (char)std::tolower((unsigned char)c);
+    const bool cancel = folded == "cancel";
+    trace(cancel ? "join: the room has a password: asked (test answer: Cancel)" : "join: the room has a password: asked (test answer)");
+    if (cancel) return false;
+    *out = answer.substr(0, 24);
     return true;
   }
   // An in-memory dialog: a line of text, the password box, Join and Cancel (dialog units).
@@ -2926,6 +2931,14 @@ bool game_party_send(const std::string& scope, const std::string& text) {
   return ipc::publish(directory / ipc::kSend, {{"session", session}, {"body", body}}, false);
 }
 std::string take_join_lobby() { std::lock_guard<std::mutex> lk(g_board_mx); return std::exchange(g_join_lobby, std::string()); }
+// A party joined from an invite that said "(password)": its password, for the party's game (12-11).
+std::map<std::string, std::string> g_party_pass;
+void set_party_pass(const std::string& code, const std::string& pass) { std::lock_guard<std::mutex> lk(g_board_mx); g_party_pass[lobby_code::fold(code)] = pass; }
+std::string party_pass(const std::string& code) {
+  std::lock_guard<std::mutex> lk(g_board_mx);
+  const auto it = g_party_pass.find(lobby_code::fold(code));
+  return it == g_party_pass.end() ? std::string() : it->second;
+}
 std::string take_join_friends_pass() {
   std::lock_guard<std::mutex> lk(g_board_mx);
   return std::exchange(g_join_friends_pass, std::string());

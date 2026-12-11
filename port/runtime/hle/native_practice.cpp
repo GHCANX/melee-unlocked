@@ -1947,7 +1947,7 @@ bool take_launch_room_rules(uint8_t out[3]) {
   return true;
 }
 bool set_launch_join_password(const std::string& room, const char* hex) {
-  if (!hex || room.empty()) return false;
+  if (!hex) return false;
   const size_t n = std::strlen(hex);
   if (n == 0 || n % 2 || n > 48) return false;
   std::string pass;
@@ -1957,7 +1957,8 @@ bool set_launch_join_password(const std::string& room, const char* hex) {
     if (hi < 0 || lo < 0 || hi * 16 + lo < 32 || hi * 16 + lo > 126) return false;
     pass += (char)(hi * 16 + lo);
   }
-  ::yougame::set_room_join_password(room, pass);
+  if (!room.empty()) ::yougame::set_room_join_password(room, pass);
+  ::yougame::set_next_join_password(pass);
   return true;
 }
 bool set_launch_room_settings(const char* text) {
