@@ -10,6 +10,7 @@
 #include "../host/host.h"
 #include "../host/lobby_beta.h"
 #include "../host/test_env.h"
+#include <algorithm>
 #include <fstream>
 #include <iterator>
 #include <atomic>
@@ -402,6 +403,7 @@ static bool create_room_here() {   // the empty rooms' Create a room (owner 12-0
   return true;
 }
 bool create_room() { return create_room_here(); }
+static bool join_chosen(const yg_panel::Room& chosen);
 static bool join_room_at(int clicked_card) {
   yg_panel::Room chosen;
   bool make = false;
@@ -420,6 +422,10 @@ static bool join_room_at(int clicked_card) {
     }
   }
   if (make) return create_room_here();
+  return join_chosen(chosen);
+}
+// Joining one room of the launcher's list (the panel's card or row, the Lobbies page's A).
+static bool join_chosen(const yg_panel::Room& chosen) {
   if (chosen.in_game || chosen.players >= chosen.size || !chosen.supported) {
     if (chosen.in_game && chosen.players < chosen.size && chosen.supported) {
       chat::system_note("That room is in a match. Watch a friend or join between games.");
@@ -438,6 +444,29 @@ static bool join_room_at(int clicked_card) {
   return slippi::online::join_friends_typed(code);
 }
 bool join_focus() { return join_room_at(-1); }
+// The Lobbies page (owner 12-10, picture "Play with friends"): the launcher's rooms, friends' first, from the same
+// model the panel draws; asking keeps the model fresh while the page shows.
+std::vector<yg_panel::Room> lobby_rooms(std::vector<yg_panel::Member>* party, std::vector<yg_panel::Friend>* friends) {
+  if (!on()) return {};
+  g_asked_ms = now_ms();
+  if (!g_worker.exchange(true)) std::thread(worker).detach();
+  std::lock_guard<std::mutex> lock(g_mx);
+  std::vector<yg_panel::Room> out = g_model.rooms;
+  std::stable_sort(out.begin(), out.end(), [](const yg_panel::Room& a, const yg_panel::Room& b) { return a.by_friend && !b.by_friend; });
+  if (party) *party = g_model.party;
+  if (friends) *friends = g_model.friends;
+  return out;
+}
+bool join_room_code(const std::string& code) {
+  yg_panel::Room chosen;
+  {
+    std::lock_guard<std::mutex> lock(g_mx);
+    const auto it = std::find_if(g_model.rooms.begin(), g_model.rooms.end(), [&](const yg_panel::Room& r) { return r.code == code; });
+    if (it == g_model.rooms.end()) return false;
+    chosen = *it;
+  }
+  return join_chosen(chosen);
+}
 void closed() {
   g_asked_ms = 0;
   chat::set_lobby_page(false);

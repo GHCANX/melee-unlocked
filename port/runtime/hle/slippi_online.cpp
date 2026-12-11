@@ -5814,7 +5814,7 @@ bool handle_command(uint8_t cmd, const uint8_t* payload, uint32_t payload_len, s
         return true;
       }
       if (payload_len >= 1 && payload[0] >= 0x60 && payload[0] <= 0x6E) {
-        struct Row { std::string code, name, line, mode, rules; uint8_t have = 0, size = 0, kind = 1;
+        struct Row { std::string code, name, line, mode, rules; uint8_t have = 0, size = 0, kind = 1; bool yg = false;
                      std::vector<std::pair<uint8_t, std::string>> seats; };
         static const char* const kCharacters[26] = {"Captain Falcon", "Donkey Kong", "Fox", "Mr. Game & Watch", "Kirby", "Bowser",
             "Link", "Luigi", "Mario", "Marth", "Mewtwo", "Ness", "Peach", "Pikachu", "Ice Climbers", "Jigglypuff", "Samus", "Yoshi",
@@ -5861,6 +5861,24 @@ bool handle_command(uint8_t cmd, const uint8_t* payload, uint32_t payload_len, s
               if (f.size() > 7) r.rules = f[7];
               rows.push_back(r);
             }
+          } else if (yg_page::on()) {
+            // The lobby beta (owner 12-10, "Lobbies menu ... same info as the lobbies and party from the launcher"):
+            // the launcher's own rooms, friends' first, from the YouGame panel's model; A joins by the room's code.
+            for (const auto& room : yg_page::lobby_rooms()) {
+              if (rows.size() >= 4) break;
+              if (room.code.empty() || room.in_game || !room.supported) continue;
+              Row r; r.yg = true; r.code = room.code; r.name = room.name.empty() ? room.host : room.name;
+              r.have = (uint8_t)std::clamp(room.players, 0, 6); r.size = (uint8_t)std::clamp(room.size, 2, 6); r.kind = room.by_friend ? 0 : 1;
+              const size_t dot = room.card_line.find(" . ");
+              r.mode = room.card_line.substr(0, dot);
+              r.rules = dot == std::string::npos ? std::string() : room.card_line.substr(dot + 3);
+              r.line = (r.mode.empty() ? std::string("Room") : r.mode) + ", " + std::to_string(r.have) + " of " + std::to_string(r.size) +
+                       (room.host.empty() ? std::string() : ", host " + room.host);
+              for (int i = 0; i < r.have; ++i)
+                r.seats.push_back({(uint8_t)(i < (int)room.members.size() && room.members[i] >= 0 ? room.members[i] : 0xFF),
+                                   i == 0 ? room.host : std::string()});
+              rows.push_back(r);
+            }
           } else {
             for (const auto& l : slippi::arena::browse_public()) {
               if (rows.size() >= 4) break;
@@ -5875,7 +5893,14 @@ bool handle_command(uint8_t cmd, const uint8_t* payload, uint32_t payload_len, s
           std::stable_sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) { return a.kind < b.kind; });   // friends' first
           q.clear();
           q.push_back((uint8_t)rows.size());
-          q.push_back(1); q.push_back(4);   // the party: this player alone until the party is in (D)
+          {
+            // The party: the launcher's (lobby beta), else this player alone (D).
+            std::vector<yg_panel::Member> party;
+            if (yg_page::on()) yg_page::lobby_rooms(&party);
+            int in = 0;
+            for (const auto& m : party) if (!m.invited) ++in;
+            q.push_back((uint8_t)std::clamp(in, 1, 8)); q.push_back((uint8_t)std::clamp(std::max(in, 4), 4, 8));
+          }
           for (const Row& r : rows) {
             q.push_back(r.have); q.push_back(r.size); q.push_back(r.kind);
             std::string n = r.name.substr(0, 23), l = r.line.substr(0, 47);
@@ -5897,9 +5922,13 @@ bool handle_command(uint8_t cmd, const uint8_t* payload, uint32_t payload_len, s
           q.clear();
           if (payload[1] < rows.size() && !rows[payload[1]].code.empty()) {
             host::log("online menu: Lobbies page: %s picked", rows[payload[1]].name.c_str());
-            slippi::arena::join_when_open(rows[payload[1]].code);
-            slippi::native_practice::open_friends_select();
-            q.assign(1, 1);
+            if (rows[payload[1]].yg) {
+              q.assign(1, yg_page::join_room_code(rows[payload[1]].code) ? 1 : 0);   // the panel's own join (lobby beta)
+            } else {
+              slippi::arena::join_when_open(rows[payload[1]].code);
+              slippi::native_practice::open_friends_select();
+              q.assign(1, 1);
+            }
           }
           return true;
         }
@@ -6124,6 +6153,16 @@ bool handle_command(uint8_t cmd, const uint8_t* payload, uint32_t payload_len, s
                 status.push_back(e2 == std::string::npos ? std::string("Online") : one.substr(e2 + 1));
               }
               a = b + 1;
+            }
+          } else if (yg_page::on()) {
+            // The launcher's friends (owner 12-10: the same people as the launcher's list), online ones first.
+            std::vector<yg_panel::Friend> list;
+            yg_page::lobby_rooms(nullptr, &list);
+            for (const auto& f : list) {
+              if (friends.size() >= 8) break;
+              friends.push_back({(uint8_t)(f.main >= 0 && f.main < 26 ? f.main : 0xFF), f.name});
+              status.push_back(f.in_match ? std::string("In a match") : !f.room.empty() ? std::string("In a lobby") :
+                               f.where.empty() ? std::string("Online") : f.where);
             }
           }
           const auto put = [&](const std::string& s, size_t n) { std::string v = sis_text(s, n - 1); v.resize(n, '\0'); q.insert(q.end(), v.begin(), v.end()); };

@@ -136,6 +136,25 @@ static void lobby_party_focus_set(int focus)
 }
 
 /* From the menu's input, before everything else; 1 when this frame was the page's. */
+/* Owner 12-10 ("add this menu back as a separate Lobbies menu accessible from the main menu"): X on the main
+ * menu (the lobby beta's panel there) opens the Lobbies page, fed from the launcher's rooms, party and friends. */
+static int lobbies_page_open(void)
+{
+    if (lobby_page || mn_804D6BC8.cooldown != 0) return 0;
+    lobby_page = 1;
+    lobby_flat_reset();
+    lobby_n = -1;
+    lobby_fetch();
+    lobby_frames = 0;
+    mu_mnmain_install_online_menu();
+    mn_804D6BC8.cooldown = 5;
+    sfxForward();
+    mn_80229894(MENU_KIND_8, 0, 1);
+    slp.force_clear = 1;
+    OSReport("online menu: X on the main menu opens the Lobbies page\n");
+    return 1;
+}
+
 static int lobby_think(HSD_GObj* gp, u32 buttons)
 {
     const int row = mn_804A04F0.hovered_selection;
