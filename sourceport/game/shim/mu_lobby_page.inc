@@ -138,10 +138,12 @@ static void lobby_party_focus_set(int focus)
 /* From the menu's input, before everything else; 1 when this frame was the page's. */
 /* Owner 12-10 ("add this menu back as a separate Lobbies menu accessible from the main menu"): X on the main
  * menu (the lobby beta's panel there) opens the Lobbies page, fed from the launcher's rooms, party and friends. */
+static int lobby_from_main;   /* the page was opened from the main menu (X): B goes back there */
 static int lobbies_page_open(void)
 {
     if (lobby_page || mn_804D6BC8.cooldown != 0) return 0;
     lobby_page = 1;
+    lobby_from_main = 1;
     lobby_flat_reset();
     lobby_n = -1;
     lobby_fetch();
@@ -216,6 +218,7 @@ static int lobby_think(HSD_GObj* gp, u32 buttons)
             mu_slippi_menu_option(row) == MU_SLP_OPT_FRIENDS && (yg_flags & YG_ROWS_OPEN) && !split_friends() &&
             mn_804D6BC8.cooldown == 0) {
             lobby_page = 1;
+            lobby_from_main = 0;   /* from the online menu's Friends row: B goes back there */
             lobby_flat_reset();
             lobby_n = -1;
             lobby_fetch();
@@ -232,6 +235,18 @@ static int lobby_think(HSD_GObj* gp, u32 buttons)
     }
     if (mn_804A04F0.cur_menu != MENU_KIND_8) { lobbies_page_close(); return 0; }   /* left the menu some other way */
     pages_flip_pending = 0;   /* no page turn here */
+    if ((buttons & MenuInput_Back) && lobby_from_main) {
+        /* Opened from the main menu (X): B goes back to it, where the player came from (owner 12-10: "a separate
+         * Lobbies menu accessible from the main menu"), not to the online menu it never went through. */
+        lobby_from_main = 0;
+        lobbies_page_close();
+        mn_804D6BC8.cooldown = 5;
+        sfxBack();
+        mn_80229894(MENU_KIND_MAIN, 0, 3);
+        slp.force_clear = 1;
+        OSReport("online menu: Lobbies page: B back to the main menu\n");
+        return 1;
+    }
     if (buttons & MenuInput_Back) {
         lobbies_page_close();
         mu_mnmain_install_online_menu();
@@ -881,16 +896,19 @@ static void r1_frame(int row)
             name[k] = 0;
             /* "Blast's lobby" under the LOBBIES title says Blast: the host's name alone (a named lobby keeps its name) */
             if (k > 8 && strcmp(name + k - 8, "'s lobby") == 0) { k -= 8; name[k] = 0; }
-            if (k > 13) { name[11] = '.'; name[12] = '.'; name[13] = 0; }
+            {   /* the mode and count on the right take their room: a long mode leaves fewer letters for the name
+                 * ("A very long.." ran into "Squad Strike 1/2" on the highlighted, larger plate, 12-11 matrix) */
+                int cap = 25 - (int) strlen(r1_row[i].mode) - 4;
+                if (strcmp(r1_row[i].mode, lobby_name[i]) == 0) cap = 13;
+                if (cap > 13) cap = 13;
+                if (cap < 6) cap = 6;
+                if (k > cap) { name[cap - 2] = '.'; name[cap - 1] = '.'; name[cap] = 0; }
+            }
             r1_put(r1_text, left + (56.0f + (r1_k[11] - 56.0f) * g / s) * s, cy + r1_k[10] * g, 1.1f * g / s, name, i == row ? &ink_dark : &gold);
         }
         {
             int k = 0;
             const char* m = r1_row[i].mode;
-            if (r1_row[i].code[0]) {   /* its short code first (owner 12-01: the code people type to join) */
-                words[k++] = r1_row[i].code[0]; words[k++] = r1_row[i].code[1]; words[k++] = r1_row[i].code[2];
-                words[k++] = ' '; words[k++] = ' ';
-            }
             if (strcmp(r1_row[i].mode, lobby_name[i]) != 0) {   /* a lobby named for its mode says it once */
                 while (*m && k < 24) words[k++] = *m++;
                 words[k++] = ' ';
@@ -899,6 +917,13 @@ static void r1_frame(int row)
             r1_count(words + k, "", r1_row[i].have, r1_row[i].size);
         }
         r1_put(r1_rtext, right - r1_k[7] * s, cy + r1_k[8] * g, r1_k[9] * g / s, words, i == row ? &ink_dark : &white);
+        if (r1_row[i].code[0] && i == row) {   /* the highlighted lobby's short code (owner 12-01: the code people type to join), under the mode, small:
+                                    * beside the name it ran into long names (12-11 capture) */
+            static const GXColor code_ink = { 190, 196, 212, 255 };
+            char code[12] = "CODE ";
+            code[5] = r1_row[i].code[0]; code[6] = r1_row[i].code[1]; code[7] = r1_row[i].code[2]; code[8] = 0;
+            r1_put(r1_rtext, right - r1_k[7] * s, cy + (r1_k[8] + 17.0f) * g, 0.62f * g / s, code, i == row ? &ink_dark : &code_ink);
+        }
     }
     /* the party (shown once there is one: more than this player) */
     if (r1_party_shown()) {
@@ -1002,6 +1027,16 @@ static void lobby_rows_place(MainMenuData* data)
 extern HSD_CObj* mu_menu_cobj;
 static float flat_k[5] = { 500.0f, 322.0f, 114.0f, 1.0f, 86.0f };   /* R1: plates x 197..803 */
 static int flat_have;   /* reset with the page: the rows are made again */
+static float flat_stretch(void)
+{
+    static float x = 0.0f;
+    if (x == 0.0f) {
+        float k[1] = { 1.78f };
+        lp_knobs("MELEE_TEST_LP_XS", k, 1);
+        x = k[0] > 0.2f && k[0] < 4.0f ? k[0] : 1.78f;
+    }
+    return x;
+}
 static float flat_depth, flat_scale;   /* row 0's own depth and size in camera space, when the page opened */
 static void flat_rows(MainMenuData* data, int friends)
 {
@@ -1047,7 +1082,10 @@ static void flat_rows(MainMenuData* data, int friends)
         u = ((px - 63.0f) / 1314.0f) * 2.0f - 1.0f;
         v = 1.0f - (py / 1080.0f) * 2.0f;
         s = flat_scale * flat_k[3];
-        cam[0][0] = s; cam[0][1] = 0; cam[0][2] = 0; cam[0][3] = u * depth * tan_half * aspect;
+        /* The menu's plate is about 340 px wide at this size; the page's rows are 606 (r1_plate_left/right, the
+         * owner's mockup): the plate is stretched across, its height kept, so the name, code, mode and seats sit
+         * inside it (owner 12-10: "the highlighted row's plate is too narrow for its text"). */
+        cam[0][0] = s * flat_stretch(); cam[0][1] = 0; cam[0][2] = 0; cam[0][3] = u * depth * tan_half * aspect;
         cam[1][0] = 0; cam[1][1] = s; cam[1][2] = 0; cam[1][3] = v * depth * tan_half;
         cam[2][0] = 0; cam[2][1] = 0; cam[2][2] = s; cam[2][3] = -depth;
         PSMTXConcat(inv, cam, world);

@@ -5924,10 +5924,13 @@ bool handle_command(uint8_t cmd, const uint8_t* payload, uint32_t payload_len, s
             host::log("online menu: Lobbies page: %s picked", rows[payload[1]].name.c_str());
             if (rows[payload[1]].yg) {
               q.assign(1, yg_page::join_room_code(rows[payload[1]].code) ? 1 : 0);   // the panel's own join (lobby beta)
-            } else {
-              slippi::arena::join_when_open(rows[payload[1]].code);
-              slippi::native_practice::open_friends_select();
+            } else if (join_friends_typed(rows[payload[1]].code)) {
+              // A listed lobby that is not the launcher's: the same typed-code route into its Friends room. The old
+              // "join when the select opens" waited for the Arena lobby (kLobbyOn, off), so it never joined and the
+              // pick stayed armed (12-11 test: the select opened on this player's own room instead).
               q.assign(1, 1);
+            } else {
+              q.assign(1, 0);
             }
           }
           return true;
