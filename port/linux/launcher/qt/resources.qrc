@@ -1,0 +1,46 @@
+<!DOCTYPE RCC>
+<RCC version="1.0">
+  <qresource prefix="/icons">
+    <!-- The Windows launcher's icon (port/app/launcher.ico); the window and taskbar icon. -->
+    <file alias="melee-unlocked.ico">../../../app/launcher.ico</file>
+  </qresource>
+  <qresource prefix="/art">
+    <!-- Bailey, as the Windows launcher's sidebar shows her (32 bpp premultiplied, top-down). -->
+    <file alias="bailey_cut.bmp">../../../app/bailey_cut.bmp</file>
+  </qresource>
+  <qresource prefix="/fonts">
+    <!-- Barlow (OFL, licenses/barlow-OFL.txt in the release) stands in for Windows' Segoe UI. -->
+    <file alias="Barlow-Medium.ttf">../../../runtime/gx/ui_sources/redesigned/assets/fonts/Barlow-Medium.ttf</file>
+    <file alias="Barlow-SemiBold.ttf">../../../runtime/gx/ui_sources/redesigned/assets/fonts/Barlow-SemiBold.ttf</file>
+    <file alias="Barlow-Bold.ttf">../../../runtime/gx/ui_sources/redesigned/assets/fonts/Barlow-Bold.ttf</file>
+  </qresource>
+  <qresource prefix="/stock">
+    <!-- The Windows launcher's stock icons (port/app/stock_icons, resources 100+id), by Slippi character id. -->
+    <file alias="0.ico">../../../app/stock_icons/0.ico</file>
+    <file alias="1.ico">../../../app/stock_icons/1.ico</file>
+    <file alias="2.ico">../../../app/stock_icons/2.ico</file>
+    <file alias="3.ico">../../../app/stock_icons/3.ico</file>
+    <file alias="4.ico">../../../app/stock_icons/4.ico</file>
+    <file alias="5.ico">../../../app/stock_icons/5.ico</file>
+    <file alias="6.ico">../../../app/stock_icons/6.ico</file>
+    <file alias="7.ico">../../../app/stock_icons/7.ico</file>
+    <file alias="8.ico">../../../app/stock_icons/8.ico</file>
+    <file alias="9.ico">../../../app/stock_icons/9.ico</file>
+    <file alias="10.ico">../../../app/stock_icons/10.ico</file>
+    <file alias="11.ico">../../../app/stock_icons/11.ico</file>
+    <file alias="12.ico">../../../app/stock_icons/12.ico</file>
+    <file alias="13.ico">../../../app/stock_icons/13.ico</file>
+    <file alias="14.ico">../../../app/stock_icons/14.ico</file>
+    <file alias="15.ico">../../../app/stock_icons/15.ico</file>
+    <file alias="16.ico">../../../app/stock_icons/16.ico</file>
+    <file alias="17.ico">../../../app/stock_icons/17.ico</file>
+    <file alias="18.ico">../../../app/stock_icons/18.ico</file>
+    <file alias="19.ico">../../../app/stock_icons/19.ico</file>
+    <file alias="20.ico">../../../app/stock_icons/20.ico</file>
+    <file alias="21.ico">../../../app/stock_icons/21.ico</file>
+    <file alias="22.ico">../../../app/stock_icons/22.ico</file>
+    <file alias="23.ico">../../../app/stock_icons/23.ico</file>
+    <file alias="24.ico">../../../app/stock_icons/24.ico</file>
+    <file alias="25.ico">../../../app/stock_icons/25.ico</file>
+  </qresource>
+</RCC>
