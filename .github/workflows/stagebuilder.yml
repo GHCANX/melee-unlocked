@@ -147,7 +147,8 @@ jobs:
           strings "build-game/$name" | grep -q "sb stage: port" || { echo "::error::no stage transfer in the host"; exit 1; }
           ls -la "build-game/$name"
           # The Qt launcher's own libraries, plugins and qt.conf, so it starts in an install whose launcher was the
-          # older ImGui one (no Qt in its lib/). Libraries the Source Port uses stay the install's.
+          # older ImGui one (no Qt in its lib/), with every library it and melee_source need (an install built elsewhere
+          # has other versions: ICU 74 was missing on Debian).
           python3 -I tools/stagebuilder_qt_runtime.py build-game
           mkdir -p host-bin && cp -r "build-game/$name" build-game/MeleeUnlocked build-game/lib build-game/qt.conf \
             build-game/licenses host-bin/

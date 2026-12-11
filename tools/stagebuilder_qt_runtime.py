@@ -5,10 +5,12 @@
 
 The zips replace the player's MeleeUnlocked with the Qt launcher (port/linux/launcher/qt) that carries the
 "Opponent stages" button. An install whose own launcher is the older ImGui one has no Qt in lib/, so the Qt launcher
-would not start there. This copies what tools/package_linux_release.py bundles for that launcher (the same helpers:
-the libraries only the launcher and its Qt plugins need, the plugins in lib/qt/plugins, qt.conf, Qt's LGPL text) and
-checks the launcher then finds all of it in lib/. Libraries the Source Port also uses are left to the install's lib/,
-so the game's own libraries are never replaced.
+would not start there. This bundles what tools/package_linux_release.py bundles (the same helpers): every
+non-system library the launcher, its Qt plugins and the zip's melee_source need, the plugins in lib/qt/plugins,
+qt.conf and Qt's LGPL text, then checks they all resolve inside lib/. Every one is bundled, not only the ones the
+install lacks: an install built elsewhere has other versions (Bob's Debian install had no ICU 74, which Qt needs, and
+the zip had left ICU out because melee_source needs it too), and these are the versions the zip's programs were built
+against.
 """
 import importlib.util
 import os
@@ -43,17 +45,15 @@ def main():
         return
     plugins = pkg.bundle_qt_plugins(folder)   # lib/qt/plugins and qt.conf
     lib = folder / 'lib'
-    host_libs = {}
-    for host in hosts:
-        host_libs.update(pkg.ldd(host))
     wanted = {}
-    for binary in (launcher, *plugins):
+    for binary in (launcher, *hosts, *plugins):
         wanted.update(pkg.ldd(binary))
     copied = []
     for soname, path in sorted(wanted.items()):
-        if not pkg.bundled(soname) or soname in host_libs:
+        if not pkg.bundled(soname):
             continue
-        shutil.copy2(os.path.realpath(path), lib / soname)
+        if Path(os.path.realpath(path)) != (lib / soname).resolve():   # not already the bundled one
+            shutil.copy2(os.path.realpath(path), lib / soname)
         os.chmod(lib / soname, 0o755)
         pkg.run('patchelf', '--set-rpath', '$ORIGIN', lib / soname)
         copied.append(soname)
@@ -73,20 +73,21 @@ def main():
     # Prove it, as the packager does: the launcher's and the plugins' own Qt dependencies resolve inside lib/.
     env = {k: v for k, v in os.environ.items() if k != 'LD_LIBRARY_PATH'}
     wrong = []
-    for binary in (launcher, *plugins, *(lib / s for s in copied)):
+    for binary in (launcher, *hosts, *plugins, *(lib / s for s in copied)):
         out = subprocess.run(['ldd', str(binary)], capture_output=True, text=True, env=env).stdout
         dynamic = subprocess.run(['readelf', '-d', str(binary)], capture_output=True, text=True).stdout
         needed = {line.split('[', 1)[1].split(']', 1)[0] for line in dynamic.splitlines() if '(NEEDED)' in line}
         for soname, where in pkg.ldd_text(out).items():
             if soname not in needed:   # what a binary's RUNPATH serves: its own dependencies (as the packager checks)
                 continue
-            if soname in copied and Path(where).resolve() != (lib / soname).resolve():
+            # Anything but the system's own (glibc, X11, GL, sound) must come from lib/, never from the build host.
+            if pkg.bundled(soname) and where != 'not found' and Path(where).resolve() != (lib / soname).resolve():
                 wrong.append(f'{binary.name}: {soname} -> {where}')
-            if soname.startswith('libQt6') and where == 'not found':
+            if where == 'not found':
                 wrong.append(f'{binary.name}: {soname} not found')
     if wrong:
         raise SystemExit('the Qt runtime does not resolve inside lib/:\n  ' + '\n  '.join(wrong[:20]))
-    print(f'qt runtime: Qt {qt}, {len(copied)} libraries and {len(plugins)} plugins beside the launcher')
+    print(f'qt runtime: Qt {qt}, {len(copied)} libraries and {len(plugins)} plugins beside the launcher and melee_source')
 
 
 if __name__ == '__main__':
