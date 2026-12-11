@@ -61,7 +61,25 @@ static std::string settings_lower(const char* s) {
 static bool settings_search_matches(const char* label) {
   if (!label || label[0] == '#') return false;
   const std::string name = std::string(label) + " " + (g_search_page >= 0 && g_search_page < 8 ? kSearchPages[g_search_page] : "");
-  return settings_search::matches(g_search_text, name);
+  // Every page draws while a search is typed, and the forgiving match runs for each of hundreds of rows every frame:
+  // the game lagged with words in the box (MicrowavedFurby 12-10). A row's answer is kept until the words change.
+  static std::string cached_query;
+  static std::unordered_map<std::string, bool> cache;
+  if (cached_query != g_search_text) { cached_query = g_search_text; cache.clear(); }
+  auto it = cache.find(name);
+  if (it != cache.end()) return it->second;
+  const bool hit = settings_search::matches(g_search_text, name);
+  cache.emplace(name, hit);
+  return hit;
+}
+// A row a search left out draws nothing, so the "last item" stayed the one before it, often the search box
+// itself: a row's tooltip check (IsItemHovered) then answered for the box, and hovering it showed True
+// widescreen's tooltip (MicrowavedFurby 12-10). A left-out row leaves no last item.
+static void settings_forget_last_item() {
+  ImGuiContext& g = *GImGui;
+  g.LastItemData.ID = 0;
+  g.LastItemData.StatusFlags = ImGuiItemStatusFlags_None;
+  g.LastItemData.ItemFlags = ImGuiItemFlags_None;
 }
 
 // A setting row is about to draw. Returns whether it shows: always outside a search and a closed
@@ -76,6 +94,7 @@ static SettingsRow settings_row_begin(const char* label) {
   r.label = label ? label : "";
   if (g_search) {
     r.shown = settings_search_matches(label);
+    if (!r.shown) settings_forget_last_item();
     if (r.shown && g_hidden > 0) {
       // Show it: stop hiding for this row, at the shown list's end.
       ImGui::EndDisabled();
@@ -269,7 +288,7 @@ static void settings_search_box() {
   g_hidden = 0;
   g_search_page = -1;
   ImGui::Spacing();
-  if (g_search) settings_hide_begin();
+  if (g_search) { settings_hide_begin(); settings_forget_last_item(); }
 }
 
 // Close (X) buttons are mouse-only. Keyboard/controller focus landing on one meant pressing A

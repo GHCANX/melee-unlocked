@@ -14403,8 +14403,59 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
       return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
     };
     ImDrawData* data = ImGui::GetDrawData();
+    // A picture texture (a plugin's covers: SHFFL's thumbnails, MicrowavedFurby 12-10) holds sRGB pixels: tinting it
+    // with a PQ vertex colour dims and bends it. Its pixels are made PQ once, when it is created or updated, and the
+    // vertices that draw it keep their colour. The font atlas stays as it is (its glyphs are coloured by the vertices).
+    struct PqKey { const ImTextureData* tex; const void* pixels; int w, h; bool operator==(const PqKey& o) const { return tex == o.tex && pixels == o.pixels && w == o.w && h == o.h; } };
+    static std::vector<PqKey> converted;
+    std::vector<const ImTextureData*> pq_textures;
+    const ImTextureData* atlas = ImGui::GetIO().Fonts ? ImGui::GetIO().Fonts->TexData : nullptr;
+    auto pq_pixels = [&](ImTextureData* t, int x0, int y0, int w, int h) {
+      for (int y = y0; y < y0 + h; ++y) {
+        unsigned char* px = (unsigned char*)t->Pixels + ((size_t)y * t->Width + x0) * 4;
+        for (int x = 0; x < w; ++x, px += 4) {
+          const float r = decode(px[0]), g = decode(px[1]), b = decode(px[2]);
+          const float r2 = 0.6274f * r + 0.3293f * g + 0.0433f * b, g2 = 0.0691f * r + 0.9195f * g + 0.0114f * b,
+                      b2 = 0.0164f * r + 0.0880f * g + 0.8956f * b;
+          px[0] = (unsigned char)std::lround(pq(r2 * g_settings_hdr_nits) * 255.0f);
+          px[1] = (unsigned char)std::lround(pq(g2 * g_settings_hdr_nits) * 255.0f);
+          px[2] = (unsigned char)std::lround(pq(b2 * g_settings_hdr_nits) * 255.0f);
+        }
+      }
+    };
+    if (data && data->Textures) {
+      for (ImTextureData* t : *data->Textures) {
+        if (!t || t == atlas || t->Format != ImTextureFormat_RGBA32 || !t->Pixels || t->Width <= 0 || t->Height <= 0) continue;
+        if (t->Status == ImTextureStatus_WantDestroy || t->Status == ImTextureStatus_Destroyed) {
+          converted.erase(std::remove_if(converted.begin(), converted.end(), [&](const PqKey& k) { return k.tex == t; }), converted.end());
+          continue;
+        }
+        const PqKey key{t, t->Pixels, t->Width, t->Height};
+        const bool done = std::find(converted.begin(), converted.end(), key) != converted.end();
+        if (t->Status == ImTextureStatus_WantCreate && !done) {
+          converted.erase(std::remove_if(converted.begin(), converted.end(), [&](const PqKey& k) { return k.tex == t; }), converted.end());
+          pq_pixels(t, 0, 0, t->Width, t->Height);
+          converted.push_back(key);
+        } else if (t->Status == ImTextureStatus_WantUpdates && done) {
+          for (const ImTextureRect& r : t->Updates) pq_pixels(t, r.x, r.y, r.w, r.h);
+        }
+        if (std::find(converted.begin(), converted.end(), key) != converted.end()) pq_textures.push_back(t);
+      }
+    }
     for (int list_index = 0; data && list_index < data->CmdListsCount; ++list_index) {
-      for (ImDrawVert& vertex : data->CmdLists[list_index]->VtxBuffer) {
+      ImDrawList* list = data->CmdLists[list_index];
+      std::vector<bool> keep(list->VtxBuffer.Size, false);
+      if (!pq_textures.empty())
+        for (const ImDrawCmd& cmd : list->CmdBuffer) {
+          if (cmd.UserCallback || std::find(pq_textures.begin(), pq_textures.end(), cmd.TexRef._TexData) == pq_textures.end()) continue;
+          for (unsigned e = 0; e < cmd.ElemCount; ++e) {
+            const unsigned v = cmd.VtxOffset + list->IdxBuffer[(int)(cmd.IdxOffset + e)];
+            if (v < keep.size()) keep[v] = true;
+          }
+        }
+      for (int vi = 0; vi < list->VtxBuffer.Size; ++vi) {
+        if (keep[vi]) continue;
+        ImDrawVert& vertex = list->VtxBuffer[vi];
         const float r = decode((vertex.col >> IM_COL32_R_SHIFT) & 0xff), g = decode((vertex.col >> IM_COL32_G_SHIFT) & 0xff),
                     b = decode((vertex.col >> IM_COL32_B_SHIFT) & 0xff);
         const float r2 = 0.6274f * r + 0.3293f * g + 0.0433f * b, g2 = 0.0691f * r + 0.9195f * g + 0.0114f * b,

@@ -12,18 +12,20 @@ static struct {
 
 /* "CPU" is the game's own CPU (11-29 report: the list had no way back to it). It holds per port even while
  * "20XX CPU" is on for others: shim/mu_20xx_ai.c leaves a port in mu_vs_cpu_plain to the game's CPU. */
-#define MU_VS_CPU_ROWS 8
+#define MU_VS_CPU_ROWS 11   /* therajah 12-11: Wizzrobe, RapMonster and Jmook were missing from VS */
 #define MU_VS_CPU_ROW_CPU 1
 #define MU_VS_CPU_ROW_20XX 2
-#define MU_VS_CPU_ROW_CLOSED 7
+#define MU_VS_CPU_ROW_CLOSED 10
 static const char* mu_vs_cpu_names[MU_VS_CPU_ROWS] = {
-    "Human", "CPU", "20XX CPU", "Mang0", "Cody Schwab", "Zain", "aMSa", "Closed"
+    "Human", "CPU", "20XX CPU", "Mang0", "Cody Schwab", "Zain", "aMSa", "Wizzrobe", "RapMonster", "Jmook", "Closed"
 };
-static const int mu_vs_cpu_pros[MU_VS_CPU_ROWS] = { -1, -1, -1, 0, 3, 1, 4, -1 };
+static const int mu_vs_cpu_pros[MU_VS_CPU_ROWS] = { -1, -1, -1, 0, 3, 1, 4, 5, 6, 7, -1 };
 /* The select's fighter is a CharacterKind (CKind_*), not the internal fighter number: 22, 1, 18, 14 had given Mang0
  * Dr. Mario, Cody Donkey Kong, Zain Zelda and aMSa Ice Climbers (owner 12-07). */
 static const int mu_vs_cpu_characters[MU_VS_CPU_ROWS] = {
-    -1, -1, -1, CKind_Falco, CKind_Fox, CKind_Mars, CKind_Yoshi, -1
+    -1, -1, -1, CKind_Falco, CKind_Fox, CKind_Mars, CKind_Yoshi, CKind_Captain, CKind_Luigi,
+    CKind_Zelda,   /* Jmook: the select has no Sheik; his CPU starts as Sheik (mu_cpu_pro_plays_sheik) */
+    -1
 };
 unsigned char mu_vs_cpu_plain = 0;   /* bit per port: "CPU" picked, the game's own CPU (read by shim/mu_20xx_ai.c) */
 int mu_20xx_ai_enabled(void);
@@ -94,7 +96,12 @@ static void mu_vs_cpu_menu(void)
     text->hidden = 0;
     for (row = 0; row < MU_VS_CPU_ROWS; ++row)
         HSD_SisLib_803A74F0(text, row + 1, row == mu_vs_cpu.choice ? &gold : &white);
-    mu_rui_note_css_type_menu(mu_vs_cpu.door, mu_vs_cpu.owner, mu_vs_cpu.choice, MU_VS_CPU_ROWS, mu_vs_cpu_names);
+    {   /* the Redesigned UI's list holds 8 rows: the 8 around the choice */
+        int first = mu_vs_cpu.choice - 4;
+        if (first > MU_VS_CPU_ROWS - 8) first = MU_VS_CPU_ROWS - 8;
+        if (first < 0) first = 0;
+        mu_rui_note_css_type_menu(mu_vs_cpu.door, mu_vs_cpu.owner, mu_vs_cpu.choice - first, 8, mu_vs_cpu_names + first);
+    }
 }
 
 static void mu_vs_cpu_labels(void)
@@ -214,7 +221,7 @@ static int mu_vs_cpu_hand(struct CSSCursorData* cursor)
             if (mu_vs_cpu.box[0] < -31.5f) mu_vs_cpu.box[0] = -31.5f;   /* door 1: keep it on a 4:3 screen */
             mu_vs_cpu.box[1] = 12.0f;
             mu_vs_cpu.box[2] = mu_vs_cpu.box[0] + 14.5f;
-            mu_vs_cpu.box[3] = -2.1f - 1.65f;   /* one row more: CPU */
+            mu_vs_cpu.box[3] = -2.1f - 1.65f * 4;   /* CPU, and the three later pros */
             mu_vs_cpu_menu();
             return 1;
         }

@@ -2807,7 +2807,16 @@ struct UiSnapshot {
             int n = 0; for (uint16_t b = want; b; b &= (uint16_t)(b - 1)) ++n;
             if (n > best_n) { best = k; best_n = n; }
           }
-          if (best != hold_action[i]) { hold_action[i] = best; hold_frames[i] = 0; }
+          // A quick tap fires when it is let go (MicrowavedFurby, tyler631 12-10: a tap did nothing, so the controls
+          // seemed broken or very slow), except a binding with D-pad Up: that is the taunt, which started songs by
+          // accident (owner 12-01), so it still needs the hold.
+          if (best != hold_action[i]) {
+            const int was_action = hold_action[i];
+            if (was_action >= 0 && best < 0 && hold_frames[i] > 0 && hold_frames[i] < 20 &&
+                !(mu_plugin::pad_action(was_action) & 0x0008u))
+              g_media_pad_key.store(kVk[was_action] | MU_MEDIA_KEY_PAD, std::memory_order_release);
+            hold_action[i] = best; hold_frames[i] = 0;
+          }
           if (best >= 0 && ++hold_frames[i] == 20) g_media_pad_key.store(kVk[best] | MU_MEDIA_KEY_PAD, std::memory_order_release);
         }
       }
