@@ -3852,6 +3852,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_APP_REPLAYS_LISTED: replays_listed((ReplayScan*)lp); return 0;
     case WM_APP_REPLAY_LOADED: replay_loaded((ReplayLoaded*)lp); return 0;
+    case WM_APP_REPLAYS_MORE: replays_more((ReplayScan*)lp); return 0;
     case WM_APP_BUILD_DONE:
       g_building = false;
       set_iso(g_iso);
