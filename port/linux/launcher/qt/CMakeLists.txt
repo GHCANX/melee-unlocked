@@ -1,4 +1,4 @@
-# The Qt 6 Widgets front end (MELEE_LAUNCHER_UI=qt), linux-launcher-qt phase 02 on. Included from ../CMakeLists.txt.
+# The Qt 6 Widgets front end (MELEE_LAUNCHER_UI=qt). Included from ../CMakeLists.txt.
 # Qt 6.4 API only (Ubuntu 24.04 ships 6.4.2). These sources include launcher_core.h and never compat/windows.h, so
 # they get none of the core's compile options. Qt is linked dynamically and shipped as separate .so files (LGPLv3).
 find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Widgets Svg Network)

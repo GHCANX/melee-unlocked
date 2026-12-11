@@ -1,4 +1,4 @@
-// The Linux launcher's UI-free core (port/linux/launcher/core, linux-launcher-qt phase 01): launcher.ini round
+// The Linux launcher's UI-free core (port/linux/launcher/core): launcher.ini round
 // trip with the Windows key names, lines it does not read kept on save, the disc check, the replay list's search
 // and hide-short rule, --play --mod name lookup, and the Friends join box's answer to input it cannot use.
 // Includes only launcher_core.h: no compat layer, as a Qt file would.

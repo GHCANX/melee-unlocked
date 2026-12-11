@@ -175,7 +175,7 @@ def bundled(name):
     return not any(name.startswith(prefix) for prefix in SYSTEM_LIBRARIES)
 
 
-# The Qt launcher (MELEE_LAUNCHER_UI=qt, linux-launcher-qt phase 02): Qt loads its plugins at run time, so ldd does
+# The Qt launcher (MELEE_LAUNCHER_UI=qt): Qt loads its plugins at run time, so ldd does
 # not list them. These go to lib/qt/plugins/, found through qt.conf beside MeleeUnlocked. A folder name copies the
 # whole folder; a file is copied when this Qt has it (the Wayland EGL plugin is optional).
 QT_PLUGINS = (

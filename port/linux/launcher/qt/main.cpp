@@ -1,4 +1,4 @@
-// Melee Unlocked Launcher for Linux, Qt 6 Widgets front end (linux-launcher-qt phase 02 on).
+// Melee Unlocked Launcher for Linux, Qt 6 Widgets front end.
 //
 // Only launcher_core.h from the launcher: no compat/windows.h here (00-architecture.md rule 1). Qt 6.4 API only.
 // SPDX-License-Identifier: GPL-2.0-or-later

@@ -33,8 +33,8 @@ def main():
     # Based on Squad Strike by Chris (x9x9x9x9x9), https://github.com/x9x9x9x9x9/squad-strike v1.0.0, used with the author's permission (11-03-2026)
     parser.add_argument('--squad-strike', action=argparse.BooleanOptionalAction, default=False,
                         help='build Squad Strike in both the game and full host; delayed squad_pair proof also needs --agent-test-hook (full host + --port-gen headers)')
-    # linux-launcher-qt: qt (Qt 6 Widgets, the default since phase 04) or imgui (the older Dear ImGui launcher, kept
-    # until phase 10).
+    # The Linux launcher's front end: qt (Qt 6 Widgets, the default) or imgui (the older Dear ImGui launcher, kept
+    # as a fallback for now).
     parser.add_argument('--launcher-ui', choices=('imgui', 'qt'), default='qt',
                         help='Linux launcher front end, MELEE_LAUNCHER_UI (default qt)')
     parser.add_argument('--print-cmake', action='store_true', help='print configure commands without building (any platform)')

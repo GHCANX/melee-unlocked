@@ -1,7 +1,7 @@
 // The Replays page's rules and the match stats table, as plain functions of launcher::replay::Info: what the
 // search and "Hide short games" list, the length sorts, the m:ss clocks, the Overall rows with the better value
 // marked, and the cards' port and stage colours. The same rules as launcher_replays.inl (Windows), which keeps its
-// own copy for now; the Linux launcher's core and its test use this header (linux-launcher-qt phase 05).
+// own copy for now; the Linux launcher's core and its test use this header.
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include "launcher_replay_data.h"

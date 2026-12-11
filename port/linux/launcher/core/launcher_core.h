@@ -1,8 +1,8 @@
 // Melee Unlocked Launcher for Linux: the UI-free core. Everything the launcher does (launcher.ini, the disc check,
 // starting the game, replays, crash reports, mods, Friends rooms, YouGame, updates, the P2P lobby) lives behind
-// this header; a front end (ImGui today, Qt from phase 02 on) only draws and calls in.
+// this header; a front end (Qt, or the older ImGui one) only draws and calls in.
 //
-// Rules (linux-launcher-qt/00-architecture.md):
+// Rules:
 //  - Plain C++17. Includes no Win32, compat, SDL, GL, ImGui, Qt or nlohmann header, so a Qt file can include it
 //    without the compat force-include.
 //  - Snapshots are returned by value. The UI never holds a core mutex.
@@ -46,7 +46,7 @@ void wake();
 bool exit_requested();       // the updater handed over to update.sh, or the beta switch changed
 bool restart_requested();    // start this launcher again after the window closes (beta switch)
 void restart_self(char** argv);   // execv /proc/self/exe; returns only when that failed
-void open_path(const std::string& path_or_url);   // xdg-open (phase 02 front ends use QDesktopServices instead)
+void open_path(const std::string& path_or_url);   // xdg-open (the Qt front end uses QDesktopServices instead)
 
 namespace status {
 void set(const std::string& text);

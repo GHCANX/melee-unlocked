@@ -1,5 +1,5 @@
 # Builds only the Linux launcher (no game, no MELEE_PORT_GEN): for working on the launcher.
-#   python3 linux-launcher-qt/dev/launcher-only/setup.py <build folder> [imgui|qt]
+#   python3 port/linux/launcher/dev/setup.py <build folder> [imgui|qt]
 # setup.py makes a source folder with port/ and VERSION linked from the repo and this file, then configures it.
 # Also builds shot_test (shot.cpp beside this file): it opens the Qt window and saves renders of its pages.
 cmake_minimum_required(VERSION 3.22)

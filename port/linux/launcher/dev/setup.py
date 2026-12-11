@@ -2,7 +2,7 @@
 """Configure a launcher-only build: setup.py <build folder> [imgui|qt]. Sources are linked, never copied."""
 import os, subprocess, sys
 here = os.path.dirname(os.path.abspath(__file__))
-repo = os.path.abspath(os.path.join(here, '..', '..', '..'))
+repo = os.path.abspath(os.path.join(here, '..', '..', '..', '..'))
 build = os.path.abspath(sys.argv[1]); ui = sys.argv[2] if len(sys.argv) > 2 else 'qt'
 src = os.path.join(build, 'src')
 os.makedirs(src, exist_ok=True)

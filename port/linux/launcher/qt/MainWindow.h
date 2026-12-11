@@ -1,5 +1,5 @@
 // The launcher's main window: the Brawl Online frame (SkinCanvas), fed from core on a timer, and what each click
-// does. Phase 03 has the frame; the pages come in phases 04 to 08.
+// does.
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include <QMainWindow>

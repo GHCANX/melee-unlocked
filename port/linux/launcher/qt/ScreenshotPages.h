@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// The offscreen smoke test (linux-launcher-qt/10-testing-and-cutover.md): MeleeUnlocked --screenshot-pages <dir>,
+// The offscreen smoke test: MeleeUnlocked --screenshot-pages <dir>,
 // only when MELEE_LAUNCHER_TEST=1. Opens each page, waits for its worker threads, saves QWidget renders at scale 1
 // and 2, writes summary.json (what each page showed, the YouGame state, the lobby's counts) and exits: 0 when every
 // page drew something. MELEE_LAUNCHER_TEST_SIGNIN=1 signs in by code first (against the YouGame stand-in).

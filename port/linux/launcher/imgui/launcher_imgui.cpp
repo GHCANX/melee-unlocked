@@ -1,6 +1,6 @@
 // Melee Unlocked Launcher for Linux, Dear ImGui front end: the pages (Play, Replays with Watch live, Mods, Friends,
 // Online lobby, Help) drawn with Dear ImGui on SDL2 and OpenGL over the UI-free core (core/launcher_core.h). It is
-// kept until the Qt front end replaces it (linux-launcher-qt phase 10). Compiled without the compat force-include:
+// kept until the Qt front end replaces it (kept as a fallback for now). Compiled without the compat force-include:
 // it sees no Win32 names, only the core's API.
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include <SDL.h>
@@ -42,7 +42,7 @@ ImVec4 tone_colour(core::Tone tone) {
 }
 
 // ---------------------------------------------------------------------------- dialogs (zenity or kdialog)
-// The Qt front end uses QFileDialog; these go with this front end in phase 10.
+// The Qt front end uses QFileDialog; these go when this front end is removed.
 bool have_program(const char* name) {
   const char* path = std::getenv("PATH");
   if (!path) return false;

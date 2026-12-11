@@ -1,5 +1,5 @@
 // Melee Unlocked Launcher for Linux: the UI-free core (launcher_core.h). The logic below moved here unchanged
-// from launcher_linux.cpp (linux-launcher-qt phase 01); the public API at the end wraps it for the front ends.
+// from launcher_linux.cpp; the public API at the end wraps it for the front ends.
 // Compiled with -include compat/windows.h, like the shared launcher files it calls.
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "launcher_core.h"
@@ -133,7 +133,7 @@ std::string game_exe() {
 }
 
 // Lines this launcher does not read (the Windows launcher's, a newer release's) are kept as they were and written
-// back on save, so launcher.ini round-trips between launchers (linux-launcher-qt README rules).
+// back on save, so launcher.ini round-trips between launchers, with the Windows key names.
 std::vector<std::string> g_ini_unknown;
 bool known_ini_line(const std::string& line) {
   const std::string key = line.substr(0, line.find('='));

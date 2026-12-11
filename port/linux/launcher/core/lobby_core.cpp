@@ -1,6 +1,6 @@
 // The launcher core's P2P lobby: the same public peer lobby as the Windows launcher (launcher_lobby_p2p.cpp), so
 // Linux and Windows players see each other, chat, and start Slippi Direct matches with each other. The build string
-// is the Windows Source Port's, since the two play the same frames. Moved from launcher_linux_lobby.inl (phase 01);
+// is the Windows Source Port's, since the two play the same frames. Moved from launcher_linux_lobby.inl;
 // the drawing stays in the front ends.
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "launcher_core.h"

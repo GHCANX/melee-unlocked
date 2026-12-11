@@ -252,7 +252,7 @@ void GamePage::paintEvent(QPaintEvent*) {
     wrapped(p, note, QRectF(CX, note_y, CW, 32), font11(), c);
   }
 
-  // The bottom row. Language and the look wheel arrive with phase 08.
+  // The bottom row. Language and the look are in the sidebar's Look menu.
   {
     const QRectF a(CX, buttons_y, 174, 32), b(392, buttons_y, 150, 32);
     skin::button(p, a, L10(QStringLiteral("Choose version...")), false, down(G_CHOOSE_VERSION), false);

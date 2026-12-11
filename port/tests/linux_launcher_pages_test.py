@@ -1,4 +1,4 @@
-"""The Qt launcher's offscreen smoke test (linux-launcher-qt/10-testing-and-cutover.md, tests 2 and 5).
+"""The Qt launcher's offscreen smoke test.
 
 Usage: linux_launcher_pages_test.py <built MeleeUnlocked> [--yougame <fake_site.py>] [evidence folder]
 

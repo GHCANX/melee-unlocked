@@ -106,7 +106,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
   core::set_wake([self] {
     if (self) QMetaObject::invokeMethod(self.data(), [self] { if (self) self->wake(); }, Qt::QueuedConnection);
   });
-  // Phase 08: the easter egg, and the controller (its hand above the faces; its buttons also type the code).
+  // The easter egg, and the controller (its hand above the faces; its buttons also type the code).
   egg_ = new EggOverlay(this);
   pad_ = new PadInput(this);
   pad_->set_on_buttons([egg = egg_](uint16_t b) { egg->feed_pad(b); });

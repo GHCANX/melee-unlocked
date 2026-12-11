@@ -87,7 +87,7 @@ void paint_sidebar(Paint& c, const State& s, double sw, bool compact, const QIma
   }
 
   const double my = c.H - 88.5;   // your card
-  // Bailey (or the player's picture, phase 08) above the card, centred, never past her own pixels.
+  // Bailey (or the player's picture) above the card, centred, never past her own pixels.
   if (!art.isNull()) {
     const double top = 302.5 + beta_h, bottom = my - 10, bw = 175 + o, bh = bottom - 14 - top;
     if (bh >= 56) {

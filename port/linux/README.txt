@@ -16,4 +16,4 @@ Layout: compat/ holds the Win32 headers and implementations the shared host comp
 Linux (force-included as compat/windows.h), full/ the Source Port target and its Linux pieces
 (OpenGL renderer hooks, SDL audio, FFmpeg media, crash handler), launcher/ the launcher: core/ its
 logic without a window, qt/ the Qt 6 window (the default), imgui/ the older ImGui window (built with
-tools/build_linux.py --launcher-ui imgui until it is removed). Plans and status: linux-launcher-qt/.
+tools/build_linux.py --launcher-ui imgui until it is removed).

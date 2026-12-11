@@ -1,7 +1,7 @@
 #!/bin/sh
 # The Linux launcher's YouGame sign-in by code, its lobby lists, the party and the game's lobby view, against this
 # folder's fake_site.py (never the real service). Needs a launcher-only build with lobby_probe
-# (linux-launcher-qt/dev/launcher-only). Usage: test_linux_lobby.sh <build out dir> [melee disc for the party step]
+# (port/linux/launcher/dev). Usage: test_linux_lobby.sh <build out dir> [melee disc for the party step]
 # SPDX-License-Identifier: GPL-2.0-or-later
 set -eu
 OUT=$1

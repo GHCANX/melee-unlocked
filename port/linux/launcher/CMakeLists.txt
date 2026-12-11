@@ -1,9 +1,9 @@
 # Melee Unlocked Launcher for Linux (output MeleeUnlocked). Built beside the Source Port by port/linux/full.
 #
 # melee_launcher_core: the UI-free core (core/launcher_core.h) over the Windows launcher's logic files, compiled with
-# the compat force-include. Front ends link it and include only launcher_core.h (linux-launcher-qt/00-architecture.md).
+# the compat force-include. Front ends link it and include only launcher_core.h.
 # melee_launcher: the front end. MELEE_LAUNCHER_UI picks it: qt (Qt 6 Widgets, qt/, the default) or imgui (the older
-# Dear ImGui launcher on SDL2/OpenGL, kept until linux-launcher-qt phase 10). Both are named MeleeUnlocked.
+# Dear ImGui launcher on SDL2/OpenGL, kept as a fallback for now). Both are named MeleeUnlocked.
 set(PORT "${PROJECT_SOURCE_DIR}/port")
 set(COMPAT "${CMAKE_CURRENT_SOURCE_DIR}/../compat")
 include("${PORT}/app/disc_rvz.cmake")
