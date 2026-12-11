@@ -20,8 +20,8 @@ pack() { # pack <artifact dir> <archive name> <kit: linux-x64 or win-x64>
   [ -d "$d" ] || { echo "missing artifact $1"; exit 1; }
   local stage="$out/$2"
   mkdir -p "$stage"
-  cp "$d"/* "$stage/"
-  chmod +x "$stage"/melee_source* 2>/dev/null || true
+  cp -r "$d"/* "$stage/"   # Linux: lib/, qt.conf and licenses/ for the Qt launcher too
+  chmod +x "$stage"/melee_source* "$stage"/MeleeUnlocked 2>/dev/null || true   # artifacts lose the x bit
   # The base stage kit (overlays, data only), kept beside the game (sb_base.c joins them onto the disc stages).
   cp -r "$art/stagebuilder-kit-$3/StageBuilder" "$stage/"
   cp "$root/LICENSE" "$stage/LICENSE-GPL-3.0.txt"
@@ -36,8 +36,9 @@ Use it only with Melee Unlocked $ver. Copy everything in this folder into your M
 the original melee_game and melee_source files): the game library replaces the install's, melee_source (Windows:
 melee_source.exe; -compat zips: melee_source_compat) replaces the Source Port program with one that can send and receive Stage Builder stages online
 (port/runtime/hle/sb_stage_wire.h; otherwise upstream's), the launcher (Windows: MeleeUnlockedLauncher.exe, Linux:
-MeleeUnlocked) replaces the install's with one that has the "Opponent stages" switch under the Beta lobby's (off: a
-Slippi Direct opponent's custom stage is never downloaded; if the launcher updates itself, copy it again), and the StageBuilder folder goes beside
+MeleeUnlocked, with its Qt libraries in lib/ and qt.conf) replaces the install's with one that has the "Opponent stages"
+button right under the "Try the Beta lobby" button (off: a Slippi Direct opponent's custom stage is never downloaded and
+the match is played on the plain stage; if the launcher updates itself, copy it again), and the StageBuilder folder goes beside
 the game (VS Mode > Stage Builder uses it once to make the editor's base stage from your disc). Or start the game with
 MELEE_GAME_DLL pointing at this melee_game file and keep the StageBuilder folder in the folder you start it from.
 Shared stages (.sbstage files) go in Mods/StageBuilder/imports; load them from the editor's stage menu, Load stage.

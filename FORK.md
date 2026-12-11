@@ -5,6 +5,10 @@ It adds the native in-game editor of [GHCANX/melee-stagebuilder](https://github.
 to the game library (`melee_game`), so players do not need a separately built library that matches their Melee
 Unlocked version. Everything else is upstream Melee Unlocked, unchanged.
 
+The `1.0.71-linuxlauncher` branch is also merged with [GHCANX/melee-unlocked](https://github.com/GHCANX/melee-unlocked)'s
+`main` (upstream 1.0.71 plus its Qt Linux launcher and Linux build fixes). Those files are that fork's, not this one's:
+only the Stage Builder lines in them are listed below.
+
 Nothing from the game is included. You supply your own Melee NTSC 1.02 ISO.
 
 ## What the fork changes
@@ -21,10 +25,10 @@ upstream as it is:
 | `--match` starts the match from the main menu by itself, with 99 stocks, no time limit, pause allowed and each fighter in its own port (release builds refuse `--boot-match`) | `sourceport/game/shim/mu_boot_match.c`, `mu_vi.c` |
 | CI that builds the game library for Linux and Windows (AVX2 and SSE2 each) and checks the editor is in it; the host programs are rebuilt only when their own sources change, the game library goes through ccache, and the stage-transfer fuzzing runs as its own job (upstream's `source-checks.yml` still runs its own checks) | `.github/workflows/stagebuilder.yml` |
 | The editor's base stage: the release's overlay joined onto the player's own retail stage file by the game itself (no helper program), served from memory during sessions only | `sourceport/game/mexstages/stagebuilder_fork/sb_base.c`, `sb_base_merge.c`, `sourceport/game/shim/mu_dvd.c` (`sb_dvd_override`), `mu_lab.c` |
-| The launcher's **Opponent stages** switch (beside the Beta lobby's, both looks; `launcher.ini` `sbdownloads=1`, passed to the game as `MELEE_SB_DOWNLOADS`, or `--sb-downloads`), shipped in the zips as `MeleeUnlockedLauncher.exe` (Windows) and `MeleeUnlocked` (Linux, a checkbox under the Beta's) | `port/app/launcher.cpp`, `launcher_skin.cpp`, `launcher_skin.h`, `main.cpp`, `port/runtime/host/send_logs.cpp`, `port/linux/launcher/launcher_linux.cpp` |
+| The launcher's **Opponent stages** switch (`launcher.ini` `sbdownloads=1`, passed to the game as `MELEE_SB_DOWNLOADS`, or `--sb-downloads`; off, or an inherited value with the switch off, means no download and the plain stage). Windows: beside the Beta lobby's on the Classic look, right under it on the sidebar look (`MeleeUnlockedLauncher.exe`). Linux: the Qt launcher's sidebar button right under **Try the Beta lobby** (a checkbox under the Beta's in the ImGui fallback), also set for `--play`; shipped as `MeleeUnlocked` with its Qt libraries and plugins (`lib/`, `qt.conf`, `tools/stagebuilder_qt_runtime.py`) for installs whose launcher had no Qt | `port/app/launcher.cpp`, `launcher_skin.cpp`, `launcher_skin.h`, `main.cpp`, `port/runtime/host/send_logs.cpp`, `port/linux/launcher/core/launcher_core.cpp`, `launcher_core.h`, `port/linux/launcher/qt/Sidebar.cpp`, `SkinPaint.h`, `MainWindow.cpp`, `port/linux/launcher/imgui/launcher_imgui.cpp`, `port/tests/linux_launcher_core_test.cpp`, `tools/stagebuilder_qt_runtime.py` |
 | CI runs only on pushes to the `staging` branch (work is merged into `staging`, then `staging` into `main` by pull request); upstream's checks are kept but triggered the same way | `.github/workflows/stagebuilder.yml`, `source-checks.yml` (`on:` only) |
 | Matchmade Doubles: the home owner's custom stage pick on the Doubles panel (D-Pad Left/Right while the home is idle), and the agreement before the splash that can replace the stage the room drew | `sourceport/game/include/mu_friends4_css.inc` (`mu_f4_panel`), `sourceport/game/shim/mu_slippi_menu.c` (`mu_slippi_splash_init`) |
-| Automatic updates to each new upstream release, and release packages | `.github/workflows/sync-upstream.yml`, `release-stagebuilder.yml`, `tools/stagebuilder_publish.sh` |
+| Automatic updates to each new upstream release, and release packages (the Linux zips carry the Qt launcher's `lib/` and `qt.conf`; CI installs Qt 6 and runs the launcher's core test) | `.github/workflows/sync-upstream.yml`, `release-stagebuilder.yml`, `stagebuilder.yml`, `tools/stagebuilder_publish.sh` |
 
 `VERSION` stays upstream's version: the host checks the game library's host API version (`MU_HOST_API_VERSION`
 in `port/runtime/abi/mu_host.h`), and YouGame matches builds by version.
