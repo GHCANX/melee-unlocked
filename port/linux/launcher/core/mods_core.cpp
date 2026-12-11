@@ -161,7 +161,8 @@ bool vanilla_iso_ok(const std::string& iso, std::string* why) {
   // A whole-disc MD5 other than the redump's can still hold the untouched game (a re-dump with other padding): the
   // scanner checks its files. The finished disc is held to the official hash either way.
   if (!is_game_disc(fs::u8path(iso))) {
-    *why = "Choose an unmodified Melee NTSC 1.02 disc. Mods are built from your vanilla disc.";
+    *why = "Your disc plays, but it is not a clean Melee NTSC 1.02 copy (it was trimmed, compressed or modified), and mods "
+           "are built from a clean one. If it came from a .rvz or .nkit file, convert it back to a full .iso, or dump your disc again.";
     return false;
   }
   return true;

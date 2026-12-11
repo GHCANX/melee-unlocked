@@ -153,6 +153,8 @@ std::string lobby_view_json() {
       const auto player = std::find_if(d.players.begin(), d.players.end(), [&](const auto& p) { return p.name == name || p.code == name; });
       members.push_back(player == d.players.end() ? -1 : player->main);
     }
+    // A face per taken seat at most, as Windows (1.0.71): names past the room's player count are not seated players.
+    if ((int)members.size() > std::clamp(r.players, 0, 6)) members.resize((size_t)std::clamp(r.players, 0, 6));
     rooms.push_back({{"name", utf8(r.name)}, {"code", utf8(r.code)}, {"host", utf8(r.host)}, {"mode", utf8(mode)},
                      {"rules", utf8(r.rules)}, {"players", r.players}, {"size", r.size}, {"in_game", r.in_game},
                      {"native_mode", utf8(r.native_mode)}, {"supported", r.supported},
@@ -184,7 +186,7 @@ std::string lobby_view_json() {
   }
   return json{{"known", d.known}, {"online", d.online}, {"friends", friends}, {"rooms", rooms}, {"party", party}, {"players", players},
               {"theme_rgb", core::look::skin_color()},
-              {"party_size", lobby.active ? lobby.capacity : 0}}.dump();
+              {"party_size", lobby.active && lobby.capacity > 0 ? lobby.capacity : 6}}.dump();   // as Your party shows it ("1/6" alone)
 }
 
 void yglobby_tick() {
