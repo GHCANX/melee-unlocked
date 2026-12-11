@@ -4067,6 +4067,8 @@ std::mutex g_create_settings_mutex;
 int g_create_size = 0;
 std::string g_create_password;
 std::string locked_room() { return locked_room_now(); }
+std::atomic<uint32_t> g_friends_room_entries{0};
+uint32_t friends_room_entries() { return g_friends_room_entries.load(); }
 void set_room_join_password(const std::string& room, const std::string& pass) { set_join_password_now(room, pass); }
 void set_friends_room_settings(int privacy, int size, const std::string& password) {
   g_next_friends_visibility = privacy == 0 ? 1 : privacy == 2 ? 0 : -1;
@@ -5609,6 +5611,7 @@ Match find_match(const Search& search_in, const std::function<bool()>& cancel_re
     if (blend && !search.claim()) { decline(); return fail("Cancelled"); }   // ticket assignment
     if (friends_mode) host::log("friends: waiting");
     if (lobby_route && !parked) host::log(party_home ? "doubles: in the home" : "friends lobby: in the room");
+    if (lobby_route && !parked && !party_home) ++g_friends_room_entries;
     if (queued_room) host::log("doubles: joining the match room");
     if (party_home) set_status(lobby::kDoublesWaiting);
     else if (arena) set_status("connecting");

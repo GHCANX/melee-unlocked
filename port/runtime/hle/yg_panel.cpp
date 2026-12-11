@@ -659,7 +659,7 @@ Image panel(const Model& m) {
   const int front = m.area == 1 && carousel_on(m) ? carousel_front(m) : -1;
   const char* hint = m.focus >= 0 ? "A: join. B: back to the menu." :
                      front >= 0 ? (!m.friends[front].watch_room.empty() ? "L/R: turn   A: watch   B: back" : "L/R: turn   A: join   B: back") :
-                     m.main_menu && m.area == 0 ? (m.show_chat ? "X: browse   Y / Enter: chat" : "X: browse friends and rooms") :
+                     m.main_menu && m.area == 0 ? (m.show_chat ? "X: Lobbies   Y / Enter: chat" : "X: Lobbies") :
                      m.show_chat ? "Y / Enter: chat" : "Chat unavailable";
   text(c, hint, L, kNfFooter + 12, 22, kSoft, R-L);
   return to_gx(c);
@@ -667,6 +667,26 @@ Image panel(const Model& m) {
 
 
 bool carousel_on(const Model& m) { return yg_carousel::active((int)m.friends.size(), m.layout); }
+int tab_at(const Model& m, float x) {
+  // panel()'s Rooms row: the same measures (NF4 450 x 637 scaled to 492 x 700)
+  auto X = [](float v) { return v * 492.0f / 450.0f; };
+  const float L = X(15), R = X(434);
+  const char* tabs[2] = {"All", "Friends"};
+  const std::vector<int> list = tab_rooms(m);
+  int open = 0; for (int i : list) open += !m.rooms[i].in_game && m.rooms[i].players < m.rooms[i].size;
+  const std::string open_text = std::to_string(open) + " open";
+  const float pad = X(11), gap = X(8);
+  const float tw[2] = {text_w(tabs[0], 17) + 2 * pad, text_w(tabs[1], 17) + 2 * pad};
+  const float lw = text_w("L", 16), rw = text_w("R", 16);
+  const float group = lw + gap + tw[0] + gap + tw[1] + gap + rw;
+  const float left = L + text_w("Rooms", 24.5f) + X(10), right = R - text_w(open_text, 17) - X(10);
+  float at = (left + right) / 2 - group / 2 + lw + gap;
+  for (int t = 0; t < 2; ++t) {
+    if (x >= at - gap / 2 && x < at + tw[t] + gap / 2) return t;
+    at += tw[t] + gap;
+  }
+  return -1;
+}
 int carousel_front(const Model& m) {
   return yg_carousel::front((int)m.friends.size(), m.spin);
 }
