@@ -283,3 +283,7 @@ DWORD WinHttpWebSocketShutdown(HINTERNET socket, USHORT status, LPVOID reason, D
   if (length) data.insert(data.end(), static_cast<const uint8_t*>(reason), static_cast<const uint8_t*>(reason) + length);
   return ws->send(8, data.data(), data.size());
 }
+// The close frame; the socket itself goes with WinHttpCloseHandle.
+DWORD WinHttpWebSocketClose(HINTERNET socket, USHORT status, LPVOID reason, DWORD length) {
+  return WinHttpWebSocketShutdown(socket, status, reason, length);
+}
