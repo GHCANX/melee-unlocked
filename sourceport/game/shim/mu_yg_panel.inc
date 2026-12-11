@@ -399,5 +399,7 @@ int mu_yg_root_panel_input(unsigned int buttons)
 {
     if (!yg_active || !yg_root || mn_804A04F0.cur_menu != MENU_KIND_MAIN) return 0;
     yg_mouse_buttons();
+    /* X with the cursor on the menu's rows (not inside the panel): the Lobbies page (owner 12-10). */
+    if ((buttons & MenuInput_XButton) && yg_area == 0 && yg_focus < 0 && lobbies_page_open()) return 1;
     return yg_beta_think(buttons);
 }

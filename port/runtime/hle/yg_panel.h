@@ -66,6 +66,9 @@ bool carousel_on(const Model& model);
 Image carousel(const Model& model);
 // The friend in front of the carousel (wrapped), or -1.
 int carousel_front(const Model& model);
+// The Rooms tab pill under x (the Melee style panel's own texels, 492 wide): 0 All, 1 Friends, -1 neither (the L and
+// R letters or the gaps), placed as panel() draws them.
+int tab_at(const Model& model, float x);
 // The model from muLobbyView's JSON (the launcher's), keeping tab and focus.
 void read_view(const std::string& json, Model* model);
 }  // namespace yg_panel

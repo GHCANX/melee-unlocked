@@ -42,6 +42,14 @@ WATCH_ROOM = re.compile(r'[a-zA-Z0-9_-]{1,32}')
 WATCH_BYTES = 8 * 1024 * 1024
 
 
+# A room roster's names by player (tests that sign in as named players set it: YouGame's roster carries the player's
+# name, not their connection id).
+ROSTER_NAMES = {}
+# Rooms with a lobby code (YouGame's room.settings({ pass })): a socket without it, or with another, is refused as
+# locked, the way YouGame refuses a link-joiner (tests set it).
+ROOM_PASSWORDS = {}
+
+
 def player_of(cid):
     return cid[2:].split('~')[0] if cid.startswith('c-') else cid
 
@@ -434,6 +442,12 @@ class Handler(socketserver.BaseRequestHandler):
             sock.sendall(b'HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\nContent-Length: ' + str(len(body)).encode() + b'\r\nConnection: close\r\n\r\n' + body)
             s.log(route='room-refused', room=code, why='lobby_mismatch')
             return
+        want = ROOM_PASSWORDS.get(code)
+        if want is not None and query.get('pass', '') != want:
+            body = json.dumps({'error': 'This room is locked: it needs its lobby code', 'code': 'locked'}).encode()
+            sock.sendall(b'HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\nContent-Length: ' + str(len(body)).encode() + b'\r\nConnection: close\r\n\r\n' + body)
+            s.log(route='room-refused', room=code, why='locked', had_pass=bool(query.get('pass')))
+            return
         self.ws_upgrade(sock, headers)
         ticket = query.get('ticket', '')
         conn = Conn(sock, ticket.replace('tk-', 'c-'))
@@ -452,7 +466,7 @@ class Handler(socketserver.BaseRequestHandler):
                 return [{'id': c.id, 'connectionId': c.id, 'slot': i, 'localIndex': 0, 'user': c.id, 'hn': True, 'name': c.id}
                         for i, c in enumerate(cs)]
             return [{'id': player_of(c.id), 'connectionId': c.id, 'slot': i, 'localIndex': 0, 'user': player_of(c.id), 'hn': True,
-                     'name': player_of(c.id).replace('user-', '').split('@')[0]} for i, c in enumerate(cs)]
+                     'name': ROSTER_NAMES.get(player_of(c.id), player_of(c.id).replace('user-', '').split('@')[0])} for i, c in enumerate(cs)]
         with s.lock:
             if not room.get('host') or room['host'] not in [c.id for c in room['conns']]:
                 room['host'] = conns[0].id   # the room's host: the first one in, then the next (Rooms moves it on)

@@ -106,7 +106,13 @@ def main():
                        YOUGAME_BRIDGE=line[1], YOUGAME_TOKEN=line[2], MELEE_YOUGAME_LAUNCHER='1',
                        MELEE_TEST_YOUGAME_OPEN='1')   # this build ships YouGame as Coming soon: the test opens it
             env.pop('MELEE_NET_LAG_MS', None)
-            cmd = [str(exe), '--iso', str(iso), '--hidden', '--volume', '0', '--frames', str(a.frames),
+            # YG_E2E_ENV_P1 / _P2="NAME=value|...": one player's own settings (network lag, jitter and loss, a character).
+            for kv in os.environ.get(f'YG_E2E_ENV_P{i + 1}', '').split('|'):
+                if '=' in kv:
+                    env[kv.split('=', 1)[0]] = kv.split('=', 1)[1]
+            # YG_E2E_EXE_P2: the second player's engine (mixed Source Port and Static Recomp pairs).
+            exe_i = REL / os.environ['YG_E2E_EXE_P2'] if i == 1 and os.environ.get('YG_E2E_EXE_P2') else exe
+            cmd = [str(exe_i), '--iso', str(iso), '--hidden', '--volume', '0', '--frames', str(a.frames),
                    '--script', str((ROOT / a.script).resolve()), '--sys-dir', str(ROOT / 'port' / 'slippi_sys'),
                    '--user-dir', str(d / 'user'), '--card-dir', str(d / 'cards'), '--settings-path', str(settings),
                    '--load-settings', '--log-file', str(d / 'port.log'), '--replay-dir', str(d), '--time-base', '1',

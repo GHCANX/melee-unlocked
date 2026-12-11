@@ -129,6 +129,8 @@ void set_friends_lobby_public(bool public_room);
 void set_friends_room_settings(int privacy, int size, const std::string& password);
 // A room that refused this player for its password (empty: none), and the password to join it with (12-08).
 std::string locked_room();
+// Friends rooms this game really got into ("friends lobby: in the room"), counted: the own-room retry stop clears only on one.
+uint32_t friends_room_entries();
 void set_room_join_password(const std::string& room, const std::string& pass);
 void reset_friends_lobby_visibility();
 bool friends_lobby_public();
