@@ -686,7 +686,29 @@ std::vector<SlippiAccount> slippi_accounts() {
   std::sort(out.begin(), out.end(), [](const SlippiAccount& a, const SlippiAccount& b) { return a.code < b.code; });
   return out;
 }
+// The Slippi Launcher's own account, read past this install's copy: kept in the list, and followed when it changes.
+void slippi_launcher_follow() {
+  const auto local = std::filesystem::path(g_dir) / "User" / "Slippi" / "user.json";
+  const auto theirs = slippi::account::resolve(slippi_accounts_dir() / "none");   // no local file there: the Slippi Launcher's
+  if (!theirs) return;
+  slippi_account_keep(theirs);
+  const std::string uid = slippi::account::text(theirs.data, "uid");
+  const auto last_file = slippi_accounts_dir() / "slippi-launcher-last.txt";
+  std::string last;
+  { std::ifstream in(last_file); std::getline(in, last); }
+  if (last == uid) return;
+  std::ofstream(last_file, std::ios::trunc) << uid;
+  if (last.empty()) return;   // first look: nothing switched
+  // Switched in the Slippi Launcher: MU follows (its own copy stays in the list to pick again).
+  std::error_code ec;
+  if (auto own = slippi::account::read(local)) {
+    slippi_account_keep(own);
+    std::filesystem::remove(local, ec);
+    log_line("slippi: the Slippi Launcher switched to %s: this install follows it", slippi::account::text(theirs.data, "connectCode").c_str());
+  }
+}
 std::string slippi_account_line() {
+  slippi_launcher_follow();
   if (auto profile = slippi::account::resolve(std::filesystem::path(g_dir) / "User" / "Slippi")) {
     slippi_account_keep(profile);
     auto name = slippi::account::text(profile.data, "displayName");
@@ -2054,6 +2076,8 @@ std::string lobby_view_json() {
       const auto player = std::find_if(d.players.begin(), d.players.end(), [&](const auto& p) { return p.name == name || p.code == name; });
       members.push_back(player == d.players.end() ? -1 : player->main);
     }
+    // A face per taken seat at most (Codex's room cards): names past the room's player count are not seated players.
+    if ((int)members.size() > std::clamp(r.players, 0, 6)) members.resize((size_t)std::clamp(r.players, 0, 6));
     rooms.push_back({{"name", narrow(r.name)}, {"code", narrow(r.code)}, {"host", narrow(r.host)}, {"mode", narrow(mode)},
                      {"rules", narrow(r.rules)}, {"players", r.players}, {"size", r.size}, {"in_game", r.in_game},
                      {"native_mode", narrow(r.native_mode)}, {"supported", r.supported},
@@ -2090,7 +2114,7 @@ std::string lobby_view_json() {
   const unsigned theme_rgb = (unsigned(GetRValue(theme)) << 16) | (unsigned(GetGValue(theme)) << 8) | GetBValue(theme);
   return nlohmann::json{{"known", d.known}, {"online", d.online}, {"friends", friends}, {"rooms", rooms}, {"party", party}, {"players", players},
                         {"theme_rgb", theme_rgb},
-                        {"party_size", lobby.active ? lobby.capacity : 0}}.dump();
+                        {"party_size", lobby.active && lobby.capacity > 0 ? lobby.capacity : 6}}.dump();   // as Your party shows it ("1/6" alone)
 }
 // The game's YouGame row was pressed while the launcher is not signed in to YouGame (muOpenConnect, posted from the
 // bridge's thread): Connect's own sign-in starts, or its window comes to the front when it is already open. Unlike
@@ -3828,6 +3852,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_APP_REPLAYS_LISTED: replays_listed((ReplayScan*)lp); return 0;
     case WM_APP_REPLAY_LOADED: replay_loaded((ReplayLoaded*)lp); return 0;
+    case WM_APP_REPLAYS_MORE: replays_more((ReplayScan*)lp); return 0;
     case WM_APP_BUILD_DONE:
       g_building = false;
       set_iso(g_iso);

@@ -10,6 +10,8 @@
 #include "../host/host.h"
 #include "../host/lobby_beta.h"
 #include "../host/test_env.h"
+#include <algorithm>
+#include <cstdio>
 #include <fstream>
 #include <iterator>
 #include <atomic>
@@ -39,6 +41,18 @@ std::atomic<int64_t> g_asked_ms{0};
 std::string g_join_typed;             // Enter on the Join bar: what to join (taken by join_typed)
 int64_t now_ms() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
+// The model as the panel has it (tests: MELEE_TEST_LOBBY_DUMP), one tab-separated line per item.
+std::string model_text(const yg_panel::Model& m) {
+  std::string s = "online\t" + std::to_string(m.online) + "\tknown\t" + std::to_string(m.known ? 1 : 0) + "\tparty_size\t" + std::to_string(m.party_size) + "\n";
+  for (const auto& f : m.friends)
+    s += "friend\t" + f.name + "\t" + f.where + "\t" + std::to_string(f.in_match ? 1 : 0) + "\t" + f.code + "\t" + f.room + "\t" + std::to_string(f.main) + "\n";
+  for (const auto& r : m.rooms)
+    s += "room\t" + r.name + "\t" + r.code + "\t" + r.host + "\t" + std::to_string(r.players) + "\t" + std::to_string(r.size) + "\t" + r.card_line +
+         "\t" + std::to_string(r.by_friend ? 1 : 0) + "\t" + std::to_string(r.in_game ? 1 : 0) + "\t" + std::to_string(r.supported ? 1 : 0) + "\n";
+  for (const auto& p : m.party) s += "party\t" + p.name + "\t" + std::to_string(p.invited ? 1 : 0) + "\t" + std::to_string(p.main) + "\n";
+  for (const auto& p : m.players) s += "player\t" + p.name + "\t" + p.where + "\t" + std::to_string(p.is_friend ? 1 : 0) + "\n";
+  return s;
+}
 std::string friend_key(const yg_panel::Friend& f) { return f.code.empty() ? "name:" + f.name : "code:" + f.code; }
 
 void apply_view(const std::string& view) {
@@ -83,7 +97,7 @@ void worker() {
     } else view = yougame::lobby_view_json();
     {
       std::lock_guard<std::mutex> lock(g_mx);
-      if (!view.empty() && view != g_view) { g_view = view; apply_view(view); g_dirty = true; }
+      if (!view.empty() && view != g_view) { g_view = view; apply_view(view); g_dirty = true; test_dump("view.json", view); test_dump("model.txt", model_text(g_model)); }
       const int rooms = (int)g_model.rooms.size();
       static int last_known = -1;
       if ((int)g_model.known != last_known) { last_known = (int)g_model.known; host::log("yougame page (beta): the launcher's lobby is %s", g_model.known ? "live" : "not known yet"); }
@@ -99,7 +113,9 @@ std::vector<yg_panel::ChatLine> chat_lines(std::string* key) {
   const chat::View v = chat::view();
   for (const auto& l : v.lines) {
     yg_panel::ChatLine c;
-    c.tag = l.system ? "Note" : l.dm ? l.dm_with : l.pub ? "Public" : l.party ? "Party" : l.team ? "Team" : "All";
+    // YouGame's public chat is "[All]", as the launcher's Chat box and the NF4 mockup say it ("[Public]" ran out of
+    // its place: "[Publi..", 12-11 picture)
+    c.tag = l.system ? "Note" : l.dm ? l.dm_with : l.pub ? "All" : l.party ? "Party" : l.team ? "Team" : "All";
     c.channel = l.system ? 0 : l.team ? 1 : 0;
     c.name = l.system ? std::string() : l.name;
     c.text = l.text;
@@ -111,6 +127,14 @@ std::vector<yg_panel::ChatLine> chat_lines(std::string* key) {
 }  // namespace
 
 bool on() { return host::lobby_beta(); }
+void test_dump(const char* name, const std::string& text) {
+  const char* dir = host::test_env::getenv("MELEE_TEST_LOBBY_DUMP");
+  if (!dir || !*dir || !name) return;
+  const std::string path = std::string(dir) + "/" + name, part = path + ".part";
+  { std::ofstream out(part, std::ios::binary | std::ios::trunc); out << text; }
+  std::remove(path.c_str());
+  std::rename(part.c_str(), path.c_str());
+}
 
 uint32_t poll(bool main_menu) {
   if (!on()) return 0;
@@ -122,7 +146,7 @@ uint32_t poll(bool main_menu) {
   const bool can_chat = chat::hud_shows(chat::kHudChat) &&
                         (chat::available() || host::test_env::getenv("MELEE_TEST_LOBBY_VIEW") != nullptr);
   std::lock_guard<std::mutex> lock(g_mx);
-  if (key != g_chat_key) { g_chat_key = key; g_model.chat = std::move(lines); g_dirty = true; }
+  if (key != g_chat_key) { g_chat_key = key; g_model.chat = std::move(lines); g_dirty = true; test_dump("panel_chat.txt", key); }
   if (const std::string locked = yougame::locked_room(); locked != g_model.join_password_room) {   // the Join box asks for it
     g_model.join_password_room = locked; g_dirty = true;
   }
@@ -330,20 +354,27 @@ bool friend_info(const std::string& key, std::string* name, bool* in_match, std:
   return false;
 }
 const yg_panel::Image& image(int which) { static const yg_panel::Image none; return which == 5 ? g_join : which == 4 ? g_list : which == 3 ? g_car : which >= 0 && which < 3 ? g_img[which] : none; }
+static void set_tab_locked(int to);
 void tab(int to) {
   std::lock_guard<std::mutex> lock(g_mx);
   // A physical L/R press turns a focused carousel (NC1). L/R still choose the tabs from
-  // the stock rows or Rooms, and clicking the on-screen tabs always changes that filter.
+  // the stock rows or Rooms, and clicking the on-screen tabs always changes that filter (tab_clicked).
   if (yg_carousel::trigger_turns(to, g_model.area, (int)g_model.friends.size(), g_model.layout)) {
     g_spin.turn(to ? 1 : -1);
     return;
   }
+  set_tab_locked(to);
+}
+// A click on a tab pill: that tab (-1: the other one), wherever the cursor is.
+static void tab_clicked(int to) { std::lock_guard<std::mutex> lock(g_mx); set_tab_locked(to); }
+static void set_tab_locked(int to) {
   const int t = to < 0 ? 1 - g_model.tab : (to ? 1 : 0);
   if (t != g_model.tab) {
     g_model.tab = t; g_dirty = true;
-    // in the room list it stays there, on the tab's first room (or the friends when the tab has none)
+    // in the room list it stays there, on the tab's first room, or on the empty tab's Create a room (12-11 test: it
+    // went to the friends or the menu's rows, where L then turned the carousel and B left the menu: stuck on the tab)
     const int rooms = (int)yg_panel::tab_rooms(g_model).size();
-    if (g_model.area == 2) { g_model.focus = rooms > 0 ? 0 : -1; if (!rooms) g_model.area = g_model.friends.empty() ? 0 : 1; }
+    if (g_model.area == 2) g_model.focus = rooms > 0 ? 0 : -2;
     else g_model.focus = -1;
   }
 }
@@ -402,6 +433,7 @@ static bool create_room_here() {   // the empty rooms' Create a room (owner 12-0
   return true;
 }
 bool create_room() { return create_room_here(); }
+static bool join_chosen(const yg_panel::Room& chosen);
 static bool join_room_at(int clicked_card) {
   yg_panel::Room chosen;
   bool make = false;
@@ -420,6 +452,10 @@ static bool join_room_at(int clicked_card) {
     }
   }
   if (make) return create_room_here();
+  return join_chosen(chosen);
+}
+// Joining one room of the launcher's list (the panel's card or row, the Lobbies page's A).
+static bool join_chosen(const yg_panel::Room& chosen) {
   if (chosen.in_game || chosen.players >= chosen.size || !chosen.supported) {
     if (chosen.in_game && chosen.players < chosen.size && chosen.supported) {
       chat::system_note("That room is in a match. Watch a friend or join between games.");
@@ -438,6 +474,48 @@ static bool join_room_at(int clicked_card) {
   return slippi::online::join_friends_typed(code);
 }
 bool join_focus() { return join_room_at(-1); }
+// The Lobbies page (owner 12-10, picture "Play with friends"): the launcher's rooms, friends' first, from the same
+// model the panel draws; asking keeps the model fresh while the page shows.
+std::vector<yg_panel::Room> lobby_rooms(std::vector<yg_panel::Member>* party, std::vector<yg_panel::Friend>* friends) {
+  if (!on()) return {};
+  g_asked_ms = now_ms();
+  if (!g_worker.exchange(true)) std::thread(worker).detach();
+  std::lock_guard<std::mutex> lock(g_mx);
+  std::vector<yg_panel::Room> out = g_model.rooms;
+  std::stable_sort(out.begin(), out.end(), [](const yg_panel::Room& a, const yg_panel::Room& b) { return a.by_friend && !b.by_friend; });
+  if (party) *party = g_model.party;
+  if (friends) *friends = g_model.friends;
+  return out;
+}
+void test_nav(const char* what) {
+  const char* dir = host::test_env::getenv("MELEE_TEST_LOBBY_DUMP");
+  if (!dir || !*dir) return;
+  std::string line;
+  {
+    std::lock_guard<std::mutex> lock(g_mx);
+    const int front = yg_panel::carousel_front(g_model);
+    line = std::string(what) + "\t" + std::to_string(g_model.area) + "\t" + std::to_string(g_model.focus) + "\t" + std::to_string(g_model.tab) + "\t" +
+           (front >= 0 && front < (int)g_model.friends.size() ? g_model.friends[front].name : std::string()) + "\t" +
+           std::to_string(yg_panel::tab_rooms(g_model).size());
+    const int target = yg_carousel::front((int)g_model.friends.size(), g_spin.target);   // where the turn is going
+    line += "\t" + (target >= 0 && target < (int)g_model.friends.size() ? g_model.friends[target].name : std::string()) + "\n";
+  }
+  std::ofstream(std::string(dir) + "/panel_nav.txt", std::ios::binary | std::ios::app) << line;
+}
+int party_size() {
+  std::lock_guard<std::mutex> lock(g_mx);
+  return g_model.party_size > 0 ? g_model.party_size : 6;   // the launcher's card: "1/6" before a room
+}
+bool join_room_code(const std::string& code) {
+  yg_panel::Room chosen;
+  {
+    std::lock_guard<std::mutex> lock(g_mx);
+    const auto it = std::find_if(g_model.rooms.begin(), g_model.rooms.end(), [&](const yg_panel::Room& r) { return r.code == code; });
+    if (it == g_model.rooms.end()) return false;
+    chosen = *it;
+  }
+  return join_chosen(chosen);
+}
 void closed() {
   g_asked_ms = 0;
   chat::set_lobby_page(false);
@@ -497,7 +575,7 @@ bool join_typed_pending() { std::lock_guard<std::mutex> lock(g_mx); return !g_jo
 namespace {
 enum HitKind { kHitNone, kHitParty, kHitTop, kHitListRow, kHitList, kHitFace, kHitCarLeft, kHitCarRight, kHitCarFront,
                kHitCarSide, kHitCarRow, kHitTabs, kHitRoom, kHitPanel, kHitJoin, kHitJoinCard };
-struct Hit { HitKind kind = kHitNone; int index = -1; };
+struct Hit { HitKind kind = kHitNone; int index = -1; float x = 0; };   // x: the panel's own texels (the tab pills)
 constexpr float kTopX = 108, kTopY = 32, kTopW = 409, kTopH = 36.5f;         // yg_img[1]
 constexpr float kListX = 104, kListY = 234, kListW = 423, kListH = 463;      // yg_img[4]
 constexpr float kPartyX = 987, kPartyY = 26, kPartyW = 336, kPartyH = 50.6f;  // yg_img[2]
@@ -550,7 +628,7 @@ Hit hit_at(const yg_panel::Model& m, bool panel_shown, bool top_shown, float cx,
       if (std::fabs(tx - cols[i]) < X(68)) { h.kind = kHitFace; h.index = i; }
   }
   if (h.kind != kHitPanel) return h;
-  if (ty >= Y(150) && ty < Y(181)) { h.kind = kHitTabs; return h; }
+  if (ty >= Y(150) && ty < Y(181)) { h.kind = kHitTabs; h.x = tx; return h; }
   const auto layout = yg_panel::room_panel_layout(m);
   for (const auto& room : layout.rows)
     if (ty >= room.y && ty < room.y + room.height && tx >= X(15) && tx < X(434))
@@ -631,7 +709,13 @@ MouseResult mouse(float cx, float cy, bool have, bool moved, int left, int right
       case kHitCarLeft: panel_turn(-1); r.sound = 1; continue;
       case kHitCarRight: panel_turn(1); r.sound = 1; continue;
       case kHitCarRow: continue;
-      case kHitTabs: tab(-1); r.sound = 1; continue;
+      case kHitTabs: {   // the pill clicked, not the other one (12-11 test: a click on the tab already shown switched away)
+        int t = -1;
+        { std::lock_guard<std::mutex> lock(g_mx); t = yg_panel::tab_at(g_model, h.x); }
+        host::log("yougame page (beta): a click on the Rooms tabs at %.0f: %s", h.x, t == 0 ? "All" : t == 1 ? "Friends" : "the other tab");
+        tab_clicked(t);   // -1 (the L or R letter, a gap): the other tab, as before
+        r.sound = 1; continue;
+      }
       case kHitRoom: ok = h.index == -2 ? join_room_at(-2) : join_focus(); r.joined = 2; break;
       case kHitJoinCard: ok = join_room_at(h.index); r.joined = 2; break;
       case kHitJoin: {   // the Join bar: the cursor goes there and the keyboard types into it

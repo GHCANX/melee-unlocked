@@ -8,6 +8,7 @@ enum { ID_REPLAY_LIST=800, ID_REPLAY_BROWSE, ID_REPLAY_WATCH, ID_REPLAY_REFRESH,
        ID_REPLAY_SEARCH, ID_REPLAY_SORT, ID_REPLAY_HIDESHORT, ID_REPLAY_QUEUE, ID_REPLAY_QUEUE_CLEAR, ID_REPLAY_SAVE, ID_REPLAY_LIVE, ID_REPLAY_FOLDER };
 const UINT WM_APP_REPLAYS_LISTED = WM_APP + 20;   // lParam: heap ReplayScan*
 const UINT WM_APP_REPLAY_LOADED = WM_APP + 21;    // lParam: heap ReplayLoaded*
+const UINT WM_APP_REPLAYS_MORE = WM_APP + 22;     // lParam: heap ReplayScan* (the next replays, appended)
 HWND g_replays[16]{};            // list, browse, watch, refresh, back, prev, next, "as it was played",
                                  // search, sort, "hide short games", watch queue, clear queue, "save replays",
                                  // "watch live", "replay folder"
@@ -592,18 +593,28 @@ void refresh_replays(const std::filesystem::path& selected={}) {
         std::fclose(f);
       }
     }
-    // Keep navigation instant for players with years of Slippi recordings.
+    // The newest 500 show at once; the rest follow in batches behind them, so every replay in the folder is
+    // listed (MicrowavedFurby 12-10: the list stopped at 500 with 20,000+ in the folder). A replay chosen
+    // from further down is listed in the first batch.
     if(found.size()>500) {
       auto picked=std::find_if(found.begin(),found.end(),[&](const auto& f){return f.second==choice;});
-      if(picked!=found.end()&&picked>=found.begin()+500) { auto keep=*picked; found.resize(499); found.push_back(keep); }
-      else found.resize(500);
+      if(picked!=found.end()&&picked>=found.begin()+500) std::rotate(found.begin()+499,picked,picked+1);
     }
+    const size_t first=std::min<size_t>(found.size(),500);
     auto* scan=new ReplayScan; scan->gen=gen;
-    for(const auto& f:found) { scan->files.push_back(f.second); scan->info.push_back(launcher::replay::inspect(f.second)); }
+    for(size_t i=0;i<first;++i) { scan->files.push_back(found[i].second); scan->info.push_back(launcher::replay::inspect(found[i].second)); }
     for(size_t i=0;i<scan->files.size();++i) if(scan->files[i]==choice) scan->selected=(int)i;
     const auto files=scan->files;
     if(g_replay_gen!=gen||!PostMessageW(g_main,WM_APP_REPLAYS_LISTED,0,(LPARAM)scan)) { delete scan; return; }
-    // Then every match's full stats, newest first, so winners and the stats page fill in.
+    for(size_t at=first;at<found.size()&&g_replay_gen==gen;) {
+      auto* more=new ReplayScan; more->gen=gen;
+      for(const size_t stop=std::min(found.size(),at+5000);at<stop;++at) {
+        more->files.push_back(found[at].second); more->info.push_back(launcher::replay::inspect(found[at].second));
+      }
+      if(g_replay_gen!=gen||!PostMessageW(g_main,WM_APP_REPLAYS_MORE,0,(LPARAM)more)) { delete more; return; }
+    }
+    // Then the newest games' full stats, so winners and the stats page fill in (an older one's are read when
+    // its stats page opens).
     for(size_t i=0;i<files.size()&&g_replay_gen==gen;++i) {
       auto* loaded=new ReplayLoaded{gen,i,launcher::replay::inspect(files[i],true),launcher::trace::load(files[i])};
       if(!PostMessageW(g_main,WM_APP_REPLAY_LOADED,0,(LPARAM)loaded)) { delete loaded; return; }
@@ -628,6 +639,18 @@ void replays_listed(ReplayScan* scan) {
   replay_count_status();
   if(stats&&g_replay_view<0) replay_layout();   // its replay is gone: back to the list
   stats_changed();
+}
+// The next batch of an already listed scan: appended, the list keeps its place and its selection.
+void replays_more(ReplayScan* scan) {
+  std::unique_ptr<ReplayScan> own(scan);
+  if(scan->gen!=g_replay_gen||scan->files.empty()) return;
+  for(size_t i=0;i<scan->files.size();++i) { g_replay_files.push_back(std::move(scan->files[i])); g_replay_info.push_back(std::move(scan->info[i])); }
+  g_replay_traces.resize(g_replay_files.size());
+  if(g_replay_view<0) replay_view_build(replay_selected(),true);
+  if(g_replay_status_count) replay_count_status();
+  // Test runs only: how many replays the list holds after each batch.
+  if(const char* out=g_launcher_test?std::getenv("MELEE_LAUNCHER_TEST_REPLAY_LIST"):nullptr)
+    if(FILE* f=_wfopen(widen(out).c_str(),L"a")) { std::fprintf(f,"listed %zu\n",g_replay_files.size()); std::fclose(f); }
 }
 // The loader's result carries the index it was read for. The scan it belongs to is still the one
 // listed (gen), and an index stays the same replay whatever the search and sort did to the rows.

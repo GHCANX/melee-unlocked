@@ -1208,6 +1208,7 @@ namespace lobby { const char* kWaiting = "friends lobby"; const char* kDoublesWa
 struct { void refuse() {} } g_update_notice;
 void note_update_refusal(const json&) { g_update_notice.refuse(); }
 static uint64_t now_ms() { return 1; }
+static std::atomic<uint32_t> g_friends_room_entries{0};   // yougame_link.cpp: Friends rooms really entered
 static void Sleep(int) { std::abort(); }
 static void set_status(const std::string&) {}
 struct Match { std::string error; };

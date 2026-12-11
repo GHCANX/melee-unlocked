@@ -3449,8 +3449,26 @@ void public_chat_send(const std::wstring& text) {
 std::vector<GameInboxLine> dm_take_inbox() {
   dm::start();
   pubchat::start();
-  { std::lock_guard<std::mutex> lock(pubchat::g_mx); if (!pubchat::g_game_from) pubchat::g_game_from = (long long)std::time(nullptr) * 1000 - 2000; }
+  bool first;
+  { std::lock_guard<std::mutex> lock(dm::g_mx); first = dm::g_since.empty(); }
+  // The game's first ask (each time a game starts): the last public lines the launcher's Chat shows go to the game
+  // too, so the chat under its panel starts the same (owner 12-11, "the same info in game and launcher"); after that
+  // only new lines go.
+  std::vector<GameInboxLine> recent;
+  {
+    std::lock_guard<std::mutex> lock(pubchat::g_mx);
+    if (first || !pubchat::g_game_from) pubchat::g_game_from = (long long)std::time(nullptr) * 1000 - 2000;
+    if (first) {
+      const auto& lines = pubchat::g_chat.lines;
+      for (size_t i = lines.size() > 5 ? lines.size() - 5 : 0; i < lines.size(); ++i)
+        recent.push_back({true, to_utf8(lines[i].sender.empty() ? lines[i].name : lines[i].sender), to_utf8(lines[i].name), to_utf8(lines[i].body)});
+    }
+  }
   std::lock_guard<std::mutex> lock(dm::g_mx);
+  if (first) {   // public lines queued before this game asked are in `recent` already
+    dm::g_inbox.erase(std::remove_if(dm::g_inbox.begin(), dm::g_inbox.end(), [](const GameInboxLine& l) { return l.pub; }), dm::g_inbox.end());
+    dm::g_inbox.insert(dm::g_inbox.begin(), recent.begin(), recent.end());
+  }
   if (dm::g_since.empty()) {   // the game's first ask: only what comes from now on
     SYSTEMTIME t; GetSystemTime(&t); char b[32];
     std::snprintf(b, sizeof b, "%04d-%02d-%02dT%02d:%02d:%02d", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);

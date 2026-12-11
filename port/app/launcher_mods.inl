@@ -63,9 +63,9 @@ std::vector<CatalogMod> plugin_catalog() {
       "folder": "SHFFL",
       "one_click": true,
       "policy": "licensed",
-      "version": "1.0.5",
-      "url": "https://github.com/Hero88go/melee-unlocked-shffl/releases/download/v1.0.5/SHFFL.zip",
-      "sha256": "f2ae9252eb098f8628a253a747345fb853e31f8e2a08c5f1b7fa84cd524d3543"
+      "version": "1.0.6",
+      "url": "https://github.com/Hero88go/melee-unlocked-shffl/releases/download/v1.0.6/SHFFL.zip",
+      "sha256": "6b6354b77e0bee22f9c6135b72f822e0cfe2a524d894d7eb5cf40f0399001f28"
     },
     {
       "id": "perfect-pivot",
@@ -653,7 +653,9 @@ std::string summary() {
 bool vanilla_iso_ok(const std::string& iso, std::string* why) {
   if (iso.empty() || !file_exists(iso)) { *why = "Choose your Melee disc image on the Play page first."; return false; }
   if (hash_file(widen(iso), BCRYPT_MD5_ALGORITHM) != kVanillaMd5) {
-    *why = "Choose an unmodified Melee NTSC 1.02 disc. Mods are built from your vanilla disc."; return false;
+    // Johnathan 12-10: the disc played (only its header is checked for play) but this said nothing about why.
+    *why = "Your disc plays, but it is not a clean Melee NTSC 1.02 copy (it was trimmed, compressed or modified), and mods "
+           "are built from a clean one. If it came from a .rvz or .nkit file, convert it back to a full .iso, or dump your disc again."; return false;
   }
   return true;
 }
