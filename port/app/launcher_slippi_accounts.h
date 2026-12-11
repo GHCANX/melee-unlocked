@@ -66,4 +66,28 @@ inline void use_slippi_launcher(const std::filesystem::path& install) {
   std::filesystem::remove(user_dir(install) / "user.json", ec);
 }
 
+// The Slippi Launcher's own account, read past this install's copy (Windows 1.0.71 slippi_launcher_follow): kept in
+// the list, and followed when it changes. The first look only notes it. After a switch in the Slippi Launcher this
+// install's own sign-in is kept in the list and removed, so the Slippi Launcher's is used. Returns the connect code
+// followed, or "" when nothing changed.
+inline std::string follow_slippi_launcher(const std::filesystem::path& install,
+                                          const std::vector<std::filesystem::path>& roots = ::slippi::account::launcher_roots()) {
+  const auto theirs = ::slippi::account::resolve(accounts_dir(install) / "none", roots);   // no user.json there
+  if (!theirs) return {};
+  keep(install, theirs);
+  const std::string uid = ::slippi::account::text(theirs.data, "uid");
+  const auto last_file = accounts_dir(install) / "slippi-launcher-last.txt";
+  std::string last;
+  { std::ifstream in(last_file); std::getline(in, last); }
+  if (last == uid) return {};
+  std::ofstream(last_file, std::ios::trunc) << uid;
+  if (last.empty()) return {};   // first look: nothing switched
+  auto own = ::slippi::account::read(user_dir(install) / "user.json");
+  if (!own) return {};
+  keep(install, own);
+  std::error_code ec;
+  std::filesystem::remove(user_dir(install) / "user.json", ec);
+  return ::slippi::account::text(theirs.data, "connectCode");
+}
+
 }  // namespace launcher::slippi_accounts

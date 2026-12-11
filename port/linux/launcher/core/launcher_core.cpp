@@ -266,6 +266,9 @@ bool verify_iso(const std::string& path, std::string* why) {
 
 std::string account_line(bool* ok) {
   *ok = false;
+  // A switch made in the Slippi Launcher reaches this install (Windows 1.0.71): its own copy stays in the list.
+  if (const auto code = launcher::slippi_accounts::follow_slippi_launcher(g_dir); !code.empty())
+    host::log("slippi: the Slippi Launcher switched to %s: this install follows it", code.c_str());
   if (auto profile = ::slippi::account::resolve(fs::path(g_dir) / "User" / "Slippi")) {
     launcher::slippi_accounts::keep(g_dir, profile);   // offered in the Slippi menu from now on
     auto name = ::slippi::account::text(profile.data, "displayName");

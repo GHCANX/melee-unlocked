@@ -404,6 +404,35 @@ void test_signin_move(const fs::path& dir) {
   CHECK(moved == "refresh-token-for-test");
 }
 
+// A switch made in the Slippi Launcher reaches this install (Windows 1.0.71): the first look only notes the Slippi
+// Launcher's account; after a switch there, this install's own sign-in is kept in the list and no longer used.
+void test_slippi_follow(const fs::path& dir) {
+  const fs::path install = dir / "follow";
+  fs::create_directories(install);
+  core::settings::set_dir(install.string());
+  const fs::path theirs = dir / ".config" / "Slippi Launcher" / "netplay" / "User" / "Slippi" / "user.json";
+  auto account = [](const std::string& uid, const std::string& code) {
+    return "{\"uid\":\"" + uid + "\",\"displayName\":\"" + uid + "\",\"connectCode\":\"" + code + "\",\"playKey\":\"k\"}";
+  };
+  write_file(theirs, account("first", "FRST#1"));
+  CHECK(core::slippi::account().code == "FRST#1");
+  // Picked in Melee Unlocked's own menu: this install's sign-in.
+  write_file(install / "User" / "Slippi" / "user.json", account("own", "OWN#2"));
+  CHECK(core::slippi::account().code == "OWN#2");
+  // The Slippi Launcher switches: this install follows it, and its own account stays in the list.
+  write_file(theirs, account("second", "SCND#3"));
+  CHECK(core::slippi::account().code == "SCND#3");
+  CHECK(!fs::exists(install / "User" / "Slippi" / "user.json"));
+  bool own_kept = false, first_kept = false;
+  for (const auto& a : core::slippi::saved()) { own_kept |= a.code == "OWN#2"; first_kept |= a.code == "FRST#1"; }
+  CHECK(own_kept);
+  CHECK(first_kept);
+  // No switch since: a sign-in picked again is kept.
+  write_file(install / "User" / "Slippi" / "user.json", account("own", "OWN#2"));
+  CHECK(core::slippi::account().code == "OWN#2");
+  core::settings::set_dir(dir.string());
+}
+
 int main() {
   const fs::path dir = fs::temp_directory_path() / ("mu_launcher_core_test_" + std::to_string(::getpid()));
   fs::remove_all(dir);
@@ -425,6 +454,7 @@ int main() {
   test_signin_move(dir);
   test_language(dir);
   test_links();
+  test_slippi_follow(dir);
   fs::remove_all(dir);
   if (g_failures) { std::fprintf(stderr, "%d check(s) failed\n", g_failures); return 1; }
   std::printf("linux_launcher_core_test: all checks passed\n");
