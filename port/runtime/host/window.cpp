@@ -1607,6 +1607,9 @@ static void midtick_note_poll();   // the mid-tick test press (below, with input
 namespace {
 bool g_capture_key_baseline[256]{};
 unsigned short g_capture_pad_baseline[4]{};
+// The sticks at the start of a capture (owner 12-12: a Frame1 in XInput sends C-up as the right stick, which the
+// binding screen never heard). A stick pushed from rest is reported as 0x10000 | axis << 1 | (pushed negative).
+short g_capture_axis_baseline[4][4]{};
 PadState g_capture_gc_baseline[4]{};
 uint16_t g_capture_ds4_baseline[4]{};
 uint16_t g_capture_swpro_baseline[4]{};
@@ -1769,6 +1772,8 @@ void input_begin_capture() {
     g_capture_pad_baseline[idx] = xinput_state(idx, &xs) ?
         xinput_binding_buttons(xs.Gamepad.wButtons, xs.Gamepad.bLeftTrigger,
                                xs.Gamepad.bRightTrigger, 140, 140) : 0;
+    const short axes[4] = {xs.Gamepad.sThumbLX, xs.Gamepad.sThumbLY, xs.Gamepad.sThumbRX, xs.Gamepad.sThumbRY};
+    for (int a = 0; a < 4; ++a) g_capture_axis_baseline[idx][a] = axes[a];
     g_capture_gc_baseline[idx] = gc[idx];
   }
   { std::lock_guard<std::mutex> lock(g_ds4_mutex); for (int idx = 0; idx < 4; ++idx) { PadState raw{}; uint16_t buttons=0; g_capture_ds4_baseline[idx] = controller_relay::active() ? (relay_ps(idx,raw,buttons),buttons) : g_ds4_buttons[idx]; } }
@@ -1827,6 +1832,12 @@ bool input_poll_capture(CaptureDevice& device, int& value, int& device_index) {
     if (newly) {
       unsigned short lowest = newly & (~(newly - 1));
       g_capturing.store(false); device = CaptureDevice::XInputPad; value = lowest; device_index = idx; return true;
+    }
+    const short axes[4] = {xs.Gamepad.sThumbLX, xs.Gamepad.sThumbLY, xs.Gamepad.sThumbRX, xs.Gamepad.sThumbRY};
+    for (int a = 0; a < 4; ++a) {
+      if (std::abs((int)axes[a]) < 20000 || std::abs((int)g_capture_axis_baseline[idx][a]) > 10000) continue;
+      g_capturing.store(false); device = CaptureDevice::XInputPad; value = 0x10000 | (a << 1) | (axes[a] < 0 ? 1 : 0);
+      device_index = idx; return true;
     }
   }
   PadState gc[4];

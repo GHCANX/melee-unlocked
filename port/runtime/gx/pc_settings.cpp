@@ -1137,6 +1137,8 @@ static std::string binding_label(host::CaptureDevice kind, int index, int action
   // directions as buttons. "Not bound" there read as a broken stick (B0XX reports 11-22).
   if (!v && kind == host::CaptureDevice::HidPad && (host::is_stick_action(action) || host::is_cstick_action(action)))
     return host::is_stick_action(action) ? "Controller's stick" : "Controller's C-stick";
+  if (!v && kind == host::CaptureDevice::XInputPad && (host::is_stick_action(action) || host::is_cstick_action(action)))
+    return host::is_stick_action(action) ? "Left stick" : "Right stick";
   if (!v && (host::is_trigger_action(action) || host::is_analog_action(action))) {
     // A box's own trigger axis has no source to bind: it always feeds the travel.
     if (kind == host::CaptureDevice::HidPad && host::is_analog_action(action)) return "Device axis";
@@ -13171,11 +13173,34 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
               // need not know its adapter socket or pad number.
               const int idx = tab_kind == host::CaptureDevice::Keyboard ? 0 : device_index;
               // An Xbox trigger given to another action leaves its default shoulder bindings (xinput_bind).
-              if (tab_kind == host::CaptureDevice::XInputPad) host::xinput_bind(host::g_pad_bindings[idx & 3], state.rebind_action, (uint16_t)value);
+              bool keep_listening = false;
+              if (tab_kind == host::CaptureDevice::XInputPad && (value & 0x10000)) {
+                // A stick pushed (owner 12-12, Trance's Frame1: "can't bind C-stick up"): an Xbox pad's sticks are
+                // read straight from its axes, so a C or Stick direction given its own stick needs no button; one
+                // that came in reversed turns that axis round (the Flip row), and anything else keeps listening.
+                const int a = state.rebind_action, axis = (value >> 1) & 3;
+                const bool c = host::is_cstick_action(a), st = host::is_stick_action(a);
+                const int dir = c ? a - (int)host::BindAction::CUp : st ? a - (int)host::BindAction::SUp : -1;
+                if (dir < 0 || (c && axis < 2) || (st && axis >= 2) || ((axis & 1) != 0) != (dir < 2)) {
+                  keep_listening = true;
+                }
+                if (!keep_listening) {
+                const bool want_negative = dir == 1 || dir == 2;   // Down and Left
+                const uint8_t bit = c ? (axis & 1 ? host::HID_INVERT_CSTICK_Y : host::HID_INVERT_CSTICK_X)
+                                      : (axis & 1 ? host::HID_INVERT_STICK_Y : host::HID_INVERT_STICK_X);
+                uint8_t& inv = host::g_xinput_stick_invert[idx & 3];
+                inv = (uint8_t)(((value & 1) != 0) != want_negative ? (inv | bit) : (inv & ~bit));
+                host::g_pad_bindings[idx & 3].mask[a] = 0;
+                }
+              } else if (tab_kind == host::CaptureDevice::XInputPad) host::xinput_bind(host::g_pad_bindings[idx & 3], state.rebind_action, (uint16_t)value);
               else binding_set(tab_kind, idx, state.rebind_action, (uint32_t)value);
-              state.rebind_action = -1;
-              changed = true;
-              if (idx != tab_index) select_tab(tab - tab_index + idx);
+              if (keep_listening) {
+                host::input_begin_capture(tab_kind, tab_index);
+              } else {
+                state.rebind_action = -1;
+                changed = true;
+                if (idx != tab_index) select_tab(tab - tab_index + idx);
+              }
             } else {
               host::input_begin_capture(tab_kind, tab_index);
             }
