@@ -1395,9 +1395,15 @@ Data data_raw() {
   std::lock_guard<std::mutex> lock(g_mains_mx);
   auto low = [](const std::wstring& w) { std::string u; for (wchar_t c : w) u += (char)std::tolower((int)(c < 128 ? c : '?')); return u; };
   for (auto& p : d.players) {
-    if (!p.in_match) {   // searching now (search:<user>): "Searching Ranked" on their row
+    {   // searching now (search:<user>): "Searching Ranked" on their row
+      // A fresh search mark (written in the last 2 minutes, cleared when the search ends) wins over YouGame's
+      // "in_match": YouGame counts a queued player whose client already holds a room (the Wii's search) as in a
+      // match (owner 12-11: MtnDewBatman shown in a match while searching Unranked). A watchable Friends match stays.
       auto s = g_searching.find(low(p.code));
-      if (s != g_searching.end()) p.searching = std::wstring(s->second.begin(), s->second.end());
+      if (s != g_searching.end() && p.watch_room.empty()) {
+        p.searching = std::wstring(s->second.begin(), s->second.end());
+        p.in_match = false;
+      }
     }
     if (p.in_match) {   // in a match: the character they are playing now, when their launcher shares it
       auto now_it = g_playing.find(low(p.code));

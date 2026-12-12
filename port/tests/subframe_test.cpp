@@ -180,13 +180,14 @@ int main() {
   b.discontinuous = true;
   solver.set_frames(&a, &b);
   check(solver.stats().paired == 0 && solver.stats().discontinuity == 1, "a plain draw is held across a rollback's discontinuity");
-  // A fighter's authored (skinned) pose is resampled from its joint chain rather than blended
-  // vertex for vertex, so it still pairs through the same discontinuous frame.
+  // A fighter's authored (skinned) pose is held on that frame too (1.0.73): resampling it between the
+  // mispredicted and the corrected frame drew it on another timeline than the held stage and its own rigid
+  // parts (the stage seen through, Falcon's pads flaring online). MELEE_ROLLBACK_HOLD=0 pairs it again.
   auto envelope_pose = std::make_shared<gx::AuthoredPose>();
   envelope_pose->envelope = true;
   a.draws[0].authored_pose = b.draws[0].authored_pose = envelope_pose;
   solver.set_frames(&a, &b);
-  check(solver.stats().paired == 1 && solver.stats().discontinuity == 0, "a fighter's authored pose still pairs across a rollback's discontinuity");
+  check(solver.stats().paired == 0 && solver.stats().discontinuity == 1, "a fighter's authored pose is held across a rollback's discontinuity");
   // A Training Lab load or a replay seek is a hard cut: the fighter is held too, not slid back.
   b.hard_cut = true;
   solver.set_frames(&a, &b);
