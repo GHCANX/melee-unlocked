@@ -2,7 +2,7 @@ name: Fork Windows exe
 
 # GHCANX/melee-unlocked: the fork release's Windows zip as one program, MeleeUnlocked-<release>-win64.exe
 # (tools/package_windows_exe.sh, port/windows/onefile/MeleeUnlocked.nsi). It unpacks the zip's folder into
-# %LOCALAPPDATA%\MeleeUnlocked the first time and starts the launcher from there. This takes the zip already attached
+# %LOCALAPPDATA%\MeleeUnlocked\Game the first time and starts the launcher from there. This takes the zip already attached
 # to the release, wraps it, checks the exe on Windows and attaches it beside the zip. Set TAG below, then push.
 on:
   push:
@@ -141,7 +141,7 @@ jobs:
           exe, size = sys.argv[1], sys.argv[2]
           body = open('body.md', encoding='utf-8').read().rstrip('\n')
           line = (f"- **Windows, one file:** `{exe}` ({size} MB), the same files as the zip in one program. Run it: the first "
-                  "time it unpacks everything into `%LOCALAPPDATA%\\MeleeUnlocked` (a few seconds to a minute), adds a "
+                  "time it unpacks everything into `%LOCALAPPDATA%\\MeleeUnlocked\\Game` (a few seconds to a minute), adds a "
                   "**Melee Unlocked** shortcut to the Start menu and starts the launcher; later runs start the launcher "
                   "straight away. Your settings, saves, replays and mods in that folder are never overwritten. Set "
                   "`MELEE_UNLOCKED_HOME` to use another folder. Not code-signed: SmartScreen may say \"Windows protected "

@@ -4,7 +4,12 @@
 ; new releases over that folder. This exe carries the whole Windows release folder (the same files as the win64 zip),
 ; unpacks it once into a folder of the player's own and starts the launcher from there:
 ;
-;   %MELEE_UNLOCKED_HOME%, else %LOCALAPPDATA%\MeleeUnlocked
+;   %MELEE_UNLOCKED_HOME%, else %LOCALAPPDATA%\MeleeUnlocked\Game
+;
+; Not %LOCALAPPDATA%\MeleeUnlocked itself: the game keeps a launcher.ini there that every install on the computer shares
+; (the last disc, main.cpp remember_iso), and it rewrites that file with only iso= on every start. A game folder there
+; had its own launcher.ini rewritten too, so the launcher's choices (Source Port, the lobby beta, the language) were
+; lost after each game. 1.0.78's exe used that folder; this one moves such an install into Game\ (MigrateTopLevel).
 ;
 ; It unpacks again only when it carries something newer than the folder has: a newer game version (the launcher's
 ; file version), or the same game version from a newer fork release (the .fork-release stamp it writes). When the
@@ -50,7 +55,7 @@ SubCaption 3 " "
 SubCaption 4 " "
 ShowInstDetails nevershow
 AutoCloseWindow true
-InstallDir "$LOCALAPPDATA\MeleeUnlocked"
+InstallDir "$LOCALAPPDATA\MeleeUnlocked\Game"
 
 VIProductVersion "${FORK_VERSION}.0"
 VIFileVersion "${FORK_VERSION}.0"
@@ -62,6 +67,7 @@ VIAddVersionKey "LegalCopyright" "GPL-3.0-or-later"
 
 Var Data     ; the folder the game runs from
 Var Args     ; what passes through to the launcher
+Var Local    ; %LOCALAPPDATA%
 
 Page instfiles
 
@@ -113,14 +119,54 @@ Function NeedsUnpack
   ${EndIf}
 FunctionEnd
 
+; 1.0.78's exe unpacked into %LOCALAPPDATA%\MeleeUnlocked itself (its .fork-release stamp is there). Everything in it
+; moves into Game\, the player's files included, except what belongs to that folder: the shared launcher.ini (only
+; iso= is left of it, and Game\ starts a launcher.ini of its own, on the Source Port) and the updater's downloads\.
+Function MigrateTopLevel
+  StrCpy $R9 "$Local\MeleeUnlocked"
+  ${IfNot} ${FileExists} "$R9\.fork-release"
+  ${OrIfNot} ${FileExists} "$R9\${LAUNCHER}"
+  ${OrIf} ${FileExists} "$Data\${LAUNCHER}"
+    Return
+  ${EndIf}
+  CreateDirectory $Data
+  StrCpy $R2 ""
+  FindFirst $R0 $R1 "$R9\*"
+  ${DoWhile} $R1 != ""
+    ${If} $R1 != "."
+    ${AndIf} $R1 != ".."
+    ${AndIf} $R1 != "Game"
+    ${AndIf} $R1 != "downloads"
+    ${AndIf} $R1 != "launcher.ini"
+    ${AndIf} $R1 != "${STAMP}"   ; left behind, so Game\ is unpacked once more (and the Start menu shortcut redone)
+      ClearErrors
+      Rename "$R9\$R1" "$Data\$R1"
+      ${If} ${Errors}
+        StrCpy $R2 "$R2 $R1"
+      ${EndIf}
+    ${EndIf}
+    FindNext $R0 $R1
+  ${Loop}
+  FindClose $R0
+  Delete "$R9\${STAMP}"
+  ${If} $R2 != ""
+    MessageBox MB_ICONEXCLAMATION|MB_OK "Melee Unlocked moved its folder to $Data, but could not move:$R2.$\r$\nClose Melee Unlocked if it is running; you can move those from $R9 yourself."
+  ${EndIf}
+FunctionEnd
+
 Function .onInit
   ${IfNot} ${RunningX64}
     MessageBox MB_ICONSTOP|MB_OK "Melee Unlocked needs 64-bit Windows."
     Abort
   ${EndIf}
+  ReadEnvStr $Local LOCALAPPDATA   ; as the game reads it (and a test can point it elsewhere)
+  ${If} $Local == ""
+    StrCpy $Local $LOCALAPPDATA
+  ${EndIf}
   ReadEnvStr $Data MELEE_UNLOCKED_HOME
   ${If} $Data == ""
-    StrCpy $Data "$LOCALAPPDATA\MeleeUnlocked"
+    StrCpy $Data "$Local\MeleeUnlocked\Game"
+    Call MigrateTopLevel
   ${EndIf}
   StrCpy $INSTDIR $Data
   ${GetParameters} $Args

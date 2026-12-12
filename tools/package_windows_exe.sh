@@ -4,7 +4,7 @@
 #   tools/package_windows_exe.sh <MeleeUnlocked-...-win64.zip> <release, e.g. 1.0.78> [out dir, default release/]
 #
 # The exe is an NSIS program (port/windows/onefile/MeleeUnlocked.nsi) that holds the zip's whole release folder,
-# unpacks it into %LOCALAPPDATA%\MeleeUnlocked the first time (and when it carries something newer) and starts the
+# unpacks it into %LOCALAPPDATA%\MeleeUnlocked\Game the first time (and when it carries something newer) and starts the
 # launcher from there. Needs makensis 3 (apt install nsis). The game version is read from the zip's top folder
 # (MeleeUnlocked-<game version>/), which is what the programs inside report.
 set -euo pipefail

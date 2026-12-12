@@ -54,5 +54,28 @@ Run 1.0.79 @('--reinstall')
 Check '--reinstall unpacks' ((Get-Content "$data\program-file.txt") -eq 'shipped')
 Check '--reinstall is not passed on' (@(Launches)[-1] -notlike '*reinstall*')
 
+# Without MELEE_UNLOCKED_HOME: %LOCALAPPDATA%\MeleeUnlocked\Game, and 1.0.78's install in MeleeUnlocked itself moves there.
+$local = Join-Path $env:RUNNER_TEMP 'mu-local'
+if (Test-Path $local) { Remove-Item -Recurse -Force $local }
+$top = "$local\MeleeUnlocked"
+$env:MELEE_UNLOCKED_HOME = $top          # where 1.0.78's exe installed
+Run 1.0.78
+Remove-Item "$top\launched.txt"
+'mine' | Set-Content "$top\port-settings.ini"
+New-Item -ItemType Directory "$top\User\Card" | Out-Null; 'save' | Set-Content "$top\User\Card\a.gci"
+New-Item -ItemType Directory "$top\downloads" | Out-Null
+'iso=C:\melee.iso' | Set-Content "$top\launcher.ini"   # the shared file, as the game rewrites it
+Remove-Item Env:MELEE_UNLOCKED_HOME
+$env:LOCALAPPDATA = $local
+$data = "$top\Game"
+Run 1.0.79
+Check 'moved: the release is in Game' ((Get-Content "$data\.fork-release") -eq '1.0.79' -and (Test-Path "$data\MeleeUnlockedLauncher.exe"))
+Check "moved: the player's files came along" ((Get-Content "$data\port-settings.ini") -eq 'mine' -and (Get-Content "$data\User\Card\a.gci") -eq 'save')
+Check 'moved: the shared launcher.ini and downloads stay, Game has no launcher.ini' ((Test-Path "$top\launcher.ini") -and (Test-Path "$top\downloads") -and -not (Test-Path "$data\launcher.ini"))
+Check 'moved: nothing of the release left at the top' (-not (Test-Path "$top\MeleeUnlockedLauncher.exe") -and -not (Test-Path "$top\.fork-release") -and -not (Test-Path "$top\program-file.txt"))
+Check 'moved: the launcher started from Game' (@(Launches).Count -eq 1)
+Run 1.0.79
+Check 'Game: second run has nothing to do' (@(Launches).Count -eq 2 -and (Get-Content "$data\.fork-release") -eq '1.0.79')
+
 Write-Host "launches:"; Launches | ForEach-Object { Write-Host "  $_" }
 if ($fail) { throw "$fail check(s) failed" }
