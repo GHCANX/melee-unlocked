@@ -611,6 +611,11 @@ add_executable(port_launcher_engine_test tests/launcher_engine_test.cpp)
 target_include_directories(port_launcher_engine_test PRIVATE app)
 target_compile_features(port_launcher_engine_test PRIVATE cxx_std_17)
 add_test(NAME port_launcher_engine COMMAND port_launcher_engine_test)
+# Updates for a copy the fork's one-file exe installed: which release is offered (launcher_fork_update.h).
+add_executable(port_launcher_fork_update_test tests/launcher_fork_update_test.cpp)
+target_include_directories(port_launcher_fork_update_test PRIVATE app third_party)
+target_compile_features(port_launcher_fork_update_test PRIVATE cxx_std_17)
+add_test(NAME port_launcher_fork_update COMMAND port_launcher_fork_update_test)
 # The crash report zip: file list, per-file caps, the relay's 8 MB cap (synthetic crash folder in %TEMP%).
 add_executable(port_launcher_crash_zip_test tests/launcher_crash_zip_test.cpp)
 target_include_directories(port_launcher_crash_zip_test PRIVATE app)
