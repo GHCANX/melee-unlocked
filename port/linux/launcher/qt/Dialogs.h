@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include <QString>
+#include <string>
 
 class QWidget;
 
@@ -20,6 +21,9 @@ void use_disc(QWidget* parent, const QString& file);
 // The Beta lobby's Create room (launcher_skin_beta.inl beta_create_dialog): Privacy, Room size, Password, Mode, Stocks
 // and Items; Create room starts the game into the room with them.
 void create_room(QWidget* parent);
+// The room password box (Windows launcher_yglobby.cpp ask_room_password, 1.0.72): "This room needs a password.", a
+// masked line of up to 24 characters, Join and Cancel. False: Cancel. Join stays off while the line is empty.
+bool room_password(QWidget* parent, std::string* out);
 // Your mains (the Windows mains grid): the 26 character icons; a click adds one as your picture, a click on a picked
 // one takes it off, up to three. Saved on every click.
 void pick_mains(QWidget* parent);

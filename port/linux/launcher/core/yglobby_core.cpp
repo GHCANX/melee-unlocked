@@ -11,14 +11,25 @@
 #include "launcher_yougame.h"
 
 #include <algorithm>
+#include <cstdio>
+#include <functional>
 #include <chrono>
 #include <cctype>
 #include <mutex>
 #include <string>
 
+namespace host { void log(const char* fmt, ...); }   // launcher_core.cpp: the launcher's log
+
 namespace core::internal {
 namespace {
 namespace yg = launcher::yglobby;
+
+// A room password as the game's --room-pass and open-request.json take it (Windows launcher.cpp, 1.0.72).
+std::string hex(const std::string& bytes) {
+  std::string out;
+  for (unsigned char c : bytes) { char b[3]; std::snprintf(b, sizeof b, "%02x", c); out += b; }
+  return out;
+}
 
 std::string utf8(const std::wstring& w) {
   std::string out;
@@ -73,12 +84,15 @@ void lobby_play(int what) {
     int seats = 0;
     const std::string code = yg::take_join_friends_room(&seats);
     if (code.empty()) return;
+    // The password the launcher asked for (1.0.72), as hex; the room's join carries it, and it is never logged.
+    const std::string pass_hex = hex(yg::take_join_friends_pass());
     if (playing()) {
-      status(hand_friends_room_to_game(true, code, seats, false) ? "Room request sent to the running game."
+      status(hand_friends_room_to_game(true, code, seats, false, pass_hex) ? "Room request sent to the running game."
                                                                   : "The room request could not be sent to the running game.");
       return;
     }
     args = {"--join-friends-room", code, std::to_string(seats)};
+    if (!pass_hex.empty()) { args.insert(args.end(), {"--room-pass", pass_hex}); host::log("Friends room: the room's password goes with the join"); }
   }
   if (what == 5) { const std::string code = yg::take_join_lobby(); if (!code.empty()) args = {"--join-lobby", code}; }
   if (what == 7) {
@@ -101,6 +115,7 @@ core::yglobby::Player player(const yg::Player& p) {
   o.main = p.main; o.rating = p.rating; o.build = p.build; o.link = p.link;
   o.in_match = p.in_match; o.friend_ = p.friend_; o.you = p.you; o.hidden = p.hidden;
   if (const yg::NameTag* t = yg::tag_of(p)) o.tag = utf8(t->word);
+  o.party_locked = !o.party.empty() && yg::room_locked(o.party);
   return o;
 }
 // The party room (launcher_room.cpp), as Windows launcher.cpp starts it: what it needs before the game opens.
@@ -120,6 +135,10 @@ void room_launch_now(int variant, const std::string& code, bool host, const std:
   std::vector<std::string> args = {"--no-mod-autodetect", "--launcher-arena", code, host ? "host" : "guest",
                                    ready.empty() ? "-" : ready, "--room-melee103", variant == 3 ? "on" : "off"};
   if (const std::string disc = room_disc(variant); !disc.empty()) args.insert(args.end(), {"--mod-iso", disc});
+  if (const std::string pass = yg::party_pass(code); !pass.empty()) {   // the party's room password (1.0.72)
+    args.insert(args.end(), {"--room-pass", hex(pass)});
+    host::log("party: the room's password goes with the game");
+  }
   play(args);
 }
 void room_launch(int variant, const std::string& code, bool host, const std::string& ready) {
@@ -143,7 +162,8 @@ std::string lobby_view_json() {
     if (!p.party.empty())
       for (const auto& r : d.rooms) if (r.code == p.party || r.host == p.name) { where = r.name; break; }
     friends.push_back({{"name", utf8(p.name)}, {"main", p.main}, {"where", utf8(where)}, {"in_match", p.in_match},
-                       {"code", utf8(p.code)}, {"room", utf8(p.party)}, {"watch_room", utf8(p.watch_room)}});
+                       {"code", utf8(p.code)}, {"room", utf8(p.party)}, {"watch_room", utf8(p.watch_room)},
+                       {"locked", yg::room_locked(utf8(p.party))}});
   }
   for (const auto& r : d.rooms) {
     const std::wstring mode = r.native_mode == L"squad" ? L"Squad Strike" : r.size == 6 && r.mode == 1 ? L"3v3" : r.mode == 1 ? L"Teams" : r.mode == 2 ? L"FFA" : L"1v1";
@@ -158,7 +178,8 @@ std::string lobby_view_json() {
     rooms.push_back({{"name", utf8(r.name)}, {"code", utf8(r.code)}, {"host", utf8(r.host)}, {"mode", utf8(mode)},
                      {"rules", utf8(r.rules)}, {"players", r.players}, {"size", r.size}, {"in_game", r.in_game},
                      {"native_mode", utf8(r.native_mode)}, {"supported", r.supported},
-                     {"members", members}, {"room_attributes", r.attributes}, {"friend", by_friend}});
+                     {"members", members}, {"room_attributes", r.attributes}, {"friend", by_friend},
+                     {"locked", yg::room_locked(utf8(r.code))}});
   }
   json players = json::array();
   static const char* const kTiers[6] = {"Bronze", "Silver", "Gold", "Platinum", "Diamond", "Challenger"};
@@ -369,7 +390,12 @@ std::mutex g_party_mutex;
 std::vector<Pending> g_invites;
 std::pair<std::string, std::string> g_party_error_shown;
 // The chat line that carries a party invite; a chat shows it as a Join card (Windows invite_text).
-std::string invite_text(const std::string& code) { return "Join my party in Melee Unlocked (party code " + code + ")"; }
+// A room with a password says so (1.0.72): the friend's launcher asks for it before their game starts.
+std::string invite_text(const std::string& code) {
+  const auto lobby = yg::game_lobby();
+  const bool locked = lobby.active && lobby.hosting && lobby.locked && lobby.code == code;
+  return "Join my party in Melee Unlocked (party code " + code + ")" + (locked ? " (password)" : "");
+}
 }  // namespace
 
 Party party() {
@@ -430,10 +456,18 @@ std::string invite_code_in(const std::string& text) {
   const size_t end = text.find(')', at + key.size());
   if (end == std::string::npos) return {};
   const std::string code = text.substr(at + key.size(), end - at - key.size());
-  return launcher::room::valid_code(code) ? code : std::string();
+  if (!launcher::room::valid_code(code)) return {};
+  if (text.find("(password)", end) != std::string::npos) yg::note_room_locked(code);   // its Join asks first (1.0.72)
+  return code;
 }
 void join_party_code(const std::string& code, const std::string& from) {
   if (!launcher::room::valid_code(code)) return;
+  // A room that needs a password (the invite said so) asks for it first, and keeps it for the party's game (1.0.72).
+  if (yg::room_locked(code)) {
+    std::string pass;
+    if (!yg::ask_room_password(&pass)) { in::say(L"Join cancelled."); return; }
+    yg::set_party_pass(code, pass);
+  }
   { std::lock_guard<std::mutex> lock(g_party_mutex); g_party_error_shown = {}; }
   launcher::room::open(code, 0, false);
   in::say(in::wide("Joining " + bare_name(from) + "'s party."));
@@ -446,6 +480,19 @@ void create_room_with(int privacy, int size, const std::string& password, int mo
   yg::set_room_settings_want(std::clamp(privacy, 0, 2), std::clamp(size, 2, 6), p8);
   yg::create_room(privacy == 0);
   in::say(L"Starting the game: your room opens with these rules.");
+}
+bool room_locked(const std::string& code) { return yg::room_locked(code); }
+namespace { std::function<bool(std::string*)> g_password_prompt; }
+void set_password_prompt(std::function<bool(std::string* password)> prompt) { g_password_prompt = std::move(prompt); }
+// win_ui.h's DialogBoxIndirectParamW, for the Windows file's Room password box: the window's prompt, at most 24
+// printable characters, as the Windows box keeps.
+bool ask_password_for_dialog(std::string* out) {
+  if (!g_password_prompt || !out) return false;
+  std::string typed;
+  if (!g_password_prompt(&typed)) return false;
+  out->clear();
+  for (char c : typed) if (c >= 32 && c < 127 && out->size() < 24) *out += c;
+  return !out->empty();
 }
 void party_join(const Player& p) {
   if (p.party.empty()) return;

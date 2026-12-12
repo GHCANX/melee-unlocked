@@ -106,6 +106,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
   core::set_wake([self] {
     if (self) QMetaObject::invokeMethod(self.data(), [self] { if (self) self->wake(); }, Qt::QueuedConnection);
   });
+  // Room passwords (1.0.72): a join or a party's Join card asks here before the game starts.
+  core::yglobby::set_password_prompt([self](std::string* out) { return self && dialogs::room_password(self.data(), out); });
   // The easter egg, and the controller (its hand above the faces; its buttons also type the code).
   egg_ = new EggOverlay(this);
   pad_ = new PadInput(this);
@@ -113,7 +115,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
   refresh_state(true);
 }
 
-MainWindow::~MainWindow() { core::set_wake(nullptr); }
+MainWindow::~MainWindow() { core::set_wake(nullptr); core::yglobby::set_password_prompt(nullptr); }
 
 void MainWindow::closeEvent(QCloseEvent* e) {
   core::look::set_skin_size(width(), height());   // skinsize=, as Windows remembers it

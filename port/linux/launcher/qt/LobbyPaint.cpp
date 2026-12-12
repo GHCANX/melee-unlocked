@@ -403,7 +403,7 @@ void paint_rail_list(Paint& c, const State& s, double x0, double top) {
     const double sy = ty + 16.26;
     const bool watchable = !pl.watch_room.empty() && !pl.you;
     if (!pl.hidden) {
-      const QString state = watchable ? QStringLiteral("In match") : !pl.party.empty() ? QStringLiteral("In a party") : pl.in_match ? QStringLiteral("In match")
+      const QString state = watchable ? QStringLiteral("In match") : !pl.party.empty() ? (pl.party_locked ? QStringLiteral("In a party (password)") : QStringLiteral("In a party")) : pl.in_match ? QStringLiteral("In match")
                             : !pl.searching.empty() ? QStringLiteral("Searching ") + q(pl.searching) : QStringLiteral("Online");
       const QColor col = watchable ? kAmber : !pl.party.empty() ? kOk : pl.in_match ? kAmber : !pl.searching.empty() ? kOk : P.dim;
       sx += tx(p, state, sx, sy, f12, col);

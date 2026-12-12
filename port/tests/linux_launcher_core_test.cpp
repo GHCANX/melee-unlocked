@@ -433,6 +433,22 @@ void test_slippi_follow(const fs::path& dir) {
   core::settings::set_dir(dir.string());
 }
 
+// Room passwords (1.0.72): an invite that says "(password)" marks its room, and its Join card asks the window's
+// password box first; Cancel joins nothing. (Join with a password opens the party, which needs YouGame: not here.)
+void test_room_password() {
+  using namespace core::yglobby;
+  const std::string locked = invite_code_in("Join my party in Melee Unlocked (party code mfseimi0001) (password)");
+  const std::string open = invite_code_in("Join my party in Melee Unlocked (party code mfkirbo0001)");
+  assert(locked == "mfseimi0001" && open == "mfkirbo0001");
+  assert(room_locked("mfseimi0001") && room_locked("MFSEIMI0001") && !room_locked("mfkirbo0001") && !room_locked(""));
+  int asked = 0;
+  set_password_prompt([&](std::string*) { ++asked; return false; });   // Cancel
+  join_party_code("mfseimi0001", "Seimi");
+  assert(asked == 1);
+  set_password_prompt(nullptr);
+  std::printf("room password: ok\n");
+}
+
 int main() {
   const fs::path dir = fs::temp_directory_path() / ("mu_launcher_core_test_" + std::to_string(::getpid()));
   fs::remove_all(dir);
@@ -455,6 +471,7 @@ int main() {
   test_language(dir);
   test_links();
   test_slippi_follow(dir);
+  test_room_password();
   fs::remove_all(dir);
   if (g_failures) { std::fprintf(stderr, "%d check(s) failed\n", g_failures); return 1; }
   std::printf("linux_launcher_core_test: all checks passed\n");

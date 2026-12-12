@@ -995,7 +995,7 @@ void refresh_friends_rooms(std::chrono::seconds max_age = std::chrono::seconds(0
   }).detach();
 }
 
-bool hand_friends_room_to_game(bool join, const std::string& code, int seats, bool public_room) {
+bool hand_friends_room_to_game(bool join, const std::string& code, int seats, bool public_room, const std::string& pass_hex) {
   if (join && !::yougame::friends_room_contract::valid_join(code, seats)) return false;
   const fs::path user_dir = fs::path(g_dir) / "User";
   std::error_code ec;
@@ -1005,7 +1005,7 @@ bool hand_friends_room_to_game(bool join, const std::string& code, int seats, bo
   const fs::path temporary = user_dir / "open-request.json.tmp";
   nlohmann::json request{{"action", join ? "friends-join" : "friends-create"},
                          {"at", (long long)std::time(nullptr)}};
-  if (join) { request["room"] = code; request["seats"] = seats; }
+  if (join) { request["room"] = code; request["seats"] = seats; request["pass"] = pass_hex; }   // pass: 1.0.72, hex
   else request["public"] = public_room;
   {
     std::ofstream output(temporary, std::ios::binary | std::ios::trunc);

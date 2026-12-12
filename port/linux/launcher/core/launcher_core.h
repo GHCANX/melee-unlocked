@@ -403,6 +403,7 @@ struct Player {
   int main = -1, rating = -1, build = 0, link = 0;
   bool in_match = false, friend_ = false, you = false, hidden = false;
   std::string tag;   // "DEV" beside Melee Unlocked's developer account, else empty
+  bool party_locked = false;   // their room needs a password (1.0.72): "In a party (password)"
 };
 struct Room {
   std::string name, host, rules, code, native_mode;
@@ -496,6 +497,11 @@ void join_party_code(const std::string& code, const std::string& from);   // a c
 // The Beta's Create room dialog (beta_create_go): privacy 0 Public, 1 Friends, 2 Private; size 2-6; mode 0 Free-for-all,
 // 1 Teams; stocks 1-99; items 0 off, 1-5 Very low to Very high. The game opens into the room with these rules.
 void create_room_with(int privacy, int size, const std::string& password, int mode, int stocks, int items);
+// Room passwords (1.0.72): whether a room is known to need one (its host's mark, or an invite that said so), and the
+// window's password box, which a join or a party's Join card asks before the game starts. The prompt runs on the UI
+// thread and returns false on Cancel; without one, a room that needs a password is not joined.
+bool room_locked(const std::string& code);
+void set_password_prompt(std::function<bool(std::string* password)> prompt);
 }  // namespace yglobby
 
 }  // namespace core
