@@ -18,8 +18,12 @@ Ubuntu 24.04 x86-64 is the initial build environment. Install:
 
 ```sh
 sudo apt install gcc-14 g++-14 cmake ninja-build python3 pkg-config \
-  libsdl2-dev libglew-dev libusb-1.0-0-dev glslang-tools spirv-cross
+  libsdl2-dev libglew-dev libusb-1.0-0-dev glslang-tools spirv-cross \
+  qt6-base-dev qt6-svg-dev qt6-wayland qt6-base-dev-tools
 ```
+
+The Qt packages are for the launcher, which uses Qt by default. `tools/build_linux.py --launcher-ui imgui` builds the
+older ImGui launcher instead, without Qt. Use only the Qt 6.4 API, which is what Ubuntu 24.04 ships (6.4.2).
 
 Use the repository's prepared native decomp sources under
 `sourceport/extern/melee`. An untouched upstream decomp checkout is insufficient:

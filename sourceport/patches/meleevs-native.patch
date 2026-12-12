@@ -263,7 +263,7 @@ index c87a678cc..ff79ed89f 100644
 @@ -285,6 +303,9 @@ void fn_802FCC44(HSD_GObj* gobj)
           || mu_player_tags_always()
           /* A player tag code's name ("Force Nametag for Local Player"): always shown, as the code does */
-          || mu_code_tag(*slot) == 1
+          || mu_code_tag(*slot) == 1 || mu_replay_tag(*slot)   /* a replay's recorded name (12-08) */
 +#endif
 +#if MU_MELEEVS  /* MeleeVS */
 +         || mvs_nametag_should_show(*slot)

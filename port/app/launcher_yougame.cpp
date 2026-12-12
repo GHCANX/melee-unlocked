@@ -1122,8 +1122,14 @@ std::vector<ListedBuild> listed_builds(const std::string& page) {
 std::string native_build_from_listing(const std::string& page, const std::string& version, const char* platform) {
   std::string found;
   const std::vector<ListedBuild> builds = listed_builds(page);
-  for (const ListedBuild& r : builds)   // the page lists oldest first: keep the newest
-    if (r.platform == platform && (r.version == version || r.version.rfind(version + "-", 0) == 0)) found = r.id;
+  // An exact release wins over suffixed records. A separate test build has its own queue.
+  std::string exact;
+  for (const ListedBuild& r : builds) {
+    if (r.platform != platform) continue;
+    if (r.version == version) exact = r.id;
+    else if (r.version.rfind(version + "-", 0) == 0 && r.version.rfind(version + "-test.", 0) != 0) found = r.id;
+  }
+  if (!exact.empty()) return exact;
   if (!found.empty() || version.empty()) return found;
   // From 11-23 the page numbers YouGame's native builds ("103") instead of naming the release; only its newest
   // release is named ("latest":{..."title":"Melee Unlocked 1.0.19"}). This build is that release: the

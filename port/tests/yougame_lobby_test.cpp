@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // The Friends lobby's state model (yougame_lobby.h): rev handling, refusals, hover pacing, hello,
 // start's optional inputDelay, the keepalive, Start's reasons, directOpen triggers and the setup.
+namespace host { void log(const char*, ...) {} }  // No game logger in standalone tests.
 #include "yougame_lobby.h"
 #include "yougame_lobby_setup.h"
 #include "../runtime/abi/mu_movement_assists.h"
@@ -937,13 +938,14 @@ int main() {
     CHECK(!s.set_cpu(6, 7));
   }
   {
-    // Closed seats cannot be changed to CPUs until the host opens them.
+    // The host can turn a closed door directly into a CPU, including the last two seats.
     Session s(opts("a"));
     auto st = state(1, 0, {seat_human(0, "a"), seat_open(1), seat_open(2), seat_open(3)});
     st["seats"][4]["kind"] = st["seats"][5]["kind"] = "closed";
     CHECK(s.receive(st));
     CHECK(s.size() == kSeatsMax && s.is_host());
-    CHECK(!s.set_cpu(4, 3) && !s.set_cpu(5, 3) && s.set_cpu(3, 3));
+    CHECK(s.set_cpu(4, 3) && s.set_cpu(5, 3) && s.set_cpu(3, 3));
+    CHECK(!s.set_cpu(6, 3));
   }
   {
     // Six players picked, Teams on with three on each team: Start is offered; one team: not.

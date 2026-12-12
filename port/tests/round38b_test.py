@@ -98,10 +98,12 @@ int main() {
         self.assertIn('compat_game, compat_snapexcl)', package)
         self.assertLess(package.index("'--remove-section=.gnu_debuglink', folder / 'melee_game_compat.so'"),
                         package.index('package_snapexcl(compat_snapexcl'))
-        # patchelf grows each library, so its dll_size is written after the library's last patchelf
+        # patchelf grows each library, so its dll_size is written after the library's last patchelf (the game
+        # libraries are patched only when they need a bundled library: one loop over both)
+        patch = package.index("run('patchelf', '--set-rpath', '$ORIGIN/lib', game_library)")
+        self.assertIn("for game_library in (folder / 'melee_game.so', folder / 'melee_game_compat.so'):", package)
         for name, source in (('melee_game.so', 'snapexcl'), ('melee_game_compat.so', 'compat_snapexcl')):
-            self.assertLess(package.index(f"'--set-rpath', '$ORIGIN/lib', folder / '{name}'"),
-                            package.index(f"package_snapexcl({source}, folder / '{name}'"))
+            self.assertLess(patch, package.index(f"package_snapexcl({source}, folder / '{name}'"))
 
     def test_snapshot_loader_executes_for_so_dll_and_compat(self):
         source = read('port/app/source_host.cpp')

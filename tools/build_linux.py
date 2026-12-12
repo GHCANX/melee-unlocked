@@ -33,6 +33,10 @@ def main():
     # Based on Squad Strike by Chris (x9x9x9x9x9), https://github.com/x9x9x9x9x9/squad-strike v1.0.0, used with the author's permission (11-03-2026)
     parser.add_argument('--squad-strike', action=argparse.BooleanOptionalAction, default=False,
                         help='build Squad Strike in both the game and full host; delayed squad_pair proof also needs --agent-test-hook (full host + --port-gen headers)')
+    # The Linux launcher's front end: qt (Qt 6 Widgets, the default) or imgui (the older Dear ImGui launcher, kept
+    # as a fallback for now).
+    parser.add_argument('--launcher-ui', choices=('imgui', 'qt'), default='qt',
+                        help='Linux launcher front end, MELEE_LAUNCHER_UI (default qt)')
     parser.add_argument('--print-cmake', action='store_true', help='print configure commands without building (any platform)')
     parser.add_argument('--host-only', action='store_true', help='use the existing game build')
     parser.add_argument('--test', action='store_true')
@@ -51,6 +55,11 @@ def main():
     for name in ('gcc-14', 'g++-14', 'cmake', 'ninja'):
         if not args.print_cmake and not shutil.which(name):
             parser.error('missing build tool: ' + name)
+    if args.launcher_ui == 'qt' and full and not args.print_cmake and subprocess.run(
+            ['pkg-config', '--exists', 'Qt6Core >= 6.4', 'Qt6Widgets', 'Qt6Svg']).returncode != 0:
+        parser.error('the launcher needs Qt 6.4 or newer with Widgets and Svg: '
+                     'sudo apt install qt6-base-dev qt6-svg-dev qt6-wayland qt6-base-dev-tools '
+                     '(or build the older launcher without Qt: --launcher-ui imgui)')
     squad = ['-DMELEE_SQUAD_STRIKE=ON'] if args.squad_strike else []
     def configure(*command):
         if args.print_cmake:
@@ -83,7 +92,8 @@ def main():
         '-DYOUGAME_AGENT_TEST_HOOK=' + ('ON' if args.agent_test_hook else 'OFF'),
         '-DYOUGAME_RANKED_BRANCH=' + ('ON' if args.ranked_branch else 'OFF'),
         '-DMELEE_DOUBLES=' + ('ON' if args.doubles else 'OFF'),
-        '-DMELEE_PORT_GEN=' + (str(args.port_gen.resolve()) if (args.port_gen / 'hle_decls.h').exists() else ''), *squad)
+        '-DMELEE_PORT_GEN=' + (str(args.port_gen.resolve()) if (args.port_gen / 'hle_decls.h').exists() else ''),
+        '-DMELEE_LAUNCHER_UI=' + args.launcher_ui, *squad)
     if args.print_cmake:
         print('YOUGAME_RANKED_BRANCH=' + ('ON' if args.ranked_branch else 'OFF') +
               ' MELEE_DOUBLES=' + ('ON' if args.doubles else 'OFF') +
