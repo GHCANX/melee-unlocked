@@ -2,6 +2,7 @@
 // The 4-door Friends select's view (yougame_lobby_screen.h): a hint for every Start block and every
 // Rooms refusal code, doors from the lobby state, links shown only once up, and the byte view the
 // screen reads (abi/mu_lobby_wire.h) round-tripping through encode and decode.
+namespace host { void log(const char*, ...) {} }  // No game logger in standalone tests.
 #include "yougame_lobby_screen.h"
 #include <cstdio>
 #include <cstdlib>
@@ -259,7 +260,7 @@ int main() {
       const unsigned char open_req[] = {MU_LOBBY_OP_STAGE_SELECT, 1}, wrong[] = {MU_LOBBY_OP_STAGE_SELECT, 2};
       CHECK(mu_lobby_request_ok(open_req, 2) && !mu_lobby_request_ok(wrong, 2) && !mu_lobby_request_ok(open_req, 1));
     }
-    CHECK(MU_LOBBY_CHARS == 26 && MU_LOBBY_OP_COUNT == 29 && mu_lobby_request_ok(req, sizeof req));
+    CHECK(MU_LOBBY_CHARS == 26 && MU_LOBBY_OP_SIT_OUT == 29 && MU_LOBBY_OP_COUNT == 30 && mu_lobby_request_ok(req, sizeof req));
     // PEEK: READ's view with no side effects, one byte like READ.
     const unsigned char peek[1] = {MU_LOBBY_OP_PEEK}, peek_long[2] = {MU_LOBBY_OP_PEEK, 0};
     CHECK(mu_lobby_request_size(MU_LOBBY_OP_PEEK) == 1 && mu_lobby_request_ok(peek, 1) && !mu_lobby_request_ok(peek_long, 2));
