@@ -14,7 +14,7 @@ Not included: sending a replay to a friend (#8, not merged yet).
 
 ## Downloads
 - **Linux:** `MeleeUnlocked-1.0.77-linux-x86_64.tar.gz` (unpack, then run `MeleeUnlocked-1.0.76/MeleeUnlocked`) or `MeleeUnlocked-1.0.77-x86_64.AppImage`. Qt and every library are bundled. For the GameCube adapter, see `51-melee-unlocked-gc-adapter.rules` in the folder, or run the AppImage with `--install-udev-rules`.
-- **Windows (advanced):** `MeleeUnlocked-1.0.77-windows-x64-gamefiles.zip` holds only the files CI can build: the Source Port (`melee_source.exe`, `melee_source_compat.exe`), its game libraries, `MeleeUnlockedLauncher.exe` and `StageBuilder/`. It is **not a full install**. Copy its contents over an official **1.0.76** Windows install (back that folder up first). The legacy executables, DLSS files and signing of the official zip are not in it, and these files are not code-signed.
+- **Windows:** `MeleeUnlocked-1.0.77-win64.zip`, a full install: unpack it into a new folder and run `MeleeUnlockedLauncher.exe`. It is upstream's official 1.0.76 Windows package with this fork's builds put in: the Source Port (`melee_source.exe`, `melee_game.dll`), its build for processors without AVX2 (included in the zip, not downloaded), the launcher, the F1 translations (`lang/`) and the Stage Builder (`StageBuilder/`). Everything else, including the older Static Recomp engine (`melee_port.exe`) and the DLSS, XeSS and shader files, is upstream's 1.0.76 as shipped. The fork's own programs are **not code-signed**, so Windows SmartScreen may warn the first time.
 
 You need your own Melee NTSC 1.02 disc image. None is included.
 
