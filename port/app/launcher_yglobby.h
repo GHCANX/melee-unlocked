@@ -196,7 +196,11 @@ std::vector<GameInboxLine> dm_take_inbox();
 // the launcher is open; send answers YouGame's refusal as given ("sign_in", "muted", "banned").
 struct PublicLine { std::string id; std::wstring name, body; long long at = 0; bool mine = false;
                     std::wstring sender; int main = -1; };
-struct PublicChat { std::vector<PublicLine> lines; std::wstring note; bool signed_in = false, loaded = false; };
+struct PublicChat { std::vector<PublicLine> lines; std::wstring note; bool signed_in = false, loaded = false;
+                    bool more = false;   // YouGame has older lines than these (scrolling up asks for them) };
+};
+// Owner 12-11 ("scroll chat up basically infinitely"): the next older page of public chat, in the background.
+void public_chat_more();
 PublicChat public_chat();
 void public_chat_send(const std::wstring& text);
 

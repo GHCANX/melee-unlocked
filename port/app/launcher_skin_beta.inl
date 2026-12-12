@@ -398,7 +398,25 @@ void beta_chat(HDC dc, const launcher::yglobby::Data& d, double rt, double rb) {
   };
   const double body_ascent = ascent(g_f13), name_offset = body_ascent - ascent(g_chat_name);
   const double time_offset = body_ascent - ascent(g_f11), time_w = text_w(dc, g_f11, L"88:88") * 96.0 / dpi();
-  double y = msg_bottom;
+  // Owner 12-11: scroll back through all of it; names and @mentions open the player's menu; a line that names you shows.
+  g_pub_area = R(kChatL, top, kChatW, msg_bottom - top);
+  g_chat_hit_codes.clear(); g_chat_hit_names.clear();
+  const std::wstring my_name = d.me.name, my_code = d.me.code;
+  auto names_me = [&](const std::wstring& body) {
+    for (const std::wstring& n : {my_name, my_code}) {
+      if (n.empty()) continue;
+      for (size_t at = body.find(L'@'); at != std::wstring::npos; at = body.find(L'@', at + 1))
+        if (_wcsnicmp(body.c_str() + at + 1, n.c_str(), n.size()) == 0) return true;
+    }
+    return false;
+  };
+  auto clickable = [&](const std::wstring& code, const std::wstring& name, RECT r) {
+    if (code.empty() || r.bottom <= X(top) || r.top >= X(msg_bottom)) return;
+    g_chat_hit_codes.push_back(code); g_chat_hit_names.push_back(name);
+    hit(r, A_PLAYER_MENU, kChatHitBase + (int)g_chat_hit_codes.size() - 1);
+  };
+  double y = msg_bottom + g_pub_scroll;
+  bool reached_oldest = true;
   auto card = live.rbegin();
   const auto draw_newer_rooms = [&](int64_t cutoff) {
     while (card != live.rend() && (*card)->time_ms > cutoff) {
@@ -412,7 +430,7 @@ void beta_chat(HDC dc, const launcher::yglobby::Data& d, double rt, double rb) {
   };
   for (auto it = pc.lines.rbegin(); it != pc.lines.rend(); ++it) {
     const int64_t line_ms = it->at >= 100000000000LL ? it->at : it->at * 1000;
-    if (!draw_newer_rooms(line_ms)) break;
+    if (g_pub_scroll <= 0 && !draw_newer_rooms(line_ms)) break;   // the join cards ride with the newest lines only
     double x = kChatL + 18;
     const double right = kChatL + kChatW - 18;
     wchar_t label[40]{};
@@ -427,17 +445,50 @@ void beta_chat(HDC dc, const launcher::yglobby::Data& d, double rt, double rb) {
     const double body_x = name_x + name_w + 6;
     bool inline_body = true;
     const double h = public_body_height(it->body, x, body_x, right, &inline_body);
-    if (y - h < top) break;
     y -= h;
+    if (y + h <= top) { reached_oldest = false; break; }   // above the panel: older lines are still there
+    if (y >= msg_bottom) continue;                           // scrolled up past this one: below the panel's foot
     const int saved = SaveDC(dc);
-    IntersectClipRect(dc, X(x), X(top), X(right), X(msg_bottom));
+    IntersectClipRect(dc, X(x - 8), X(top), X(right + 8), X(msg_bottom));
+    if (!it->mine && names_me(it->body)) {   // someone named you: the line in gold, a bar at its left
+      fill_box(dc, x - 7, y - 1, right - x + 14, h, 5, RGB(0x3A, 0x30, 0x14));
+      fill_box(dc, x - 7, y - 1, 3, h, 1, kAmber);
+    }
     if (*label) tx(dc, label, x, y + time_offset, g_f11, P.dim, std::max(time_w, stamp_w), DT_RIGHT);
     avatar(dc, main, icon_x, y + (21 - 16) / 2, 16, sender ? sender->avatar : std::string(), it->name);
     tx(dc, it->name, name_x, y + name_offset, g_chat_name, it->mine ? kOk : P.accent, name_w + 2);
     public_body_draw(dc, it->body, x, body_x, right, y, inline_body);
     if (saved) RestoreDC(dc, saved);
+    if (!it->mine) clickable(!it->sender.empty() ? it->sender : sender ? sender->code : std::wstring(), it->name,
+                             R(icon_x, y, name_x + name_w + 2 - icon_x, 21));
+    if (inline_body) {   // @name in a one-line message: that name opens its player's menu too
+      for (size_t at = it->body.find(L'@'); at != std::wstring::npos; at = it->body.find(L'@', at + 1)) {
+        size_t end = at + 1;
+        while (end < it->body.size() && (iswalnum(it->body[end]) || it->body[end] == L'_' || it->body[end] == L'#')) ++end;
+        if (end == at + 1) continue;
+        const std::wstring word = it->body.substr(at + 1, end - at - 1);
+        const launcher::yglobby::Player* who = nullptr;
+        for (const auto& p : d.players)
+          if (_wcsicmp(p.name.c_str(), word.c_str()) == 0 || _wcsicmp(p.code.c_str(), word.c_str()) == 0) { who = &p; break; }
+        if (!who || who->you) continue;
+        const double from = body_x + text_w(dc, g_f13, it->body.substr(0, at)) * 96.0 / dpi();
+        const double wide = text_w(dc, g_f13, it->body.substr(at, end - at)) * 96.0 / dpi();
+        clickable(who->code, who->name, R(from, y, wide, 21));
+      }
+    }
   }
-  if (!quiet) draw_newer_rooms(0);
+  if (reached_oldest) {   // the oldest line is on screen: scroll no further than its top; ask YouGame for the page before
+    g_pub_scroll_max = std::max(0.0, g_pub_scroll - (y - top));
+    if (g_pub_scroll > g_pub_scroll_max) g_pub_scroll = g_pub_scroll_max;
+    if (pc.more) launcher::yglobby::public_chat_more();
+  } else g_pub_scroll_max = g_pub_scroll + 100000;
+  if (g_pub_scroll > 0) {   // scrolled up: a button back to the newest lines
+    const double bw = 86, bx = kChatL + kChatW / 2 - bw / 2, by = msg_bottom - 30;
+    box(dc, bx, by, bw, 24, 12, &P.raised, &P.accent);
+    tx(dc, L"\u2193 Newest", bx, by + 4, g_f12, P.text, bw, DT_CENTER);
+    hit(R(bx, by, bw, 24), A_CHAT_NEWEST);
+  }
+  if (!quiet && g_pub_scroll <= 0) draw_newer_rooms(0);
   if (pc.lines.empty() && live.empty()) {
     RECT r = R(kChatL + 18, top + 20, kChatW - 36, 120); HGDIOBJ o = SelectObject(dc, g_f13); SetBkMode(dc, TRANSPARENT); SetTextColor(dc, P.dim);
     const std::wstring s = L10(pc.loaded ? L"No messages yet. Say hi to everyone playing Melee Unlocked." : L"Loading the chat...");
@@ -828,8 +879,9 @@ std::vector<PItem> pmenu_items(const launcher::yglobby::Player& pl) {
 void beta_player_menu(HDC dc, const launcher::yglobby::Data& d, int W, int H) {
   if (g_pmenu < 0) return;
   const auto who = std::find_if(d.players.begin(), d.players.end(), [&](const auto& p) { return _wcsicmp(p.code.c_str(), g_pmenu_user.c_str()) == 0; });
-  if (who == d.players.end() || who->you) { g_pmenu = -1; return; }
-  const auto& pl = *who;
+  const bool stub = who == d.players.end() && !g_pmenu_stub.code.empty() && _wcsicmp(g_pmenu_stub.code.c_str(), g_pmenu_user.c_str()) == 0;
+  if ((who == d.players.end() && !stub) || (!stub && who->you)) { g_pmenu = -1; return; }
+  const auto& pl = stub ? g_pmenu_stub : *who;
   const auto items = pmenu_items(pl);
   const double mw_ = 184, ih = 31, hh = 50, mh = hh + ih * items.size() + 8;
   const double right = W * 96.0 / dpi(), bottom = H * 96.0 / dpi();
@@ -855,8 +907,9 @@ void beta_player_action(int id) {
   if (g_pmenu < 0) return;
   g_pmenu = -1;
   const auto who = std::find_if(d.players.begin(), d.players.end(), [&](const auto& p) { return _wcsicmp(p.code.c_str(), g_pmenu_user.c_str()) == 0; });
-  if (who == d.players.end() || who->you) return;
-  const auto& pl = *who;
+  const bool stub = who == d.players.end() && !g_pmenu_stub.code.empty() && _wcsicmp(g_pmenu_stub.code.c_str(), g_pmenu_user.c_str()) == 0;
+  if ((who == d.players.end() && !stub) || (!stub && who->you)) return;
+  const auto& pl = stub ? g_pmenu_stub : *who;
   const auto items = pmenu_items(pl);
   if (std::none_of(items.begin(), items.end(), [&](const auto& item) { return item.id == id && item.on; })) return;
   const std::string user(pl.code.begin(), pl.code.end());

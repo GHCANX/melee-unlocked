@@ -3481,6 +3481,8 @@ PublicChat g_chat;
 std::set<std::string> g_ids;
 std::deque<std::string> g_id_order;
 std::string g_newer;
+std::string g_older;          // YouGame's cursor for the page before the oldest line kept
+bool g_older_known = false, g_older_busy = false;
 long long g_game_from = 0;   // public lines at or after this time (ms) go to the game; 0 the game has not asked yet
 std::atomic<bool> g_started{false};
 std::wstring refusal(int status, const std::string& body) {
@@ -3519,10 +3521,17 @@ long long timestamp(const json& entry) {
   const auto unix_sec = _mkgmtime64(&t);
   return t.tm_mday == day && unix_sec > 0 ? unix_sec : 0;
 }
-void take(const json& j) {
+void take(const json& j, bool older_page = false) {
   if (!j.is_object() || !j.count("messages") || !j["messages"].is_array()) return;
   std::lock_guard<std::mutex> lock(g_mx);
   g_chat.loaded = true;
+  if (older_page || !g_older_known) {   // the first page and each older page say what is before them
+    g_older_known = true;
+    const auto o = j.find("older");
+    g_older = o == j.end() || o->is_null() ? std::string() : o->is_string() ? o->get<std::string>() : o->dump();
+    if (g_older.size() > 128) g_older.clear();
+    g_chat.more = !g_older.empty();
+  }
   if (const auto cursor = j.find("newer"); cursor != j.end()) {
     if (cursor->is_string() && cursor->get_ref<const std::string&>().size() <= 128) g_newer = cursor->get<std::string>();
     else if (cursor->is_number_integer()) g_newer = cursor->dump();
@@ -3555,7 +3564,8 @@ void take(const json& j) {
   // Oldest first, by time (owner 12-09: lines from other days showed out of order). A line without a time reads as now.
   const auto ms = [](const PublicLine& l) { return l.at <= 0 ? LLONG_MAX : l.at < 100000000000LL ? l.at * 1000 : l.at; };
   std::stable_sort(g_chat.lines.begin(), g_chat.lines.end(), [&](const PublicLine& a, const PublicLine& b) { return ms(a) < ms(b); });
-  if (g_chat.lines.size() > 200) g_chat.lines.erase(g_chat.lines.begin(), g_chat.lines.end() - 200);
+  // Owner 12-11 ("scroll chat up basically infinitely"): the whole history this session has seen, not the last 200.
+  if (g_chat.lines.size() > 20000) g_chat.lines.erase(g_chat.lines.begin(), g_chat.lines.end() - 20000);
 }
 void start() {
   if (g_started.exchange(true)) return;
@@ -3579,6 +3589,23 @@ void start() {
 }
 }  // namespace pubchat
 PublicChat public_chat() { pubchat::start(); std::lock_guard<std::mutex> lock(pubchat::g_mx); return pubchat::g_chat; }
+void public_chat_more() {
+  std::string cursor;
+  { std::lock_guard<std::mutex> lock(pubchat::g_mx);
+    if (pubchat::g_older.empty() || pubchat::g_older_busy) return;
+    pubchat::g_older_busy = true; cursor = pubchat::g_older; }
+  std::thread([cursor] {
+    const std::string path = std::string("/api/games/") + kSlug + "/chat?before=" + device::form_part(cursor);
+    std::string body;
+    int st = launcher::yougame::site_get(path, &body);
+    if (st != 200) { body.clear(); st = launcher::yougame::site_public_get(path, &body); }
+    const json j = json::parse(body, nullptr, false);
+    if (st == 200) pubchat::take(j, true);
+    { std::lock_guard<std::mutex> lock(pubchat::g_mx); pubchat::g_older_busy = false; if (st != 200) pubchat::g_older.clear(); }
+    trace("public chat: older page status %d", st);
+    publish_view();
+  }).detach();
+}
 void public_chat_send(const std::wstring& text) {
   std::string utf8 = to_utf8(text);
   const auto first = utf8.find_first_not_of(" \t\r\n");
