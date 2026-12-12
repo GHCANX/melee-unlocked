@@ -10,7 +10,9 @@ $fail = 0
 
 function Run($release, [string[]]$arguments = @()) {
   $exe = Join-Path $Fixtures "MeleeUnlocked-$release-win64.exe"
-  $p = Start-Process -FilePath $exe -ArgumentList $arguments -PassThru -Wait
+  $p = Start-Process -FilePath $exe -ArgumentList $arguments -PassThru
+  $null = $p.Handle  # keeps the exit code readable
+  $p.WaitForExit()   # not -Wait: that also waits for the launcher it starts
   if ($p.ExitCode -ne 0) { throw "$exe exited with $($p.ExitCode)" }
   Start-Sleep -Seconds 3    # the launcher is started, not waited for
 }

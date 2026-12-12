@@ -66,12 +66,13 @@ jobs:
           path: out
       - name: The real exe unpacks the whole release and starts the launcher
         shell: pwsh
+        timeout-minutes: 10
         run: |
           $ErrorActionPreference = 'Stop'
           $exe = Get-Item "out\MeleeUnlocked-$env:TAG-win64.exe"
           $data = Join-Path $env:RUNNER_TEMP 'mu-real'
           $env:MELEE_UNLOCKED_HOME = $data
-          $t = Measure-Command { $p = Start-Process $exe.FullName -PassThru -Wait }
+          $t = Measure-Command { $p = Start-Process $exe.FullName -PassThru; $null = $p.Handle; $p.WaitForExit() }
           "exit $($p.ExitCode), unpacked in $([int]$t.TotalSeconds) s"
           if ($p.ExitCode -ne 0) { throw "exit code $($p.ExitCode)" }
           Start-Sleep -Seconds 5
@@ -86,8 +87,9 @@ jobs:
           foreach ($f in 'melee_source.exe', 'melee_game.dll', 'melee_source_compat.exe', 'StageBuilder', 'lang\pc-settings', 'Replays', 'Mods\StageBuilder\imports') {
             if (-not (Test-Path "$data\$f")) { throw "missing $f" }
           }
+          # Start-Process -Wait would also wait for the launcher it starts: WaitForExit waits for the exe alone.
           # A second run has nothing to unpack: it starts the launcher straight away.
-          $t = Measure-Command { $p = Start-Process $exe.FullName -PassThru -Wait }
+          $t = Measure-Command { $p = Start-Process $exe.FullName -PassThru; $null = $p.Handle; $p.WaitForExit() }
           "second run: exit $($p.ExitCode) after $([math]::Round($t.TotalSeconds, 1)) s"
           Start-Sleep -Seconds 3
           Get-Process MeleeUnlockedLauncher | Stop-Process -Force
