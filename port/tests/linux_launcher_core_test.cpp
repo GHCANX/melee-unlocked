@@ -473,6 +473,13 @@ int main() {
   test_slippi_follow(dir);
   test_room_password();
   core::settings::set_dir(dir.string());
+  const auto current = core::internal::launch_build((dir / "melee_source").string());
+  CHECK(current.version == core::versions::list().front().version);
+  CHECK(current.library == (dir / "melee_game.so").string());
+  const auto legacy = dir / "Versions/1.0.70-legacy";
+  const auto compat = core::internal::launch_build((legacy / "melee_source_compat").string());
+  CHECK(compat.version == "1.0.70" && compat.library == (legacy / "melee_game_compat.so").string());
+  CHECK(core::internal::launch_build((dir / "Versions/1.0.75-test.abc-legacy/melee_source").string()).version == "1.0.75-test.abc");
   core::settings::load_ini();
   auto lobby = core::settings::options();
   CHECK(!lobby.lobby_beta && !core::restart_requested());
