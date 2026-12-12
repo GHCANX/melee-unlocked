@@ -568,6 +568,7 @@ struct PeerLobby::Impl {
     int protocol=1;                 // from the hello; 0.8.1 sends none
     // The matches this player's launcher starts (on_hello): peer to peer, and the hosted kind.
     bool p2p=false,hosted=true;
+    bool replays=false;             // their launcher takes replays ("rp" in the hello)
     std::string status="Offline",ping_nonce;
     Json stocks=Json::array();
     int ping=-1;
@@ -620,6 +621,7 @@ struct PeerLobby::Impl {
   std::map<std::string,PrivateRoom> rooms;       // by room id
   std::set<std::string> private_blocked;         // players whose requests are ignored, this session only
   ULONGLONG last_private_request=0;
+#include "launcher_lobby_p2p_replays.inl"
   // The launcher where every match is peer to peer (p2p_on). searching: this player wants an automatic pairing, and says so in
   // the profile every hello carries. blocked: players never paired with and never answered, kept
   // with the friends. invites: pasted "Connect by address" lines, by identity key, until when.
@@ -890,6 +892,9 @@ struct PeerLobby::Impl {
     socklen_t size=sizeof local; getsockname(socket,reinterpret_cast<sockaddr*>(&local),&size);
     listen_port=ntohs(local.sin_port);
     u_long nonblocking=1; ioctlsocket(socket,FIONBIO,&nonblocking);
+    // Room for a replay's window of chunks and their acknowledgments between two ticks (best effort).
+    int receive_buffer=256*1024;
+    setsockopt(socket,SOL_SOCKET,SO_RCVBUF,reinterpret_cast<const char*>(&receive_buffer),sizeof receive_buffer);
     if(!test.no_dht) {
       dht_socket_handle=socket;
       Bytes20 node{}; random_bytes(node.data(),node.size());
@@ -1003,6 +1008,8 @@ struct PeerLobby::Impl {
     // match is peer to peer sends no list, and neither does an older one: on_hello reads the
     // protocol number for those. Older launchers ignore the field like any they do not know.
     if(p2p_capable() && !p2p_on()) body["tp"]=Json::array({kHostedTransport,kP2pTransport});
+    // This launcher takes replays from other players (launcher_lobby_p2p_replays.inl). Older ones ignore it.
+    if(!test.no_replays) body["rp"]=1;
     auto content=body.dump(); Bytes64 signature{};
     crypto_ed25519_sign(signature.data(),ed_secret.data(),reinterpret_cast<const uint8_t*>(content.data()),content.size());
     body["sig"]=hex(signature.data(),signature.size());
@@ -1215,6 +1222,7 @@ struct PeerLobby::Impl {
     // Tests: a launcher from before private chat does not know these actions (see the end of this
     // function: an unknown action is never acknowledged).
     if(action.rfind("pm",0)==0 && !knows_private()) return false;
+    if(action.rfind("rp_",0)==0) return replay_event(sender,peer->second,action,data);
     if(action=="friend") {
       // Anyone who found this player (in the public lobby, or by their Slippi code while they are
       // hidden) may ask; the player still has to accept. A friend asking again, because their side
@@ -1546,6 +1554,7 @@ struct PeerLobby::Impl {
     // The matches their launcher starts. With a list ("tp"): what it names. Without one: a launcher
     // that knows the peer-to-peer setup plays nothing else, and an older one only the hosted kind.
     peer.p2p=peer.protocol>=p2p_protocol; peer.hosted=!peer.p2p;
+    peer.replays=!test.no_replays && packet.count("rp") && packet["rp"].is_number_integer() && packet["rp"].get<int>()==1;
     // (A test standing in for the launcher where every match is peer to peer, as released before
     // the list existed, does not read it either.)
     if(peer.p2p && !test.p2p_only && packet.count("tp") && packet["tp"].is_array() && packet["tp"].size()<=8) {
@@ -1671,6 +1680,8 @@ struct PeerLobby::Impl {
         }
         send_data(sender,ack);
       }
+    } else if(kind=="rc" || kind=="ra") {
+      replay_data(sender,kind,content);
     } else if(kind=="peers" && content.count("list") && content["list"].is_array()) {
       size_t count=0;
       for(const auto& p:content["list"]) {
@@ -1784,6 +1795,9 @@ struct PeerLobby::Impl {
       }
       return;
     }
+    if(action=="replay_send") { replay_send(data); return; }
+    if(action=="replay_accept" || action=="replay_decline") { replay_answer(data,action=="replay_accept"); return; }
+    if(action=="replay_cancel") { replay_cancel(data); return; }
     auto now=GetTickCount64();
     if(action=="chat") {
       auto value=data.value("text",std::string());
@@ -2256,6 +2270,7 @@ struct PeerLobby::Impl {
     }
     for(auto it=seen_events.begin();it!=seen_events.end();) if(now-it->second>120000) it=seen_events.erase(it); else ++it;
     for(auto it=candidates.begin();it!=candidates.end();) if(now-it->second.seen>120000) it=candidates.erase(it); else ++it;
+    replay_tick(GetTickCount64());   // not `now`: messages read above may have set later times
   }
   Json state() const {
     const auto now=GetTickCount64();
@@ -2275,6 +2290,7 @@ struct PeerLobby::Impl {
       player["busy"]=peer.second.status!="Online"; player["protocol"]=peer.second.protocol;
       player["friend"]=friends.count(peer.first)!=0;
       player["p2p"]=p2p_peer(peer.second);   // a peer-to-peer match with them can be asked for
+      player["replays"]=peer.second.replays;   // a replay can be sent to them
       if(blocked.count(peer.first)) player["blocked"]=true;
       result["players"].push_back(player);
     }
@@ -2288,6 +2304,7 @@ struct PeerLobby::Impl {
       item["status"]=online?peer->second.status:std::string("Offline");
       item["stocks"]=online?peer->second.stocks:Json::array();
       item["online"]=online;
+      item["replays"]=online && peer->second.replays;
       if(online) { item["protocol"]=peer->second.protocol; item["visible"]=peer->second.visible; item["p2p"]=p2p_peer(peer->second); }
       result["friends"].push_back(item);
     }
@@ -2318,6 +2335,7 @@ struct PeerLobby::Impl {
       result["private"].push_back(entry);
     }
     for(const auto& item:private_blocked) result["private_blocked"].push_back(item);
+    result["replays"]=replay_state();
     if(p2p_on()) {
       result["self"]["searching"]=searching;
       result["blocked"]=Json(blocked);
@@ -2358,5 +2376,6 @@ void PeerLobby::add_address(const std::string& host_port) {
 void PeerLobby::test_drop(bool incoming,bool outgoing) { p_->drop_in=incoming; p_->drop_out=outgoing; }
 const std::string& PeerLobby::id() const { return p_->id; }
 bool PeerLobby::visible() const { return p_->visible; }
+bool PeerLobby::transferring() const { return p_->replay_busy(); }
 int PeerLobby::port() const { return p_->listen_port; }
 }

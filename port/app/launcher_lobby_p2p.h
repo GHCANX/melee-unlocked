@@ -35,6 +35,7 @@ struct PeerTestOptions {
   // Stand in for the launcher built without the other transport, as first released: every match
   // peer to peer, no transport named in a request, no transport list sent in the hello or read from one.
   bool p2p_only = false;
+  bool no_replays = false;      // a launcher from before replays could be sent: no "rp" in the hello, rp_ events unknown
 };
 // One instance per process with the DHT (it is process-wide); any number with no_dht.
 // Runs on the launcher's lobby worker thread.
@@ -55,6 +56,9 @@ public:
   // for a peer-to-peer match, else (or with none) the launcher's other kind of match. The build
   // without the Slippi layer plays every match peer to peer and adds: search (on), block / unblock
   // (target), connect (invite), and "auto" on a request.
+  // Replays (launcher_lobby_p2p_replays.inl), to a player whose state entry has "replays": true:
+  // replay_send (target, path, optional name), replay_accept (id, folder), replay_decline (id),
+  // replay_cancel (id). state()["replays"] lists the transfers both ways.
   void command(const std::string& action, const nlohmann::json& data = nlohmann::json::object());
   void presence(const nlohmann::json& status);
   void presence_now();                                    // the next tick tells every player the status, not the next due one
@@ -71,6 +75,7 @@ public:
   void test_drop(bool incoming, bool outgoing);            // tests: lose every packet one way
   const std::string& id() const;
   bool visible() const;
+  bool transferring() const;                              // a replay is being sent or received: tick often
   int port() const;
 private:
   struct Impl;

@@ -16,6 +16,7 @@
 #include <fstream>
 #include <functional>
 #include <iostream>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <thread>
@@ -1285,6 +1286,160 @@ struct Case {
   std::function<void()> run;
 };
 
+// ---- replays sent to another player (launcher_lobby_p2p_replays.inl) ----
+Json transfer_of(const PeerLobby& p, const std::string& other) {
+  const Json state = p.state();
+  Json found = Json::object();
+  for (const auto& t : state.value("replays", Json::array()))   // the newest
+    if (t.value("peer", std::string()) == other && (found.empty() || t.value("created", 0ull) >= found.value("created", 0ull))) found = t;
+  return found;
+}
+std::string transfer_state(const PeerLobby& p, const std::string& other) { return transfer_of(p, other).value("state", std::string()); }
+std::string write_replay(const fs::path& dir, const std::string& name, size_t size, unsigned seed) {
+  std::string bytes(size, '\0');
+  for (size_t i = 0; i < size; ++i) { seed = seed * 1103515245u + 12345u; bytes[i] = static_cast<char>(seed >> 16); }
+  std::error_code ec; fs::create_directories(dir, ec);
+  std::ofstream(dir / name, std::ios::binary).write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+  return (dir / name).u8string();
+}
+std::string read_file(const fs::path& path) {
+  std::ifstream in(path, std::ios::binary);
+  return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+}
+// A offers, B accepts into `folder`: true once both sides say done.
+bool send_replay(PeerLobby& a, PeerLobby& b, const std::string& path, const fs::path& folder, int ms = 15000) {
+  const auto error = error_of([&] { a.command("replay_send", {{"target", b.id()}, {"path", path}}); });
+  if (!error.empty()) { std::cout << "      (send refused: " << error << ")" << std::endl; return false; }
+  if (!pump(a, b, 3000, [&] { return transfer_state(b, a.id()) == "incoming"; })) return false;
+  b.command("replay_accept", {{"id", transfer_of(b, a.id())["id"]}, {"folder", folder.u8string()}});
+  return pump(a, b, ms, [&] { return transfer_state(a, b.id()) == "done" && transfer_state(b, a.id()) == "done"; });
+}
+
+void replay_send_flow() {
+  std::cout << "-- replays: A sends B a replay, B accepts, the file arrives whole" << std::endl;
+  auto pair = make_pair("rp-send", profile("Alpha", "ALPH#101", "t:recomp", 2), profile("Beta", "BETA#202", "t:recomp", 2));
+  auto& a = *pair.a; auto& b = *pair.b;
+  check(see_each_other(pair), "discovery");
+  check(a.state()["players"][0].value("replays", false), "B's launcher says it takes replays");
+  const auto path = write_replay(pair.dir / "mine", "Game_20261212T101500.slpz", 150000, 7);
+  const auto error = error_of([&] { a.command("replay_send", {{"target", b.id()}, {"path", path}}); });
+  check(error.empty(), "A offers the replay: " + error);
+  check(transfer_state(a, b.id()) == "offered" && has_notice(a, "lobby.replay.offered"), "A's side waits for an answer");
+  check(pump(a, b, 3000, [&] { return transfer_state(b, a.id()) == "incoming"; }), "B is asked");
+  const Json offer = transfer_of(b, a.id());
+  check(offer.value("file", std::string()) == "Game_20261212T101500.slpz" && offer.value("size", 0) == 150000 &&
+        offer.value("name", std::string()) == "Alpha" && !offer.value("outgoing", true), "B sees the file, its size and who sends it");
+  check(notice(b, "lobby.replay.incoming")["args"].value("id", std::string()) == offer.value("id", std::string()),
+        "B's notice names the transfer to answer");
+  check(!a.transferring() && !b.transferring(), "nothing moves before B says yes");
+  const auto folder = pair.dir / "received";
+  b.command("replay_accept", {{"id", offer["id"]}, {"folder", folder.u8string()}});
+  check(pump(a, b, 15000, [&] { return transfer_state(a, b.id()) == "done" && transfer_state(b, a.id()) == "done"; }),
+        "both sides finish");
+  const auto saved = transfer_of(b, a.id()).value("path", std::string());
+  check(fs::u8path(saved) == folder / "Game_20261212T101500.slpz", "B's copy is in the folder B named: " + saved);
+  check(read_file(fs::u8path(saved)) == read_file(fs::u8path(path)), "byte for byte the file A sent");
+  check(!fs::exists(folder / "Game_20261212T101500.slpz.part"), "no partial file is left");
+  check(has_notice(a, "lobby.replay.sent") && has_notice(b, "lobby.replay.saved"), "both players are told");
+  check(!a.transferring() && !b.transferring(), "nothing moves after");
+  // The same file again: kept beside the first, never over it. A file under one chunk works too.
+  check(send_replay(a, b, path, folder), "the same replay a second time");
+  check(fs::exists(folder / "Game_20261212T101500 (2).slpz") &&
+        read_file(folder / "Game_20261212T101500 (2).slpz") == read_file(fs::u8path(path)), "the second copy is \"(2)\"");
+  const auto tiny = write_replay(pair.dir / "mine", "tiny.slp", 100, 3);
+  check(send_replay(a, b, tiny, folder) && read_file(folder / "tiny.slp") == read_file(fs::u8path(tiny)), "a replay smaller than one chunk");
+  const auto exact = write_replay(pair.dir / "mine", "exact.slp", 320 * 40, 5);
+  check(send_replay(a, b, exact, folder) && read_file(folder / "exact.slp") == read_file(fs::u8path(exact)), "a replay of exactly 40 chunks");
+}
+
+void replay_refusals() {
+  std::cout << "-- replays: declined, cancelled, refused before sending, an older launcher" << std::endl;
+  auto pair = make_pair("rp-refuse", profile("Alpha", "ALPH#101", "t:recomp", 2), profile("Beta", "BETA#202", "t:recomp", 2));
+  auto& a = *pair.a; auto& b = *pair.b;
+  check(see_each_other(pair), "discovery");
+  const auto path = write_replay(pair.dir / "mine", "set.slp", 60000, 11);
+  a.command("replay_send", {{"target", b.id()}, {"path", path}});
+  check(pump(a, b, 3000, [&] { return transfer_state(b, a.id()) == "incoming"; }), "B is asked");
+  b.command("replay_decline", {{"id", transfer_of(b, a.id())["id"]}});
+  check(pump(a, b, 3000, [&] { return transfer_state(a, b.id()) == "declined"; }) && has_notice(a, "lobby.replay.declined"),
+        "A hears B declined");
+  check(transfer_state(b, a.id()) == "declined", "B's side is closed too");
+  // B stops it halfway: A is told, and nothing is left on B's disk.
+  a.command("replay_send", {{"target", b.id()}, {"path", write_replay(pair.dir / "mine", "big.slp", 400000, 13)}});
+  check(pump(a, b, 3000, [&] { return transfer_state(b, a.id()) == "incoming"; }), "B is asked again");
+  const auto folder = pair.dir / "received";
+  const std::string xid = transfer_of(b, a.id())["id"];
+  b.command("replay_accept", {{"id", xid}, {"folder", folder.u8string()}});
+  check(pump(a, b, 5000, [&] { return transfer_of(b, a.id()).value("done", 0) > 0; }), "chunks arrive");
+  b.command("replay_cancel", {{"id", xid}});
+  check(pump(a, b, 3000, [&] { return transfer_state(a, b.id()) == "cancelled"; }) && has_notice(a, "lobby.replay.cancelled_by"),
+        "A hears B stopped it");
+  check(!fs::exists(folder / "big.slp"), "B keeps no file");
+  check(!a.transferring() && !b.transferring(), "nothing moves after");
+  // Refused at once, with the reason.
+  check(error_of([&] { a.command("replay_send", {{"target", b.id()}, {"path", write_replay(pair.dir / "mine", "notes.txt", 10, 1)}}); }) ==
+        launcher::lang::tr("lobby.replay.not_replay"), "a file that is not a replay");
+  check(error_of([&] { a.command("replay_send", {{"target", b.id()}, {"path", (pair.dir / "mine" / "gone.slp").u8string()}}); }) ==
+        launcher::lang::tr("lobby.replay.not_replay"), "a file that is not there");
+  {
+    std::ofstream(pair.dir / "mine" / "huge.slp", std::ios::binary).put('x');
+    fs::resize_file(pair.dir / "mine" / "huge.slp", (8u << 20) + 1);
+    check(!error_of([&] { a.command("replay_send", {{"target", b.id()}, {"path", (pair.dir / "mine" / "huge.slp").u8string()}}); }).empty(),
+          "a file over 8 MB");
+  }
+  check(error_of([&] { a.command("replay_send", {{"target", "0123"}, {"path", path}}); }) == launcher::lang::tr("lobby.replay.unreachable"),
+        "a player who is not there");
+  check(error_of([&] { b.command("replay_accept", {{"id", xid}, {"folder", folder.u8string()}}); }) == launcher::lang::tr("lobby.replay.gone"),
+        "answering a transfer that ended");
+  {
+    // An older launcher: it is never offered a replay, and is said to be older.
+    launcher::lobby::PeerTestOptions current, old; old.no_replays = true;
+    auto older = make_pair_with("rp-old", profile("Alpha", "ALPH#101", "t:recomp", 2), profile("Beta", "BETA#202", "t:recomp", 2), current, old);
+    check(see_each_other(older), "an older launcher is still discovered");
+    check(!older.a->state()["players"][0].value("replays", true), "and is known not to take replays");
+    const auto error = error_of([&] { older.a->command("replay_send", {{"target", older.b->id()}, {"path", path}}); });
+    check(error == launcher::lang::tr("lobby.replay.unsupported", {{"name", "Beta"}}), "sending says their version cannot take one: " + error);
+  }
+  {
+    // Not in the public lobby and not friends: no way to offer one.
+    auto hidden = make_pair("rp-hidden", profile("Alpha", "ALPH#101", "t:recomp", 2), profile("Beta", "BETA#202", "t:recomp", 2), false);
+    check(know_each_other(hidden), "hidden players know each other as peers");
+    check(error_of([&] { hidden.a->command("replay_send", {{"target", hidden.b->id()}, {"path", path}}); }) ==
+          launcher::lang::tr("lobby.replay.unreachable"), "a hidden stranger cannot be sent a replay");
+  }
+}
+
+void replay_loss() {
+  std::cout << "-- replays: packets lost in the middle are sent again; a dead line fails" << std::endl;
+  auto pair = make_pair("rp-loss", profile("Alpha", "ALPH#101", "t:recomp", 2), profile("Beta", "BETA#202", "t:recomp", 2));
+  auto& a = *pair.a; auto& b = *pair.b;
+  check(see_each_other(pair), "discovery");
+  const auto path = write_replay(pair.dir / "mine", "lossy.slpz", 300000, 17);
+  a.command("replay_send", {{"target", b.id()}, {"path", path}});
+  check(pump(a, b, 3000, [&] { return transfer_state(b, a.id()) == "incoming"; }), "B is asked");
+  const auto folder = pair.dir / "received";
+  b.command("replay_accept", {{"id", transfer_of(b, a.id())["id"]}, {"folder", folder.u8string()}});
+  check(pump(a, b, 5000, [&] { return transfer_of(b, a.id()).value("done", 0) > 50; }), "chunks arrive");
+  b.test_drop(false, true);   // B's acknowledgments are lost for a while
+  pump(a, b, 1500);
+  b.test_drop(false, false);
+  a.test_drop(false, true);   // then A's chunks
+  pump(a, b, 1500);
+  a.test_drop(false, false);
+  check(pump(a, b, 20000, [&] { return transfer_state(a, b.id()) == "done" && transfer_state(b, a.id()) == "done"; }),
+        "the transfer still finishes");
+  check(read_file(folder / "lossy.slpz") == read_file(fs::u8path(path)), "byte for byte");
+  // A line that goes dead for good: both sides give up, nothing half written is left.
+  a.command("replay_send", {{"target", b.id()}, {"path", write_replay(pair.dir / "mine", "dead.slpz", 300000, 19)}});
+  check(pump(a, b, 3000, [&] { return transfer_state(b, a.id()) == "incoming"; }), "B is asked again");
+  b.command("replay_accept", {{"id", transfer_of(b, a.id())["id"]}, {"folder", folder.u8string()}});
+  check(pump(a, b, 5000, [&] { return transfer_of(b, a.id()).value("done", 0) > 0; }), "chunks arrive");
+  a.test_drop(false, true);
+  check(pump(a, b, 40000, [&] { return transfer_state(b, a.id()) == "failed"; }) && has_notice(b, "lobby.replay.stalled"), "B gives up");
+  check(pump(a, b, 3000, [&] { return transfer_state(a, b.id()) == "failed" || transfer_state(a, b.id()) == "cancelled"; }), "and so does A");
+  check(!fs::exists(folder / "dead.slpz"), "no file is left");
+}
+
 // One entry per case, so ctest runs them side by side: port/CMakeLists.txt adds a test per name
 // and a ".list" test that fails when its list and this table drift apart. No argument runs every
 // case in order, as before.
@@ -1313,6 +1468,7 @@ int main(int argc, char** argv) {
     {"private_crossed", private_crossed}, {"private_limits", private_limits},
     {"transport_side_by_side", transport_side_by_side}, {"transport_old_peer", transport_old_peer},
     {"transport_other_kind", transport_other_kind}, {"transport_rules", transport_rules},
+    {"replay_send_flow", replay_send_flow}, {"replay_refusals", replay_refusals}, {"replay_loss", replay_loss},
   };
   const std::string pass = "PASS: launcher lobby peer requests";
 #endif
