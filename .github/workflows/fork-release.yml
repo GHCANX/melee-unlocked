@@ -44,6 +44,18 @@ jobs:
           python3 tools/gen_port_headers.py "$RUNNER_TEMP/port-gen"
           echo "MELEE_PORT_GEN=$RUNNER_TEMP/port-gen" >> "$GITHUB_ENV"
 
+      # The Lab view's fighter packs: the packager checks the ones in build/lab are the zip the game downloads
+      # (kLabSha256 in port/runtime/host/updater.cpp), so take that zip from upstream's content release.
+      - name: Lab packs (upstream's content-1 zip)
+        run: |
+          want=$(grep -oP 'kLabSha256 = "\K[0-9a-f]{64}' port/runtime/host/updater.cpp)
+          mkdir -p release/content-1 build/lab
+          curl -fsSL -o release/content-1/MeleeUnlocked-Lab.zip \
+            https://github.com/hero88go/melee-unlocked/releases/download/content-1/MeleeUnlocked-Lab.zip
+          echo "$want  release/content-1/MeleeUnlocked-Lab.zip" | sha256sum -c
+          unzip -o -q release/content-1/MeleeUnlocked-Lab.zip -d build/lab
+          ls build/lab | wc -l
+
       - name: Full Linux release build (tar.gz and AppImage)
         env:
           APPIMAGE_EXTRACT_AND_RUN: "1"
