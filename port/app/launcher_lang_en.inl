@@ -129,7 +129,7 @@
 {"lobby.pm.tab_public", "Lobby"},
 {"lobby.replay.send", "Send to a player"},
 {"lobby.replay.send_title", "Send this replay to"},
-{"lobby.replay.no_players", "No one in the lobby can take a replay right now. Go online in the Multiplayer Lobby first."},
+{"lobby.replay.no_players", "No one in the lobby can take a replay right now."},
 {"lobby.replay.offered", "Offered {file} to {name}. Waiting for them to accept."},
 {"lobby.replay.incoming", "{name} wants to send you a replay: {file} ({size})."},
 {"lobby.replay.request_from", "Replay from {name}"},
