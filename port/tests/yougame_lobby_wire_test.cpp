@@ -1,4 +1,5 @@
 // Declared lobby frames and search tickets, checked without a window or network.
+namespace host { void log(const char*, ...) {} }  // No game logger in standalone tests.
 #include "yougame_friends.h"
 #include "yougame_lobby.h"
 #include "yougame_lobby_search.h"

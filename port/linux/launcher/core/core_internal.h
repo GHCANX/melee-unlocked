@@ -5,6 +5,8 @@
 #include <vector>
 
 namespace core::internal {
+struct LaunchBuild { std::string version, library; };
+LaunchBuild launch_build(const std::string& exe);
 extern std::string g_dir;
 extern bool g_restart_self;
 extern std::string g_iso;

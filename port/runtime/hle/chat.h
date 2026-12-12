@@ -30,6 +30,8 @@ struct Settings {
   int mode = kEveryone;      // who this player sees and can write to
   int timestamps = 1;        // 0 off, 1 h:mm, 2 h:mm:ss
   bool hide_words = true;    // listed words show as asterisks
+  bool public_in_game = true;   // owner 12-11: public chat shows in the game for everyone (never in a ranked match);
+                                // off: "Hide public chat in game", only the match's own chat
   int feed_size = 1;         // 0 small, 1 normal, 2 large
   int feed_position = 0;     // in a match: 0 automatic (bottom right in a 1v1, else the side bar or top right),
                              // 1 bottom right, 2 side bar, 3 top right, 4 bottom drawer, 5 where it was dragged
@@ -88,6 +90,7 @@ struct Session {
   bool match = false;        // a match connection is up
   bool friendly = false;     // Direct, Teams, the Friends room, the Lobby: people this player chose
   bool teams = false;
+  bool ranked = false;       // a ranked match: public chat stays out of it (owner 12-11)
   uint8_t local_port = 0xFF;
   uint8_t local_team = 0xFF;
   uint8_t local_character = 0xFF;   // the fighter this player has picked now
