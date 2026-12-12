@@ -1819,8 +1819,10 @@ bool input_poll_capture(CaptureDevice& device, int& value, int& device_index) {
     if (!wanted(CaptureDevice::XInputPad, idx)) continue;
     XINPUT_STATE xs{};
     if (!xinput_state(idx, &xs)) continue;
+    // A trigger counts for a binding from 40 (owner 12-11: a Frame1's light shield, sent as a partial trigger, was
+    // never seen at 140).
     const uint16_t buttons = xinput_binding_buttons(xs.Gamepad.wButtons, xs.Gamepad.bLeftTrigger,
-                                                    xs.Gamepad.bRightTrigger, 140, 140);
+                                                    xs.Gamepad.bRightTrigger, 40, 40);
     unsigned short newly = buttons & ~g_capture_pad_baseline[idx];
     if (newly) {
       unsigned short lowest = newly & (~(newly - 1));
@@ -2476,6 +2478,7 @@ static void read_devices(PadState out[4], InputDebugSnapshot& debug, bool side_e
     // A Frame1 in XInput mode sends GameCube units on its own grid (box_xinput_observe).
     const int16_t raw_axes[4] = {g.sThumbLX, g.sThumbLY, g.sThumbRX, g.sThumbRY};
     const int8_t was_box = g_box_xinput[idx].state;
+    if (g_frame1_xinput_named.load() && g_box_xinput[idx].state == 0) g_box_xinput[idx].state = 1;   // named a Frame1
     box_xinput_observe(g_box_xinput[idx], raw_axes);
     const BoxXInputDetect det = g_box_xinput[idx];
     g_box_xinput_state[idx].store((int)(uint8_t)det.state | ((int)(uint8_t)det.first << 8), std::memory_order_relaxed);

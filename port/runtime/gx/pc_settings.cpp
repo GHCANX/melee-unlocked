@@ -11980,6 +11980,10 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
         ImGui::SetNextItemWidth(220.0f);
         chat_changed |= settings_combo("Chat timestamps", &cs.timestamps, stamps, 3);
         chat_changed |= settings_toggle("Censor chat", &cs.hide_words);
+        {   // owner 12-11: public chat shows in the game for everyone (never in a ranked match); this keeps it out entirely
+          bool hide_public = !cs.public_in_game;
+          if (settings_toggle("Hide public chat in game (only match chat)", &hide_public)) { cs.public_in_game = !hide_public; chat_changed = true; }
+        }
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("On: bad words in other players' lines show as asterisks. Off: uncensored.\nOnly changes what you see: everyone types what they like.");
         ImGui::SetNextItemWidth(220.0f);
         chat_changed |= settings_combo("Chat size", &cs.feed_size, sizes, 3);
