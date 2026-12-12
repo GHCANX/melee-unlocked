@@ -4,7 +4,8 @@ name: Fork Windows package
 # the Static Recomp engine, which is translated from the player's own disc, plus NVIDIA and Intel runtimes that are
 # not in this repository. So this starts from upstream's official Windows zip of the same version and puts in the
 # fork's builds from a finished "Fork release build" run: the Source Port (AVX2 and SSE2), the launcher, lang/ and
-# the Stage Builder kit. Then it attaches the zip to the fork release.
+# the Stage Builder kit. Then it wraps the zip as one program, MeleeUnlocked-<TAG>-win64.exe (tools/package_windows_exe.sh;
+# fork-windows-exe.yml checks such an exe on Windows), and attaches both to the fork release.
 on:
   push:
     branches: ['claude/project-thread-mv9npn']
@@ -84,13 +85,18 @@ jobs:
           (cd pkg && zip -q -r -9 "../out/MeleeUnlocked-$TAG-win64.zip" .)
           ls -la out
 
+      - name: The same release as one exe
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq nsis
+          tools/package_windows_exe.sh "out/MeleeUnlocked-$TAG-win64.zip" "$TAG" out
+
       - name: Attach to the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           R="${{ github.repository }}"
-          gh release upload "$TAG" -R "$R" --clobber "out/MeleeUnlocked-$TAG-win64.zip"
+          gh release upload "$TAG" -R "$R" --clobber "out/MeleeUnlocked-$TAG-win64.zip" "out/MeleeUnlocked-$TAG-win64.exe"
           gh release delete-asset "$TAG" "MeleeUnlocked-$TAG-windows-x64-gamefiles.zip" -R "$R" -y || true
           mkdir sums && cd sums
           gh release download "$TAG" -R "$R" -p 'MeleeUnlocked-*'

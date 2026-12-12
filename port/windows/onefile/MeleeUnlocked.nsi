@@ -1,0 +1,168 @@
+; Melee Unlocked as one Windows program: MeleeUnlocked-<release>-win64.exe (tools/package_windows_exe.sh builds it).
+;
+; The game is a portable folder: it keeps its settings, saves, replays and mods beside itself, and its updater writes
+; new releases over that folder. This exe carries the whole Windows release folder (the same files as the win64 zip),
+; unpacks it once into a folder of the player's own and starts the launcher from there:
+;
+;   %MELEE_UNLOCKED_HOME%, else %LOCALAPPDATA%\MeleeUnlocked
+;
+; It unpacks again only when it carries something newer than the folder has: a newer game version (the launcher's
+; file version), or the same game version from a newer fork release (the .fork-release stamp it writes). When the
+; launcher's own updater has already moved the folder past it, the folder is started as it is. Only program files are
+; written: everything the player made (User\, Replays\, port-settings.ini, launcher.ini, Mods\ ...) is not in the
+; release and stays. It also puts a "Melee Unlocked" shortcut in the Start menu that starts the folder directly.
+;
+;   MeleeUnlocked-<release>-win64.exe [launcher arguments]   start the launcher (arguments pass through)
+;   MeleeUnlocked-<release>-win64.exe --reinstall             unpack again even if the folder is up to date
+;   MeleeUnlocked-<release>-win64.exe --data-folder           open the folder in Explorer
+;
+; makensis -DPAYLOAD=<release folder> -DFORK_VERSION=1.0.78 -DGAME_VERSION=1.0.76 -DOUTFILE=<exe> -DICON=<ico>
+;          [-DEMPTY_DIRS=<nsh with CreateDirectory lines>] MeleeUnlocked.nsi
+
+Unicode true
+Target amd64-unicode   ; a 64-bit program, like the game it unpacks
+ManifestDPIAware true
+ManifestSupportedOS all
+RequestExecutionLevel user
+SetCompressor /SOLID /FINAL lzma
+SetCompressorDictSize 64
+CRCCheck on
+
+!include LogicLib.nsh
+!include FileFunc.nsh
+!include WordFunc.nsh
+!include TextFunc.nsh
+!include x64.nsh
+
+!ifndef PAYLOAD | FORK_VERSION | GAME_VERSION | OUTFILE | ICON
+  !error "define PAYLOAD, FORK_VERSION, GAME_VERSION, OUTFILE and ICON"
+!endif
+
+!define LAUNCHER "MeleeUnlockedLauncher.exe"
+!define STAMP ".fork-release"
+
+Name "Melee Unlocked ${FORK_VERSION}"
+Caption "Melee Unlocked ${FORK_VERSION}"
+OutFile "${OUTFILE}"
+Icon "${ICON}"
+BrandingText "Melee Unlocked ${FORK_VERSION} (GHCANX fork)"
+SubCaption 3 " "
+SubCaption 4 " "
+ShowInstDetails nevershow
+AutoCloseWindow true
+InstallDir "$LOCALAPPDATA\MeleeUnlocked"
+
+VIProductVersion "${FORK_VERSION}.0"
+VIFileVersion "${FORK_VERSION}.0"
+VIAddVersionKey "ProductName" "Melee Unlocked"
+VIAddVersionKey "ProductVersion" "${FORK_VERSION}"
+VIAddVersionKey "FileVersion" "${FORK_VERSION}"
+VIAddVersionKey "FileDescription" "Melee Unlocked ${FORK_VERSION} (GHCANX fork, game ${GAME_VERSION})"
+VIAddVersionKey "LegalCopyright" "GPL-3.0-or-later"
+
+Var Data     ; the folder the game runs from
+Var Args     ; what passes through to the launcher
+
+Page instfiles
+
+Function Launch
+  SetOutPath $Data
+  ClearErrors
+  Exec '"$Data\${LAUNCHER}" $Args'
+  ${If} ${Errors}
+    MessageBox MB_ICONSTOP|MB_OK "Melee Unlocked could not start $Data\${LAUNCHER}."
+  ${EndIf}
+FunctionEnd
+
+; $0: 1 when the folder needs this exe's files, else 0.
+Function NeedsUnpack
+  StrCpy $0 1
+  ${IfNot} ${FileExists} "$Data\${LAUNCHER}"
+    Return
+  ${EndIf}
+  ClearErrors
+  GetDLLVersion "$Data\${LAUNCHER}" $1 $2
+  ${If} ${Errors}
+    Return
+  ${EndIf}
+  IntOp $3 $1 >> 16
+  IntOp $4 $1 & 0xFFFF
+  IntOp $5 $2 >> 16
+  ${VersionCompare} "$3.$4.$5" "${GAME_VERSION}" $6   ; 0 same, 1 the folder's is newer, 2 this exe's is newer
+  ${If} $6 == 1
+    StrCpy $0 0
+    Return
+  ${ElseIf} $6 == 2
+    Return
+  ${EndIf}
+  ; Same game version: which fork release unpacked it (none: an official copy, or a damaged one).
+  StrCpy $7 ""
+  ClearErrors
+  FileOpen $8 "$Data\${STAMP}" r
+  ${IfNot} ${Errors}
+    FileRead $8 $7
+    FileClose $8
+    ${TrimNewLines} $7 $7
+  ${EndIf}
+  ${If} $7 == ""
+    Return
+  ${EndIf}
+  ${VersionCompare} "$7" "${FORK_VERSION}" $6
+  ${If} $6 != 2
+    StrCpy $0 0
+  ${EndIf}
+FunctionEnd
+
+Function .onInit
+  ${IfNot} ${RunningX64}
+    MessageBox MB_ICONSTOP|MB_OK "Melee Unlocked needs 64-bit Windows."
+    Abort
+  ${EndIf}
+  ReadEnvStr $Data MELEE_UNLOCKED_HOME
+  ${If} $Data == ""
+    StrCpy $Data "$LOCALAPPDATA\MeleeUnlocked"
+  ${EndIf}
+  StrCpy $INSTDIR $Data
+  ${GetParameters} $Args
+
+  ClearErrors
+  ${GetOptions} $Args "--data-folder" $0
+  ${IfNot} ${Errors}
+    CreateDirectory $Data
+    ExecShell "open" "$Data"
+    Abort
+  ${EndIf}
+
+  ClearErrors
+  ${GetOptions} $Args "--reinstall" $0
+  ${IfNot} ${Errors}
+    ${WordReplace} $Args "--reinstall" "" "+" $Args
+    Return   ; unpack
+  ${EndIf}
+
+  Call NeedsUnpack
+  ${If} $0 == 0
+    Call Launch
+    Abort    ; nothing to unpack: no window
+  ${EndIf}
+FunctionEnd
+
+Section
+  SetDetailsPrint textonly
+  DetailPrint "Unpacking Melee Unlocked ${FORK_VERSION} into $Data ..."
+  SetDetailsPrint none
+  SetOutPath $Data
+  SetOverwrite on
+  File /r "${PAYLOAD}/*.*"
+  !ifdef EMPTY_DIRS
+    !include "${EMPTY_DIRS}"
+  !endif
+  FileOpen $0 "$Data\${STAMP}" w
+  FileWrite $0 "${FORK_VERSION}$\r$\n"
+  FileClose $0
+  CreateShortCut "$SMPROGRAMS\Melee Unlocked.lnk" "$Data\${LAUNCHER}" "" "$Data\${LAUNCHER}" 0 \
+    SW_SHOWNORMAL "" "Melee Unlocked (installed by MeleeUnlocked-${FORK_VERSION}-win64.exe)"
+  SetDetailsPrint textonly
+  DetailPrint "Starting Melee Unlocked ..."
+  Call Launch
+SectionEnd
