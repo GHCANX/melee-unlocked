@@ -9,6 +9,9 @@ Routes (the ones the launcher calls, see port/app/launcher_yougame.cpp):
   GET  /room/<code>?ticket=...  (WebSocket)                welcome, join, and relays {t:"msg"} by "to"
   GET  /api/friends/live?slug=melee-unlocked              active streams from other fixture accounts
   GET  /watch/<code>?ticket=... (WebSocket)                read-only backlog and live replay stream
+  GET  /oauth/game-client, POST /oauth/device_authorization, /oauth/token, /oauth/revoke
+                                                           the launcher's sign-in by code (--device approve|deny)
+  GET  /api/games/melee-unlocked/social?part=counts|rooms|players|friends   the lobby's lists (fixture players)
 A private room whose ticket carries a friends-lobby-1 key also runs the Friends lobby (fake_lobby.py); its
 seats follow --lobby-seats (six, four, refuse) when the ticket asks for six.
 Every request is logged as one JSON line to --log. Nothing here talks to YouGame.
@@ -118,6 +121,8 @@ class State:
         self.queue_tickets = {}  # Doubles: a home's queue ticket -> {user, home, generation, ...}
         self.watch_tickets = {}  # short-lived one-use fixture ticket -> (expiry, code, user, stream)
         self.dqueue = []         # Doubles: the searching homes' queue sockets, oldest first
+        self.device = 'approve'  # the sign-in by code: approved on the second poll, or declined
+        self.devices = {}        # device_code -> polls so far
 
     def log(self, **entry):
         entry['at'] = round(time.time(), 3)
@@ -234,6 +239,61 @@ class Handler(socketserver.BaseRequestHandler):
             if s.allowed is None:
                 return 404, {'error': 'Not found'}
             return 200, {'allowed': s.allowed}
+        # The launcher's sign-in by code (OAuth device flow, form bodies), and the lobby's lists.
+        form = {}
+        if body and 'application/x-www-form-urlencoded' in headers.get('content-type', ''):
+            form = {k: v[0] for k, v in parse_qs(body.decode() if isinstance(body, bytes) else body).items()}
+        if path == '/oauth/game-client':
+            s.log(route='game-client', game=query.get('game'))
+            return 200, {'client_id': 'fake-client'}
+        if path == '/oauth/device_authorization' and method == 'POST':
+            code = 'dev-' + secrets.token_hex(8)
+            with s.lock:
+                s.devices[code] = 0
+            s.log(route='device-start', client=form.get('client_id'), scope=form.get('scope'))
+            return 200, {'device_code': code, 'user_code': 'FAKE-CODE', 'interval': 1, 'expires_in': 120,
+                         'verification_uri': 'https://yougame.example/link',
+                         'verification_uri_complete': 'https://yougame.example/link?code=FAKE-CODE'}
+        if path == '/oauth/token' and method == 'POST' and form.get('grant_type') in (
+                'urn:ietf:params:oauth:grant-type:device_code', 'refresh_token'):
+            with s.lock:
+                if form['grant_type'] == 'refresh_token':
+                    user = next((u for u in s.users.values() if u.get('refresh') == form.get('refresh_token')), None)
+                    s.log(route='device-refresh', ok=bool(user))
+                    if not user:
+                        return 400, {'error': 'invalid_grant'}
+                else:
+                    dc = form.get('device_code', '')
+                    if dc not in s.devices:
+                        return 400, {'error': 'expired_token'}
+                    s.devices[dc] += 1
+                    s.log(route='device-poll', polls=s.devices[dc], answer=s.device)
+                    if s.device == 'deny':
+                        return 400, {'error': 'access_denied'}
+                    if s.devices[dc] < 2:
+                        return 400, {'error': 'authorization_pending'}
+                    del s.devices[dc]
+                    user = {'id': 'user-linux', 'email': 'linux@fake.test', 'code': 'LINUXTESTER', 'name': 'Linux Tester'}
+                access = 'acc-' + secrets.token_hex(8)
+                refresh = 'ref-' + secrets.token_hex(8)
+                user = dict(user, refresh=refresh)
+                s.users = {t: u for t, u in s.users.items() if u.get('id') != user['id']}
+                s.users[access] = user
+            return 200, {'access_token': access, 'refresh_token': refresh, 'expires_in': 3600, 'token_type': 'bearer'}
+        if path == '/oauth/revoke':
+            with s.lock:
+                s.users = {t: u for t, u in s.users.items() if u.get('refresh') != form.get('token')}
+            s.log(route='device-revoke')
+            return 200, {}
+        if path == '/api/games/melee-unlocked/social' and query.get('part') in ('counts', 'rooms'):
+            s.log(route='social', part=query.get('part'), user=bool(s.user_for(headers)))
+            if query.get('part') == 'counts':
+                return 200, {'online': 3, 'inMatch': 1, 'inRooms': 1,
+                             'waiting': {'singles:unranked': 1, 'singles:ranked': 0, 'teams:unranked': 0},
+                             'playing': {'singles:ranked': 2}}
+            return 200, {'rooms': [{'code': 'FAKEROOM1', 'mode': 'ffa', 'players': 1, 'size': 4,
+                                    'name': 'Fixture room', 'host': 'Kirbo' if s.user_for(headers) else None,
+                                    'rules': 'Standard'}]}
         user = s.user_for(headers)
         cookie_ok = any(c.strip().startswith('sb-') for c in headers.get('cookie', '').split(';'))
         if not user:
@@ -244,7 +304,22 @@ class Handler(socketserver.BaseRequestHandler):
             return 200, {'code': user['code']}
         if path == '/api/multiplayer/rank':
             s.log(route='rank', user=user['id'], mode=query.get('mode'))
-            return 200, {'rank': 'Unranked', 'rating': 1500}
+            # YouGame's shape (runtime/hle/yougame_ranked.h, launcher_yglobby parse_rank): the standing is an object.
+            standing = {'placed': True, 'rating': 1612, 'matches': 12, 'label': 'Gold', 'tier': 'gold'}
+            return 200, {'player': user['code'], 'rank': standing, 'rating': 1612, 'wins': 7,
+                         'me': dict(standing, name=user['name'], rank=standing, rating=1612, wins=7)}
+        if path == '/api/games/melee-unlocked/social' and query.get('part') == 'players':
+            s.log(route='social', part='players', user=user['id'])
+            return 200, {'players': [
+                {'username': user['code'], 'name': user['name'], 'friend': 'you', 'status': 'online'},
+                {'username': 'kirbo', 'name': 'Kirbo', 'friend': 'friends', 'status': 'in_match', 'rating': 1740,
+                 'label': 'Akaneia 1.0.1'},
+                {'username': 'sandy', 'name': 'Sandy', 'friend': 'none', 'status': 'online', 'rating': 1420}]}
+        if path == '/api/games/melee-unlocked/social' and query.get('part') == 'friends':
+            s.log(route='social', part='friends', user=user['id'])
+            return 200, {'friends': [
+                {'username': 'kirbo', 'name': 'Kirbo', 'friend': 'friends', 'online': True, 'rating': 1740},
+                {'username': 'offlinepal', 'name': 'Offline Pal', 'friend': 'friends', 'online': False}]}
         if path == '/api/friends/live' and method == 'GET':
             matches = []
             if query.get('slug') == WATCH_SLUG:
@@ -684,12 +759,15 @@ def main():
                     help='a Friends room ticket asking for six seats: grant six, keep four, or refuse the ticket')
     ap.add_argument('--lobby-squad', choices=['off', 'empty', 'prefill'], default=os.environ.get('FAKE_LOBBY_SQUAD', 'off'),
                     help='opt-in Squad fixture: empty delivers real lineup operations, prefill seeds two 4-pick lineups')
+    ap.add_argument('--device', choices=['approve', 'deny'], default='approve',
+                    help='the sign-in by code: approved on the second poll, or declined')
     ap.add_argument('--stale-homes', default='',
                     help='comma list of room codes YouGame keeps set up for another lobby key: opening one answers 403 lobby_mismatch')
     a = ap.parse_args()
     STATE = State(a.log)
     STATE.lobby_seats = a.lobby_seats
     STATE.lobby_squad = a.lobby_squad
+    STATE.device = a.device
     STATE.stale_homes = set(x for x in a.stale_homes.split(',') if x)
     if a.allowed is not None:
         STATE.allowed = [dict(zip(('version', 'exe_sha256', 'game_sha256'), x.split(':'))) for x in a.allowed]
