@@ -168,6 +168,9 @@ void test_refusal_body() {
   check(refusal_body("HTTP/1.1 403 Forbidden", json, true, body) == Body::Complete && body == json, "no length: closed");
   check(refusal_body("HTTP/1.1 204 No Content", "", false, body) == Body::Complete && body.empty(), "204 has no body");
   const std::string big(100000, 'x');
+  check(refusal_body(chunked_head, "100000\r\n" + big.substr(0, 65536), false, body) == Body::Complete &&
+        body.size() == 65536, "a large chunk stops at the cap before its end");
+  check(refusal_body(chunked_head, "1\r\nx!!0\r\n", false, body) == Body::Bad, "missing chunk delimiter");
   check(refusal_body("HTTP/1.1 403 Forbidden\r\nContent-Length: 100000", big.substr(0, 70000), false, body) == Body::Complete &&
         body.size() == 65536, "a long body is kept to the cap");
 }

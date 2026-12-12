@@ -116,12 +116,19 @@ inline Body refusal_body(const std::string& head, const std::string& rest, bool 
       const uint64_t size = std::strtoull(size_text.c_str(), nullptr, 16);
       if (!size) return Body::Complete;   // trailers, if any, are not needed
       const size_t data = line_end + 2;
+      // Stop reading as soon as the capped prefix arrives, even within one large chunk.
+      const size_t left = cap - body.size();
+      if (size >= left && rest.size() - data >= left) {
+        body.append(rest, data, left);
+        return Body::Complete;
+      }
       if (rest.size() < data + size + 2) {
         if (!eof) return Body::NeedMore;
         body.append(rest, data, std::string::npos);
         if (body.size() > cap) body.resize(cap);
         return Body::Complete;
       }
+      if (rest.compare(data + size_t(size), 2, "\r\n") != 0) return Body::Bad;
       body.append(rest, data, size_t(size));
       if (body.size() >= cap) { body.resize(cap); return Body::Complete; }
       pos = data + size_t(size) + 2;
