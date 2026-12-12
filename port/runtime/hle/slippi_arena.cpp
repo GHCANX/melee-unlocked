@@ -4513,6 +4513,7 @@ void lobby_now_tick() {
     out += ",\"code\":\"" + esc(friends_room) + "\",\"short\":\"" + esc(lobby_code::short_code(friends_room)) + "\"";
     out += ",\"hosting\":" + std::string(friends_view.hosting ? "true" : "false");
     out += ",\"public\":" + std::string(friends_view.public_room ? "true" : "false");
+    out += ",\"locked\":" + std::string(friends_view.locked ? "true" : "false");   // never the password itself
     out += ",\"members\":[";
     for (size_t i = 0; i < friends_view.members.size(); ++i) {
       const auto& member = friends_view.members[i];

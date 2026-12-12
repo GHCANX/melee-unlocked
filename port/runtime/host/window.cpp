@@ -1067,6 +1067,9 @@ void place_save() {
 void window_match_alert() {
   // In the YouGame app's player box the app is the window: a game there never flashes or takes the front.
   if (!g_hwnd || yougame::embedded() || window_focused(g_hwnd)) return;
+  // A hidden window (--hidden test runs) never flashes, presses Alt or takes the front: that took the desktop's
+  // focus and keyboard from whoever was using the PC while tests found matches (12-11).
+  if (!IsWindowVisible(g_hwnd)) return;
   FLASHWINFO fi{sizeof fi, g_hwnd, FLASHW_ALL | FLASHW_TIMERNOFG, 0, 0};
   FlashWindowEx(&fi);   // until the window comes to the front
   if (!g_match_to_front) { host::log("window: a match was found: the taskbar button flashes"); return; }

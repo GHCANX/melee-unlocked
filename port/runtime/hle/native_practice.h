@@ -114,6 +114,9 @@ void submit_launcher_friends_create(bool public_room, bool from_menu = false);
 bool set_launch_room_rules(int teams, int stocks, int items);
 // The launcher's Create room: "privacy,size,passhex" (passhex "-" for none). False when malformed.
 bool set_launch_room_settings(const char* text);
+// The launcher asked for a password room's password before starting the game (12-11): hex, as Create room's. The
+// room's join then carries it (yougame::set_room_join_password). False: not hex text.
+bool set_launch_join_password(const std::string& room, const char* hex);
 bool take_launch_room_rules(uint8_t out[3]);
 // The main menu's cleanup came (the online select was left, or the player is passing through): true
 // when a search the player chose to keep goes on (slippi_online.cpp skips that cleanup then).

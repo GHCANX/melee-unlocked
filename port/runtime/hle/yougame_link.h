@@ -132,6 +132,8 @@ std::string locked_room();
 // Friends rooms this game really got into ("friends lobby: in the room"), counted: the own-room retry stop clears only on one.
 uint32_t friends_room_entries();
 void set_room_join_password(const std::string& room, const std::string& pass);
+// The launcher asked for it (12-11): this game's next room join, any code, for three minutes.
+void set_next_join_password(const std::string& pass);
 void reset_friends_lobby_visibility();
 bool friends_lobby_public();
 // YouGame's friend flow can run in this game: the Friends row holds a room and opens YouGame's friend

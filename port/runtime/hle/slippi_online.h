@@ -245,6 +245,7 @@ void typed_join_tick();
 bool friends_lobby_between_matches();   // armed, on its select: no match running or being set up   // native_practice, every tick: two friends who typed each other's code meet
 struct FriendsRoomView {
   bool active = false, hosting = false, in_match = false, stage_select = false, public_room = false;
+  bool locked = false;   // hosting a room with a password (the launcher shows friends a lock, 12-11)
   int capacity = 0;
   int room_attributes = -1;
   std::string code, host_name, mode, native_mode, rules, status;

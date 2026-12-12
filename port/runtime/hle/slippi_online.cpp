@@ -4494,6 +4494,7 @@ FriendsRoomView friends_room_view() {
   out.active = true;
   out.hosting = view.host;
   out.public_room = view.host && yougame::friends_lobby_public();
+  out.locked = view.host && view.locked;
   out.in_match = view.started;
   out.stage_select = view.state.stage_select;
   out.capacity = view.known ? view.state.size : yougame::lobby::seats_of(view.profile);
