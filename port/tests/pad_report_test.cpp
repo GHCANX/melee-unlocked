@@ -7,7 +7,9 @@
 #include "input_bindings.h"
 #include "playstation_pad.h"
 #include "replay_takeover_input.h"
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <vector>
@@ -528,6 +530,56 @@ void check_frame1_dinput_axes() {
 // A Frame1 on its own firmware in DInput mode (pico-rectangle's "HID with triggers" report): every
 // stick byte comes back exactly, a resting stick reads centred (it read full left and full up, the
 // top-left corner a player reported), and the trigger sliders read as their bytes.
+// Owner 12-11 ("emulate Frame1 so there are no more problems, in XInput and DInput"): an emulated Frame1 sends what
+// each of its firmwares sends for every stick value, and the game must read back the GameCube value it stands for,
+// up as up, right as right, with Controls' invert switches turning exactly one direction round.
+namespace frame1_emu {
+// DInput fields for GameCube value g (0..255, 128 centre) on X, and Y (the firmware sends Y down-positive).
+struct Firmware { const char* name; int bits; unsigned long (*x)(int); unsigned long (*y)(int); };
+unsigned long twos_x(int g) { return (unsigned long)(((g - 128) * 256 + 127) & 0xFFFF); }          // pico-rectangle
+unsigned long twos_y(int g) { return (unsigned long)((-(g - 128) * 256 + 127) & 0xFFFF); }
+unsigned long offset_x(int g) { return (unsigned long)(g * 257); }                                   // HayBox-style
+unsigned long offset_y(int g) { return (unsigned long)((255 - g) * 257); }
+unsigned long byte_x(int g) { return (unsigned long)g; }                                             // 8-bit build
+unsigned long byte_y(int g) { return (unsigned long)g; }   // the GameCube byte as it is: up high
+const Firmware kFirmwares[] = {{"16-bit two's complement", 16, twos_x, twos_y},
+                               {"16-bit offset", 16, offset_x, offset_y},
+                               {"8-bit", 8, byte_x, byte_y}};
+int8_t flip(int8_t v) { return (int8_t)std::clamp(-(int)v, -128, 127); }
+}  // namespace frame1_emu
+void check_frame1_emulated() {
+  using namespace frame1_emu;
+  for (const Firmware& fw : kFirmwares) {
+    // The encoding is learned from the first report, at rest.
+    const int8_t ex = host::frame1_stick_encoding(fw.x(128), fw.bits), ey = host::frame1_stick_encoding(fw.y(128), fw.bits);
+    for (int g = 48; g <= 208; ++g) {   // 128 +- 80: every value a box sends
+      const int8_t x = host::frame1_stick(fw.x(g), fw.bits, ex), y = host::frame1_stick(fw.y(g), fw.bits, ey, true);
+      if (x != g - 128 || y != g - 128) {
+        std::printf("Frame1 DInput %s: GameCube %d read as x %d y %d\n", fw.name, g, x, y);
+        CHECK(false);
+        break;
+      }
+    }
+    CHECK(host::frame1_stick(fw.y(208), fw.bits, ey, true) > 0);   // up is up
+    CHECK(host::frame1_stick(fw.x(208), fw.bits, ex) > 0);         // right is right
+    CHECK(flip(host::frame1_stick(fw.y(208), fw.bits, ey, true)) < 0);   // the invert switch turns it round
+  }
+  // XInput: the Frame1's grid (kBoxXInputStep a GameCube unit), up positive as XInput has it, edges full.
+  host::BoxXInputDetect det;
+  for (int u : {0, 0, 80, -80, 53, -27}) {   // what the pad sends while it is told apart from a plain pad
+    const int16_t v = u == 80 ? (int16_t)32767 : u == -80 ? (int16_t)-32768 : (int16_t)std::lround(u * host::kBoxXInputStep);
+    const int16_t axes[4] = {v, v, 0, 0};
+    host::box_xinput_observe(det, axes);
+  }
+  CHECK(det.state == 1);
+  for (int u = -80; u <= 80; ++u) {
+    if (u != 80 && u != -80 && (u >= 70 || u <= -70)) continue;   // the grid stops at 69; a full press is the edge
+    const int16_t v = u == 80 ? (int16_t)32767 : u == -80 ? (int16_t)-32768 : (int16_t)std::lround(u * host::kBoxXInputStep);
+    const int8_t got = host::box_xinput_axis(det, v);
+    if (got != u) { std::printf("Frame1 XInput: %d read as %d\n", u, got); CHECK(false); break; }
+  }
+  CHECK(host::box_xinput_axis(det, 32767) == 80 && flip(host::box_xinput_axis(det, 32767)) == -80);
+}
 void check_frame1_own_dinput() {
   CHECK(host::frame1_dinput_name("Frame1 Dinput"));
   CHECK(host::frame1_dinput_name("pico-rectangle - HID with triggers mode"));
@@ -812,6 +864,7 @@ int main() {
   check_stick_encodings();
   check_frame1_dinput_axes();
   check_frame1_own_dinput();
+  check_frame1_emulated();
   check_frame1_xinput();
   check_haybox_shape();
   check_trigger_cap();
