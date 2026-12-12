@@ -145,7 +145,8 @@ uint32_t poll(bool main_menu) {
   std::vector<yg_panel::ChatLine> lines = chat_lines(&key);
   // The main menu's panel is the chat there: the line being typed shows in it, never in a box of its own (owner 12-11).
   bool typing_on = false; std::string typing;
-  if (main_menu) {
+  // Owner 12-11 (Online Play page screenshot): the panel is the chat wherever it shows, not only on the main menu.
+  {
     chat::note_inline_panel();
     const chat::View cv = chat::view();
     for (const auto& t : cv.typers)

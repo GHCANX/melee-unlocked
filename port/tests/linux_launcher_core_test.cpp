@@ -439,12 +439,12 @@ void test_room_password() {
   using namespace core::yglobby;
   const std::string locked = invite_code_in("Join my party in Melee Unlocked (party code mfseimi0001) (password)");
   const std::string open = invite_code_in("Join my party in Melee Unlocked (party code mfkirbo0001)");
-  assert(locked == "mfseimi0001" && open == "mfkirbo0001");
-  assert(room_locked("mfseimi0001") && room_locked("MFSEIMI0001") && !room_locked("mfkirbo0001") && !room_locked(""));
+  CHECK(locked == "mfseimi0001" && open == "mfkirbo0001");
+  CHECK(room_locked("mfseimi0001") && room_locked("MFSEIMI0001") && !room_locked("mfkirbo0001") && !room_locked(""));
   int asked = 0;
   set_password_prompt([&](std::string*) { ++asked; return false; });   // Cancel
   join_party_code("mfseimi0001", "Seimi");
-  assert(asked == 1);
+  CHECK(asked == 1);
   set_password_prompt(nullptr);
   std::printf("room password: ok\n");
 }
@@ -472,6 +472,28 @@ int main() {
   test_links();
   test_slippi_follow(dir);
   test_room_password();
+  core::settings::set_dir(dir.string());
+  const auto current = core::internal::launch_build((dir / "melee_source").string());
+  CHECK(current.version == core::versions::list().front().version);
+  CHECK(current.library == (dir / "melee_game.so").string());
+  const auto legacy = dir / "Versions/1.0.70-legacy";
+  const auto compat = core::internal::launch_build((legacy / "melee_source_compat").string());
+  CHECK(compat.version == "1.0.70" && compat.library == (legacy / "melee_game_compat.so").string());
+  CHECK(core::internal::launch_build((dir / "Versions/1.0.75-test.abc-legacy/melee_source").string()).version == "1.0.75-test.abc");
+  core::settings::load_ini();
+  auto lobby = core::settings::options();
+  CHECK(!lobby.lobby_beta && !core::restart_requested());
+  lobby.lobby_beta = true;
+  core::settings::set_options(lobby);
+  CHECK(core::restart_requested());
+  CHECK(has_line(read_lines(dir / "launcher.ini"), "lobbybeta=1"));
+  core::settings::load_ini();
+  CHECK(core::settings::options().lobby_beta);
+  lobby.lobby_beta = false;
+  core::settings::set_options(lobby);
+  core::settings::load_ini();
+  CHECK(!core::settings::options().lobby_beta);
+  CHECK(!has_line(read_lines(dir / "launcher.ini"), "lobbybeta=1"));
   fs::remove_all(dir);
   if (g_failures) { std::fprintf(stderr, "%d check(s) failed\n", g_failures); return 1; }
   std::printf("linux_launcher_core_test: all checks passed\n");

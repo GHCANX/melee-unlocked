@@ -6841,10 +6841,13 @@ Match find_match(const Search& search_in, const std::function<bool()>& cancel_re
     player.port = seat + 1;
     player.local = seat == my_seat;
     player.id = p.value("id", "");
-    player.name = player.local ? me.name : p.value("name", "Player");
     // In Direct the room admits only the account behind the code we typed: that code is the
     // opponent's. Elsewhere the code is what the opponent sent, shown as theirs.
     player.code = player.local ? me.code : direct && !friends_mode ? search.direct_code : cands[conn].value("code", "");
+    player.name = player.local ? me.name : p.value("name", "");
+    if (!player.local && (player.name.empty() || player.name == "Player") && !player.code.empty())
+      player.name = player.code.substr(0, player.code.find('#'));
+    if (player.name.empty()) player.name = "Player";
     {
       const auto& c = cands[conn];
       player.slippi_code = player.local ? search.slippi_code

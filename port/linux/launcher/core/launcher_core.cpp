@@ -323,7 +323,18 @@ void open_path(const std::string& path) {
 
 // ---------------------------------------------------------------------------- the game process
 std::atomic<pid_t> g_game_pid{0};
-std::string g_yg_start_version;   // set only while starting the release YouGame is on (Versions/<v>-legacy)
+// Use the executable actually being started, including one-time YouGame restarts.
+LaunchBuild launch_build(const std::string& exe) {
+  const std::filesystem::path path(exe);
+  const auto dir = path.parent_path();
+  std::string version = MELEE_PORT_VERSION;
+  if (dir.parent_path() == std::filesystem::path(g_dir) / "Versions") {
+    version = dir.filename().string();
+    if (version.size() > 7 && version.compare(version.size() - 7, 7, "-legacy") == 0)
+      version.resize(version.size() - 7);
+  }
+  return {version, (dir / (path.filename() == "melee_source_compat" ? "melee_game_compat.so" : "melee_game.so")).string()};
+}
 std::atomic<bool> g_game_done{false};
 std::atomic<int> g_game_code{0};
 std::chrono::system_clock::time_point g_launch_time;
@@ -380,10 +391,10 @@ bool start_process(const std::vector<std::string>& argv) {
     std::fprintf(stderr, "yougame: the game uses the YouGame app's channel (%s)\n",
                  yg_account.app ? "connected through the app" : "not connected yet");
   } else if (const std::string bridge = launcher::yougame::bridge_url(); !bridge.empty()) {
-    const std::string game_dir = argv[0].substr(0, argv[0].find_last_of('/'));
-    launcher::yougame::set_build(g_yg_start_version.empty() ? std::string(MELEE_PORT_VERSION) : g_yg_start_version,
+    const auto build = launch_build(argv[0]);
+    launcher::yougame::set_build(build.version,
                                  std::wstring(argv[0].begin(), argv[0].end()),
-                                 std::wstring(game_dir.begin(), game_dir.end()) + L"/melee_game.so");
+                                 std::wstring(build.library.begin(), build.library.end()));
     env_store.push_back("YOUGAME_BRIDGE=" + bridge);
     env_store.push_back("YOUGAME_TOKEN=" + launcher::yougame::new_launch_token());
     env_store.push_back("MELEE_YOUGAME_LAUNCHER=1");
@@ -483,9 +494,7 @@ bool start_yougame_older() {
     if (a[i] == "--sys-dir") a[i + 1] = folder + "/Sys";
   a.insert(a.end(), {"--online-mode", mode});
   g_replay_active = false;
-  g_yg_start_version = version;
   const bool ok = start_process(a);
-  g_yg_start_version.clear();
   status(ok ? "Melee Unlocked " + version + " is running for YouGame." : "Melee Unlocked " + version + " could not be started.");
   return ok;
 }
@@ -1322,8 +1331,9 @@ void init(int, char**) {
   }).detach();
   // Which builds YouGame allows: when it is on an older release, get that one beside this version
   // now, so the game's offer to restart in it is ready when a player takes it.
-  std::thread([exe = in::game_exe(), lib = in::g_dir + "/melee_game.so"] {
-    launcher::yougame::refresh_allowed(MELEE_PORT_VERSION, std::wstring(exe.begin(), exe.end()), std::wstring(lib.begin(), lib.end()));
+  std::thread([exe = in::game_exe(), build = in::launch_build(in::game_exe())] {
+    launcher::yougame::refresh_allowed(build.version, std::wstring(exe.begin(), exe.end()),
+                                      std::wstring(build.library.begin(), build.library.end()));
     const launcher::yougame::Allowed older = launcher::yougame::behind();
     if (older.version.empty()) return;
     for (int i = 0; i < 60 && host::updater::releases().empty(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(500));
