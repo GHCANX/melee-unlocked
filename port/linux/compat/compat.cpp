@@ -1182,7 +1182,8 @@ BOOL WinHttpReceiveResponse(HINTERNET request, LPVOID) {
   if (r->done) return TRUE;
   if (r->upgrade) {
     r->done = winhttp_ws_open(r->connect->host, r->connect->port, r->secure, r->path, r->headers,
-                             r->connect_ms, r->receive_ms, r->status, r->websocket, r->cancelled);
+                             r->connect_ms, r->receive_ms, r->status, r->websocket, r->cancelled, &r->response);
+    r->read_at = 0;   // a refused upgrade's body (its reason) is read back with WinHttpReadData
     return r->done;
   }
   CURL* curl = curl_easy_init();
