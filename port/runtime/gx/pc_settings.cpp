@@ -2705,6 +2705,10 @@ void load_pc_settings(RenderOptions& options, int& volume) {
       else matched = false;
       // The chain goes on in a second one: MSVC stops at about 128 nested else-ifs (C1061).
       if (!matched) {
+      // XInput pads' stick invert switches: "xinv<idx> <bits>" (owner 12-11). On its own, before the long else-if
+      // chain below (one more link there passed MSVC's nesting limit, C1061).
+      if (key.size() == 5 && key.rfind("xinv", 0) == 0 && key[4] >= '0' && key[4] <= '3')
+        host::g_xinput_stick_invert[key[4] - '0'] = (uint8_t)(std::stoi(value) & 15);
       if (key == "inputoverlaystick") options.input_overlay_stick = std::clamp(std::atoi(value.c_str()), 1, 10);
       else if (key.rfind("inputoverlayrect", 0) == 0 && key.size() == 17 && key[16] >= '0' && key[16] <= '3') {
         // x y width height, then the screen it was placed on (0.9.994); older lines have no screen.
@@ -2869,10 +2873,6 @@ void load_pc_settings(RenderOptions& options, int& volume) {
       else if (key.rfind("pad_", 0) == 0) {
         for (int i = 0; i < (int)host::BindAction::Count; ++i)
           if (key == std::string("pad_") + kActionNames[i]) host::g_pad_bindings[0].mask[i] = (unsigned short)std::stoi(value);
-      }
-      // XInput pads' stick invert switches: "xinv<idx> <bits>" (owner 12-11).
-      else if (key.size() == 5 && key.rfind("xinv", 0) == 0 && key[4] >= '0' && key[4] <= '3') {
-        host::g_xinput_stick_invert[key[4] - '0'] = (uint8_t)(std::stoi(value) & 15);
       }
       // Current format: "pad<idx>_<Action>" / "gc<idx>_<Action>", idx 0-3.
       else if (key.size() > 4 && key.rfind("pad", 0) == 0 && std::isdigit((unsigned char)key[3])) {
