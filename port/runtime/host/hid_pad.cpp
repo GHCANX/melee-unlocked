@@ -455,6 +455,16 @@ bool hidpad_raw_input(void* device_handle, const uint8_t* report, uint32_t size,
     stick(1, true, pad.stick_y);
     stick(2, false, pad.sub_x);
     stick(3, true, pad.sub_y);
+    // Controls > Box layouts' Invert switches apply here too (owner 12-11: a Frame1 read up as down, and the switch
+    // did nothing because only the generic path below turned the reading round).
+    if (index >= 0 && index < 4 && g_hid_stick_invert[index]) {
+      const uint8_t inv = g_hid_stick_invert[index];
+      auto flipv = [](int8_t v) { return (int8_t)std::clamp(-(int)v, -128, 127); };
+      if (inv & HID_INVERT_STICK_X) pad.stick_x = flipv(pad.stick_x);
+      if (inv & HID_INVERT_STICK_Y) pad.stick_y = flipv(pad.stick_y);
+      if (inv & HID_INVERT_CSTICK_X) pad.sub_x = flipv(pad.sub_x);
+      if (inv & HID_INVERT_CSTICK_Y) pad.sub_y = flipv(pad.sub_y);
+    }
     ULONG count = HidP_MaxDataListLength(HidP_Input, preparsed_of(s));
     if (count && s.slider_count) {
       std::vector<HIDP_DATA> data(count);
