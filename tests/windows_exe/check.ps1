@@ -77,5 +77,14 @@ Check 'moved: the launcher started from Game' (@(Launches).Count -eq 1)
 Run 1.0.79
 Check 'Game: second run has nothing to do' (@(Launches).Count -eq 2 -and (Get-Content "$data\.fork-release") -eq '1.0.79')
 
+# A launcher still running: the exe asks to close it and unpacks nothing meanwhile.
+'changed' | Set-Content "$data\program-file.txt"
+$lock = [IO.File]::Open("$data\MeleeUnlockedLauncher.exe", 'Open', 'Read', 'Read')
+$p = Start-Process (Join-Path $Fixtures 'MeleeUnlocked-1.0.79-win64.exe') -ArgumentList '--reinstall' -PassThru
+Start-Sleep -Seconds 5
+Check 'in use: waits for it to close, nothing unpacked' (-not $p.HasExited -and (Get-Content "$data\program-file.txt") -eq 'changed')
+$p | Stop-Process -Force
+$lock.Close()
+
 Write-Host "launches:"; Launches | ForEach-Object { Write-Host "  $_" }
 if ($fail) { throw "$fail check(s) failed" }

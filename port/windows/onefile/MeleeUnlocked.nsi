@@ -119,6 +119,37 @@ Function NeedsUnpack
   ${EndIf}
 FunctionEnd
 
+; Files of a running launcher or game cannot be replaced: unpacking over them stopped at the first one with NSIS's
+; Abort/Retry/Ignore box, half done (and a move out of the top folder left half the install behind). Asked first instead.
+!macro FileInUse FOLDER FILE
+  ${If} ${FileExists} "${FOLDER}\${FILE}"
+    ClearErrors
+    FileOpen $R6 "${FOLDER}\${FILE}" a   ; opened for writing, nothing written: fails while the program runs
+    ${If} ${Errors}
+      StrCpy $R7 "${FILE}"
+    ${Else}
+      FileClose $R6
+    ${EndIf}
+  ${EndIf}
+!macroend
+; $R8: the folder. Returns once nothing there is running; Cancel quits.
+Function WaitUntilClosed
+  check:
+  StrCpy $R7 ""
+  !insertmacro FileInUse $R8 "${LAUNCHER}"
+  !insertmacro FileInUse $R8 "melee_source.exe"
+  !insertmacro FileInUse $R8 "melee_source_compat.exe"
+  !insertmacro FileInUse $R8 "melee_port.exe"
+  !insertmacro FileInUse $R8 "melee_port_compat.exe"
+  !insertmacro FileInUse $R8 "melee_game.dll"
+  !insertmacro FileInUse $R8 "melee_game_compat.dll"
+  ${If} $R7 != ""
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Melee Unlocked ${FORK_VERSION} needs to update $R8, but Melee Unlocked is running from it ($R7 is in use).$\r$\n$\r$\nClose the launcher and the game, then press Retry." IDRETRY check
+    SetErrorLevel 1
+    Quit
+  ${EndIf}
+FunctionEnd
+
 ; 1.0.78's exe unpacked into %LOCALAPPDATA%\MeleeUnlocked itself (its .fork-release stamp is there). Everything in it
 ; moves into Game\, the player's files included, except what belongs to that folder: the shared launcher.ini (only
 ; iso= is left of it, and Game\ starts a launcher.ini of its own, on the Source Port) and the updater's downloads\.
@@ -129,6 +160,8 @@ Function MigrateTopLevel
   ${OrIf} ${FileExists} "$Data\${LAUNCHER}"
     Return
   ${EndIf}
+  StrCpy $R8 $R9
+  Call WaitUntilClosed
   CreateDirectory $Data
   StrCpy $R2 ""
   FindFirst $R0 $R1 "$R9\*"
@@ -199,6 +232,8 @@ Section
   SetDetailsPrint textonly
   DetailPrint "Unpacking Melee Unlocked ${FORK_VERSION} into $Data ..."
   SetDetailsPrint none
+  StrCpy $R8 $Data
+  Call WaitUntilClosed
   SetOutPath $Data
   SetOverwrite on
   File /r "${PAYLOAD}/*.*"
