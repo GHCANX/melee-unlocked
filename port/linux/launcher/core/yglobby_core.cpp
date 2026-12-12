@@ -116,6 +116,7 @@ core::yglobby::Player player(const yg::Player& p) {
   o.in_match = p.in_match; o.friend_ = p.friend_; o.you = p.you; o.hidden = p.hidden;
   if (const yg::NameTag* t = yg::tag_of(p)) o.tag = utf8(t->word);
   o.party_locked = !o.party.empty() && yg::room_locked(o.party);
+  o.wii = p.wii;
   return o;
 }
 // The party room (launcher_room.cpp), as Windows launcher.cpp starts it: what it needs before the game opens.

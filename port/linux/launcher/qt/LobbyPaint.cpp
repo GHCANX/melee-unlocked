@@ -394,8 +394,21 @@ void paint_rail_list(Paint& c, const State& s, double x0, double top) {
       mt(p, shown, nx, ty, 17, QColor(240, 240, 240), room);
       if (!tag.isEmpty()) {   // the tag after the name (the Windows look's colours are animated; Qt shows it plainly)
         const double px = nx + std::min(mw(shown, 17), room) + 5, py = ty + (17 * 0.78 - 14) / 2;
-        fill_box(p, px, py, tw, 14, 7, QColor(0x9F, 0x71, 0xF1));
-        tx(p, tag, px, py - 0.5, f11b, Qt::white, tw, Qt::AlignHCenter);
+        const bool wii = pl.wii && pl.tag == "Wii";
+        if (wii) {   // Windows' TAG_WII (1.0.73): the Wii menu's white channel plate, its light blue edge, grey letters
+          QLinearGradient plate(0, py, 0, py + 14);
+          plate.setColorAt(0, QColor(0xFF, 0xFF, 0xFF));
+          plate.setColorAt(1, QColor(0xDD, 0xE2, 0xE6));
+          p.save();
+          p.setRenderHint(QPainter::Antialiasing);
+          p.setPen(QPen(QColor(0x34, 0xBE, 0xED), 1.2));
+          p.setBrush(plate);
+          p.drawRoundedRect(QRectF(px + 0.6, py + 0.6, tw - 1.2, 12.8), 6.4, 6.4);
+          p.restore();
+        } else {
+          fill_box(p, px, py, tw, 14, 7, QColor(0x9F, 0x71, 0xF1));
+        }
+        tx(p, tag, px, py - 0.5, f11b, wii ? QColor(0x8A, 0x8F, 0x94) : QColor(Qt::white), tw, Qt::AlignHCenter);
       }
     }
     const int t = core::yglobby::tier_of_rating(pl.rating);

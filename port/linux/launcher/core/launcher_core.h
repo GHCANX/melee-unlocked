@@ -322,7 +322,7 @@ struct Row {
 };
 Row row();
 void press();                 // the row's button
-bool take_prompt();           // true once per launch when an update is available
+bool take_prompt();           // true once per launch when an update is available and no game runs (1.0.73)
 std::string latest_version();
 void install();               // download, check, unpack, update.sh
 struct NoteLine {
@@ -404,6 +404,7 @@ struct Player {
   bool in_match = false, friend_ = false, you = false, hidden = false;
   std::string tag;   // "DEV" beside Melee Unlocked's developer account, else empty
   bool party_locked = false;   // their room needs a password (1.0.72): "In a party (password)"
+  bool wii = false;            // on Melee for the Wii (1.0.73): tag is "Wii", drawn as a Wii channel plate
 };
 struct Room {
   std::string name, host, rules, code, native_mode;

@@ -1926,8 +1926,16 @@ void press() {
   else { in::g_update_prompted = false; host::updater::check(MELEE_PORT_VERSION); }   // a release found now asks again
 }
 // One yes/no per launch when a newer release exists (the Windows launcher's words). Nothing installs without a Yes.
+// Never while a game runs, this launcher's or any other (the YouGame app's, a --play start, another copy): installing
+// under it dropped a player out of an online match (Windows 1.0.73), so the question, and an automatic install, wait
+// for the game to close. The process scan runs at most once a second, and only while an update waits.
 bool take_prompt() {
   if (in::g_update_prompted || host::updater::state() != host::updater::State::UpdateAvailable) return false;
+  static std::chrono::steady_clock::time_point next{};
+  static bool game_open = false;
+  const auto now = std::chrono::steady_clock::now();
+  if (now >= next) { game_open = game::running_anywhere(false); next = now + std::chrono::seconds(1); }
+  if (game_open) return false;
   in::g_update_prompted = true;
   return true;
 }
