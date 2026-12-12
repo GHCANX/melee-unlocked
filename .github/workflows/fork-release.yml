@@ -9,6 +9,7 @@ name: Fork release build
 on:
   push:
     branches: ['claude/project-thread-mv9npn', 'release/**']
+    paths-ignore: ['release-notes/**', '.github/workflows/fork-publish.yml']
   workflow_dispatch:
 
 permissions:
