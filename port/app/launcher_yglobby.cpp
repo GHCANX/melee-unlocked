@@ -240,6 +240,7 @@ std::map<std::string, int> g_mains;     // username -> first main
 std::map<std::string, int> g_seen_mains;   // lower-case name or code -> last character in your replays (set_seen_mains)
 std::map<std::string, int> g_playing;      // username -> the character they are playing now (playing:<user>, fresh only)
 std::map<std::string, std::string> g_name_codes;   // folded username -> their YouGame code (code:<user>, resolve_name)
+std::set<std::string> g_wii;   // usernames whose client is Melee for the Wii (platform:<user> = "wii", written by the Wii)
 std::map<std::string, std::string> g_searching;    // username -> "Ranked" etc. while they search (search:<user>, fresh only)
 // The public player world has no access control. lobby:<user> is accepted only for a room confirmed by a fresh
 // YouGame public-room listing; legacy entries without the public marker are ignored.
@@ -437,7 +438,12 @@ bool visit_mains_world(bool staging, const std::string& version) {
           }
           if (now.empty()) found.erase(me); else found[me] = now;
         }
-        std::lock_guard<std::mutex> lock(g_mains_mx); g_searching = std::move(found);
+        // Melee for the Wii (owner 12-11: "he needs a Wii identifier, he's on Wii"): platform:<user> = "wii".
+        std::set<std::string> wii;
+        if (st.is_object()) for (auto e = st.begin(); e != st.end(); ++e)
+          if (e.key().rfind("platform:", 0) == 0 && e.value().is_string() && lower(e.value().get<std::string>()) == "wii")
+            wii.insert(lower(e.key().substr(9)));
+        std::lock_guard<std::mutex> lock(g_mains_mx); g_searching = std::move(found); g_wii = std::move(wii);
       }
       // Public room only: [Friends room code, unix seconds, native seat count, mode, true].
       {
@@ -1395,9 +1401,16 @@ Data data_raw() {
   std::lock_guard<std::mutex> lock(g_mains_mx);
   auto low = [](const std::wstring& w) { std::string u; for (wchar_t c : w) u += (char)std::tolower((int)(c < 128 ? c : '?')); return u; };
   for (auto& p : d.players) {
-    if (!p.in_match) {   // searching now (search:<user>): "Searching Ranked" on their row
+    p.wii = g_wii.count(low(p.code)) != 0;
+    {   // searching now (search:<user>): "Searching Ranked" on their row
+      // A fresh search mark (written in the last 2 minutes, cleared when the search ends) wins over YouGame's
+      // "in_match": YouGame counts a queued player whose client already holds a room (the Wii's search) as in a
+      // match (owner 12-11: MtnDewBatman shown in a match while searching Unranked). A watchable Friends match stays.
       auto s = g_searching.find(low(p.code));
-      if (s != g_searching.end()) p.searching = std::wstring(s->second.begin(), s->second.end());
+      if (s != g_searching.end() && p.watch_room.empty()) {
+        p.searching = std::wstring(s->second.begin(), s->second.end());
+        p.in_match = false;
+      }
     }
     if (p.in_match) {   // in a match: the character they are playing now, when their launcher shares it
       auto now_it = g_playing.find(low(p.code));
@@ -1699,7 +1712,8 @@ void online_list(HDC dc, const Data& d, RECT p) {
     const COLORREF rank_color = t >= 0 ? kTierColor[t] : RGB(0xAE, 0xB8, 0xC8);
     const wchar_t* rank = t >= 0 ? kTierName[t] : L"No rank yet";
     if (q.hidden) text(dc, rank, RECT{x0 + S(38), ny + S(18), nameR, ny + S(34)}, g_f.sm, rank_color);
-    else runs(dc, {{!q.party.empty() ? L"In a party" : q.in_match ? L"In match" : !q.searching.empty() ? L"Searching " + q.searching : L"Online", g_f.sm, !q.party.empty() ? C_OK : q.in_match ? C_AMBER : C_OK}, {L" \u00B7 ", g_f.sm, C_DIM},
+    else runs(dc, {{!q.party.empty() ? L"In a party" : q.in_match ? L"In match" : !q.searching.empty() ? L"Searching " + q.searching : L"Online", g_f.sm, !q.party.empty() ? C_OK : q.in_match ? C_AMBER : C_OK},
+{L" \u00B7 ", g_f.sm, C_DIM},
                    {rank, g_f.sm, rank_color}}, x0 + S(38), ny + S(18), S(16), nameR);
     if (q.build) text(dc, kBuildName[q.build], RECT{x0 + S(38), ny + S(34), nameR, ny + S(50)}, g_f.sm, kBuildColor[q.build]);
     if (!q.watch_room.empty() && !q.you) {
@@ -2377,7 +2391,7 @@ int tier_of_rating(int rating) { return tier_of(rating); }
 namespace {
 enum TagStyle { TAG_RAINBOW_TEXT = 5, TAG_RAINBOW_OUTLINE = 6, TAG_SHINE = 7, TAG_RAINBOW_SOFT = 14, TAG_PURPLE_PINK = 15,
                 TAG_RAINBOW_CAPSULE = 68, TAG_SPIN_BORDER = 86, TAG_RED = 100, TAG_HEART_PURPLE = 123, TAG_PURPLE_RAINBOW_GEAR = 207,
-                TAG_RED_SHINE = 300 };
+                TAG_RED_SHINE = 300, TAG_WII = 400 };
 // Holders by the SHA-256 of "mu-tag:" + their lowercase YouGame username: the tag cannot be taken by a display
 // name, and the public source names nobody.
 struct TagHolder { const char* fingerprint; NameTag tag; };
@@ -2418,6 +2432,9 @@ const NameTag* tag_of(const Player& p) {
   std::string fp;
   { std::lock_guard<std::mutex> lock(mx); auto it = seen.find(u); if (it != seen.end()) fp = it->second; else fp = seen[u] = tag_fingerprint(u); }
   for (const auto& t : kTags) if (fp == t.fingerprint) return &t.tag;
+  // Melee for the Wii (owner 12-11: "a badge next to the name like the DEV tag, in the style of the Wii").
+  static const NameTag wii{L"Wii", TAG_WII};
+  if (p.wii) return &wii;
   return nullptr;
 }
 bool is_dev(const Player& p) { const NameTag* t = tag_of(p); return t && std::wcscmp(t->word, L"DEV") == 0; }
@@ -2470,7 +2487,7 @@ bool tag_beside_badge() {
 void draw_tag(HDC dc, RECT r, const NameTag& nt, HFONT f, COLORREF bgc) {
   using namespace Gdiplus;
   const wchar_t* tag = nt.word;
-  const int style = tag_style(nt.style);
+  const int style = nt.style == TAG_WII ? TAG_WII : tag_style(nt.style);
   const float x = (float)r.left, y = (float)r.top, w = (float)(r.right - r.left), h = (float)(r.bottom - r.top);
   const double t = (double)(GetTickCount64() % 3600000ull) / 1000.0;
   const uint32_t bg = (uint32_t)GetRValue(bgc) << 16 | (uint32_t)GetGValue(bgc) << 8 | GetBValue(bgc);
@@ -2584,6 +2601,13 @@ void draw_tag(HDC dc, RECT r, const NameTag& nt, HFONT f, COLORREF bgc) {
       SolidBrush glint(Color(110, 255, 255, 255)); g.FillPath(&glint, &band);
       g.ResetClip();
       text.reset(new SolidBrush(argb(0xFFFFFF)));
+      break;
+    }
+    case TAG_WII: {   // the Wii menu's look: a white channel plate, its light blue edge, grey letters
+      LinearGradientBrush br(PointF(0, y), PointF(0, y + h), argb(0xFFFFFF), argb(0xDDE2E6));
+      g.FillPath(&br, &outer);
+      Pen pen(argb(0x34BEED), edge); g.DrawPath(&pen, &ring);
+      text.reset(new SolidBrush(argb(0x8A8F94)));
       break;
     }
     case TAG_RED: {   // YouGame red, dark letters

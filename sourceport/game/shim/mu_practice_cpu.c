@@ -880,7 +880,7 @@ int mu_replay_tag(int slot)
 int mu_tag_icon_room(int slot)
 {
     if (slot < 0 || slot > 3) return 0;
-    return mu_player_badge(slot) >= 1 || (Player_GetPlayerSlotType(slot) == Gm_PKind_Cpu && mu_code_tag(slot) != 1);
+    return (mu_player_badge(slot) == 1 || mu_player_badge(slot) == 2) || (Player_GetPlayerSlotType(slot) == Gm_PKind_Cpu && mu_code_tag(slot) != 1);   /* DEV only: the Wii badge sits beside the letters */
 }
 
 const char* mu_pro_tag_text(int slot)
@@ -921,7 +921,7 @@ const char* mu_pro_tag_text(int slot)
             if (replay_sjis[slot][0] != 0) return replay_sjis[slot];
         }
     }
-    if (slot >= 0 && slot <= 3 && mu_player_badge(slot) >= 1) return dev_room;
+    if (slot >= 0 && slot <= 3 && (mu_player_badge(slot) == 1 || mu_player_badge(slot) == 2)) return dev_room;
     if (mu_code_tag(slot) == 1) return code_tag_sjis[slot];
     /* Capitals, as Melee's own name tags are (name entry has no lower case). */
     static const char* const names[] = {"MANG0", "ZAIN", "", "CODY", "AMSA", "WIZZY", "RAPMN", "JMOOK"};

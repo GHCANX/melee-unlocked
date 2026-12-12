@@ -38,8 +38,12 @@ static HSD_DObj* tag_arrow_mesh(HSD_JObj* root)
 static HSD_DObj* hidden_arrow[4];
 static void tag_arrow_show(int slot, int show)
 {
-    HSD_DObj* mesh = show ? hidden_arrow[slot] : tag_arrow_mesh(tag_model(slot));
+    HSD_DObj* now = tag_arrow_mesh(tag_model(slot));
+    HSD_DObj* mesh = show ? hidden_arrow[slot] : now;
     HSD_DObj* d;
+    /* The tag that hid it is gone (its player stopped talking as the match or scene ended, which frees the
+     * tag): the kept mesh is freed memory, and the new tag's arrow was never hidden (1.0.72 crash reports). */
+    if (show && mesh != now) { hidden_arrow[slot] = NULL; return; }
     if (mesh == NULL) return;
     d = mesh->next;   /* the arrow: the mesh's second part (11-30 captures: the first is the P letters, the last their backing) */
     if (mesh->next == NULL) return;   /* a single part is the whole tag: never hidden */
@@ -281,6 +285,65 @@ static void picture_quad(HSD_Text* text, float cx, float cy, float half, float w
     GXEnd();
 }
 
+/* One quad (480 units, y down), corners given clockwise from the top left. */
+static void wii_quad(HSD_Text* text, float ws, float x0, float y0, float x1, float y1, float x2, float y2, float x3, float y3)
+{
+    GXBegin(GX_QUADS, GX_VTXFMT0, 4);
+    GXPosition3f32(x0 * ws, -y0, text->pos_z); GXTexCoord2f32(0, 0);
+    GXPosition3f32(x1 * ws, -y1, text->pos_z); GXTexCoord2f32(0, 0);
+    GXPosition3f32(x2 * ws, -y2, text->pos_z); GXTexCoord2f32(0, 0);
+    GXPosition3f32(x3 * ws, -y3, text->pos_z); GXTexCoord2f32(0, 0);
+    GXEnd();
+}
+/* A rounded pill (ends of radius h/2) as strips, centred on cx (unwidened units), filled with c0 at the top to c1 at
+ * the bottom (the strips are vertical: the gradient is drawn as two halves). */
+static void wii_pill(HSD_Text* text, float ws, float cx, float cy, float w, float h, unsigned c0, unsigned c1)
+{
+    const int strips = 24;
+    const float r = h * 0.5f, left = cx - w * 0.5f;
+    int i;
+    for (i = 0; i < strips; i++) {
+        const float u0 = (float) i / strips, u1 = (float) (i + 1) / strips, um = (u0 + u1) * 0.5f;
+        const float from_edge = (um < 0.5f ? um : 1.0f - um) * w;
+        float inset = 0.0f, top, bot, mid;
+        if (from_edge < r) { const float q = r - from_edge; inset = r - __builtin_sqrtf(r * r - q * q); }
+        top = cy - r + inset; bot = cy + r - inset; mid = (top + bot) * 0.5f;
+        set_solid(rgb(c0));
+        wii_quad(text, ws, (left + u0 * w), top, (left + u1 * w), top, (left + u1 * w), mid, (left + u0 * w), mid);
+        set_solid(rgb(c1));
+        wii_quad(text, ws, (left + u0 * w), mid, (left + u1 * w), mid, (left + u1 * w), bot, (left + u0 * w), bot);
+    }
+}
+/* Melee for the Wii (owner 12-11: "a Wii badge next to the player name like the DEV tag, in the style of the Wii"):
+ * the Wii menu's look, a white channel plate with its light blue edge and grey "Wii" letters, right of the P letters. */
+static void wii_badge_draw(HSD_Text* text, float x, float y)
+{
+    const float ws = mu_widescreen() ? 0.26952344f / 0.4f : 1.0f;
+    const float h = 11.0f, w = 25.0f, edge = 1.1f;
+    const float cx = x / ws + 22.0f + w * 0.5f, cy = y + ROBOT_DY;   /* beside "P2" (about 30 units wide), on the letters' middle */
+    const float lh = h * 0.56f, lt = cy - lh * 0.5f, lb = cy + lh * 0.5f, sw = 1.25f;   /* letters: height, top, bottom, stroke */
+    float lx;
+    wii_pill(text, ws, cx, cy, w + edge * 2.0f, h + edge * 2.0f, 0x34BEED, 0x34BEED);   /* the blue edge */
+    wii_pill(text, ws, cx, cy, w, h, 0xFFFFFF, 0xDDE2E6);                              /* the white plate */
+    set_solid(rgb(0x8A8F94));
+    lx = cx - 7.6f;   /* "W": four strokes */
+    wii_quad(text, ws, lx, lt, lx + sw, lt, lx + 2.2f + sw * 0.5f, lb, lx + 2.2f - sw * 0.5f, lb);
+    wii_quad(text, ws, lx + 2.2f - sw * 0.5f, lb, lx + 2.2f + sw * 0.5f, lb, lx + 4.4f + sw * 0.5f, lt + lh * 0.25f, lx + 4.4f - sw * 0.5f, lt + lh * 0.25f);
+    wii_quad(text, ws, lx + 4.4f - sw * 0.5f, lt + lh * 0.25f, lx + 4.4f + sw * 0.5f, lt + lh * 0.25f, lx + 6.6f + sw * 0.5f, lb, lx + 6.6f - sw * 0.5f, lb);
+    wii_quad(text, ws, lx + 6.6f - sw * 0.5f, lb, lx + 6.6f + sw * 0.5f, lb, lx + 8.8f, lt, lx + 8.8f - sw, lt);
+    lx = cx + 2.6f;   /* "ii": two stems under two dots */
+    wii_quad(text, ws, lx, lt + lh * 0.32f, lx + sw, lt + lh * 0.32f, lx + sw, lb, lx, lb);
+    wii_quad(text, ws, lx, lt, lx + sw, lt, lx + sw, lt + sw, lx, lt + sw);
+    lx += 3.2f;
+    wii_quad(text, ws, lx, lt + lh * 0.32f, lx + sw, lt + lh * 0.32f, lx + sw, lb, lx, lb);
+    wii_quad(text, ws, lx, lt, lx + sw, lt, lx + sw, lt + sw, lx, lt + sw);
+    /* The tag's letters are drawn after this callback with SIS's colour in C0 and their font texture: give them back
+     * the textured stage (texture times C0), as the robot's picture leaves it. */
+    GXSetTevColor(GX_TEVREG0, rgb(0xFFFFFF));
+    GXSetTevColorIn(GX_TEVSTAGE0, GX_CC_ZERO, GX_CC_TEXC, GX_CC_C0, GX_CC_ZERO);
+    GXSetTevAlphaIn(GX_TEVSTAGE0, GX_CA_ZERO, GX_CA_TEXA, GX_CA_A0, GX_CA_ZERO);
+}
+
 static void dev_tag_draw(HSD_Text* text, float x, float y, float dx, float width, int style)
 {
     static const unsigned base[8] = { 0x7B4FD0, 0xA855FF, 0xFF5FD2, 0x5BC0FF, 0xA855FF, 0x7B4FD0, 0xA855FF, 0x7B4FD0 };
@@ -487,7 +550,8 @@ void mu_pro_tag_robot_draw(void* object)
         if (!mu_nametag_position(slot, &x, &y)) continue;
         {
             const int icon = mu_pro_tag_icon(slot, &dx, &width) && width > 0.0f;
-            const int badge = mu_player_badge(slot), dev = badge >= 1;
+            const int badge = mu_player_badge(slot), dev = badge == 1 || badge == 2;   /* 3: the Wii badge */
+            if (badge == 3) { wii_badge_draw(text, x, y); state_set = 0; }
             /* The developer's DEV always shows (owner 11-30), with the icon's room or, without one, a tag's usual room. */
             const float room_dx = icon ? dx : 6.0f, room_w = icon ? width : 12.0f;
             const float tag_half = dev ? (2.0f * room_dx + room_w) * 0.5f : (icon ? dx + width : 24.0f);   /* "P2" is about 30 units wide with its shadow */

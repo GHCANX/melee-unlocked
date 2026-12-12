@@ -295,7 +295,7 @@ static u32 yg_mouse_buttons(void)
         else if (yg_mouse_sound == 2) {
             sfxForward();
             if ((yg_mouse_joined == 1 || yg_mouse_joined == 2 || yg_mouse_joined == 3) && pages_notice == NULL)   /* one notice a press */
-                pages_notice_show(yg_mouse_joined == 1 ? "Joining your friend..." : yg_mouse_joined == 3 ? "Invited to your party!" : "Joining the room...");
+                pages_notice_show(yg_mouse_joined == 1 ? "Joining your friend..." : yg_mouse_joined == 3 ? "Invited to your party." : "Joining the room...");
         } else sfxBack();
         yg_mouse_sound = 0;
         yg_mouse_joined = -1;
@@ -364,7 +364,7 @@ static int yg_beta_think(u32 buttons)
             }
         } else if (buttons & (MenuInput_Confirm | MenuInput_AButton)) {
             const int was = yg_area;
-            if (yg_ask(0x74, -1, back, sizeof back) >= 1 && back[0] == 1) { sfxForward(); yg_mouse_sound = 0; yg_mouse_joined = -1; if (was != 4) pages_notice_show(was == 5 ? "Joining..." : was == 1 ? "Joining your friend..." : was == 3 ? "Invited to your party!" : "Joining the room..."); }
+            if (yg_ask(0x74, -1, back, sizeof back) >= 1 && back[0] == 1) { sfxForward(); yg_mouse_sound = 0; yg_mouse_joined = -1; if (was != 4) pages_notice_show(was == 5 ? "Joining..." : was == 1 ? "Joining your friend..." : was == 3 ? "Invited to your party." : "Joining the room..."); }
             else sfxBack();
             mn_804D6BC8.cooldown = 20;
         } else if (buttons & (MenuInput_Back | MenuInput_XButton)) {

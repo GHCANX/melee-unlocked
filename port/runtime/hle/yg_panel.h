@@ -28,6 +28,8 @@ struct Model {
   int focus = -1;                   // the room under the cursor in the tab's list, -1 on the menu's rows
   bool show_cards = true, show_chat = true;   // Settings > Online > Online HUD
   bool main_menu = false;          // same panel, with main-menu controller hints
+  bool typing_on = false;          // the main menu: a chat line is being typed in the panel (owner 12-11)
+  std::string typing;              // that line so far
   int layout = 0;                   // 0 friends, rooms, chat (NF); 1 the YouGame style: Join bar, Lobbies, Chat (OJ1F)
   std::string join_password_room;   // a room that wants its password (yougame::locked_room): the Join box asks for it
   std::string join_text;            // the Join bar's typed line (area 5: the cursor is on the bar)

@@ -2705,6 +2705,10 @@ void load_pc_settings(RenderOptions& options, int& volume) {
       else matched = false;
       // The chain goes on in a second one: MSVC stops at about 128 nested else-ifs (C1061).
       if (!matched) {
+      // XInput pads' stick invert switches: "xinv<idx> <bits>" (owner 12-11). On its own, before the long else-if
+      // chain below (one more link there passed MSVC's nesting limit, C1061).
+      if (key.size() == 5 && key.rfind("xinv", 0) == 0 && key[4] >= '0' && key[4] <= '3')
+        host::g_xinput_stick_invert[key[4] - '0'] = (uint8_t)(std::stoi(value) & 15);
       if (key == "inputoverlaystick") options.input_overlay_stick = std::clamp(std::atoi(value.c_str()), 1, 10);
       else if (key.rfind("inputoverlayrect", 0) == 0 && key.size() == 17 && key[16] >= '0' && key[16] <= '3') {
         // x y width height, then the screen it was placed on (0.9.994); older lines have no screen.
@@ -6011,6 +6015,8 @@ static bool write_settings_file_impl(const SettingsState& state, const RenderOpt
       file << "\nhid" << idx << "_" << kActionNames[i] << " " << host::g_hid_bindings[idx].mask[i];
   for (int idx = 0; idx < 4; ++idx)
     if (host::g_hid_stick_invert[idx]) file << "\nhid" << idx << "_invert " << (int)host::g_hid_stick_invert[idx];
+  for (int idx = 0; idx < 4; ++idx)
+    if (host::g_xinput_stick_invert[idx]) file << "\nxinv" << idx << " " << (int)host::g_xinput_stick_invert[idx];
   for (int idx = 0; idx < 4; ++idx) {
     bool any = false;
     for (const uint8_t axis : host::g_hid_axis_role[idx]) any = any || axis != host::kHidAxisAuto;
@@ -6791,7 +6797,9 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
     if (!phob_test_opened && state.open && phob_test && std::strcmp(phob_test, "panel") != 0) { phob_test_opened = true; phob_native_request(0); }  }
   if (!state.open && phob_native_open()) phob_native_close();
   // The PhobGCC menu reads the controller itself: the panel gets none of it.
-  if (have_pad && nav_active && state.practice_pad_armed && phob_native_open()) {
+  // A binding waiting for a press reads the controller itself: the menu gets none of it, so pressing up to bind a
+  // direction never also scrolls the page (owner 12-11: a Frame1 owner's "stick up" scrolled the controls page).
+  if (have_pad && nav_active && state.practice_pad_armed && (phob_native_open() || state.rebind_action >= 0)) {
     auto& io = ImGui::GetIO();
     for (ImGuiKey k : {ImGuiKey_GamepadStart, ImGuiKey_GamepadBack, ImGuiKey_GamepadFaceDown, ImGuiKey_GamepadFaceRight,
                        ImGuiKey_GamepadDpadUp, ImGuiKey_GamepadDpadDown, ImGuiKey_GamepadDpadLeft, ImGuiKey_GamepadDpadRight,
@@ -13320,6 +13328,20 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
           ImGui::PushID("phob");
           draw_phob_menu(tab_index);
           ImGui::PopID();
+        }
+        // XInput pads (a Frame1 or another box in XInput mode, owner 12-11): a direction reported reversed is turned
+        // round here, as Box layouts does for DInput. Watch the stick in the controller test while pressing it.
+        if (tab_kind == host::CaptureDevice::XInputPad && settings_widgets::CollapsingHeader("Stick directions")) {
+          static const char* const names[4] = {"Invert stick left/right", "Invert stick up/down",
+                                               "Invert C-stick left/right", "Invert C-stick up/down"};
+          for (int k = 0; k < 4; ++k) {
+            bool on = (host::g_xinput_stick_invert[tab_index & 3] >> k) & 1;
+            if (k % 2) ImGui::SameLine();
+            if (settings_toggle(names[k], &on)) {
+              host::g_xinput_stick_invert[tab_index & 3] = (uint8_t)((host::g_xinput_stick_invert[tab_index & 3] & ~(1u << k)) | (on ? 1u << k : 0u));
+              changed = true;
+            }
+          }
         }
         if (tab_kind == host::CaptureDevice::HidPad && settings_widgets::CollapsingHeader("Box layouts")) {
           if (settings_widgets::Button("B0XX (vJoy / b0xx-ahk)")) { host::g_hid_bindings[tab_index] = host::vjoy_b0xx_bindings(); changed = true; }

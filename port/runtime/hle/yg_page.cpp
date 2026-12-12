@@ -143,6 +143,14 @@ uint32_t poll(bool main_menu) {
   if (!g_worker.exchange(true)) std::thread(worker).detach();
   std::string key;
   std::vector<yg_panel::ChatLine> lines = chat_lines(&key);
+  // The main menu's panel is the chat there: the line being typed shows in it, never in a box of its own (owner 12-11).
+  bool typing_on = false; std::string typing;
+  if (main_menu) {
+    chat::note_inline_panel();
+    const chat::View cv = chat::view();
+    for (const auto& t : cv.typers)
+      if (t.open && !t.capture && !t.join_capture) { typing_on = true; typing = t.text; break; }
+  }
   const bool can_chat = chat::hud_shows(chat::kHudChat) &&
                         (chat::available() || host::test_env::getenv("MELEE_TEST_LOBBY_VIEW") != nullptr);
   std::lock_guard<std::mutex> lock(g_mx);
@@ -151,6 +159,7 @@ uint32_t poll(bool main_menu) {
     g_model.join_password_room = locked; g_dirty = true;
   }
   // The launcher chat connection can arrive after the first panel image and before any message.
+  if (g_model.typing_on != typing_on || g_model.typing != typing) { g_model.typing_on = typing_on; g_model.typing = typing; g_dirty = true; }
   if (g_model.show_chat != can_chat || g_model.main_menu != main_menu) {
     g_model.show_chat = can_chat; g_model.main_menu = main_menu; g_dirty = true;
   }

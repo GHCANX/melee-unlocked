@@ -1064,6 +1064,13 @@ static_assert(invite_first_row(0, 2) == 0 && invite_first_row(3, 6) == 0 &&
 // (10, 10, 14) with a grey edge, the selected row orange (255, 144, 0) with dark letters; Message, then for the host
 // Promote and Kick. Its place, in the 1280 x 960 capture of the mockup (KP2r): right under the door's HMN tag, rows
 // 38 px tall, 44 apart, the first at y 548 (six doors: door n's left edge 135 + 171.5 n, 158 wide).
+// The select's left edge for its 1280 x 960 measures. True 16:9 widens the picture and keeps the select's pieces in their
+// place from its middle (Frame::wide): the doors' strips, Controls and the top tabs sat a door to the left of their doors
+// there, anchored to the widened picture's edge (owner 12-11 screenshot).
+static float select_left(const Frame& f) {
+  const float gw = f.game_x1 - f.game_x0, gh = f.game_y1 - f.game_y0;
+  return f.wide && gw > gh * 4.0f / 3.0f ? (f.game_x0 + f.game_x1) / 2 - gh * 2.0f / 3.0f : f.game_x0;
+}
 void door_menu(const Frame& f) {
   const int door = f.menu_door, row = f.menu_row; const bool host = f.menu_host;
   if (!f.css || !f.many_doors || door < 0) return;
@@ -1071,7 +1078,7 @@ void door_menu(const Frame& f) {
   if (gw < 100 || gh < 100) return;
   practice_menu::font_ensure();
   const float k = gh / 960.0f;   // the mockup's pixels
-  auto X = [&](float x) { return f.game_x0 + (x - 64.0f * 1280.0f / 1440.0f) * k; };   // its picture 1168 wide from x 56
+  auto X = [&](float x) { return select_left(f) + (x - 64.0f * 1280.0f / 1440.0f) * k; };   // its picture 1168 wide from x 56
   auto Y = [&](float y) { return f.game_y0 + (y + 15.6f) * k; };
   // Use the same capture-calibrated origin and spacing as the Controls and Invite badges.
   const float left = f.six_doors ? 131.6f + 174.0f * door : 133.7f + 259.5f * door, w = f.six_doors ? 158.0f : 240.0f;
@@ -1242,7 +1249,7 @@ void door_menu(const Frame& f) {
 // native four- and six-door layouts in 1280 x 960 picture units.
 struct DoorFooter { float x0, y0, x1, y1; };
 static DoorFooter door_footer(const Frame& f, int door, float k) {
-  auto X = [&](float x) { return f.game_x0 + (x - 64.0f * 1280.0f / 1440.0f) * k; };
+  auto X = [&](float x) { return select_left(f) + (x - 64.0f * 1280.0f / 1440.0f) * k; };
   auto Y = [&](float y) { return f.game_y0 + y * k; };
   const float left = f.six_doors ? 131.6f + 174.0f * door : 133.7f + 259.5f * door;
   const float width = f.six_doors ? 158.0f : 240.0f;
@@ -1261,7 +1268,7 @@ void select_top_buttons(const Frame& f) {
   if (gw < 100 || gh < 100) return;
   practice_menu::font_ensure();
   const float k = gh / 960.0f;
-  auto X = [&](float x) { return f.game_x0 + (x - 64.0f * 1280.0f / 1440.0f) * k; };
+  auto X = [&](float x) { return select_left(f) + (x - 64.0f * 1280.0f / 1440.0f) * k; };
   auto Y = [&](float y) { return f.game_y0 + y * k; };
   struct Tab { const char* key; const char* label; uint16_t press; bool on; };
   const Tab tabs[2] = {{"L", "Rules", 0x0040, true}, {"R", "Lobby", 0x0020, true}};
@@ -1347,7 +1354,7 @@ void door_ready(const Frame& f) {
   if (gw < 100 || gh < 100) return;
   practice_menu::font_ensure();
   const float k = gh / 960.0f;
-  auto X = [&](float x) { return f.game_x0 + (x - 64.0f * 1280.0f / 1440.0f) * k; };
+  auto X = [&](float x) { return select_left(f) + (x - 64.0f * 1280.0f / 1440.0f) * k; };
   auto Y = [&](float y) { return f.game_y0 + y * k; };
   for (int door = 0; door < (f.six_doors ? 6 : 4); ++door) {
     if (!(f.door_ready & (1u << door)) || (f.menu_own && f.menu_door == door)) continue;
@@ -1401,7 +1408,7 @@ void settings_panel(const Frame& f) {
   if (gw < 100 || gh < 100) return;
   practice_menu::font_ensure();
   const float k = gh / 960.0f;
-  auto X = [&](float x) { return f.game_x0 + (x - 64.0f * 1280.0f / 1440.0f) * k; };
+  auto X = [&](float x) { return select_left(f) + (x - 64.0f * 1280.0f / 1440.0f) * k; };
   auto Y = [&](float y) { return f.game_y0 + y * k; };
   const unsigned char* s = f.settings;   // cell, teams, time, stocks, minutes, items, seats, mode bits
   const int cell = s[1];
@@ -1614,6 +1621,7 @@ void frame(const Frame& f) {
     g_drawn.ok = false;
     return;
   }
+  if (chat::inline_panel()) return;   // the main menu's panel shows the chat and the typed line itself (owner 12-11)
   // The select's "User <name>" block is the game's own on YouGame selects too (1.0.40 on): never drawn here.
   if (f.css && !v.settings.css_show) return;   // the player hid chat on the select
   if (v.settings.mode == chat::kOff) return;

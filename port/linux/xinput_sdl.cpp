@@ -22,6 +22,11 @@ Slot g_slots[XUSER_MAX_COUNT];
 bool g_ready = false;
 
 bool skipped(uint16_t vendor, uint16_t product) {
+  // A Steam Controller's own receiver and cable (Valve 28DE: 1102, 1142, 1302, 1304): without Steam it is a mouse and
+  // keyboard, and its gamepad side kept dropping out and being opened again, each time holding up the game (player
+  // reports 1.0.67 and 1.0.69, "frame drops when Steam isn't open"). With Steam, the pad comes through Steam's own
+  // virtual controller (28DE:11FF), which is kept. The Steam Deck's controls (28DE:1205) are kept too.
+  if (vendor == 0x28DE && (product == 0x1102 || product == 0x1142 || product == 0x1302 || product == 0x1304)) return true;
   return (vendor == 0x057E && product == 0x0337) ||   // Nintendo's Wii U / Switch GameCube adapter
          (vendor == 0x2E8A && product == 0x102B);     // the Lossless adapter in its lag-test mode
 }

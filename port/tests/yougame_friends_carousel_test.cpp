@@ -12,11 +12,11 @@ static float mid_x(const Card& c) { return (c.corner[0][0] + c.corner[1][0]) / 2
 static bool near(float a, float b) { return std::fabs(a - b) < 0.001f; }
 
 int main() {
-  for (int n = 0; n < 3; ++n) CHECK(!active(n, 0));
+  CHECK(!active(0, 0) && active(1, 0) && active(2, 0));   // owner 12-11: the Ring for any friend count
   CHECK(active(3, 0) && active(4, 0) && active(16, 0) && !active(5, 1));
   CHECK(trigger_turns(0, 1, 3, 0) && trigger_turns(1, 1, 3, 0));
   CHECK(!trigger_turns(-1, 1, 3, 0) && !trigger_turns(1, 0, 3, 0) && !trigger_turns(0, 2, 3, 0));
-  CHECK(!trigger_turns(1, 1, 2, 0) && !trigger_turns(1, 1, 4, 1));
+  CHECK(trigger_turns(1, 1, 2, 0) && !trigger_turns(1, 1, 4, 1));
   CHECK(front(0, 0) == -1 && front(1, -12) == 0 && front(2, -1) == 1);
 
   // Every face is present at rest for the exact three-friend mockup. The side faces are angled, not copies.

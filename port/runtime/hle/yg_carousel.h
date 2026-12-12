@@ -8,7 +8,9 @@ namespace yg_carousel {
 constexpr float kWidth = 492, kHeight = 116, kTop = 39;
 constexpr float kCx = 246, kCy = 37;
 
-inline bool active(int count, int layout) { return layout == 0 && count >= 3; }
+// Owner 12-11 ("match my gif mockup": two friends showed as two flat faces): the Ring for any friend count, never
+// duplicated cards; one friend is its front card alone.
+inline bool active(int count, int layout) { return layout == 0 && count >= 1; }
 inline bool trigger_turns(int tab, int area, int count, int layout) { return tab >= 0 && area == 1 && active(count, layout); }
 inline int wrap(int i, int count) { return count > 0 ? ((i % count) + count) % count : -1; }
 inline int front(int count, float spin) { return wrap((int)std::floor(spin + 0.5f), count); }

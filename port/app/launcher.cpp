@@ -3072,14 +3072,16 @@ void refresh_updater() {
     host::updater::download_and_install();
     st = host::updater::state();
   } else if (st == State::UpdateAvailable && g_auto_update && !g_update_prompted) {
-    // Install updates automatically: no question, only while no game runs (it waits for the game to close).
-    if (!g_playing && !g_building) {
+    // Install updates automatically: no question, only while no game runs (it waits for the game to close). A game this
+    // launcher did not start (the YouGame app's, one already open) counts too: installing under it dropped the player
+    // out of an online match (player report 12-11, "makes it so you dc in a game").
+    if (!g_playing && !g_building && !running_game_window()) {
       g_update_prompted = true;
       settings_standby_stop();
       host::updater::download_and_install();
       st = host::updater::state();
     }
-  } else if (st == State::UpdateAvailable && !g_update_prompted) {
+  } else if (st == State::UpdateAvailable && !g_update_prompted && !g_playing && !running_game_window()) {   // asked once the game is closed
     g_update_prompted = true;
     std::string text = "Melee Unlocked " + host::updater::latest_version() + " is available (you have " MELEE_PORT_VERSION ").\n\nUpdate now? The game folder is updated in place; settings, saves and replays are kept.\n\nNo keeps this version; the Update button stays on the Play page.";
     bool always = false;
