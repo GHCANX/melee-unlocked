@@ -5166,7 +5166,9 @@ static bool lobby_command(const uint8_t* p, uint32_t n, std::vector<uint8_t>& q)
       }
       case MU_LOBBY_OP_SEAT: {
         const int seat = p[1], level = p[2];
-        post([seat, level](lb::Session& s) { if (level) s.set_cpu(seat, level); else s.open_seat(seat); });
+        post([seat, level](lb::Session& s) {
+          if (!(level ? s.set_cpu(seat, level) : s.open_seat(seat))) host::log("friends lobby: seat %d %s refused by the room", seat, level ? "cpu" : "open");
+        });
         break;
       }
       case MU_LOBBY_OP_CPU_PICK: {

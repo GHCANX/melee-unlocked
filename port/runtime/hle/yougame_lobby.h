@@ -382,7 +382,10 @@ class Session {
     return shared(rules_frame(r, state_.rev, mode));
   }
   bool set_cpu(int seat, int level) {
-    if (!host_can() || !seat_ok(seat) || (state_.seats[seat].kind != Kind::Open && state_.seats[seat].kind != Kind::Cpu)) return false;
+    // A closed seat takes a CPU too: the host's switch on a closed door is "put a CPU here" (player report 12-11 on the
+    // beta: "when I open a slot it auto closes", the room refused it and the door went back to closed).
+    if (!host_can() || !seat_ok(seat) || (state_.seats[seat].kind != Kind::Open && state_.seats[seat].kind != Kind::Cpu &&
+                                          state_.seats[seat].kind != Kind::Closed)) return false;
     return shared(cpu_seat_frame(seat, level, state_.rev));
   }
   bool open_seat(int seat) {
