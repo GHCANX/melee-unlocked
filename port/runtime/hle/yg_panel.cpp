@@ -435,18 +435,72 @@ RoomPanelLayout room_panel_layout(const Model& m) {
 }
 
 namespace {
-void lobby_chat_line(Canvas& c, const Model& m, const ChatLine& line, float left, float right, float y) {
-  constexpr float cell = 22;
-  float x = left;
-  x += text(c, "[" + line.tag + "] ", x, y, cell, line.channel == 0 ? kSoft : channel_colour(line.channel), 103);
-  if (!line.name.empty()) {
-    int main = -1;
-    for (const auto& f : m.friends) if (f.name == line.name) { main = f.main; break; }
-    if (main < 0) for (const auto& p : m.players) if (p.name == line.name) { main = p.main; break; }
-    if (main >= 0) { face(c, main, x, y + 2, 21, line.name); x += 25; }
-    x += text(c, line.name + ": ", x, y, cell, kAmber, 124);
+// Owner 12-11 ("stupid .. in lobby, I hate that, no .. ever"): a chat line is never cut. The tag and the name are
+// whole and the words wrap onto the rows under them (a word wider than a row splits between letters).
+constexpr float kChatCell = 22, kChatIndent = 16;
+int chat_main(const Model& m, const std::string& name) {
+  for (const auto& f : m.friends) if (f.name == name) return f.main;
+  for (const auto& p : m.players) if (p.name == name) return p.main;
+  return -1;
+}
+struct ChatRows { float text_x = 0; std::vector<std::string> rows; };
+ChatRows chat_rows(const Model& m, const ChatLine& line, float left, float right) {
+  ChatRows out;
+  float x = left + text_w("[" + line.tag + "] ", kChatCell);
+  if (!line.name.empty()) x += (chat_main(m, line.name) >= 0 ? 25 : 0) + text_w(line.name + ": ", kChatCell);
+  out.text_x = x;
+  std::string row;
+  float width = right - x;
+  if (width < kChatCell * 2) { out.rows.push_back(""); width = right - left - kChatIndent; }
+  auto flush = [&]() { out.rows.push_back(row); row.clear(); width = right - left - kChatIndent; };
+  size_t at = 0;
+  const std::string& t = line.text;
+  while (at < t.size()) {
+    size_t end = t.find(' ', at); if (end == std::string::npos) end = t.size();
+    const std::string word = t.substr(at, end - at);
+    const std::string joined = row.empty() ? word : row + " " + word;
+    if (text_w(joined, kChatCell) <= width) row = joined;
+    else if (!row.empty() && text_w(word, kChatCell) <= right - left - kChatIndent) { flush(); row = word; }
+    else {   // a word wider than a row: as many letters as fit, then the next row (never cut short)
+      std::string rest = row.empty() ? word : " " + word;
+      while (!rest.empty()) {
+        size_t n = 1;
+        while (n < rest.size() && text_w(row + rest.substr(0, n + 1), kChatCell) <= width) ++n;
+        while (n < rest.size() && (rest[n] & 0xC0) == 0x80) ++n;   // whole UTF-8 characters
+        row += rest.substr(0, n); rest.erase(0, n);
+        if (!rest.empty()) flush();
+      }
+    }
+    at = end + 1;
   }
-  if (right - x >= cell) text(c, line.text, x, y, cell, kWhite, right - x);
+  if (!row.empty() || out.rows.empty()) out.rows.push_back(row);
+  return out;
+}
+int lobby_chat_rows(const Model& m, const ChatLine& line, float left, float right) {
+  return (int)chat_rows(m, line, left, right).rows.size();
+}
+int lobby_chat_line(Canvas& c, const Model& m, const ChatLine& line, float left, float right, float y, float step) {
+  float x = left;
+  x += text(c, "[" + line.tag + "] ", x, y, kChatCell, line.channel == 0 ? kSoft : channel_colour(line.channel));
+  if (!line.name.empty()) {
+    const int main = chat_main(m, line.name);
+    if (main >= 0) { face(c, main, x, y + 2, 21, line.name); x += 25; }
+    x += text(c, line.name + ": ", x, y, kChatCell, kAmber);
+  }
+  const ChatRows r = chat_rows(m, line, left, right);
+  for (size_t i = 0; i < r.rows.size(); ++i)
+    text(c, r.rows[i], i == 0 ? r.text_x : left + kChatIndent, y + step * (float)i, kChatCell, kWhite);
+  return (int)r.rows.size();
+}
+// The first line to show so the newest lines' rows fill `budget` rows.
+int chat_first_line(const Model& m, int total, int budget, float left, float right) {
+  int first = total, used = 0;
+  while (first > 0) {
+    const int rows = lobby_chat_rows(m, m.chat[first - 1], left, right);
+    if (used + rows > budget) break;
+    used += rows; --first;
+  }
+  return first;
 }
 // OJ1F / OJ2F (owner 12-04, "YouGame style: one screen, lobby list + chat"), from its generator's numbers
 // (friends-mockups/onemenu1204.py oj1fit: a 400 x 484 panel; here 1.23 times that): the Join bar on top, the lobbies
@@ -496,8 +550,8 @@ Image panel_oj(const Model& m) {
   text(c, "Chat", 12 * k, chat_top + 12 * k, 20 * f, gold);
   float ly = chat_top + 42;
   const int max_lines = std::max(0, (int)((kOjFooter - ly) / 27));
-  const int from = !m.show_chat ? (int)m.chat.size() : std::max(0, (int)m.chat.size() - max_lines);
-  for (int i = from; i < (int)m.chat.size(); ++i, ly += 27) lobby_chat_line(c, m, m.chat[i], L, R, ly);
+  const int from = !m.show_chat ? (int)m.chat.size() : chat_first_line(m, (int)m.chat.size(), max_lines, L, R);
+  for (int i = from; i < (int)m.chat.size(); ++i) ly += 27.0f * (float)lobby_chat_line(c, m, m.chat[i], L, R, ly, 27);
   if (m.show_chat && m.chat.empty() && max_lines > 0) text(c, "Y or Enter to chat", L, ly, 21, kDim);
   hline(c, 10 * k, 596 - 30 * k, 492 - 20 * k, rgb(0x787887));
   text(c, "Y / Enter: chat", 12 * k, 596 - 26 * k, 14 * f, rgb(0xAAAAB9));
@@ -621,8 +675,12 @@ Image panel(const Model& m) {
   const int pre = std::max(0, (int)(((has_card ? layout.card_y : kNfFooter - 4) - ly) / chat_step));
   const int post = has_card ? std::max(0, (int)((kNfFooter - 12 - layout.card_y - layout.card_height) / chat_step)) : 0;
   const int total = m.show_chat ? (int)m.chat.size() : 0;
-  int line = std::max(0, total - pre - post);
-  for (int n = 0; n < pre && line < total; ++n, ++line, ly += chat_step) lobby_chat_line(c, m, m.chat[line], L, R, ly);
+  int line = chat_first_line(m, total, pre + post, L, R);
+  for (int used = 0; line < total; ++line) {   // rows before the card, then the rest after it
+    const int rows = lobby_chat_rows(m, m.chat[line], L, R);
+    if (used + rows > pre) break;
+    lobby_chat_line(c, m, m.chat[line], L, R, ly, chat_step); ly += chat_step * (float)rows; used += rows;
+  }
   if (has_card) {
     const Room& r = m.rooms[layout.join_room];
     const float cy = layout.card_y, ch = layout.card_height, by = layout.join_button_y;
@@ -652,7 +710,7 @@ Image panel(const Model& m) {
     const float jw = text_w("A Join", 21);
     text(c, "A Join", 395 + (72-jw)/2, by + 2, 21, themed ? tone(0xE1D2FF) : kGold);
     ly = cy + ch + 7;
-    for (; line < total; ++line, ly += chat_step) lobby_chat_line(c, m, m.chat[line], L, R, ly);
+    for (; line < total; ++line) ly += chat_step * (float)lobby_chat_line(c, m, m.chat[line], L, R, ly, chat_step);
   }
   if (m.show_chat && !total && !has_card) text(c, "Y or Enter to chat", L, ly, 21, kDim);
   hline(c, L, kNfFooter, R-L, kDivider);
@@ -661,7 +719,13 @@ Image panel(const Model& m) {
                      front >= 0 ? (!m.friends[front].watch_room.empty() ? "L/R: turn   A: watch   B: back" : "L/R: turn   A: join   B: back") :
                      m.main_menu && m.area == 0 ? (m.show_chat ? "X: Lobbies   Y / Enter: chat" : "X: Lobbies") :
                      m.show_chat ? "Y / Enter: chat" : "Chat unavailable";
-  text(c, hint, L, kNfFooter + 12, 22, kSoft, R-L);
+  if (m.main_menu && m.typing_on) {   // the line being typed, in the panel itself (owner 12-11): Enter sends, Esc closes
+    const std::string line = "You: " + m.typing + "_";
+    const float w = text_w(line, 22);
+    text(c, line, w > R - L ? R - w : L, kNfFooter + 12, 22, kWhite, R-L);
+  } else {
+    text(c, hint, L, kNfFooter + 12, 22, kSoft, R-L);
+  }
   return to_gx(c);
 }
 
@@ -926,8 +990,13 @@ void read_view(const std::string& text_json, Model* m) {
   m->online = j.value("online", 0);
   m->friends.clear(); m->rooms.clear(); m->party.clear();
   for (const auto& f : j.value("friends", nlohmann::json::array()))
-    if (f.is_object()) m->friends.push_back({f.value("name", std::string()), f.value("where", std::string()), f.value("code", std::string()),
-                                             f.value("room", std::string()), f.value("main", -1), f.value("in_match", false), f.value("watch_room", std::string())});
+    if (f.is_object()) {
+      // A friend in a room with a password (the launcher's lock, 12-11): the place says so.
+      std::string where = f.value("where", std::string());
+      if (f.value("locked", false) && !f.value("in_match", false) && !where.empty() && where != "Menus") where += " (password)";
+      m->friends.push_back({f.value("name", std::string()), where, f.value("code", std::string()),
+                            f.value("room", std::string()), f.value("main", -1), f.value("in_match", false), f.value("watch_room", std::string())});
+    }
   for (const auto& r : j.value("rooms", nlohmann::json::array())) {
     if (!r.is_object()) continue;
     Room room;
@@ -950,6 +1019,7 @@ void read_view(const std::string& text_json, Model* m) {
     }
     std::string rules = r.value("rules", std::string());
     if (rules == "Standard" || rules == mode) rules.clear();
+    if (r.value("locked", false)) rules = rules.empty() ? std::string("Password") : "Password, " + rules;   // 12-11: a lock
     for (size_t at; (at = rules.find(", ")) != std::string::npos;) rules.replace(at, 2, " . ");
     const auto attrs = r.find("room_attributes");
     if (attrs != r.end() && attrs->is_number_integer() && attrs->get<double>() >= 0 && attrs->get<double>() <= MU_ROOM_RULE_FLAGS)

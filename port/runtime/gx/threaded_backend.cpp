@@ -439,17 +439,30 @@ class ThreadedBackend final : public Backend {
         static const int relief_env = [] { const char* v = std::getenv("MELEE_SIM_RELIEF"); return v && *v == '0' ? 0 : v && *v == '1' ? 2 : 1; }();
         static bool relief = false;
         static double relief_check = 0.0, relief_since = 0.0, relief_work_at = 0.0, relief_saved = -1.0;
+        static int relief_match = -1;   // the frame was in a match (1) or the menus (0) when it switched
         const double now_s = host::now_seconds();
+        // Owner 12-11 ("after I download a Pro AI and back out the menus jump up and down"): a match that ran slow (a
+        // stronger Pro AI downloading beside it) switched to interpolated in-between frames, and its saving was then
+        // measured against the lighter menus, so authored never came back and the menus jumped. A slow scene says
+        // nothing about the next one: leaving a match for the menus (or back) returns to authored at once, and the
+        // 3 s check above switches again only if the new scene is slow too.
+        if (relief && cur >= 0 && (frame_in_match(frames[cur]) ? 1 : 0) != relief_match) {
+          relief = false; relief_since = 0.0; relief_check = now_s + 0.5;
+          host::log("pacing: a new scene (%s): back to authored in-between frames", relief_match == 1 ? "out of the match" : "into a match");
+        }
         if (relief_env && subframes && authored && now_s >= relief_check) {
           relief_check = now_s + 0.5;
-          const double work = host::recent_sim_frame_work_ms();
-          const bool steady = host::recent_sim_frames_steady();
+          // The game's own work: a renderer that is behind makes the game wait too, and dropping the authored capture
+          // does nothing for that (it only broke skinned parts, Falcon's shoulder pads, 12-11).
+          const double work = host::recent_sim_frame_own_ms();
+          const bool steady = host::recent_sim_frames_steady() || work < 15.5;
           if (!relief) {
             const bool missing = relief_env == 2 || (!steady && work > 15.5);
             if (!missing) relief_since = 0.0;
             else if (relief_since <= 0.0) relief_since = now_s;
             if (missing && (relief_env == 2 || now_s - relief_since >= 3.0)) {
               relief = true; relief_since = now_s; relief_work_at = work; relief_saved = -1.0;
+              relief_match = cur >= 0 && frame_in_match(frames[cur]) ? 1 : 0;
               host::log("pacing: the game is missing 60 Hz (%.1f ms of work a frame): in-between frames interpolate instead of the authored poses, frame rate unchanged", work);
             }
           } else {
@@ -976,6 +989,11 @@ class ThreadedBackend final : public Backend {
               host::log("fighter joined: %llu fighter draws that could not be sampled moved with their fighter",
                         (unsigned long long)(subframe_fighter_joined() - last_joined));
             last_joined = subframe_fighter_joined();
+            static uint64_t last_rejected = 0;
+            if (subframe_fighter_rejected() != last_rejected)
+              host::log("fighter joined: %llu bone moves that stretched were not lent to a part",
+                        (unsigned long long)(subframe_fighter_rejected() - last_rejected));
+            last_rejected = subframe_fighter_rejected();
             const StageSplitAudit& a = subframe_stage_split_audit();
             if (a.checked)
               host::log("stage split audit: %llu of %llu static draws placed off the camera transform, worst %.4f units",

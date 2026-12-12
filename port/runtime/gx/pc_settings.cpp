@@ -2705,6 +2705,12 @@ void load_pc_settings(RenderOptions& options, int& volume) {
       else matched = false;
       // The chain goes on in a second one: MSVC stops at about 128 nested else-ifs (C1061).
       if (!matched) {
+      // XInput pads' stick invert switches: "xinv<idx> <bits>" (owner 12-11). On its own, before the long else-if
+      // chain below (one more link there passed MSVC's nesting limit, C1061).
+      if (key.size() == 5 && key.rfind("xinv", 0) == 0 && key[4] >= '0' && key[4] <= '3')
+        host::g_xinput_stick_invert[key[4] - '0'] = (uint8_t)(std::stoi(value) & 15);
+      if (key.size() == 6 && key.rfind("gcinv", 0) == 0 && key[5] >= '0' && key[5] <= '3')
+        host::g_gc_stick_invert[key[5] - '0'] = (uint8_t)(std::stoi(value) & 15);
       if (key == "inputoverlaystick") options.input_overlay_stick = std::clamp(std::atoi(value.c_str()), 1, 10);
       else if (key.rfind("inputoverlayrect", 0) == 0 && key.size() == 17 && key[16] >= '0' && key[16] <= '3') {
         // x y width height, then the screen it was placed on (0.9.994); older lines have no screen.
@@ -4889,10 +4895,60 @@ static bool search_banner_test(RenderOptions& options, const slippi::native_prac
   return true;
 }
 
+// Tests only (owner 12-11 pictures): MELEE_TEST_ROOM_STRIP=1 shows the YouGame Friends room's match in the searching
+// pill's place: a 1v1 with this player up next, a 2v2, a long-named 1v1, then their turn's countdown; over the menu,
+// then over Training (warming up), a picture of each (capture\blink_*.ppm, named in the log in order).
+static bool room_strip_test(RenderOptions& options, const slippi::native_practice::Snapshot& practice) {
+  static const char* test = host::test_env::getenv("MELEE_TEST_ROOM_STRIP");
+  if (!test) return false;
+  const ImVec2 screen = ImGui::GetIO().DisplaySize;
+  float x0, y0, x1, y1;
+  game_picture(options, &x0, &y0, &x1, &y1);
+  struct Shot { const char* name; int stage; std::vector<practice_menu::RoomStripPlayer> players; bool next; int countdown; };
+  static const std::vector<Shot> kShots = {
+      {"1v1-up-next", 1, {{"KIRBO", 2, 3, 38}, {"SANDY", 9, 2, 112}}, true, -1},
+      {"2v2", 1, {{"KIRBO", 2, 2, 74}, {"MOON", 20, 3, 12}, {"SANDY", 9, 1, 131}, {"KNEE", 0, 2, 56}}, false, -1},
+      {"1v1-not-next", 1, {{"TheLongestName", 15, 4, 0}, {"PK", 13, 1, 88}}, false, -1},
+      {"your-turn", 2, {{"KIRBO", 2, 0, 0}, {"SANDY", 9, 1, 64}}, false, 3000},
+  };
+  static int phase = 0, shot = 0, draws = 0, waited = 0;
+  const auto run = [&](const char* where) -> bool {
+    const Shot& s = kShots[(size_t)shot];
+    practice_menu::RoomStrip r;
+    r.stage = s.stage; r.players = s.players; r.up_next = s.next; r.countdown_ms = s.countdown; r.shown_ms = 2000;
+    r.clock_ms = 2000; r.scene_major = practice.scene_major; r.scene_minor = practice.scene_minor;
+    practice_menu::draw_room_strip(r, screen.x, screen.y, x0, y0, x1, y1);
+    if (++draws == 6) { gx::gx_capture_request_set(1); host::log("room strip test: picture %s %s", where, s.name); }
+    if (draws < 8) return false;
+    draws = 0;
+    if (++shot < (int)kShots.size()) return false;
+    shot = 0;
+    return true;
+  };
+  // MELEE_TEST_ROOM_STRIP=here: over the scene the game settles in (a --match boot's VS match), then done.
+  static const bool here = std::strcmp(test, "here") == 0;
+  if (phase == 0) {
+    waited = (here ? practice.scene_major != 0 && practice.scene_major != 1 : practice.scene_major == 1) ? waited + 1 : 0;
+    if (waited > (here ? 300 : 90)) { phase = 1; host::log("room strip test: over the %s", here ? "scene" : "menu"); }
+  } else if (phase == 1) {
+    if (run(here ? "scene" : "menu")) {
+      if (here) { phase = 4; host::log("room strip test: done"); }
+      else { phase = 2; waited = 0; slippi::native_practice::test_request_training(2); }
+    }
+  } else if (phase == 2) {
+    waited = practice.in_practice && practice.scene_minor == 2 ? waited + 1 : 0;
+    if (waited > 150) { phase = 3; host::log("room strip test: over Training"); }
+  } else if (phase == 3) {
+    if (run("training")) { phase = 4; host::log("room strip test: done"); }
+  }
+  return true;
+}
+
 // Play while searching (native_practice.cpp's kept search): the banner while a search the player chose
 // to keep runs outside its character select, sliding out when it ends; and the question on the select.
 static void draw_search_keep(RenderOptions& options, const slippi::native_practice::Snapshot& practice) {
   if (search_banner_test(options, practice)) return;
+  if (room_strip_test(options, practice)) return;
   const ImVec2 screen = ImGui::GetIO().DisplaySize;
   float x0, y0, x1, y1;
   game_picture(options, &x0, &y0, &x1, &y1);
@@ -5961,6 +6017,10 @@ static bool write_settings_file_impl(const SettingsState& state, const RenderOpt
       file << "\nhid" << idx << "_" << kActionNames[i] << " " << host::g_hid_bindings[idx].mask[i];
   for (int idx = 0; idx < 4; ++idx)
     if (host::g_hid_stick_invert[idx]) file << "\nhid" << idx << "_invert " << (int)host::g_hid_stick_invert[idx];
+  for (int idx = 0; idx < 4; ++idx)
+    if (host::g_xinput_stick_invert[idx]) file << "\nxinv" << idx << " " << (int)host::g_xinput_stick_invert[idx];
+  for (int idx = 0; idx < 4; ++idx)
+    if (host::g_gc_stick_invert[idx]) file << "\ngcinv" << idx << " " << (int)host::g_gc_stick_invert[idx];
   for (int idx = 0; idx < 4; ++idx) {
     bool any = false;
     for (const uint8_t axis : host::g_hid_axis_role[idx]) any = any || axis != host::kHidAxisAuto;
@@ -6741,7 +6801,9 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
     if (!phob_test_opened && state.open && phob_test && std::strcmp(phob_test, "panel") != 0) { phob_test_opened = true; phob_native_request(0); }  }
   if (!state.open && phob_native_open()) phob_native_close();
   // The PhobGCC menu reads the controller itself: the panel gets none of it.
-  if (have_pad && nav_active && state.practice_pad_armed && phob_native_open()) {
+  // A binding waiting for a press reads the controller itself: the menu gets none of it, so pressing up to bind a
+  // direction never also scrolls the page (owner 12-11: a Frame1 owner's "stick up" scrolled the controls page).
+  if (have_pad && nav_active && state.practice_pad_armed && (phob_native_open() || state.rebind_action >= 0)) {
     auto& io = ImGui::GetIO();
     for (ImGuiKey k : {ImGuiKey_GamepadStart, ImGuiKey_GamepadBack, ImGuiKey_GamepadFaceDown, ImGuiKey_GamepadFaceRight,
                        ImGuiKey_GamepadDpadUp, ImGuiKey_GamepadDpadDown, ImGuiKey_GamepadDpadLeft, ImGuiKey_GamepadDpadRight,
@@ -13071,6 +13133,27 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
         else if (tab <= 12) { tab_kind = host::CaptureDevice::GCAdapter; tab_index = tab - 9; }
         else if (tab <= 16) { tab_kind = host::CaptureDevice::SwitchPro; tab_index = tab - 13; }
         else { tab_kind = host::CaptureDevice::HidPad; tab_index = tab - 17; }
+        // Owner 12-11 ("just make it work right and not confusing"): one row at the top of every controller's page turns a
+        // stick round, whichever way the game reads that controller (box / DInput, XInput, GameCube adapter).
+        {
+          uint8_t* inv = tab_kind == host::CaptureDevice::HidPad ? &host::g_hid_stick_invert[tab_index & 3]
+                       : tab_kind == host::CaptureDevice::XInputPad ? &host::g_xinput_stick_invert[tab_index & 3]
+                       : tab_kind == host::CaptureDevice::GCAdapter ? &host::g_gc_stick_invert[tab_index & 3] : nullptr;
+          if (inv) {
+            ImGui::TextUnformatted("Stick going the wrong way? Flip it here (works in the game too):");
+            static const char* const flip_names[4] = {"Flip left/right", "Flip up/down", "Flip C-stick left/right", "Flip C-stick up/down"};
+            static const int order[4] = {1, 0, 3, 2};   // up/down first: the one people need
+            ImGui::PushID("flip");
+            for (int n = 0; n < 4; ++n) {
+              const int k = order[n];
+              bool on = (*inv >> k) & 1;
+              if (n % 2) ImGui::SameLine();
+              if (settings_toggle(flip_names[k], &on)) { *inv = (uint8_t)((*inv & ~(1u << k)) | (on ? 1u << k : 0u)); changed = true; }
+            }
+            ImGui::PopID();
+            ImGui::Spacing();
+          }
+        }
 
         // A rebind in progress for this device: wait for its next press.
         const bool capturing_here = state.rebind_action >= 0 && state.rebind_kind == tab_kind && state.rebind_index == tab_index;
@@ -13271,6 +13354,8 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
           draw_phob_menu(tab_index);
           ImGui::PopID();
         }
+        // XInput pads (a Frame1 or another box in XInput mode, owner 12-11): a direction reported reversed is turned
+        // round here, as Box layouts does for DInput. Watch the stick in the controller test while pressing it.
         if (tab_kind == host::CaptureDevice::HidPad && settings_widgets::CollapsingHeader("Box layouts")) {
           if (settings_widgets::Button("B0XX (vJoy / b0xx-ahk)")) { host::g_hid_bindings[tab_index] = host::vjoy_b0xx_bindings(); changed = true; }
           ImGui::SameLine();
@@ -13278,20 +13363,7 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
           ImGui::SameLine();
           if (settings_widgets::Button("Generic")) { host::g_hid_bindings[tab_index] = host::default_hid_bindings()[0]; changed = true; }
           settings_hint("vJoy and HayBox boxes in DInput mode get their layout automatically.");
-          // Sticks have no binding (they read the pad's own axes): a direction the pad reports reversed
-          // is turned round here. Watch "Axes" below while pressing the direction.
-          {
-            static const char* const names[4] = {"Invert stick left/right", "Invert stick up/down",
-                                                 "Invert C-stick left/right", "Invert C-stick up/down"};
-            for (int k = 0; k < 4; ++k) {
-              bool on = (host::g_hid_stick_invert[tab_index] >> k) & 1;
-              if (k % 2) ImGui::SameLine();
-              if (settings_toggle(names[k], &on)) {
-                host::g_hid_stick_invert[tab_index] = (uint8_t)((host::g_hid_stick_invert[tab_index] & ~(1u << k)) | (on ? 1u << k : 0u));
-                changed = true;
-              }
-            }
-          }
+          // Sticks have no binding (they read the pad's own axes); a reversed one is turned round by the Flip row at the top.
           // Which axis is which, chosen by moving it: a pad's own description does not say which axis is the
           // C-stick and which a trigger, and a trigger on an axis nothing read could not be used at all.
           if (!host::hidpad_frame1_dinput(tab_index)) {

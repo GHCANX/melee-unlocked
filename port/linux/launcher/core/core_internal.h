@@ -22,7 +22,7 @@ std::string mods_summary();
 // removes the line. Saved at once.
 std::string ini_extra(const std::string& key);
 void set_ini_extra(const std::string& key, const std::string& value);
-bool hand_friends_room_to_game(bool join, const std::string& code, int seats, bool public_room);
+bool hand_friends_room_to_game(bool join, const std::string& code, int seats, bool public_room, const std::string& pass_hex = {});
 void yglobby_init();
 void apply_language();   // lang_core.cpp: after launcher.ini is read
 void yglobby_tick();

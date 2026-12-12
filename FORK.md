@@ -5,8 +5,8 @@ It adds the native in-game editor of [GHCANX/melee-stagebuilder](https://github.
 to the game library (`melee_game`), so players do not need a separately built library that matches their Melee
 Unlocked version. Everything else is upstream Melee Unlocked, unchanged.
 
-The `1.0.71-linuxlauncher` branch is also merged with [GHCANX/melee-unlocked](https://github.com/GHCANX/melee-unlocked)'s
-`main` (upstream 1.0.71 plus its Qt Linux launcher and Linux build fixes). Those files are that fork's, not this one's:
+The `1.0.71-linuxlauncher` and `1.0.75-linuxlauncher` branches are also merged with [GHCANX/melee-unlocked](https://github.com/GHCANX/melee-unlocked)'s
+`main` (upstream 1.0.71, then 1.0.75, plus its Qt Linux launcher and Linux build fixes). Those files are that fork's, not this one's:
 only the Stage Builder lines in them are listed below.
 
 Nothing from the game is included. You supply your own Melee NTSC 1.02 ISO.

@@ -1946,6 +1946,21 @@ bool take_launch_room_rules(uint8_t out[3]) {
   host::log("launcher Friends room: the host's select takes the Create dialog's rules");
   return true;
 }
+bool set_launch_join_password(const std::string& room, const char* hex) {
+  if (!hex) return false;
+  const size_t n = std::strlen(hex);
+  if (n == 0 || n % 2 || n > 48) return false;
+  std::string pass;
+  for (size_t i = 0; i < n; i += 2) {
+    auto v = [](char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1; };
+    const int hi = v(hex[i]), lo = v(hex[i + 1]);
+    if (hi < 0 || lo < 0 || hi * 16 + lo < 32 || hi * 16 + lo > 126) return false;
+    pass += (char)(hi * 16 + lo);
+  }
+  if (!room.empty()) ::yougame::set_room_join_password(room, pass);
+  ::yougame::set_next_join_password(pass);
+  return true;
+}
 bool set_launch_room_settings(const char* text) {
   int privacy = -1, size = -1; char hex[64] = {};
   if (!text || std::sscanf(text, "%d,%d,%63s", &privacy, &size, hex) != 3 || privacy < 0 || privacy > 2 || size < 2 || size > 6) return false;
@@ -2360,8 +2375,13 @@ void tick() {
           host::options.watch_room = room;
           watch_requested = now_tp;
         } else if ((friends_join || friends_create) && age >= -60 && age <= 60) {
-          if (friends_join) submit_launcher_friends_join(room, seats);
-          else {
+          if (friends_join) {
+            // The launcher asked for this password room's password first (12-11): its join carries it.
+            char pass[64] = {};
+            if (const char* p8 = std::strstr(buf, "\"pass\":\"")) std::sscanf(p8 + 8, "%63[0-9a-f]", pass);
+            if (pass[0]) set_launch_join_password(room, pass);
+            submit_launcher_friends_join(room, seats);
+          } else {
             if (rt >= 0) set_launch_room_rules(rt, rs, ri);
             submit_launcher_friends_create(public_room);
             if (settings[0]) set_launch_room_settings(settings);   // after: its privacy wins over public yes/no

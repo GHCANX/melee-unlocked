@@ -1067,6 +1067,9 @@ void place_save() {
 void window_match_alert() {
   // In the YouGame app's player box the app is the window: a game there never flashes or takes the front.
   if (!g_hwnd || yougame::embedded() || window_focused(g_hwnd)) return;
+  // A hidden window (--hidden test runs) never flashes, presses Alt or takes the front: that took the desktop's
+  // focus and keyboard from whoever was using the PC while tests found matches (12-11).
+  if (!IsWindowVisible(g_hwnd)) return;
   FLASHWINFO fi{sizeof fi, g_hwnd, FLASHW_ALL | FLASHW_TIMERNOFG, 0, 0};
   FlashWindowEx(&fi);   // until the window comes to the front
   if (!g_match_to_front) { host::log("window: a match was found: the taskbar button flashes"); return; }
@@ -2484,7 +2487,14 @@ static void read_devices(PadState out[4], InputDebugSnapshot& debug, bool side_e
     // deadzone, which zeroed both axes whenever both sat inside about 30 of Melee's 80 units: larger
     // than the game's own deadzone, and exactly where a box controller in XInput mode puts some of its
     // modifier coordinates, which then did nothing. The game already ignores a resting stick.
-    const int sx = axis(g.sThumbLX), sy = axis(g.sThumbLY), cx = axis(g.sThumbRX), cy = axis(g.sThumbRY);
+    int sx = axis(g.sThumbLX), sy = axis(g.sThumbLY), cx = axis(g.sThumbRX), cy = axis(g.sThumbRY);
+    if (const uint8_t inv = g_xinput_stick_invert[idx & 3]) {   // Controls: a direction the pad reports reversed
+      auto flip = [](int v) { return std::clamp(-v, -128, 127); };
+      if (inv & HID_INVERT_STICK_X) sx = flip(sx);
+      if (inv & HID_INVERT_STICK_Y) sy = flip(sy);
+      if (inv & HID_INVERT_CSTICK_X) cx = flip(cx);
+      if (inv & HID_INVERT_CSTICK_Y) cy = flip(cy);
+    }
     x.stick_x = (int8_t)sx; x.stick_y = (int8_t)sy; x.sub_x = (int8_t)cx; x.sub_y = (int8_t)cy;
     const Deadzone& dz = g_deadzones[(size_t)PadFamily::Xbox];
     // The triggers reach the game only through bindings: their travel through L analog / R analog,
@@ -3331,7 +3341,14 @@ void input_debug_snapshot(InputDebugSnapshot& snapshot) {
     if (det.state > 0) { g.bLeftTrigger = box_xinput_trigger(g.bLeftTrigger); g.bRightTrigger = box_xinput_trigger(g.bRightTrigger); }
     auto axis = [&det](SHORT v) { return (int)box_xinput_axis(det, v); };
     // Same reading as input_poll: no deadzone, no trigger floor.
-    const int sx = axis(g.sThumbLX), sy = axis(g.sThumbLY), cx = axis(g.sThumbRX), cy = axis(g.sThumbRY);
+    int sx = axis(g.sThumbLX), sy = axis(g.sThumbLY), cx = axis(g.sThumbRX), cy = axis(g.sThumbRY);
+    if (const uint8_t inv = g_xinput_stick_invert[idx & 3]) {   // Controls: a direction the pad reports reversed
+      auto flip = [](int v) { return std::clamp(-v, -128, 127); };
+      if (inv & HID_INVERT_STICK_X) sx = flip(sx);
+      if (inv & HID_INVERT_STICK_Y) sy = flip(sy);
+      if (inv & HID_INVERT_CSTICK_X) cx = flip(cx);
+      if (inv & HID_INVERT_CSTICK_Y) cy = flip(cy);
+    }
     xin[idx].stick_x = (int8_t)sx; xin[idx].stick_y = (int8_t)sy; xin[idx].sub_x = (int8_t)cx; xin[idx].sub_y = (int8_t)cy;
     const Deadzone& dz = g_deadzones[(size_t)PadFamily::Xbox];
     snapshot.xinput_actions[idx] = xinput_apply_bindings(g_pad_bindings[idx], g.wButtons, g.bLeftTrigger, g.bRightTrigger, dz.click_l, dz.click_r, xin[idx]);

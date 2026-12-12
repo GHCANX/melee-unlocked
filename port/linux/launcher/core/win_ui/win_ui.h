@@ -160,6 +160,39 @@ enum : DWORD { TDF_ALLOW_DIALOG_CANCELLATION = 8, TDF_POSITION_RELATIVE_TO_WINDO
 #define TD_INFORMATION_ICON ((LPCWSTR)(uintptr_t)0xFFFD)
 inline HRESULT TaskDialogIndirect(const TASKDIALOGCONFIG*, int* button, int*, BOOL*) { if (button) *button = 0; return E_FAIL; }
 
+// The room password box (1.0.72, launcher_yglobby.cpp ask_room_password): Windows builds a dialog in memory and runs it
+// with DialogBoxIndirectParamW, whose LPARAM is the std::string the password goes into. Here that call asks the Qt
+// launcher's own box instead (core::yglobby::set_password_prompt), and only for a dialog titled "Room password":
+// any other dialog the Windows file might add later answers Cancel until Linux draws it. The dialog's procedure is
+// never run, so the other names are no-ops.
+#pragma pack(push, 2)
+struct DLGTEMPLATE { DWORD style, dwExtendedStyle; WORD cdit; short x, y, cx, cy; };
+struct DLGITEMTEMPLATE { DWORD style, dwExtendedStyle; short x, y, cx, cy; WORD id; };
+#pragma pack(pop)
+typedef INT_PTR (*DLGPROC)(HWND, UINT, WPARAM, LPARAM);
+enum : UINT { WM_INITDIALOG = 0x0110, WM_COMMAND = 0x0111, SWP_NOSIZE = 1, SWP_NOZORDER = 4 };
+enum : DWORD { DS_SETFONT = 0x40, DS_MODALFRAME = 0x80, WS_CAPTION = 0x00C00000u, WS_SYSMENU = 0x00080000u, WS_TABSTOP = 0x00010000u,
+               SS_LEFT = 0, ES_PASSWORD = 0x20, BS_PUSHBUTTON = 0, BS_DEFPUSHBUTTON = 1 };
+#define DWLP_USER 16
+inline LONG_PTR SetWindowLongPtrW(HWND, int, LONG_PTR) { return 0; }
+inline LONG_PTR GetWindowLongPtrW(HWND, int) { return 0; }
+inline LRESULT SendDlgItemMessageW(HWND, int, UINT, WPARAM, LPARAM) { return 0; }
+inline HWND GetDesktopWindow() { return nullptr; }
+inline HWND GetDlgItem(HWND, int) { return nullptr; }
+inline BOOL SetWindowPos(HWND, HWND, int, int, int, int, UINT) { return TRUE; }
+inline UINT GetDlgItemTextW(HWND, int, LPWSTR s, int n) { if (n > 0) s[0] = 0; return 0; }
+inline BOOL MessageBeep(UINT) { return TRUE; }
+inline BOOL EndDialog(HWND, INT_PTR) { return TRUE; }
+namespace core::yglobby { bool ask_password_for_dialog(std::string* out); }
+inline INT_PTR DialogBoxIndirectParamW(HINSTANCE, const DLGTEMPLATE* d, HWND, DLGPROC, LPARAM lp) {
+  // The template's menu and class (one WORD each, 0), then its title as 16-bit characters.
+  const WORD* w = reinterpret_cast<const WORD*>(d + 1) + 2;
+  std::wstring title;
+  while (*w && title.size() < 64) title += (wchar_t)*w++;
+  if (title != L"Room password" || !lp) return 0;
+  return core::yglobby::ask_password_for_dialog(reinterpret_cast<std::string*>(lp)) ? 1 : 0;
+}
+
 // ---- what the data half really uses
 inline void CoTaskMemFree(void* p) { std::free(p); }
 inline void* LocalFree(void* p) { std::free(p); return nullptr; }

@@ -382,7 +382,7 @@ bool hand_link_to_running_game(const std::string& mode, int character) {
   return true;
 }
 bool hand_friends_room_to_running_game(bool join, const std::string& code, int seats, bool public_room, const std::string& rules,
-                                       const std::string& settings = {}) {
+                                       const std::string& settings = {}, const std::string& pass_hex = {}) {
   if (join && !::yougame::friends_room_contract::valid_join(code, seats)) return false;
   HWND game = running_game_window();
   if (!game) return false;
@@ -391,8 +391,8 @@ bool hand_friends_room_to_running_game(bool join, const std::string& code, int s
   const std::string tmp = dir + "\\open-request.json.tmp", path = dir + "\\open-request.json";
   FILE* f = std::fopen(tmp.c_str(), "wb");
   if (!f) return false;
-  if (join) std::fprintf(f, "{\"action\":\"friends-join\",\"room\":\"%s\",\"seats\":%d,\"at\":%lld}\n",
-                         code.c_str(), seats, (long long)std::time(nullptr));
+  if (join) std::fprintf(f, "{\"action\":\"friends-join\",\"room\":\"%s\",\"seats\":%d,\"pass\":\"%s\",\"at\":%lld}\n",
+                         code.c_str(), seats, pass_hex.c_str(), (long long)std::time(nullptr));
   else std::fprintf(f, "{\"action\":\"friends-create\",\"public\":%s,\"rules\":\"%s\",\"settings\":\"%s\",\"at\":%lld}\n",
                     public_room ? "true" : "false", rules.c_str(), settings.c_str(), (long long)std::time(nullptr));
   std::fclose(f);
@@ -2071,7 +2071,8 @@ std::string lobby_view_json() {
     if (!p.party.empty())   // the room they host (the board names it by its host's code)
       for (const auto& r : d.rooms) if (r.code == p.party || r.host == p.name) { where = r.name; break; }
     friends.push_back({{"name", narrow(p.name)}, {"main", p.main}, {"where", narrow(where)}, {"in_match", p.in_match},
-                       {"code", narrow(p.code)}, {"room", narrow(p.party)}, {"watch_room", narrow(p.watch_room)}});
+                       {"code", narrow(p.code)}, {"room", narrow(p.party)}, {"watch_room", narrow(p.watch_room)},
+                       {"locked", launcher::yglobby::room_locked(narrow(p.party))}});
   }
   for (const auto& r : d.rooms) {
     const std::wstring mode = r.native_mode == L"squad" ? L"Squad Strike" : r.size == 6 && r.mode == 1 ? L"3v3" : r.mode == 1 ? L"Teams" : r.mode == 2 ? L"FFA" : L"1v1";
@@ -2086,7 +2087,8 @@ std::string lobby_view_json() {
     rooms.push_back({{"name", narrow(r.name)}, {"code", narrow(r.code)}, {"host", narrow(r.host)}, {"mode", narrow(mode)},
                      {"rules", narrow(r.rules)}, {"players", r.players}, {"size", r.size}, {"in_game", r.in_game},
                      {"native_mode", narrow(r.native_mode)}, {"supported", r.supported},
-                     {"members", members}, {"room_attributes", r.attributes}, {"friend", by_friend}});
+                     {"members", members}, {"room_attributes", r.attributes}, {"friend", by_friend},
+                     {"locked", launcher::yglobby::room_locked(narrow(r.code))}});
   }
   // NC3: every player online, friends first, with where they are and their rank (the rail's list, at most 200)
   nlohmann::json players = nlohmann::json::array();
@@ -3078,14 +3080,16 @@ void refresh_updater() {
     host::updater::download_and_install();
     st = host::updater::state();
   } else if (st == State::UpdateAvailable && g_auto_update && !g_update_prompted) {
-    // Install updates automatically: no question, only while no game runs (it waits for the game to close).
-    if (!g_playing && !g_building) {
+    // Install updates automatically: no question, only while no game runs (it waits for the game to close). A game this
+    // launcher did not start (the YouGame app's, one already open) counts too: installing under it dropped the player
+    // out of an online match (player report 12-11, "makes it so you dc in a game").
+    if (!g_playing && !g_building && !running_game_window()) {
       g_update_prompted = true;
       settings_standby_stop();
       host::updater::download_and_install();
       st = host::updater::state();
     }
-  } else if (st == State::UpdateAvailable && !g_update_prompted) {
+  } else if (st == State::UpdateAvailable && !g_update_prompted && !g_playing && !running_game_window()) {   // asked once the game is closed
     g_update_prompted = true;
     std::string text = "Melee Unlocked " + host::updater::latest_version() + " is available (you have " MELEE_PORT_VERSION ").\n\nUpdate now? The game folder is updated in place; settings, saves and replays are kept.\n\nNo keeps this version; the Update button stays on the Play page.";
     bool always = false;
@@ -4017,6 +4021,11 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
           (launch->variant == 3 ? "on" : "off");
       const std::string disc = room_disc(launch->variant);
       if (!disc.empty()) g_yougame_launch_args += " --mod-iso \"" + disc + "\"";
+      if (const std::string pass = launcher::yglobby::party_pass(launch->code); !pass.empty()) {   // the party's room password (12-11)
+        std::string hex; for (unsigned char c : pass) { char b[3]; std::snprintf(b, sizeof b, "%02x", c); hex += b; }
+        g_yougame_launch_args += " --room-pass " + hex;
+        log_line("party: the room's password goes with the game");
+      }
       launch_game_now();
       g_yougame_launch_args.clear();
       g_engine = saved_engine; g_vanilla = saved_vanilla;
@@ -4345,12 +4354,16 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int show) {
       int seats = 0;
       const std::string code = launcher::yglobby::take_join_friends_room(&seats);
       if (code.empty()) { log_line("Friends room: Join had no validated room code"); return; }
+      // The password the launcher asked for (12-11), as hex (the room's join carries it; never logged).
+      std::string pass_hex;
+      for (unsigned char c : launcher::yglobby::take_join_friends_pass()) { char b[3]; std::snprintf(b, sizeof b, "%02x", c); pass_hex += b; }
       if (g_playing || running_game_window()) {
-        if (!hand_friends_room_to_running_game(true, code, seats, false, {}))
+        if (!hand_friends_room_to_running_game(true, code, seats, false, {}, {}, pass_hex))
           log_line("Friends room: couldn't hand Join to the game already open");
         return;
       }
       g_open_mode_args = " --join-friends-room " + code + " " + std::to_string(seats);
+      if (!pass_hex.empty()) { g_open_mode_args += " --room-pass " + pass_hex; log_line("Friends room: the room's password goes with the join"); }
     }
     if (what == 5) { const std::string code = launcher::yglobby::take_join_lobby(); if (!code.empty()) g_open_mode_args = " --join-lobby " + code; }
     // Challenge (owner 12-01): your lobby in the game, that player invited to it.

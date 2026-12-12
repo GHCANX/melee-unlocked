@@ -1718,6 +1718,14 @@ uint32_t NetplayClient::RemoteShieldColor(int slot) {
   return 0;
 }
 
+// Melee for the Wii names itself in its build message (owner 12-11: a Wii badge on its player's tag).
+bool NetplayClient::RemoteIsWii(int slot) {
+  std::lock_guard<std::mutex> lk(build_mutex_);
+  for (int i = 0; i < remote_player_count_ && i < REMOTE_PLAYER_MAX; ++i)
+    if (remote_build_[i].received && remote_build_[i].port == slot) return remote_build_[i].name == "Melee for the Wii";
+  return false;
+}
+
 NetplayClient::RemoteBuild NetplayClient::GetRemoteBuild(int index) {
   std::lock_guard<std::mutex> lk(build_mutex_);
   if (index < 0 || index >= REMOTE_PLAYER_MAX) return {};

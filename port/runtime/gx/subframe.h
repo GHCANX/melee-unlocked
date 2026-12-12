@@ -75,6 +75,7 @@ struct PredictGlideStats { uint64_t ticks = 0, draws = 0, arrival_ticks = 0; flo
 PredictGlideStats& subframe_predict_glide();
 // Predict: draws of a fighter that could not be sampled, moved with the rest of that fighter (one timeline).
 uint64_t& subframe_fighter_joined();
+uint64_t& subframe_fighter_rejected();   // bones whose move stretched: lent to no part
 StageSplitAudit& subframe_stage_split_audit();
 
 class SubFrameSolver {

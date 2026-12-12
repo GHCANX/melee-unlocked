@@ -849,7 +849,7 @@ void rail(HDC dc, const launcher::yglobby::Data& d, int W, int H) {
       }
     }
     const bool watchable = !pl.watch_room.empty() && !pl.you;
-    if (!pl.hidden) sx += tx(dc, watchable ? L"In match" : party_mate ? L"In your party" : !pl.party.empty() ? L"In a party" : pl.in_match ? L"In match" : !pl.searching.empty() ? L"Searching " + pl.searching : L"Online", sx, sy, g_f12,
+    if (!pl.hidden) sx += tx(dc, watchable ? L"In match" : party_mate ? L"In your party" : !pl.party.empty() ? (launcher::yglobby::room_locked(std::string(pl.party.begin(), pl.party.end())) ? L"In a party (password)" : L"In a party") : pl.in_match ? L"In match" : !pl.searching.empty() ? L"Searching " + pl.searching : L"Online", sx, sy, g_f12,
              watchable ? kAmber : party_mate || !pl.party.empty() ? kOk : pl.in_match ? kAmber : !pl.searching.empty() ? kOk : P.dim) * 96.0 / dpi();
     if (!g_elo || t < 0) { if (!pl.hidden) sx += tx(dc, kDot, sx, sy, g_f12, P.dim) * 96.0 / dpi(); tx(dc, t >= 0 ? kTierName[t] : L"No rank yet", sx, sy, g_f12, t >= 0 ? kTier[t] : P.dim); }   // no rating: "No rank yet" (owner 11-27: "Unranked" beside "In match" read as the queue), Elo on or off
     if (build) tx(dc, kBuild[pl.build], x0 + 42, sy + 16, g_f12, kBuildCol[pl.build], 135);

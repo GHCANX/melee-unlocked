@@ -102,6 +102,8 @@ namespace app { int run_settings_window(gx::RenderOptions& options, unsigned lon
 #include <cstring>
 #include <string>
 
+static std::string g_launch_join_room;   // --join-friends-room's room, for a --room-pass after it
+
 // Bounded translated-side diagnostic for exact M7 RNG triage. The register slot
 // is HSD_RandSeedPtr in retail; log the pointed-to seed before each call so
 // the caller and actual RNG stream can be compared with the native trace.
@@ -2098,6 +2100,11 @@ static int melee_main(int argc, char** argv) {
       const int seats = std::atoi(next());
       if (!::yougame::friends_room_contract::valid_join(code, seats)) return 2;
       slippi::native_practice::submit_launcher_friends_join(code, seats);
+      g_launch_join_room = code;
+      continue;
+    }
+    if (a == "--room-pass") {   // after --join-friends-room: the password the launcher asked for (hex, 12-11)
+      if (!slippi::native_practice::set_launch_join_password(g_launch_join_room, next())) return 2;   // any room: a party's
       continue;
     }
 #ifndef MELEE_NO_SLIPPI

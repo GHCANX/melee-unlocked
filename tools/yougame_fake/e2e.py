@@ -110,10 +110,11 @@ def main():
             for kv in os.environ.get(f'YG_E2E_ENV_P{i + 1}', '').split('|'):
                 if '=' in kv:
                     env[kv.split('=', 1)[0]] = kv.split('=', 1)[1]
+            # YG_E2E_SCRIPT_P1 / _P2: one player's own script (a Static Recomp boots through its title screens).
             # YG_E2E_EXE_P2: the second player's engine (mixed Source Port and Static Recomp pairs).
             exe_i = REL / os.environ['YG_E2E_EXE_P2'] if i == 1 and os.environ.get('YG_E2E_EXE_P2') else exe
             cmd = [str(exe_i), '--iso', str(iso), '--hidden', '--volume', '0', '--frames', str(a.frames),
-                   '--script', str((ROOT / a.script).resolve()), '--sys-dir', str(ROOT / 'port' / 'slippi_sys'),
+                   '--script', str((ROOT / os.environ.get(f'YG_E2E_SCRIPT_P{i + 1}', a.script)).resolve()), '--sys-dir', str(ROOT / 'port' / 'slippi_sys'),
                    '--user-dir', str(d / 'user'), '--card-dir', str(d / 'cards'), '--settings-path', str(settings),
                    '--load-settings', '--log-file', str(d / 'port.log'), '--replay-dir', str(d), '--time-base', '1',
                    '--allow-matchmaking'] + [x for x in os.environ.get('YG_E2E_EXTRA', '').split('|') if x]

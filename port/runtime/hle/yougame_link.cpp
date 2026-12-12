@@ -1059,10 +1059,19 @@ json tournament_bridge(const json& body, tourney::Deadline deadline, int answer_
 // Lobby codes for rooms this player joins (owner 12-08): the Join box's or the launcher's, by room code.
 std::mutex g_join_pass_mutex;
 std::map<std::string, std::string> g_join_pass;
+std::string g_next_join_pass;   // the launcher's password for this game's next room join (g_join_pass_mutex)
+uint64_t g_next_join_until = 0;
 std::string join_pass_for(const std::string& room) {
   std::lock_guard<std::mutex> lock(g_join_pass_mutex);
   const auto it = g_join_pass.find(room);
-  return it == g_join_pass.end() ? std::string() : it->second;
+  if (it != g_join_pass.end()) return it->second;
+  // The password the launcher asked for answers the next room this game joins for three minutes (12-11): a room set
+  // up for another configuration is joined as a keyed copy, whose code is not the one the friend shared.
+  if (!g_next_join_pass.empty() && now_ms() < g_next_join_until) return g_next_join_pass;
+  // Tests only (12-11): MELEE_TEST_JOIN_PASS=<password> is this player's answer for any room that wants one (the
+  // password route on YouGame, where a guest's room code is only known once its host's code is looked up).
+  if (const char* t = host::test_env::getenv("MELEE_TEST_JOIN_PASS"); t && *t) return std::string(t).substr(0, 24);
+  return std::string();
 }
 class Socket;
 bool relay_intercept(Socket* socket, const json& m);   // the room relay (below): true when m was its frame
@@ -1130,7 +1139,7 @@ class Socket {
   bool kind_refused() const { return broker_ ? broker_->kind_refused() : own_refusal(transport::room_kind_refusal); }
   bool busy() const { return broker_ ? broker_->busy() : own_refusal(transport::rooms_busy); }
   bool room_full() const { return broker_ ? broker_->full() : own_refusal(transport::rooms_full); }
-  bool room_locked() const { return broker_ ? broker_->locked() : own_refusal(transport::rooms_locked); }   // needs a lobby code
+  bool room_locked() const { return broker_ ? broker_->locked() : own_refusal(transport::rooms_locked) || closed_locked_.load(); }   // needs a lobby code
   int close_code() const { return broker_ ? broker_->close_code() : close_code_.load(); }
   bool brokered() const { return broker_ != nullptr; }
 #ifdef YOUGAME_AGENT_TEST_HOOK
@@ -1247,7 +1256,7 @@ class Socket {
       queue_.clear();
       closed_ = false;
     }
-    close_code_ = 1006; stopping_ = false; heard_at_ = now_ms();
+    close_code_ = 1006; closed_locked_ = false; stopping_ = false; heard_at_ = now_ms();
     {
       std::lock_guard<std::mutex> lock(join_mutex_);
       reader_ = std::thread([this] { read_loop(); });
@@ -1336,6 +1345,7 @@ class Socket {
           std::string why(reason, std::min<DWORD>(reason_len, sizeof reason - 1));
           for (char& c : why) if (c < 0x20 || c > 0x7e) c = '?';
           host::log("yougame: room socket closed by the room (code %u, %s)", (unsigned)status, why.empty() ? "no reason" : why.c_str());
+          if (why == "locked" || (status == 4003 && why.find("lock") != std::string::npos)) closed_locked_ = true;
         }
         break;
       }
@@ -1361,6 +1371,8 @@ class Socket {
   template <class Classify>
   bool own_refusal(Classify classify) const { return !refusal_.empty() && classify(refusal_); }
   std::atomic<int> close_code_{1006};   // own socket: the room's close code, 1006 when the connection just dropped
+  // The room took the connection, then closed it for want of its password (production 12-11: code 4003, "locked").
+  std::atomic<bool> closed_locked_{false};
   std::atomic<bool> stopping_{false};   // our own close(): its receive error is not a drop
   std::atomic<uint64_t> heard_at_{0}, relay_heard_at_{0};
   HINTERNET ws_ = nullptr;
@@ -4070,6 +4082,11 @@ std::string locked_room() { return locked_room_now(); }
 std::atomic<uint32_t> g_friends_room_entries{0};
 uint32_t friends_room_entries() { return g_friends_room_entries.load(); }
 void set_room_join_password(const std::string& room, const std::string& pass) { set_join_password_now(room, pass); }
+void set_next_join_password(const std::string& pass) {
+  std::lock_guard<std::mutex> lock(g_join_pass_mutex);
+  g_next_join_pass = pass.substr(0, 24);
+  g_next_join_until = now_ms() + 180000;
+}
 void set_friends_room_settings(int privacy, int size, const std::string& password) {
   g_next_friends_visibility = privacy == 0 ? 1 : privacy == 2 ? 0 : -1;
   std::lock_guard<std::mutex> lock(g_create_settings_mutex);
@@ -6250,6 +6267,9 @@ Match find_match(const Search& search_in, const std::function<bool()>& cancel_re
     } else if (room->socket->closed()) {
       const auto seats_full = [&] { return friends_mode && room->socket->room_full(); };
       if (seats_full()) return fail_room_full(room_code);
+      // A password room closes the socket after letting it in (production 12-11, code 4003 "locked"): the player is
+      // told and the Join box asks for the password, as a refusal at the door does (it said "Lost the connection").
+      if (room->socket->room_locked()) return fail_room_locked(room_code);
       // The game's own room socket (no launcher broker) reconnects too: a dropped connection (receive error, no close
       // frame from the room) ended the Friends room for everyone at once (player reports 12-04, 1.0.59: "The lobby
       // closed" a minute or two after connecting, receive error 12030 on every seat). A close the room sent stays final.

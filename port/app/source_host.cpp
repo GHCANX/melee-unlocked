@@ -5510,7 +5510,7 @@ int32_t h_player_badge(int32_t slot) {
       const int s = std::atoi(q);
       while (*q && *q != ':' && *q != ',') ++q;
       const int look = *q == ':' ? std::atoi(++q) : 1;
-      if (s == slot) return look == 2 ? 2 : 1;
+      if (s == slot) return look == 2 ? 2 : look == 3 ? 3 : 1;   // 3: the Wii badge
       while (*q && *q != ',') ++q;
       if (*q == ',') ++q;
     }
@@ -5524,7 +5524,9 @@ int32_t h_player_badge(int32_t slot) {
   std::string c = codes[(size_t)slot];
   for (auto& ch : c) ch = (char)std::toupper((unsigned char)ch);
   // Seimi (owner 11-29: DEV for her too; 12-06 "Seimi tag not showing"): her YouGame code.
-  return c == "HERO#984" || c == "HERO#461" ? 1 : c == "SEIM#706" ? 2 : 0;   // 1 his tag's look, 2 hers (launcher_yglobby.cpp kTags)
+  if (c == "HERO#984" || c == "HERO#461") return 1;   // his tag's look (launcher_yglobby.cpp kTags)
+  if (c == "SEIM#706") return 2;                        // hers
+  return slippi::online::remote_is_wii(slot) ? 3 : 0;   // 3: Melee for the Wii (owner 12-11: a Wii badge by the name)
 }
 
 int32_t h_player_tag(int32_t slot, char* out, int32_t cap) {

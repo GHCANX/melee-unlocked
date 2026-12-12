@@ -77,8 +77,11 @@ constexpr bool friends_shared_menus = false;
 #endif
 constexpr bool friends_lobby4 = YOUGAME_FRIENDS_LOBBY4 != 0;
 
+// Owner 12-11 (Peace's melee.rs ladder reads the game through Slippi Launcher's broadcast): the spectator listener runs
+// in YouGame mode too. It is on 127.0.0.1 only and steps aside when another program holds its port.
 constexpr bool spectator_allowed(bool yougame_mode, bool setting_on) {
-  return !yougame_mode && setting_on;
+  (void)yougame_mode;
+  return setting_on;
 }
 
 // The crash dialog (main.cpp: die_report, crash_filter) is a modal message box on the thread that

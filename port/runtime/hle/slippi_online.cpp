@@ -3908,6 +3908,7 @@ WarmupLink warmup_link() {
   return out;
 }
 uint32_t remote_shield_color(int slot) { return g_netplay ? g_netplay->RemoteShieldColor(slot) : 0u; }
+bool remote_is_wii(int slot) { return g_netplay && g_netplay->RemoteIsWii(slot); }
 int local_player_index() { return p2p_session_up() ? host::netplay::local_player_slot() : (int)g_local_player_index; }
 bool online_status_visible() {
   return !is_online_match() && (g_online_menu_visible.load() || in_online_menus());
@@ -4495,6 +4496,7 @@ FriendsRoomView friends_room_view() {
   out.active = true;
   out.hosting = view.host;
   out.public_room = view.host && yougame::friends_lobby_public();
+  out.locked = view.host && view.locked;
   out.in_match = view.started;
   out.stage_select = view.state.stage_select;
   out.capacity = view.known ? view.state.size : yougame::lobby::seats_of(view.profile);
@@ -5165,7 +5167,9 @@ static bool lobby_command(const uint8_t* p, uint32_t n, std::vector<uint8_t>& q)
       }
       case MU_LOBBY_OP_SEAT: {
         const int seat = p[1], level = p[2];
-        post([seat, level](lb::Session& s) { if (level) s.set_cpu(seat, level); else s.open_seat(seat); });
+        post([seat, level](lb::Session& s) {
+          if (!(level ? s.set_cpu(seat, level) : s.open_seat(seat))) host::log("friends lobby: seat %d %s refused by the room", seat, level ? "cpu" : "open");
+        });
         break;
       }
       case MU_LOBBY_OP_CPU_PICK: {

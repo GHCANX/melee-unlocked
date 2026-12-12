@@ -120,6 +120,7 @@ void chat_pump();
 int local_player_slot();
 // The shield colour the opponent on in-game `slot` sent after connecting (0x1000000 | RGB), 0 none.
 uint32_t remote_shield_color(int slot);
+bool remote_is_wii(int slot);   // that slot's player is on Melee for the Wii
 // Simulation-thread snapshot for local display; names never enter the synchronized game state.
 std::array<std::string, 4> player_names_for_overlay();
 std::array<std::string, 4> player_codes_from_server();   // per port, from the server's ticket only
@@ -245,6 +246,7 @@ void typed_join_tick();
 bool friends_lobby_between_matches();   // armed, on its select: no match running or being set up   // native_practice, every tick: two friends who typed each other's code meet
 struct FriendsRoomView {
   bool active = false, hosting = false, in_match = false, stage_select = false, public_room = false;
+  bool locked = false;   // hosting a room with a password (the launcher shows friends a lock, 12-11)
   int capacity = 0;
   int room_attributes = -1;
   std::string code, host_name, mode, native_mode, rules, status;

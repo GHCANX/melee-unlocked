@@ -109,9 +109,12 @@ void ChatWindows::update(const std::vector<core::yglobby::DmChat>& chats, int ri
         html += QStringLiteral("<p style='margin:0 0 4px 0'><b style='color:%1'>%2</b> %3")
                     .arg((m.mine ? QColor(0x6B, 0xD3, 0x8B) : P.accent).name(), who.toHtmlEscaped(), q(m.text).toHtmlEscaped());
         const std::string code = core::yglobby::invite_code_in(m.text);
-        if (!code.empty() && !m.mine)
+        if (!code.empty() && !m.mine) {
           html += QStringLiteral(" <a style='color:%1' href='party:%2#%3'>Join</a>")
                       .arg(P.accent.name(), q(code), QString::fromUtf8(QUrl::toPercentEncoding(q(c->name))));
+          if (core::yglobby::room_locked(code))   // the invite said so (1.0.72): Join asks for it first
+            html += QStringLiteral(" <span style='color:%1'>\u00B7 %2</span>").arg(P.dim.name(), L10(QStringLiteral("Password needed")).toHtmlEscaped());
+        }
         html += QStringLiteral("</p>");
       }
       if (!c->note.empty()) html += QStringLiteral("<p style='color:%1'>%2</p>").arg(P.dim.name(), q(c->note).toHtmlEscaped());

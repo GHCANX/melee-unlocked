@@ -27,7 +27,8 @@ struct Player { std::wstring name, code; int main = -1; bool in_match = false, f
                 bool hidden = false;     // this account is missing from the service's roster, not a privacy setting
                 std::wstring party;      // the host code of the public lobby they host (the board), or empty
                 std::wstring searching;      // "Ranked" etc. while they search (search:<user>), empty otherwise
-                std::wstring watch_room; };  // supplied by YouGame's permission-filtered friends live list
+                std::wstring watch_room;  // supplied by YouGame's permission-filtered friends live list
+                bool wii = false; };      // on Melee for the Wii (platform:<user> = "wii"): the Wii badge by the name
 struct Room { std::wstring name, host, rules; std::vector<int> members; int mode = 0; int players = 1, size = 2;
               bool in_game = false; int viewers = 0; int build = 0; std::wstring code;
               bool supported = true; std::wstring native_mode; std::vector<std::wstring> member_names;
@@ -92,6 +93,16 @@ void set_seen_mains(std::map<std::string, int> seen);   // other players' last c
 void set_playing_probe(std::function<int()> probe);
 std::string take_join_lobby();
 std::string take_join_friends_room(int* players);
+// The password asked for the room take_join_friends_room gave (empty: none): passed to the game (12-11).
+std::string take_join_friends_pass();
+// Password rooms (12-11): whether a room is known to need one (its host's lock mark, or an invite that says so), and
+// an invite's mark of it.
+bool room_locked(const std::string& code);
+void note_room_locked(const std::string& code);
+// The launcher's password box (owner 12-11); false: Cancel. A party's password for its game's launch.
+bool ask_room_password(std::string* out);
+void set_party_pass(const std::string& code, const std::string& pass);
+std::string party_pass(const std::string& code);
 // Challenge on a player (owner 12-01: "make a real room and invite the person I'm challenging"): their code from the names
 // the launchers share, then the game starts with this player's lobby open and that player invited (play(7)). False when
 // their code is not known (the lobby still opens; they type its code). take_challenge: the code for play(7).

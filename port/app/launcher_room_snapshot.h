@@ -19,6 +19,7 @@ struct Member {
 
 struct Lobby {
   bool active = false, hosting = false, in_match = false, public_room = false;
+  bool locked = false;   // hosting a room with a password (12-11)
   int capacity = 0;
   std::string name, code, short_code, host, mode, native_mode, rules, inviting, status;
   std::vector<Member> members;
@@ -55,6 +56,7 @@ inline Lobby parse(const json& value) {
   out.hosting = bool_value(value, "hosting");
   out.in_match = bool_value(value, "in_match");
   out.public_room = bool_value(value, "public");
+  out.locked = out.hosting && bool_value(value, "locked");
   out.capacity = int_value(value, "size");
   out.name = string_value(value, "name");
   out.code = string_value(value, "code");

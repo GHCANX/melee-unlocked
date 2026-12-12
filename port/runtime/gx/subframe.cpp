@@ -41,6 +41,7 @@ StageSplitAudit& subframe_stage_split_audit() { static StageSplitAudit a; return
 PhaseFlipStats& subframe_phase_flips() { static PhaseFlipStats p; return p; }
 PredictGlideStats& subframe_predict_glide() { static PredictGlideStats p; return p; }
 uint64_t& subframe_fighter_joined() { static uint64_t n = 0; return n; }
+uint64_t& subframe_fighter_rejected() { static uint64_t n = 0; return n; }
 static std::atomic<bool> g_predict_owners{false};
 void set_predict_owners(bool on) { g_predict_owners.store(on, std::memory_order_relaxed); }
 bool predict_owners() { return g_predict_owners.load(std::memory_order_relaxed); }
@@ -64,10 +65,14 @@ static bool audit_stage_split() {
   static const bool on = std::getenv("MELEE_AUDIT_STAGE_SPLIT") != nullptr;
   return on;
 }
-// MELEE_ROLLBACK_HOLD=1: hold every draw at its exact pose on a rollback's discontinuous frame, as
-// before fighters were exempted below. For A/B comparison only.
+// A rollback's discontinuous frame holds every draw at its exact pose: one timeline in the picture.
+// Fighters used to be exempted (their skinned bodies resampled between the mispredicted frame and the
+// corrected one) while the stage and their rigid parts were held on the corrected one: two timelines in
+// one picture, the stage seen through and Falcon's pads flaring off a body that moved without them, worst
+// online with lag where rollbacks come every few frames (owner 12-07..12-11, PS/FoD/Yoshi's).
+// MELEE_ROLLBACK_HOLD=0 brings the exemption back, for A/B comparison only.
 static bool rollback_continuity() {
-  static const bool on = [] { const char* v = std::getenv("MELEE_ROLLBACK_HOLD"); return !(v && *v == '1'); }();
+  static const bool on = [] { const char* v = std::getenv("MELEE_ROLLBACK_HOLD"); return v && *v == '0'; }();
   return on;
 }
 // How far a single presented frame may move a draw before the result is treated as wrong. One
@@ -1033,7 +1038,8 @@ bool SubFrameSolver::build(double t, bool interpolate, std::vector<DrawMatrices>
     // The sub-frame camera transform, built once and shared by every static draw in this frame.
     float stage_carry[12], stage_carry_inv[12];
     bool stage_carry_has_inverse = false, have_stage_carry = false;
-    if (camera_previous_ && camera_current_)
+    // Not across a rollback: the previous camera is the mispredicted one (see rollback_continuity).
+    if (camera_previous_ && camera_current_ && (!cur_->discontinuous || rollback_continuity()))
       have_stage_carry = camera_sub_frame_carry(*camera_previous_, *camera_current_, t, stage_carry, stage_carry_inv, stage_carry_has_inverse);
     Affine camera_step{};
     bool have_camera_step = false;
@@ -1647,6 +1653,23 @@ bool SubFrameSolver::build(double t, bool interpolate, std::vector<DrawMatrices>
           bool ok = true;
           for (float v : ref.move.m) if (!std::isfinite(v)) { ok = false; break; }
           for (int c = 0; c < 3 && ok; ++c) if (std::abs(ref.move.m[c * 4 + 3]) > kGlideMax * 4.0f) ok = false;
+          // A bone moves almost rigidly within a fraction of a frame: its move turns and shifts, it does not
+          // stretch more than 2x or shrink below half. A move that does came from a degenerate matrix (a bone scaled to almost nothing to
+          // hide a part, a blended envelope row), and carried onto a part it blew that part up: Falcon's
+          // shoulder pads flaring, Puff's bow and faces spiking (owner 12-07..12-11). Such a bone lends nothing.
+          if (ok) {
+            const float* m = ref.move.m;
+            for (int a = 0; a < 3 && ok; ++a) {
+              const float len = std::sqrt(m[a] * m[a] + m[4 + a] * m[4 + a] + m[8 + a] * m[8 + a]);
+              if (!(len > 0.5f && len < 2.0f)) ok = false;
+              for (int b = a + 1; b < 3 && ok; ++b) {
+                const float lb = std::sqrt(m[b] * m[b] + m[4 + b] * m[4 + b] + m[8 + b] * m[8 + b]);
+                const float dot = m[a] * m[b] + m[4 + a] * m[4 + b] + m[8 + a] * m[8 + b];
+                if (!(lb > 0.0f) || std::abs(dot) > 0.15f * len * lb) ok = false;
+              }
+            }
+            if (!ok) ++subframe_fighter_rejected();
+          }
           if (ok && invert(ref.move, ref.inverse)) refs[owner].push_back(ref);
         }
       }

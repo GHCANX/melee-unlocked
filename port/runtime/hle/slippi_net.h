@@ -494,6 +494,7 @@ class NetplayClient {
   }
   // The shield colour the opponent on in-game `slot` sent (0 none).
   uint32_t RemoteShieldColor(int slot);
+  bool RemoteIsWii(int slot);   // the player in that slot plays Melee for the Wii (its build message names it)
   RemoteBuild GetRemoteBuild(int index);
   // Whether every remote machine has sent NP_MSG_MU_BUILD, which plain Slippi Dolphin never does.
   bool EveryRemoteReadsGoneOwnFrames();

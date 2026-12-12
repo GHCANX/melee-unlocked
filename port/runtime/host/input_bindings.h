@@ -578,7 +578,9 @@ struct BoxXInputDetect {
 inline bool box_xinput_grid(int16_t v, int* units) {
   if (v == 0 || v == 32767 || v == -32768) return false;
   const int o = (int)std::lround(v / kBoxXInputStep);
-  if (o == 0 || o <= -70 || o >= 70 || (int)(o * kBoxXInputStep) != v) return false;
+  // Within one count of the grid: a firmware that rounds where this one truncates (-69 as -32300, not -32299) fell
+  // off it and read as a plain pad's -126 (the emulated Frame1 test, owner 12-11).
+  if (o == 0 || o <= -70 || o >= 70 || std::fabs(o * kBoxXInputStep - (double)v) > 1.0) return false;
   if (units) *units = o;
   return true;
 }

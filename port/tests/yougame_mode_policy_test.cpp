@@ -94,7 +94,7 @@ int main() {
   CHECK(spectator_allowed(false, true));
   CHECK(!spectator_allowed(false, false));
   CHECK(!spectator_allowed(true, false));
-  CHECK(!spectator_allowed(true, true));  // A stale saved 'on' cannot open the listener.
+  CHECK(spectator_allowed(true, true));   // owner 12-11: YouGame players broadcast to Slippi Launcher too (melee.rs)
   // The crash dialog is for a player who started the game themselves; in the player box the app reports.
   CHECK(crash_dialog_allowed(false, false));
   CHECK(!crash_dialog_allowed(false, true));

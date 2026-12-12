@@ -292,6 +292,30 @@ void create_room(QWidget* parent) {
                                   mode->currentIndex(), stocks->value(), items->currentIndex());
 }
 
+bool room_password(QWidget* parent, std::string* out) {
+  QDialog d(parent);
+  d.setWindowTitle(L10(QStringLiteral("Room password")));
+  auto* col = new QVBoxLayout(&d);
+  col->addWidget(new QLabel(L10(QStringLiteral("This room needs a password.")), &d));
+  auto* pass = new QLineEdit(&d);
+  pass->setEchoMode(QLineEdit::Password);
+  pass->setMaxLength(24);
+  col->addWidget(pass);
+  auto* buttons = new QDialogButtonBox(&d);
+  QPushButton* join = buttons->addButton(L10(QStringLiteral("Join")), QDialogButtonBox::AcceptRole);
+  join->setDefault(true);
+  join->setEnabled(false);
+  buttons->addButton(L10(QStringLiteral("Cancel")), QDialogButtonBox::RejectRole);
+  QObject::connect(pass, &QLineEdit::textChanged, join, [join](const QString& t) { join->setEnabled(!t.isEmpty()); });
+  QObject::connect(buttons, &QDialogButtonBox::accepted, &d, &QDialog::accept);
+  QObject::connect(buttons, &QDialogButtonBox::rejected, &d, &QDialog::reject);
+  col->addWidget(buttons);
+  pass->setFocus();
+  if (d.exec() != QDialog::Accepted || pass->text().isEmpty()) return false;
+  *out = pass->text().toStdString();
+  return true;
+}
+
 void pick_mains(QWidget* parent) {
   QDialog d(parent, Qt::Popup);
   d.setWindowTitle(L10(QStringLiteral("Your mains")));

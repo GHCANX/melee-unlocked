@@ -382,7 +382,10 @@ class Session {
     return shared(rules_frame(r, state_.rev, mode));
   }
   bool set_cpu(int seat, int level) {
-    if (!host_can() || !seat_ok(seat) || (state_.seats[seat].kind != Kind::Open && state_.seats[seat].kind != Kind::Cpu)) return false;
+    // A closed seat takes a CPU too: the host's switch on a closed door is "put a CPU here" (player report 12-11 on the
+    // beta: "when I open a slot it auto closes", the room refused it and the door went back to closed).
+    if (!host_can() || !seat_ok(seat) || (state_.seats[seat].kind != Kind::Open && state_.seats[seat].kind != Kind::Cpu &&
+                                          state_.seats[seat].kind != Kind::Closed)) return false;
     return shared(cpu_seat_frame(seat, level, state_.rev));
   }
   bool open_seat(int seat) {
@@ -487,6 +490,8 @@ class Session {
   // Doubles: seat 0 owns the partner seat, whoever opened the home.
   bool is_host() const { return my_seat() >= 0 && state_.host == my_seat(); }
   bool password_sent_ = false;   // Options::password went out (adopt, as host)
+  // The room has a password this host set (Create room's, 12-08): the launcher marks it locked for friends (12-11).
+  bool sent_password() const { return password_sent_ && !opt_.password.empty(); }
   int64_t friends_restore_rev_ = -1;   // the state revision a Doubles-left room was turned back to Friends at
   bool doubles() const { return (known_ ? state_.mode : opt_.mode) == "doubles"; }
   Profile profile() const { return opt_.profile; }
@@ -996,6 +1001,7 @@ class Control {
     uint32_t refusal_count = 0;
     std::array<LinkInfo, kSeatsMax> links{};  // by seat; empty for this player's own seat and open seats
     std::string room;                      // the room's code once known (the invite picker's room)
+    bool locked = false;                   // this host set a password on the room (12-11)
   };
   void post(Intent f) { std::lock_guard<std::mutex> lock(mutex_); intents_.push_back(std::move(f)); }
   View view() const { std::lock_guard<std::mutex> lock(mutex_); return view_; }
@@ -1012,6 +1018,7 @@ class Control {
     v.meleevs_available = s.meleevs_available();
     v.owns_local = s.owns_local(); v.searching = s.searching(); v.profile = profile_; v.mode = s.known() ? s.state().mode : mode_;
     v.ranked = s.ranked();
+    v.locked = s.sent_password();
     v.state = s.state(); v.my_seat = s.my_seat(); v.start = s.can_start();
     v.refusal = s.refusal(); v.refusal_action = s.refusal_action(); v.refusal_count = s.refusal_count();
     v.links = links;
