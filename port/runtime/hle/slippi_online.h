@@ -120,6 +120,7 @@ void chat_pump();
 int local_player_slot();
 // The shield colour the opponent on in-game `slot` sent after connecting (0x1000000 | RGB), 0 none.
 uint32_t remote_shield_color(int slot);
+bool remote_is_wii(int slot);   // that slot's player is on Melee for the Wii
 // Simulation-thread snapshot for local display; names never enter the synchronized game state.
 std::array<std::string, 4> player_names_for_overlay();
 std::array<std::string, 4> player_codes_from_server();   // per port, from the server's ticket only

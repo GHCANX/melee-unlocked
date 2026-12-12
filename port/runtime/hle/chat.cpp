@@ -12,6 +12,7 @@
 #include <thread>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -790,6 +791,12 @@ std::vector<std::pair<Via, std::vector<uint8_t>>> take_outgoing() {
 bool available() { std::lock_guard<std::mutex> lk(g_mu); return available_locked(); }
 void set_scene(bool in_match) { std::lock_guard<std::mutex> lk(g_mu); g_in_match = in_match; }
 bool keyboard_open() { std::lock_guard<std::mutex> lk(g_mu); return g_kb.open; }
+static std::atomic<long long> g_inline_panel_ms{0};
+static long long inline_now_ms() {
+  return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+void note_inline_panel() { g_inline_panel_ms.store(inline_now_ms()); }
+bool inline_panel() { const long long t = g_inline_panel_ms.load(); return t && inline_now_ms() - t < 250; }
 
 // ---- A line typed for something else (the lobby page's Join bar): the PC keyboard's line with every rule it has
 // (typed keys never reach the game, paste, backspace), its text read by the caller instead of sent as chat.

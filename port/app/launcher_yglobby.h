@@ -27,7 +27,8 @@ struct Player { std::wstring name, code; int main = -1; bool in_match = false, f
                 bool hidden = false;     // this account is missing from the service's roster, not a privacy setting
                 std::wstring party;      // the host code of the public lobby they host (the board), or empty
                 std::wstring searching;      // "Ranked" etc. while they search (search:<user>), empty otherwise
-                std::wstring watch_room; };  // supplied by YouGame's permission-filtered friends live list
+                std::wstring watch_room;  // supplied by YouGame's permission-filtered friends live list
+                bool wii = false; };      // on Melee for the Wii (platform:<user> = "wii"): the Wii badge by the name
 struct Room { std::wstring name, host, rules; std::vector<int> members; int mode = 0; int players = 1, size = 2;
               bool in_game = false; int viewers = 0; int build = 0; std::wstring code;
               bool supported = true; std::wstring native_mode; std::vector<std::wstring> member_names;

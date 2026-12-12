@@ -123,6 +123,10 @@ bool key_down(int vk, bool shift, bool ctrl, bool alt, bool bound_live);
 bool char_in(uint32_t code_point);
 void paste(const std::string& utf8);
 bool keyboard_open();
+// Owner 12-11 ("only display this one when I am on the main menu"): the main menu's lobby panel shows the chat and the
+// line being typed itself; while it does (noted each frame by the panel) the overlay draws no chat box of its own.
+void note_inline_panel();
+bool inline_panel();
 // A line typed for something else than chat (the lobby page's Join bar): opened with the PC keyboard's line, read by
 // the caller. capture_event: 0 none, 1 Enter, 2 Escape, 3 Down, 4 pad canceled back to the Join field.
 void capture_open(const std::string& initial);

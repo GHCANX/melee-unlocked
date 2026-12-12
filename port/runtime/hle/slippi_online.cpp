@@ -3907,6 +3907,7 @@ WarmupLink warmup_link() {
   return out;
 }
 uint32_t remote_shield_color(int slot) { return g_netplay ? g_netplay->RemoteShieldColor(slot) : 0u; }
+bool remote_is_wii(int slot) { return g_netplay && g_netplay->RemoteIsWii(slot); }
 int local_player_index() { return p2p_session_up() ? host::netplay::local_player_slot() : (int)g_local_player_index; }
 bool online_status_visible() {
   return !is_online_match() && (g_online_menu_visible.load() || in_online_menus());
