@@ -1,13 +1,13 @@
 # Melee Unlocked with the Stage Builder built in
 
-This repository is a fork of [hero88go/melee-unlocked](https://github.com/hero88go/melee-unlocked) (GPL-3.0-or-later).
-It adds the native in-game editor of [GHCANX/melee-stagebuilder](https://github.com/GHCANX/melee-stagebuilder)
-to the game library (`melee_game`), so players do not need a separately built library that matches their Melee
-Unlocked version. Everything else is upstream Melee Unlocked, unchanged.
-
-The `1.0.71-linuxlauncher` and `1.0.75-linuxlauncher` branches are also merged with [GHCANX/melee-unlocked](https://github.com/GHCANX/melee-unlocked)'s
-`main` (upstream 1.0.71, then 1.0.75, plus its Qt Linux launcher and Linux build fixes). Those files are that fork's, not this one's:
-only the Stage Builder lines in them are listed below.
+This is GHCANX/melee-unlocked (Melee Unlocked with the Qt Linux launcher) with the Stage Builder of
+[GHCANX/melee-stagebuilder](https://github.com/GHCANX/melee-stagebuilder) merged in, from
+[GHCANX/melee-unlocked-stagebuilder](https://github.com/GHCANX/melee-unlocked-stagebuilder)'s `1.0.75-linuxlauncher`.
+The normal full build ships it: `bash tools/build_linux_release.sh` prepares the decomp with every native patch
+(`stagebuilder-native.patch` last), builds the base stage kit (`tools/build_stagebuilder_kit.py`, needs git and the
+.NET 10 SDK), builds the game, host and launcher, and `tools/package_linux_release.py` puts the editor's game library,
+the stage transfer host, the launcher's **Opponent stages** button and `StageBuilder/` in the one archive. The
+packager refuses a build that lacks any of them. No separate Stage Builder release is needed on top.
 
 Nothing from the game is included. You supply your own Melee NTSC 1.02 ISO.
 
@@ -26,22 +26,18 @@ upstream as it is:
 | CI that builds the game library for Linux and Windows (AVX2 and SSE2 each) and checks the editor is in it; the host programs are rebuilt only when their own sources change, the game library goes through ccache, and the stage-transfer fuzzing runs as its own job (upstream's `source-checks.yml` still runs its own checks) | `.github/workflows/stagebuilder.yml` |
 | The editor's base stage: the release's overlay joined onto the player's own retail stage file by the game itself (no helper program), served from memory during sessions only | `sourceport/game/mexstages/stagebuilder_fork/sb_base.c`, `sb_base_merge.c`, `sourceport/game/shim/mu_dvd.c` (`sb_dvd_override`), `mu_lab.c` |
 | The launcher's **Opponent stages** switch (`launcher.ini` `sbdownloads=1`, passed to the game as `MELEE_SB_DOWNLOADS`, or `--sb-downloads`; off, or an inherited value with the switch off, means no download and the plain stage). Windows: beside the Beta lobby's on the Classic look, right under it on the sidebar look (`MeleeUnlockedLauncher.exe`). Linux: the Qt launcher's sidebar button right under **Try the Beta lobby** (a checkbox under the Beta's in the ImGui fallback), also set for `--play`; shipped as `MeleeUnlocked` with its Qt libraries and plugins (`lib/`, `qt.conf`, `tools/stagebuilder_qt_runtime.py`) for installs whose launcher had no Qt | `port/app/launcher.cpp`, `launcher_skin.cpp`, `launcher_skin.h`, `main.cpp`, `port/runtime/host/send_logs.cpp`, `port/linux/launcher/core/launcher_core.cpp`, `launcher_core.h`, `port/linux/launcher/qt/Sidebar.cpp`, `SkinPaint.h`, `MainWindow.cpp`, `port/linux/launcher/imgui/launcher_imgui.cpp`, `port/tests/linux_launcher_core_test.cpp`, `tools/stagebuilder_qt_runtime.py` |
-| CI runs only on pushes to the `staging` branch (work is merged into `staging`, then `staging` into `main` by pull request); upstream's checks are kept but triggered the same way | `.github/workflows/stagebuilder.yml`, `source-checks.yml` (`on:` only) |
 | Matchmade Doubles: the home owner's custom stage pick on the Doubles panel (D-Pad Left/Right while the home is idle), and the agreement before the splash that can replace the stage the room drew | `sourceport/game/include/mu_friends4_css.inc` (`mu_f4_panel`), `sourceport/game/shim/mu_slippi_menu.c` (`mu_slippi_splash_init`) |
-| Automatic updates to each new upstream release, and release packages (the Linux zips carry the Qt launcher's `lib/` and `qt.conf`; CI installs Qt 6 and runs the launcher's core test) | `.github/workflows/sync-upstream.yml`, `release-stagebuilder.yml`, `stagebuilder.yml`, `tools/stagebuilder_publish.sh` |
+| The full build ships the Stage Builder: decomp prepared and the kit built before the game (`build_linux_release.sh`), the kit built from the module's `UPSTREAM` commit (`build_stagebuilder_kit.py`, also used by CI's kit job), and the packages carry `StageBuilder/` and `Mods/StageBuilder/` (Linux: refuses a build without the editor, the stage transfer, the launcher switch or the kit; Windows: warns) | `tools/build_linux_release.sh`, `tools/build_stagebuilder_kit.py`, `tools/package_linux_release.py`, `tools/package_release.py` |
+| CI for the Stage Builder (game libraries for Linux and Windows, the kit and its join test, stage-transfer fuzzing) on pull requests and pushes to `*stagebuilder*` branches; the Linux job also bundles the Qt launcher's libraries for its artifact (`tools/stagebuilder_qt_runtime.py`) | `.github/workflows/stagebuilder.yml` |
 
 `VERSION` stays upstream's version: the host checks the game library's host API version (`MU_HOST_API_VERSION`
 in `port/runtime/abi/mu_host.h`), and YouGame matches builds by version.
 
 ## Using it
 
-The fork's game library is a drop-in for the one in the matching Melee Unlocked release: same version, same
-host API, built with the same switches as upstream's release (`--squad-strike --doubles`). Download the zip for
-your system from the `stagebuilder-vX.Y.Z` release that matches your Melee Unlocked version (`-compat` = for
-processors without AVX2) and copy everything in it into the install folder: `melee_game.so` / `melee_game.dll`
-replaces the install's (keep the originals), and the `StageBuilder/` folder (the base stage overlays, data only, and
-`VERSION`, built by `stagebuilder.yml`'s `kit` job from the melee-stagebuilder commit in
-`sourceport/game/mexstages/stagebuilder/UPSTREAM`) goes beside the game.
+Build and package as usual (`bash tools/build_linux_release.sh`, Linux; it needs the .NET 10 SDK once for the kit:
+`curl -sSL https://dot.net/v1/dotnet-install.sh | bash -s -- --channel 10.0`, or `apt install dotnet-sdk-10.0`).
+The archive's `StageBuilder/` folder (the base stage overlays, data only) stays beside the game.
 
 In the game:
 
@@ -109,31 +105,13 @@ In the game:
 
 ## Keeping up with upstream
 
-`sync-upstream.yml` checks hero88go/melee-unlocked's newest `vX.Y.Z` tag every hour. For a new one it:
-
-1. merges the tag into a `sync/vX.Y.Z` branch, refreshes `sourceport/game/mexstages/stagebuilder/` from
-   melee-stagebuilder's main, and opens a pull request;
-2. builds the game library for Linux and Windows (`stagebuilder.yml`);
-3. if the merge conflicts or the build fails, lets Claude Code fix the branch and builds again (needs the
-   `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` secret);
-4. when a build passes, merges the pull request into main and publishes the **pre-release**
-   `stagebuilder-vX.Y.Z`. Mark it final once it has been played in game;
-5. otherwise opens an issue. Fix `sync/vX.Y.Z` by hand and run the workflow again with `version=vX.Y.Z`.
-
-GitHub refuses pushes that change `.github/workflows` from the workflow's own token. Add a `SYNC_TOKEN` secret
-(a personal access token with `workflow` scope) so releases that change upstream's workflows go through too.
-`release-stagebuilder.yml` (run by hand) builds and publishes any branch or commit.
-
-By hand:
-
-```sh
-git remote add upstream https://github.com/hero88go/melee-unlocked
-git fetch upstream tag vX.Y.Z
-git merge vX.Y.Z
-```
+Merge each new Melee Unlocked version into this branch as before. The Stage Builder module is updated by copying
+melee-stagebuilder's `native/stagebuilder/` to `sourceport/game/mexstages/stagebuilder/` and writing that commit to
+`UPSTREAM` (the kit is rebuilt from it). On every bump, check that upstream has not taken host command 0xCD (the
+stage transfer's, `port/runtime/hle/sb_stage_wire.h`) and that `stagebuilder-native.patch` still applies.
 
 If `stagebuilder-native.patch` no longer applies after a decomp update, regenerate it: in
-`sourceport/extern/melee`, apply upstream's two patches and commit that as a base, apply the old Stage Builder
+`sourceport/extern/melee`, apply upstream's patches and commit that as a base, apply the old Stage Builder
 patch with `git apply -3` (or redo its edits by hand), then save `git -C sourceport/extern/melee diff` against the
 base as the new patch.
 

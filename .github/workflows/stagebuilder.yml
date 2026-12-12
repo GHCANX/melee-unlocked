@@ -4,14 +4,13 @@ name: Stage Builder build
 # upstream's release (tools/build_linux_release.sh: --squad-strike --doubles), checks the editor is in it;
 # upstream's own source-checks.yml runs its Python checks.
 
-# Runs only on the staging branch (owner 12-10: not on every commit and branch): work is merged into staging, each
-# push there is built once, then staging goes into main by pull request. Run workflow still works anywhere, and
-# sync-upstream.yml and release-stagebuilder.yml call it on the commit they build.
+# GHCANX/melee-unlocked: the Stage Builder is part of the normal full build (tools/build_linux_release.sh); this
+# workflow checks it on pull requests and pushes to the Stage Builder branches, and by hand (Run workflow).
 on:
   push:
-    branches: [staging]
+    branches: ['*stagebuilder*']
+  pull_request:
   workflow_dispatch:
-  # sync-upstream.yml and release-stagebuilder.yml build a given branch or commit with it.
   workflow_call:
     inputs:
       ref:
@@ -342,7 +341,7 @@ jobs:
   # host's file, no game data) and VERSION, from the melee-stagebuilder commit the module was copied from
   # (sourceport/game/mexstages/stagebuilder/UPSTREAM). The game joins an overlay onto the player's own retail stage
   # file itself (mexstages/stagebuilder_fork/sb_base.c, sb_base_merge.c): no program ships or runs. The same files
-  # go in every zip (two artifact names for release-stagebuilder.yml).
+  # go in every zip (two artifact names, one per system).
   kit:
     runs-on: ubuntu-24.04
     steps:
@@ -368,28 +367,12 @@ jobs:
         with:
           dotnet-version: "10.0.x"
 
-      - name: Build the kit
-        env:
-          SHA: ${{ steps.up.outputs.sha }}
+      - name: Build the kit (the same script the full build runs)
         run: |
-          python3 -m pip install -q -r _sb/requirements.txt
-          dotnet build _sb/hsdtool -c Release -o /tmp/hsdtool
-          out=kit/StageBuilder
-          mkdir -p "$out" /tmp/plans
-          python3 _sb/stagebuilder/base_plan.py /tmp/plans
-          for host in battlefield finaldestination; do
-            dotnet /tmp/hsdtool/hsdtool.dll base-overlay /tmp/plans/base_$host.plan.json "$out/base_$host.overlay.dat"
-          done
-          echo "$SHA" > "$out/VERSION"
-          cp _sb/LICENSE.md "$out/LICENSE.md"
-          cat > "$out/README.txt" <<TXT
-          The Stage Builder's base stage kit, from GHCANX/melee-stagebuilder $SHA.
-          Keep this folder beside the game. The game joins these overlays (the editor's live pool, collision and
-          backdrop, no game data) onto the stage files from your own disc to make the editor's base stages, in
-          memory. Nothing in this folder is a program. The overlays are under PolyForm Noncommercial 1.0.0
-          (LICENSE.md), separate from the GPL game library.
-          TXT
-          ls -la "$out"
+          python3 tools/build_stagebuilder_kit.py --source _sb --work "$RUNNER_TEMP/sbkit"
+          mkdir -p kit && cp -r "$RUNNER_TEMP/sbkit/StageBuilder" kit/
+          mkdir -p /tmp/plans /tmp/hsdtool && cp "$RUNNER_TEMP"/sbkit/plans/* /tmp/plans/ && cp -r "$RUNNER_TEMP"/sbkit/hsdtool/* /tmp/hsdtool/
+          ls -la kit/StageBuilder
 
       # The join against hsdtool's own bake on stand-in hosts (plain and closer to retail): the same stage, checked
       # by hsdtool verify and compared joint by joint; then mutated inputs under ASan/UBSan.

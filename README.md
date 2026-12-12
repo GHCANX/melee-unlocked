@@ -74,14 +74,12 @@ The stage builder itself (the browser editor, the baker and the native editor mo
 
 ### Installing the Stage Builder
 
-1. Install [Melee Unlocked](https://github.com/hero88go/melee-unlocked#install) and check it runs with your ISO.
-2. From this repository's [releases](https://github.com/GHCANX/melee-unlocked-stagebuilder/releases),
-   download the zip for your system from the newest release whose name matches your Melee Unlocked version
-   (for example `melee-unlocked-stagebuilder-v0.7.13-mu1.0.67-win64.zip` for Melee Unlocked 1.0.67 on Windows;
-   `-compat` is for processors without AVX2).
-3. Copy everything in the zip into your Melee Unlocked folder, replacing the files it asks about (keep a copy
-   of the originals if you want to go back).
-4. Start the game and open **VS Mode > Stage Builder**.
+On this branch the Stage Builder is part of the build itself: the Linux archive from
+`bash tools/build_linux_release.sh` already has the editor, the online stage transfer, the launcher's
+**Opponent stages** button (under **Try the Beta lobby**) and the `StageBuilder/` folder. Unpack it, start
+`MeleeUnlocked`, choose your disc and open **VS Mode > Stage Builder**. Building needs the .NET 10 SDK once
+(`apt install dotnet-sdk-10.0`, or `curl -sSL https://dot.net/v1/dotnet-install.sh | bash -s -- --channel 10.0`)
+for the base stage kit.
 
 Your stages live in `Mods/StageBuilder/`: `exports/` (stages you made), `imports/` (stages from others) and
 `downloads/` (stages you got online).
