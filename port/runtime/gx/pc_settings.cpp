@@ -1430,9 +1430,9 @@ static bool draw_profile_row(host::CaptureDevice kind, int index, int tab) {
     changed = true;
   }
   ImGui::EndDisabled();
-  // A layout made in Dolphin: read into a profile of the same name and put to use at once. Only the
-  // keyboard and XInput pads, since those are the devices whose Dolphin names map one to one.
-  if (kind == host::CaptureDevice::Keyboard || kind == host::CaptureDevice::XInputPad) {
+  // A layout made in Dolphin (or Slippi): read into a profile of the same name and put to use at once, on every
+  // controller tab (owner 12-11: "make it cover all modes"); a GameCube adapter's tab says it needs none.
+  if (kind != host::CaptureDevice::None) {
     ImGui::SameLine();
     if (settings_widgets::Button("Import from Dolphin...")) {
       const std::string path = host::dolphin_profile_choose_file();
@@ -1441,9 +1441,13 @@ static bool draw_profile_row(host::CaptureDevice kind, int index, int tab) {
         const host::DolphinProfile read = host::dolphin_profile_read_file(path, &name);
         name = host::profile_clean_name(name);
         if (!read.ok) status[tab] = read.message;
-        else if (read.device != device)
-          status[tab] = read.device == host::ProfileDevice::Keyboard ? "That is a keyboard profile: import it on the Keyboard tab."
-                                                                     : "That is an XInput pad profile: import it on that controller's tab.";
+        else if (read.device != device) {
+          static const char* const where[] = {"Keyboard", "XInput controller", "PlayStation controller", "GameCube adapter",
+                                              "Switch Pro controller", "box / DInput controller"};
+          const int w = (int)read.device;
+          status[tab] = std::string("That profile is for a ") + (w >= 0 && w < 6 ? where[w] : "different controller") +
+                        ": import it on that controller's tab.";
+        }
         else if (name.empty()) status[tab] = "The profile's file name has no usable letters.";
         else {
           // A direction the Dolphin profile leaves to an analog stick keeps what it has here.
@@ -1469,7 +1473,7 @@ static bool draw_profile_row(host::CaptureDevice kind, int index, int tab) {
     }
     if (ImGui::IsItemHovered())
       ImGui::SetTooltip("Pick a profile from Dolphin's User\\Config\\Profiles\\GCPad folder (Slippi Launcher keeps it under\n"
-                        "AppData\\Roaming\\Slippi Launcher\\netplay\\User). Keyboard and XInput profiles can be read.\n"
+                        "AppData\\Roaming\\Slippi Launcher\\netplay\\User). Keyboard, XInput, DInput (box), PlayStation and Switch Pro profiles can be read.\n"
                         "Combined bindings such as A | B are left for you to bind here.");
   }
   if (ImGui::BeginPopup("new_profile")) {
