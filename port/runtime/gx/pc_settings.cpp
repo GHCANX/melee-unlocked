@@ -6791,7 +6791,9 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
     if (!phob_test_opened && state.open && phob_test && std::strcmp(phob_test, "panel") != 0) { phob_test_opened = true; phob_native_request(0); }  }
   if (!state.open && phob_native_open()) phob_native_close();
   // The PhobGCC menu reads the controller itself: the panel gets none of it.
-  if (have_pad && nav_active && state.practice_pad_armed && phob_native_open()) {
+  // A binding waiting for a press reads the controller itself: the menu gets none of it, so pressing up to bind a
+  // direction never also scrolls the page (owner 12-11: a Frame1 owner's "stick up" scrolled the controls page).
+  if (have_pad && nav_active && state.practice_pad_armed && (phob_native_open() || state.rebind_action >= 0)) {
     auto& io = ImGui::GetIO();
     for (ImGuiKey k : {ImGuiKey_GamepadStart, ImGuiKey_GamepadBack, ImGuiKey_GamepadFaceDown, ImGuiKey_GamepadFaceRight,
                        ImGuiKey_GamepadDpadUp, ImGuiKey_GamepadDpadDown, ImGuiKey_GamepadDpadLeft, ImGuiKey_GamepadDpadRight,
