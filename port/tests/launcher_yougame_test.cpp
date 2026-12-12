@@ -278,7 +278,8 @@ int main(int argc, char** argv) try {
       CHECK(native_build_from_listing(latest + numbered, "1.0.19", "macos") == "");
       CHECK(native_build_from_listing(latest + numbered, "1.0.18", "windows") == "");    // not the newest release: no record
       CHECK(native_build_from_listing(numbered, "1.0.19", "windows") == "");             // no "latest": nothing guessed
-      CHECK(native_build_from_listing(latest + numbered, "1.0.8", "windows") == a);       // a named build still wins
+      CHECK(native_build_from_listing(latest + numbered, "1.0.8", "windows") == "");      // only a test build exists
+      CHECK(native_build_from_listing(latest + numbered + release, "1.0.8", "windows") == b);
       // Escaped as the page's script carries it.
       std::string escaped;
       for (char c : latest + numbered) { if (c == '"') escaped += '\\'; escaped += c; }

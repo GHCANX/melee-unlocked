@@ -618,7 +618,7 @@ static void OSReport(const char* f, ...) { va_list a; va_start(a, f); vsnprintf(
 static int count(const char* s) { int n = 0; const char* p = log_text; while ((p = strstr(p, s))) { ++n; ++p; } return n; }
 static struct { int shut, shut_count, shut_texts; HSD_JObj* shut_jobj[MU_F4_SHUT_MAX]; unsigned char shut_was[MU_F4_SHUT_MAX];
     HSD_Text* shut_text[MU_F4_SHUT_TEXTS]; unsigned char shut_text_was[MU_F4_SHUT_TEXTS]; int shut_logged;
-    unsigned char partner_logged; int cap_logged;
+    unsigned char partner_logged, ranked_closed; int cap_logged;
     HSD_DObj* plate[2]; unsigned plate_was[2]; int plates;
     HSD_Text* panel; char panel_drawn[MU_F4_PANEL_SUBS][40]; GXColor panel_color[MU_F4_PANEL_SUBS];
     unsigned panel_draws, panel_frame; } mu_f4;
@@ -778,10 +778,10 @@ int main(void)
     v.flags = MU_LOBBY_F_ARMED | MU_LOBBY_F_KNOWN | MU_LOBBY_F_HOST; v.my_seat = 0;
     v.seats[0].kind = MU_LOBBY_KIND_HUMAN; v.seats[1].kind = MU_LOBBY_KIND_OPEN;
     check(&v, MU_LOBBY_HINT_START_PARTNER, 0, MU_LOBBY_WANT_FIND, "",
-          LINES("Select your character", 1, "Press START to search", 1, "Partner: find online", 0), "Change partner: A on its tab", "");
+          LINES("Select your character", 1, "Press START to search", 1, "Partner: find online", 0), "A on tab: P2, CPU, Pro AI", "");
     v.seats[0].flags = MU_LOBBY_S_PICKED;
     check(&v, MU_LOBBY_HINT_START_PARTNER, 0, MU_LOBBY_WANT_FIND, "",
-          LINES("Character selected", 2, "Press START to search", 1, "Partner: find online", 0), "Change partner: A on its tab", "");
+          LINES("Character selected", 2, "Press START to search", 1, "Partner: find online", 0), "A on tab: P2, CPU, Pro AI", "");
     check(&v, MU_LOBBY_HINT_START_PARTNER, 0, MU_LOBBY_WANT_INVITE, "",
           LINES("Character selected", 2, "Press START to invite", 1, "Partner: invite a friend", 0), "Change partner: A on its tab", "");
     check(&v, MU_LOBBY_HINT_START_PARTNER, 0, MU_LOBBY_WANT_P2, "",   /* Player 2 sitting down */
@@ -814,7 +814,7 @@ int main(void)
     v.seats[1].kind = MU_LOBBY_KIND_OPEN; v.seats[0].flags = 0;
     /* Everyone needs to pick a fighter: the fighter's line says it. */
     check(&v, MU_LOBBY_HINT_PICK, 0, MU_LOBBY_WANT_FIND, "",
-          LINES("Select your character", 1, "", 0, "Partner: find online", 0), "Change partner: A on its tab", "");
+          LINES("Select your character", 1, "", 0, "Partner: find online", 0), "A on tab: P2, CPU, Pro AI", "");
     /* Searching (the guest's B cancels too: shim/mu_slippi_menu.c). */
     v.mode |= MU_LOBBY_M_SEARCHING; v.seats[0].flags = MU_LOBBY_S_PICKED;
     check(&v, MU_LOBBY_HINT_SEARCHING, 0, MU_LOBBY_WANT_FIND, "",
@@ -824,26 +824,26 @@ int main(void)
     v.mode &= ~MU_LOBBY_M_SEARCHING;
     /* A match is being set up. */
     check(&v, MU_LOBBY_HINT_STARTING, 0, 0, "", LINES("Character selected", 2, "Match found", 2, "Partner: find online", 0),
-          "Change partner: A on its tab", "");
+          "A on tab: P2, CPU, Pro AI", "");
     v.flags |= MU_LOBBY_F_STARTED;
     check(&v, MU_LOBBY_HINT_NONE, 0, 0, "", LINES("Character selected", 2, "Match found", 2, "Partner: find online", 0), "", "");
     v.flags &= ~MU_LOBBY_F_STARTED;
     /* Search stopped: its own words for the note's 2 s, then START is offered again. */
     check(&v, MU_LOBBY_HINT_SEARCH_STOPPED, 1, MU_LOBBY_WANT_FIND, "",
-          LINES("Character selected", 2, "Search stopped", 0, "Partner: find online", 0), "Change partner: A on its tab", "");
+          LINES("Character selected", 2, "Search stopped", 0, "Partner: find online", 0), "A on tab: P2, CPU, Pro AI", "");
     check(&v, MU_LOBBY_HINT_SEARCH_STOPPED, 0, MU_LOBBY_WANT_FIND, "",
-          LINES("Character selected", 2, "Press START to search", 1, "Partner: find online", 0), "Change partner: A on its tab", "");
+          LINES("Character selected", 2, "Press START to search", 1, "Partner: find online", 0), "A on tab: P2, CPU, Pro AI", "");
     /* Rules refusals: the error sound only, the steady lines stay. */
     check(&v, MU_LOBBY_HINT_FIXED_RULES, 1, MU_LOBBY_WANT_FIND, "",
-          LINES("Character selected", 2, "Press START to search", 1, "Partner: find online", 0), "Change partner: A on its tab", "");
+          LINES("Character selected", 2, "Press START to search", 1, "Partner: find online", 0), "A on tab: P2, CPU, Pro AI", "");
     /* A ranked search the room did not take: said for the note's time, then START is offered again. */
     check(&v, MU_LOBBY_HINT_UNRANKED_ONLY, 1, MU_LOBBY_WANT_INVITE, "",
-          LINES("Character selected", 2, "Ranked is not open yet", 0, "Partner: invite a friend", 0), "Change partner: A on its tab", "");
+          LINES("Character selected", 2, "Ranked is not open yet", 0, "Partner: invite a friend", 0), "Play Doubles for now", "");
     check(&v, MU_LOBBY_HINT_UNRANKED_ONLY, 0, MU_LOBBY_WANT_INVITE, "",
           LINES("Character selected", 2, "Press START to invite", 1, "Partner: invite a friend", 0), "Change partner: A on its tab", "");
     /* Ranked refuses a CPU. Guest 1 plays on this account's rank and can search. A Pro AI cannot. */
     check(&v, MU_LOBBY_HINT_RANKED_HUMANS, 0, MU_LOBBY_WANT_FIND, "",
-          LINES("Character selected", 2, "Ranked: no CPU", 0, "Partner: find online", 0), "Change partner: A on its tab", "");
+          LINES("Character selected", 2, "Ranked: no CPU", 0, "Partner: find online", 0), "A on tab: P2, CPU, Pro AI", "");
     v.mode |= MU_LOBBY_M_RANKED; v.seats[1].kind = MU_LOBBY_KIND_LOCAL;
     check(&v, MU_LOBBY_HINT_START_SEARCH, 0, MU_LOBBY_WANT_P2, "",
           LINES("Character selected", 2, "Press START to search", 1, "Partner: Guest 1", 2), "Change partner: A on its tab", "");
@@ -852,7 +852,7 @@ int main(void)
     v.mode &= ~MU_LOBBY_M_RANKED; v.seats[1].kind = MU_LOBBY_KIND_OPEN;
     /* Waiting for every game, a player reconnecting. */
     check(&v, MU_LOBBY_HINT_NOT_READY, 0, 0, "",
-          LINES("Character selected", 2, "Waiting for players", 1, "Partner: find online", 0), "Change partner: A on its tab", "");
+          LINES("Character selected", 2, "Waiting for players", 1, "Partner: find online", 0), "A on tab: P2, CPU, Pro AI", "");
     /* The problems, in red: the lines are cleared (Slippi's). */
     check(&v, MU_LOBBY_HINT_CLOSED, 0, 0, "", LINES("", 0, "", 0, "", 0), "", "Lobby closed. Hold B to exit");
     check(&v, MU_LOBBY_HINT_MISMATCH, 0, 0, "", LINES("", 0, "", 0, "", 0), "", "Version mismatch");
@@ -878,7 +878,7 @@ int main(void)
     assert(!strcmp(sub_words[MU_F4_ST_HEADER], "Doubles") && !strcmp(sub_words[1], "Select your character"));
     assert(!strcmp(sub_words[2], mu_f4_spin_str[0]) && sub_color[2].b == 0xFF && sub_color[2].g == 0xBC);
     assert(!strcmp(sub_words[3], "Press START to search") && !strcmp(sub_words[5], "Partner: find online") && sub_words[6][0] == 0);
-    assert(!strcmp(sub_words[MU_F4_ST_GRAY], "Change partner: A on its tab") && sub_color[MU_F4_ST_GRAY].r == 0x8E);
+    assert(!strcmp(sub_words[MU_F4_ST_GRAY], "A on tab: P2, CPU, Pro AI") && sub_color[MU_F4_ST_GRAY].r == 0x8E);
     assert(mu_f4.panel_draws == 7);
     draws = mu_f4.panel_draws;
     for (j = 1; j < MU_F4_SPIN_FRAMES; ++j) mu_f4_panel(&v, 1, MU_LOBBY_HINT_START_PARTNER, 0, "", 0);

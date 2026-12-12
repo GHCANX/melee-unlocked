@@ -2316,7 +2316,7 @@ static void mu_f4_panel_text(const MuLobbyView* v, unsigned hint, int noted, int
     if (!p->gray[0] && host && partner->kind != MU_LOBBY_KIND_HUMAN && !(v->flags & MU_LOBBY_F_STARTED) &&
         !(v->mode & MU_LOBBY_M_SEARCHING))
         /* Still finding one online: name what else the tab holds, a friend on a second controller first. */
-        p->gray = partner->kind == MU_LOBBY_KIND_OPEN && want == MU_LOBBY_WANT_FIND ? "Tab: Player 2, CPU, Pro AI"
+        p->gray = partner->kind == MU_LOBBY_KIND_OPEN && want == MU_LOBBY_WANT_FIND ? "A on tab: P2, CPU, Pro AI"
                                                                                   : "Change partner: A on its tab";
 }
 
