@@ -320,7 +320,7 @@ static void wii_badge_draw(HSD_Text* text, float x, float y)
 {
     const float ws = mu_widescreen() ? 0.26952344f / 0.4f : 1.0f;
     const float h = 11.0f, w = 25.0f, edge = 1.1f;
-    const float cx = x / ws + 17.0f + w * 0.5f, cy = y - 12.0f;   /* beside "P2" (about 30 units wide), on the letters' line */
+    const float cx = x / ws + 22.0f + w * 0.5f, cy = y + ROBOT_DY;   /* beside "P2" (about 30 units wide), on the letters' middle */
     const float lh = h * 0.56f, lt = cy - lh * 0.5f, lb = cy + lh * 0.5f, sw = 1.25f;   /* letters: height, top, bottom, stroke */
     float lx;
     wii_pill(text, ws, cx, cy, w + edge * 2.0f, h + edge * 2.0f, 0x34BEED, 0x34BEED);   /* the blue edge */
