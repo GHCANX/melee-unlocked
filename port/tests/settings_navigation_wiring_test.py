@@ -215,7 +215,7 @@ struct IO { int BackendFlags=0, events=0; bool keys[12]{};
 namespace ImGui { IO& GetIO() { return io; } }
 static bool phob;
 static bool phob_native_open() { return phob; }
-struct State { bool open=false, menu_open=false, fill_window=false, practice_pad_armed=false; };
+struct State { bool open=false, menu_open=false, fill_window=false, practice_pad_armed=false; int rebind_action=-1; };
 struct Pad { unsigned button; int stick_x,stick_y; unsigned trig_l=0, trig_r=0; };
 static int checks;
 #define CHECK(x) do { ++checks; if (!(x)) std::abort(); } while(0)
