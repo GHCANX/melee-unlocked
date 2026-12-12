@@ -38,8 +38,12 @@ static HSD_DObj* tag_arrow_mesh(HSD_JObj* root)
 static HSD_DObj* hidden_arrow[4];
 static void tag_arrow_show(int slot, int show)
 {
-    HSD_DObj* mesh = show ? hidden_arrow[slot] : tag_arrow_mesh(tag_model(slot));
+    HSD_DObj* now = tag_arrow_mesh(tag_model(slot));
+    HSD_DObj* mesh = show ? hidden_arrow[slot] : now;
     HSD_DObj* d;
+    /* The tag that hid it is gone (its player stopped talking as the match or scene ended, which frees the
+     * tag): the kept mesh is freed memory, and the new tag's arrow was never hidden (1.0.72 crash reports). */
+    if (show && mesh != now) { hidden_arrow[slot] = NULL; return; }
     if (mesh == NULL) return;
     d = mesh->next;   /* the arrow: the mesh's second part (11-30 captures: the first is the P letters, the last their backing) */
     if (mesh->next == NULL) return;   /* a single part is the whole tag: never hidden */

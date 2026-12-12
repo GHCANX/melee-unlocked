@@ -41,6 +41,7 @@ StageSplitAudit& subframe_stage_split_audit() { static StageSplitAudit a; return
 PhaseFlipStats& subframe_phase_flips() { static PhaseFlipStats p; return p; }
 PredictGlideStats& subframe_predict_glide() { static PredictGlideStats p; return p; }
 uint64_t& subframe_fighter_joined() { static uint64_t n = 0; return n; }
+uint64_t& subframe_fighter_rejected() { static uint64_t n = 0; return n; }
 static std::atomic<bool> g_predict_owners{false};
 void set_predict_owners(bool on) { g_predict_owners.store(on, std::memory_order_relaxed); }
 bool predict_owners() { return g_predict_owners.load(std::memory_order_relaxed); }
@@ -1647,6 +1648,23 @@ bool SubFrameSolver::build(double t, bool interpolate, std::vector<DrawMatrices>
           bool ok = true;
           for (float v : ref.move.m) if (!std::isfinite(v)) { ok = false; break; }
           for (int c = 0; c < 3 && ok; ++c) if (std::abs(ref.move.m[c * 4 + 3]) > kGlideMax * 4.0f) ok = false;
+          // A bone moves rigidly within a fraction of a frame: its move turns and shifts, it does not
+          // stretch. A move that does came from a degenerate matrix (a bone scaled to almost nothing to
+          // hide a part, a blended envelope row), and carried onto a part it blew that part up: Falcon's
+          // shoulder pads flaring, Puff's bow and faces spiking (owner 12-07..12-11). Such a bone lends nothing.
+          if (ok) {
+            const float* m = ref.move.m;
+            for (int a = 0; a < 3 && ok; ++a) {
+              const float len = std::sqrt(m[a] * m[a] + m[4 + a] * m[4 + a] + m[8 + a] * m[8 + a]);
+              if (!(len > 0.85f && len < 1.18f)) ok = false;
+              for (int b = a + 1; b < 3 && ok; ++b) {
+                const float lb = std::sqrt(m[b] * m[b] + m[4 + b] * m[4 + b] + m[8 + b] * m[8 + b]);
+                const float dot = m[a] * m[b] + m[4 + a] * m[4 + b] + m[8 + a] * m[8 + b];
+                if (!(lb > 0.0f) || std::abs(dot) > 0.15f * len * lb) ok = false;
+              }
+            }
+            if (!ok) ++subframe_fighter_rejected();
+          }
           if (ok && invert(ref.move, ref.inverse)) refs[owner].push_back(ref);
         }
       }

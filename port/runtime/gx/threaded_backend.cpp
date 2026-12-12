@@ -989,6 +989,11 @@ class ThreadedBackend final : public Backend {
               host::log("fighter joined: %llu fighter draws that could not be sampled moved with their fighter",
                         (unsigned long long)(subframe_fighter_joined() - last_joined));
             last_joined = subframe_fighter_joined();
+            static uint64_t last_rejected = 0;
+            if (subframe_fighter_rejected() != last_rejected)
+              host::log("fighter joined: %llu bone moves that stretched were not lent to a part",
+                        (unsigned long long)(subframe_fighter_rejected() - last_rejected));
+            last_rejected = subframe_fighter_rejected();
             const StageSplitAudit& a = subframe_stage_split_audit();
             if (a.checked)
               host::log("stage split audit: %llu of %llu static draws placed off the camera transform, worst %.4f units",
