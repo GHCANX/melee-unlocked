@@ -40,4 +40,6 @@ void yglobby_settings();   // "Mods: none active" / "Mod (1) active: ACE"
 // lobby_core.cpp
 void lobby_tick();       // the peer lobby's tick and the matches it accepted
 void lobby_shutdown();
+bool lobby_transferring();   // a replay is moving to or from another player: tick often
+std::string replay_dir();    // launcher_core.cpp: where replays are saved
 }  // namespace core::internal

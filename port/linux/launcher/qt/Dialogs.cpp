@@ -118,6 +118,21 @@ void prompts(QWidget* parent) {
     box.exec();
     if (box.clickedButton() == send) core::crash::send_report(std::string());
     core::crash::clear_offer();
+  } else if (core::lobby::ReplayOffer offer; core::lobby::take_replay_offer(offer)) {
+    // Someone in the lobby wants to send a replay. Nothing arrives without an Accept.
+    auto fill = [&](const std::string& key) {
+      QString text = QString::fromStdString(core::lang::tr(key));
+      return text.replace(QStringLiteral("{name}"), QString::fromStdString(offer.name))
+                 .replace(QStringLiteral("{file}"), QString::fromStdString(offer.file))
+                 .replace(QStringLiteral("{size}"), QString::fromStdString(offer.size));
+    };
+    QMessageBox box(QMessageBox::Question, fill("lobby.replay.request_from"), fill("lobby.replay.incoming"), QMessageBox::NoButton, parent);
+    box.setInformativeText(fill("lobby.replay.request_detail"));
+    QPushButton* accept = box.addButton(fill("lobby.replay.accept"), QMessageBox::AcceptRole);
+    QPushButton* decline = box.addButton(fill("lobby.replay.decline"), QMessageBox::RejectRole);
+    box.setDefaultButton(decline);
+    box.exec();
+    core::lobby::answer_replay(offer.id, box.clickedButton() == accept);
   } else if (core::updates::take_notes_prompt()) {
     whats_new(parent);
   } else if (desktop_entry::offer_due()) {

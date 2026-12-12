@@ -359,6 +359,15 @@ void cancel(const std::string& request_id);
 void send_chat(const std::string& text);
 int character();              // the character a lobby match starts with (Fox by default)
 void set_character(int character);
+// Replays sent to and from players in the lobby (launcher_lobby_p2p_replays.inl). Only while online in the lobby.
+struct ReplayTarget { std::string id, name; };
+std::vector<ReplayTarget> replay_targets();   // players in the lobby (and online friends) whose launcher takes replays
+// Offers the replay at `path` to that player; a .slp goes as the .slpz it compresses to. false (and the status line
+// says why) when it cannot be offered.
+bool send_replay(const std::string& player_id, const std::string& path);
+struct ReplayOffer { std::string id, name, file, size; };
+bool take_replay_offer(ReplayOffer& offer);   // a replay someone offers, once per offer, for the front end to ask about
+void answer_replay(const std::string& id, bool accept);   // accepted replays go to <Replays>/Received
 }  // namespace lobby
 
 

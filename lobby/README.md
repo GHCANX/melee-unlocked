@@ -31,6 +31,18 @@ roster entry while friend presence remains available. Closing the launcher
 disconnects presence. Unreachable clients expire from view in 20 seconds. Peer
 chat is best-effort and has no synchronized history.
 
+## Sending a replay
+
+A replay can be sent to a player in the public lobby, or to a friend, when both launchers are online in this
+lobby and theirs is new enough (its hello says `"rp": 1`). On Linux it is **Send to a player** on a replay's
+right-click menu. The other player is asked first and nothing is sent until they accept. A `.slp` goes as the
+`.slpz` it compresses to, so a set is usually a few hundred KB; the limit is 8 MB. The file travels in
+encrypted 320-byte chunks between the two launchers, like the other lobby messages, with resends for lost
+packets, and is checked against the hash in the offer before it is saved in `Replays/Received`, never over
+another file. A transfer that moves nothing for 20 seconds fails on both sides. Like private chat, it needs
+the two launchers to reach each other directly; there is no relay. The code is
+`port/app/launcher_lobby_p2p_replays.inl`; the tests are the `replay_*` cases of `port_launcher_lobby_p2p`.
+
 ## Peer-to-peer mode: no shared lobby service
 
 Open the launcher, choose a game build, select **Multiplayer Lobby**, fill out
