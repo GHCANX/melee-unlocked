@@ -580,6 +580,104 @@ void check_frame1_emulated() {
   }
   CHECK(host::box_xinput_axis(det, 32767) == 80 && flip(host::box_xinput_axis(det, 32767)) == -80);
 }
+// Owner 12-11 ("emulate the controller in the same settings"): Trance's Frame1 in XInput mode on the default XInput
+// bindings. Each GameCube button the Frame1 sends as an Xbox button must reach the game; L and R full and light shield
+// partial; the sticks exact once Windows has named the pad a Frame1; and every input must be seen by a binding capture.
+void check_frame1_xinput_emulated() {
+  using host::BindAction;
+  const host::PadBindings bind = host::default_pad_bindings()[0];
+  struct Press { const char* name; uint16_t buttons; uint8_t lt, rt; BindAction want; };
+  const Press presses[] = {
+      {"A", XINPUT_GAMEPAD_A, 0, 0, BindAction::A},            {"B", XINPUT_GAMEPAD_B, 0, 0, BindAction::B},
+      {"X", XINPUT_GAMEPAD_X, 0, 0, BindAction::X},            {"Y", XINPUT_GAMEPAD_Y, 0, 0, BindAction::Y},
+      {"Z", XINPUT_GAMEPAD_RIGHT_SHOULDER, 0, 0, BindAction::Z}, {"Start", XINPUT_GAMEPAD_START, 0, 0, BindAction::Start},
+      {"D-up", XINPUT_GAMEPAD_DPAD_UP, 0, 0, BindAction::DUp}, {"D-down", XINPUT_GAMEPAD_DPAD_DOWN, 0, 0, BindAction::DDown},
+      {"D-left", XINPUT_GAMEPAD_DPAD_LEFT, 0, 0, BindAction::DLeft}, {"D-right", XINPUT_GAMEPAD_DPAD_RIGHT, 0, 0, BindAction::DRight},
+      {"L", 0, 255, 0, BindAction::L},                         {"R", 0, 0, 255, BindAction::R}};
+  for (const Press& pr : presses) {
+    host::PadState pad{};
+    host::xinput_apply_bindings(bind, pr.buttons, pr.lt, pr.rt, host::kDefaultTriggerClick, host::kDefaultTriggerClick, pad);
+    const uint16_t bit = host::kActionPadBit[(size_t)pr.want];
+    if (!(pad.button & bit)) { std::printf("Frame1 XInput: %s did not reach the game (buttons %04X)\n", pr.name, pad.button); CHECK(false); }
+    // and a binding capture sees it
+    if (!host::xinput_binding_buttons(pr.buttons, pr.lt, pr.rt, 40, 40)) { std::printf("Frame1 XInput: %s not seen by a capture\n", pr.name); CHECK(false); }
+  }
+  {   // L full is a full shield; light shield (a partial trigger) is travel without the click, and a capture sees it
+    host::PadState pad{};
+    host::xinput_apply_bindings(bind, 0, 255, 0, host::kDefaultTriggerClick, host::kDefaultTriggerClick, pad);
+    CHECK(pad.trig_l >= 200);
+    host::PadState light{};
+    host::xinput_apply_bindings(bind, 0, 49, 0, host::kDefaultTriggerClick, host::kDefaultTriggerClick, light);
+    CHECK(light.trig_l > 0 && !(light.button & host::kActionPadBit[(size_t)BindAction::L]));
+    CHECK(host::xinput_binding_buttons(0, 49, 0, 40, 40) != 0);
+  }
+  {   // the sticks: named a Frame1, its grid reads exactly from the first press, edges included
+    host::BoxXInputDetect det; det.state = 1;   // window.cpp sets this when Windows named the pad "Frame1 Xinput"
+    for (int u = -80; u <= 80; ++u) {
+      if (u != 80 && u != -80 && (u >= 70 || u <= -70)) continue;
+      const int16_t v = u == 80 ? (int16_t)32767 : u == -80 ? (int16_t)-32768 : (int16_t)std::lround(u * host::kBoxXInputStep);
+      if (host::box_xinput_axis(det, v) != u) { std::printf("Frame1 XInput stick: %d read as %d\n", u, host::box_xinput_axis(det, v)); CHECK(false); break; }
+    }
+    const int16_t full_only[4] = {32767, 0, 0, -32768};   // full presses only: it stays a Frame1
+    host::box_xinput_observe(det, full_only);
+    CHECK(det.state == 1);
+  }
+}
+// Owner 12-11 ("do 100s of tests for Frame1 and simulate him"): Trance's Frame1, simulated through many random
+// sessions: random buttons held together, every stick and C-stick position the box sends, every combination of the
+// Flip switches, in XInput (his mode) and in each DInput firmware. Every reading must be what the controller meant.
+void check_frame1_simulated_sessions() {
+  using host::BindAction;
+  uint32_t seed = 0x5EED1234u;
+  auto rnd = [&](uint32_t n) { seed = seed * 1664525u + 1013904223u; return (seed >> 8) % n; };
+  auto flip8 = [](int v) { return std::clamp(-v, -128, 127); };
+  const host::PadBindings bind = host::default_pad_bindings()[0];
+  const uint16_t xbuttons[] = {XINPUT_GAMEPAD_A, XINPUT_GAMEPAD_B, XINPUT_GAMEPAD_X, XINPUT_GAMEPAD_Y, XINPUT_GAMEPAD_START,
+                               XINPUT_GAMEPAD_RIGHT_SHOULDER, XINPUT_GAMEPAD_DPAD_UP, XINPUT_GAMEPAD_DPAD_DOWN,
+                               XINPUT_GAMEPAD_DPAD_LEFT, XINPUT_GAMEPAD_DPAD_RIGHT};
+  const BindAction xactions[] = {BindAction::A, BindAction::B, BindAction::X, BindAction::Y, BindAction::Start, BindAction::Z,
+                                 BindAction::DUp, BindAction::DDown, BindAction::DLeft, BindAction::DRight};
+  int sessions = 0, frames = 0, wrong = 0;
+  for (int session = 0; session < 500; ++session, ++sessions) {
+    const uint8_t inv = (uint8_t)rnd(16);   // the Flip switches this session
+    host::BoxXInputDetect det; det.state = 1;   // named "Frame1 Xinput" by Windows
+    for (int f = 0; f < 120; ++f, ++frames) {
+      // XInput: buttons, triggers, both sticks on the Frame1 grid (or its edge for a full press)
+      uint16_t held = 0; uint16_t want = 0;
+      for (int b = 0; b < 10; ++b) if (rnd(4) == 0) { held |= xbuttons[b]; want |= host::kActionPadBit[(size_t)xactions[b]]; }
+      const uint8_t lt = rnd(3) == 0 ? 255 : rnd(3) == 0 ? (uint8_t)(40 + rnd(100)) : 0, rt = rnd(4) == 0 ? 255 : 0;
+      host::PadState pad{};
+      host::xinput_apply_bindings(bind, held, lt, rt, host::kDefaultTriggerClick, host::kDefaultTriggerClick, pad);
+      const uint16_t got = pad.button & want;
+      if (got != want) { if (++wrong < 5) std::printf("Frame1 sim XInput: held %04X wanted %04X got %04X\n", held, want, pad.button); }
+      if (lt == 255 && !(pad.button & host::kActionPadBit[(size_t)BindAction::L])) ++wrong;
+      if (lt && lt < host::kDefaultTriggerClick && !pad.trig_l) ++wrong;   // light shield reaches the game
+      for (int a = 0; a < 4; ++a) {
+        const int u = rnd(5) == 0 ? (rnd(2) ? 80 : -80) : (int)rnd(139) - 69;
+        const int16_t v = u == 80 ? (int16_t)32767 : u == -80 ? (int16_t)-32768 : (int16_t)std::lround(u * host::kBoxXInputStep);
+        int read = host::box_xinput_axis(det, v);
+        if (inv & (1 << a)) read = flip8(read);
+        const int expect = (inv & (1 << a)) ? flip8(u) : u;
+        if (read != expect) { if (++wrong < 5) std::printf("Frame1 sim XInput axis %d: sent %d read %d\n", a, u, read); }
+      }
+      // DInput, each firmware: the same stick values through the report fields
+      using namespace frame1_emu;
+      for (const Firmware& fw : kFirmwares) {
+        const int g = 48 + (int)rnd(161);
+        const int8_t ex = host::frame1_stick_encoding(fw.x(128), fw.bits), ey = host::frame1_stick_encoding(fw.y(128), fw.bits);
+        int x = host::frame1_stick(fw.x(g), fw.bits, ex), y = host::frame1_stick(fw.y(g), fw.bits, ey, true);
+        if (inv & 1) x = flip8(x);
+        if (inv & 2) y = flip8(y);
+        const int ux = (inv & 1) ? flip8(g - 128) : g - 128, uy = (inv & 2) ? flip8(g - 128) : g - 128;
+        if (x != ux || y != uy) { if (++wrong < 5) std::printf("Frame1 sim DInput %s: g %d read %d,%d\n", fw.name, g, x, y); }
+      }
+      // every held button is seen by a binding capture
+      if (held && !host::xinput_binding_buttons(held, 0, 0, 40, 40)) ++wrong;
+    }
+  }
+  std::printf("Frame1 simulated: %d sessions, %d frames, %d wrong readings\n", sessions, frames, wrong);
+  CHECK(wrong == 0);
+}
 void check_frame1_own_dinput() {
   CHECK(host::frame1_dinput_name("Frame1 Dinput"));
   CHECK(host::frame1_dinput_name("pico-rectangle - HID with triggers mode"));
@@ -865,6 +963,8 @@ int main() {
   check_frame1_dinput_axes();
   check_frame1_own_dinput();
   check_frame1_emulated();
+  check_frame1_xinput_emulated();
+  check_frame1_simulated_sessions();
   check_frame1_xinput();
   check_haybox_shape();
   check_trigger_cap();

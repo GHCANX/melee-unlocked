@@ -348,6 +348,9 @@ float g_overlay_game_aspect = 73.0f / 60.0f;
 std::array<HudPlayerSnapshot, 4> g_hud_players{};
 std::array<std::string, 4> g_hud_player_names{};
 bool g_hud_match = false;
+// The fight itself (sudden death included), without the results screen after a VS match: what the quit
+// confirm calls "the current match".
+bool g_hud_fight = false;
 // The Arcade look's combo counter, counted per player hit, once per game frame (a frame presented again
 // on a fast display counts nothing twice). A hit is a rise of that player's percent; it goes to the
 // player whose combo link (Fighter x2094) holds them, or to the only opponent. The combo lives while
@@ -419,6 +422,7 @@ void settings_set_game_aspect(float aspect) {
 
 void settings_set_hud_snapshot(const Frame& frame) {
   g_hud_match = frame_in_match(frame);
+  g_hud_fight = frame_in_app_match(frame);
   g_hud_players = frame.hud_players;
   g_hud_player_names = frame.player_names;
   combo_track(frame.sequence);
@@ -1138,6 +1142,8 @@ static std::string binding_label(host::CaptureDevice kind, int index, int action
   // directions as buttons. "Not bound" there read as a broken stick (B0XX reports 11-22).
   if (!v && kind == host::CaptureDevice::HidPad && (host::is_stick_action(action) || host::is_cstick_action(action)))
     return host::is_stick_action(action) ? "Controller's stick" : "Controller's C-stick";
+  if (!v && kind == host::CaptureDevice::XInputPad && (host::is_stick_action(action) || host::is_cstick_action(action)))
+    return host::is_stick_action(action) ? "Left stick" : "Right stick";
   if (!v && (host::is_trigger_action(action) || host::is_analog_action(action))) {
     // A box's own trigger axis has no source to bind: it always feeds the travel.
     if (kind == host::CaptureDevice::HidPad && host::is_analog_action(action)) return "Device axis";
@@ -1429,9 +1435,9 @@ static bool draw_profile_row(host::CaptureDevice kind, int index, int tab) {
     changed = true;
   }
   ImGui::EndDisabled();
-  // A layout made in Dolphin: read into a profile of the same name and put to use at once. Only the
-  // keyboard and XInput pads, since those are the devices whose Dolphin names map one to one.
-  if (kind == host::CaptureDevice::Keyboard || kind == host::CaptureDevice::XInputPad) {
+  // A layout made in Dolphin (or Slippi): read into a profile of the same name and put to use at once, on every
+  // controller tab (owner 12-11: "make it cover all modes"); a GameCube adapter's tab says it needs none.
+  if (kind != host::CaptureDevice::None) {
     ImGui::SameLine();
     if (settings_widgets::Button("Import from Dolphin...")) {
       const std::string path = host::dolphin_profile_choose_file();
@@ -1440,9 +1446,13 @@ static bool draw_profile_row(host::CaptureDevice kind, int index, int tab) {
         const host::DolphinProfile read = host::dolphin_profile_read_file(path, &name);
         name = host::profile_clean_name(name);
         if (!read.ok) status[tab] = read.message;
-        else if (read.device != device)
-          status[tab] = read.device == host::ProfileDevice::Keyboard ? "That is a keyboard profile: import it on the Keyboard tab."
-                                                                     : "That is an XInput pad profile: import it on that controller's tab.";
+        else if (read.device != device) {
+          static const char* const where[] = {"Keyboard", "XInput controller", "PlayStation controller", "GameCube adapter",
+                                              "Switch Pro controller", "box / DInput controller"};
+          const int w = (int)read.device;
+          status[tab] = std::string("That profile is for a ") + (w >= 0 && w < 6 ? where[w] : "different controller") +
+                        ": import it on that controller's tab.";
+        }
         else if (name.empty()) status[tab] = "The profile's file name has no usable letters.";
         else {
           // A direction the Dolphin profile leaves to an analog stick keeps what it has here.
@@ -1468,7 +1478,7 @@ static bool draw_profile_row(host::CaptureDevice kind, int index, int tab) {
     }
     if (ImGui::IsItemHovered())
       ImGui::SetTooltip("Pick a profile from Dolphin's User\\Config\\Profiles\\GCPad folder (Slippi Launcher keeps it under\n"
-                        "AppData\\Roaming\\Slippi Launcher\\netplay\\User). Keyboard and XInput profiles can be read.\n"
+                        "AppData\\Roaming\\Slippi Launcher\\netplay\\User). Keyboard, XInput, DInput (box), PlayStation and Switch Pro profiles can be read.\n"
                         "Combined bindings such as A | B are left for you to bind here.");
   }
   if (ImGui::BeginPopup("new_profile")) {
@@ -12027,6 +12037,10 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
         ImGui::SetNextItemWidth(220.0f);
         chat_changed |= settings_combo("Chat timestamps", &cs.timestamps, stamps, 3);
         chat_changed |= settings_toggle("Censor chat", &cs.hide_words);
+        {   // owner 12-11: public chat shows in the game for everyone (never in a ranked match); this keeps it out entirely
+          bool hide_public = !cs.public_in_game;
+          if (settings_toggle("Hide public chat in game (only match chat)", &hide_public)) { cs.public_in_game = !hide_public; chat_changed = true; }
+        }
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("On: bad words in other players' lines show as asterisks. Off: uncensored.\nOnly changes what you see: everyone types what they like.");
         ImGui::SetNextItemWidth(220.0f);
         chat_changed |= settings_combo("Chat size", &cs.feed_size, sizes, 3);
@@ -13214,11 +13228,34 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
               // need not know its adapter socket or pad number.
               const int idx = tab_kind == host::CaptureDevice::Keyboard ? 0 : device_index;
               // An Xbox trigger given to another action leaves its default shoulder bindings (xinput_bind).
-              if (tab_kind == host::CaptureDevice::XInputPad) host::xinput_bind(host::g_pad_bindings[idx & 3], state.rebind_action, (uint16_t)value);
+              bool keep_listening = false;
+              if (tab_kind == host::CaptureDevice::XInputPad && (value & 0x10000)) {
+                // A stick pushed (owner 12-12, Trance's Frame1: "can't bind C-stick up"): an Xbox pad's sticks are
+                // read straight from its axes, so a C or Stick direction given its own stick needs no button; one
+                // that came in reversed turns that axis round (the Flip row), and anything else keeps listening.
+                const int a = state.rebind_action, axis = (value >> 1) & 3;
+                const bool c = host::is_cstick_action(a), st = host::is_stick_action(a);
+                const int dir = c ? a - (int)host::BindAction::CUp : st ? a - (int)host::BindAction::SUp : -1;
+                if (dir < 0 || (c && axis < 2) || (st && axis >= 2) || ((axis & 1) != 0) != (dir < 2)) {
+                  keep_listening = true;
+                }
+                if (!keep_listening) {
+                const bool want_negative = dir == 1 || dir == 2;   // Down and Left
+                const uint8_t bit = c ? (axis & 1 ? host::HID_INVERT_CSTICK_Y : host::HID_INVERT_CSTICK_X)
+                                      : (axis & 1 ? host::HID_INVERT_STICK_Y : host::HID_INVERT_STICK_X);
+                uint8_t& inv = host::g_xinput_stick_invert[idx & 3];
+                inv = (uint8_t)(((value & 1) != 0) != want_negative ? (inv | bit) : (inv & ~bit));
+                host::g_pad_bindings[idx & 3].mask[a] = 0;
+                }
+              } else if (tab_kind == host::CaptureDevice::XInputPad) host::xinput_bind(host::g_pad_bindings[idx & 3], state.rebind_action, (uint16_t)value);
               else binding_set(tab_kind, idx, state.rebind_action, (uint32_t)value);
-              state.rebind_action = -1;
-              changed = true;
-              if (idx != tab_index) select_tab(tab - tab_index + idx);
+              if (keep_listening) {
+                host::input_begin_capture(tab_kind, tab_index);
+              } else {
+                state.rebind_action = -1;
+                changed = true;
+                if (idx != tab_index) select_tab(tab - tab_index + idx);
+              }
             } else {
               host::input_begin_capture(tab_kind, tab_index);
             }
@@ -13994,7 +14031,9 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
                   state.menu_quit ? (app ? "BACK TO YOUGAME?" : "QUIT MELEE UNLOCKED?") : "MELEE UNLOCKED");
     if (state.menu_quit)
       draw->AddText(body_font, body_size, ImVec2(p.x + 20 * k, p.y + 41 * k), IM_COL32(183, 174, 190, 255),
-                    !app || g_hud_match ? "The current match will end." : "Melee closes and your YouGame page is right behind it.");
+                    g_hud_fight ? "The current match will end."
+                    : app       ? "Melee closes and your YouGame page is right behind it."
+                                : "Melee Unlocked closes.");
     const float gap = 10.0f * k;
     const bool media_row = !app && media_plugin && media_plugin->menu_label;   // a plugin's row (SHFFL), outside the YouGame app
     const int count = state.menu_quit ? 2 : media_row ? 4 : 3;
