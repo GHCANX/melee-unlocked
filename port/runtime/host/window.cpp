@@ -1607,6 +1607,9 @@ static void midtick_note_poll();   // the mid-tick test press (below, with input
 namespace {
 bool g_capture_key_baseline[256]{};
 unsigned short g_capture_pad_baseline[4]{};
+// The sticks at the start of a capture (owner 12-12: a Frame1 in XInput sends C-up as the right stick, which the
+// binding screen never heard). A stick pushed from rest is reported as 0x10000 | axis << 1 | (pushed negative).
+short g_capture_axis_baseline[4][4]{};
 PadState g_capture_gc_baseline[4]{};
 uint16_t g_capture_ds4_baseline[4]{};
 uint16_t g_capture_swpro_baseline[4]{};
@@ -1769,6 +1772,8 @@ void input_begin_capture() {
     g_capture_pad_baseline[idx] = xinput_state(idx, &xs) ?
         xinput_binding_buttons(xs.Gamepad.wButtons, xs.Gamepad.bLeftTrigger,
                                xs.Gamepad.bRightTrigger, 140, 140) : 0;
+    const short axes[4] = {xs.Gamepad.sThumbLX, xs.Gamepad.sThumbLY, xs.Gamepad.sThumbRX, xs.Gamepad.sThumbRY};
+    for (int a = 0; a < 4; ++a) g_capture_axis_baseline[idx][a] = axes[a];
     g_capture_gc_baseline[idx] = gc[idx];
   }
   { std::lock_guard<std::mutex> lock(g_ds4_mutex); for (int idx = 0; idx < 4; ++idx) { PadState raw{}; uint16_t buttons=0; g_capture_ds4_baseline[idx] = controller_relay::active() ? (relay_ps(idx,raw,buttons),buttons) : g_ds4_buttons[idx]; } }
@@ -1819,12 +1824,20 @@ bool input_poll_capture(CaptureDevice& device, int& value, int& device_index) {
     if (!wanted(CaptureDevice::XInputPad, idx)) continue;
     XINPUT_STATE xs{};
     if (!xinput_state(idx, &xs)) continue;
+    // A trigger counts for a binding from 40 (owner 12-11: a Frame1's light shield, sent as a partial trigger, was
+    // never seen at 140).
     const uint16_t buttons = xinput_binding_buttons(xs.Gamepad.wButtons, xs.Gamepad.bLeftTrigger,
-                                                    xs.Gamepad.bRightTrigger, 140, 140);
+                                                    xs.Gamepad.bRightTrigger, 40, 40);
     unsigned short newly = buttons & ~g_capture_pad_baseline[idx];
     if (newly) {
       unsigned short lowest = newly & (~(newly - 1));
       g_capturing.store(false); device = CaptureDevice::XInputPad; value = lowest; device_index = idx; return true;
+    }
+    const short axes[4] = {xs.Gamepad.sThumbLX, xs.Gamepad.sThumbLY, xs.Gamepad.sThumbRX, xs.Gamepad.sThumbRY};
+    for (int a = 0; a < 4; ++a) {
+      if (std::abs((int)axes[a]) < 20000 || std::abs((int)g_capture_axis_baseline[idx][a]) > 10000) continue;
+      g_capturing.store(false); device = CaptureDevice::XInputPad; value = 0x10000 | (a << 1) | (axes[a] < 0 ? 1 : 0);
+      device_index = idx; return true;
     }
   }
   PadState gc[4];
@@ -2476,6 +2489,7 @@ static void read_devices(PadState out[4], InputDebugSnapshot& debug, bool side_e
     // A Frame1 in XInput mode sends GameCube units on its own grid (box_xinput_observe).
     const int16_t raw_axes[4] = {g.sThumbLX, g.sThumbLY, g.sThumbRX, g.sThumbRY};
     const int8_t was_box = g_box_xinput[idx].state;
+    if (g_frame1_xinput_named.load() && g_box_xinput[idx].state == 0) g_box_xinput[idx].state = 1;   // named a Frame1
     box_xinput_observe(g_box_xinput[idx], raw_axes);
     const BoxXInputDetect det = g_box_xinput[idx];
     g_box_xinput_state[idx].store((int)(uint8_t)det.state | ((int)(uint8_t)det.first << 8), std::memory_order_relaxed);

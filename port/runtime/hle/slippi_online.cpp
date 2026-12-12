@@ -3516,6 +3516,7 @@ void chat_pump() {
       cs.serial = serial;
       cs.match = true;
       const auto mode = g_last_search.mode;
+      cs.ranked = mode == Matchmaking::RANKED;   // public chat stays out of ranked matches (owner 12-11)
       cs.friendly = mode == Matchmaking::DIRECT || mode == Matchmaking::TEAMS || g_last_search.friends_lobby ||
                     !g_last_search.friend_room.empty() || slippi::arena::in_room();
       const auto lobby = yougame::friends_lobby();

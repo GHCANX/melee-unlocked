@@ -39,6 +39,33 @@ SYSTEM_LIBRARIES = (
     'libfontconfig', 'libfreetype', 'libexpat', 'libz.so', 'libgcc_s.so',
 )
 
+README_IMGUI_REQUIREMENTS = '  - zenity or kdialog for file pickers (most desktops have one).'
+README_QT_REQUIREMENTS = '  - The launcher\'s Qt libraries and plugins are in lib/ too. No Qt install is needed.'
+README_QT_NOTES = """Launcher window on Wayland, X11 and Steam Game Mode
+
+  The launcher uses Wayland when it runs under Wayland and falls back to X11 (XWayland) otherwise.
+  To choose yourself, start it with QT_QPA_PLATFORM set: QT_QPA_PLATFORM=xcb ./MeleeUnlocked for
+  X11, QT_QPA_PLATFORM=wayland ./MeleeUnlocked for Wayland. If the window does not open, run it
+  from a terminal with QT_DEBUG_PLUGINS=1 and send us what it prints.
+
+Applications menu and links
+
+  On its first start the launcher offers to add itself to your applications menu. Yes also lets
+  meleeunlocked:// links from yougame.co open it. Nothing is written outside your home folder.
+  Starting the launcher again brings the open window forward.
+
+Controllers in the launcher
+
+  A GameCube adapter or another controller moves Melee's hand over the launcher: A clicks, B goes
+  back, Start confirms and the C-stick scrolls. The game gets the adapter as soon as it starts.
+
+Languages
+
+  Japanese, Chinese and Korean need a CJK font such as Noto Sans CJK (fonts-noto-cjk on Debian
+  and Ubuntu); most desktops have one.
+
+"""
+
 README = """Melee Unlocked {version} for Linux
 
 Melee Unlocked runs Super Smash Bros. Melee natively on Linux: the same Source Port as on Windows,
@@ -68,9 +95,9 @@ Requirements
   - An x86-64 Linux desktop and an OpenGL 4.5 graphics driver (Mesa or NVIDIA). Processors without
     AVX2 (older than Intel Haswell 2013 or AMD Ryzen) start the compatibility build beside the game.
   - Everything else the game needs is in lib/ beside it.
-  - zenity or kdialog for file pickers (most desktops have one).
+{ui_requirements}
 
-GameCube adapter, box controllers, PlayStation and Switch Pro pads
+{ui_notes}GameCube adapter, box controllers, PlayStation and Switch Pro pads
 
   Give your desktop user access once, then unplug and reconnect the device:
 
@@ -145,8 +172,76 @@ def ldd_text(out):
     return libs
 
 
+# The xcb-util helpers match 'libxcb' above but are not part of the X client stack: Qt's X11 plugin needs them, and
+# desktops without Qt apps often lack them (a clean Fedora or Ubuntu has none). They are bundled, as AppImage
+# tools do; libxcb.so.1 and its protocol extensions stay the system's.
+BUNDLED_XCB_UTIL = ('libxcb-icccm.so', 'libxcb-image.so', 'libxcb-keysyms.so', 'libxcb-render-util.so',
+                    'libxcb-cursor.so', 'libxcb-util.so')
+
+
 def bundled(name):
+    if name.startswith(BUNDLED_XCB_UTIL):
+        return True
     return not any(name.startswith(prefix) for prefix in SYSTEM_LIBRARIES)
+
+
+# The Qt launcher (MELEE_LAUNCHER_UI=qt): Qt loads its plugins at run time, so ldd does
+# not list them. These go to lib/qt/plugins/, found through qt.conf beside MeleeUnlocked. A folder name copies the
+# whole folder; a file is copied when this Qt has it (the Wayland EGL plugin is optional).
+QT_PLUGINS = (
+    'platforms/libqxcb.so', 'platforms/libqwayland-generic.so', 'platforms/libqwayland-egl.so',
+    'wayland-shell-integration', 'wayland-graphics-integration-client', 'xcbglintegrations',
+    # Qt's own only: a build host's other packages put third-party plugins in these two folders (qtforkawesome,
+    # adwaita decorations), with dependencies of their own. Bradient draws the title bar where the compositor does not.
+    'wayland-decoration-client/libbradient.so', 'iconengines/libqsvgicon.so',
+    'imageformats/libqpng.so', 'imageformats/libqjpeg.so', 'imageformats/libqgif.so', 'imageformats/libqsvg.so',
+    'imageformats/libqico.so',
+)
+QT_REQUIRED_PLUGINS = ('platforms/libqxcb.so', 'platforms/libqwayland-generic.so', 'imageformats/libqsvg.so',
+                       'imageformats/libqico.so', 'wayland-shell-integration', 'wayland-decoration-client/libbradient.so')
+QT_CONF = '[Paths]\nPrefix=.\nPlugins=lib/qt/plugins\n'
+
+
+def qt_version(launcher):
+    """The Qt the launcher links, from its libQt6Core (None for the ImGui launcher)."""
+    core = next((path for soname, path in ldd(launcher).items() if soname.startswith('libQt6Core.so')), None)
+    if not core:
+        return None
+    real = os.path.basename(os.path.realpath(core))   # libQt6Core.so.6.4.2
+    return real.split('.so.', 1)[1] if '.so.' in real else '6'
+
+
+def qt_plugin_dir():
+    for tool in ('qtpaths6', 'qtpaths', '/usr/lib/qt6/bin/qtpaths', '/usr/lib/qt6/bin/qtpaths6'):
+        found = shutil.which(tool)
+        if found:
+            out = subprocess.run([found, '--query', 'QT_INSTALL_PLUGINS'], capture_output=True, text=True).stdout.strip()
+            if out and Path(out).is_dir():
+                return Path(out)
+    raise SystemExit('cannot find the Qt plugin folder: qtpaths6 is missing (sudo apt install qt6-base-dev-tools)')
+
+
+def bundle_qt_plugins(folder):
+    """Copies the Qt plugins into folder/lib/qt/plugins and writes qt.conf. Returns the plugin files copied."""
+    source = qt_plugin_dir()
+    target = folder / 'lib' / 'qt' / 'plugins'
+    copied = []
+    for entry in QT_PLUGINS:
+        src = source / entry
+        if not src.exists():
+            if entry in QT_REQUIRED_PLUGINS:
+                raise SystemExit(f'missing Qt plugin {src} (sudo apt install qt6-wayland qt6-svg-dev)')
+            continue
+        files = sorted(src.glob('*.so')) if src.is_dir() else [src]
+        for path in files:
+            dst = target / path.relative_to(source)
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(os.path.realpath(path), dst)
+            os.chmod(dst, 0o755)
+            copied.append(dst)
+    (folder / 'qt.conf').write_text(QT_CONF, encoding='utf-8')
+    print(f'qt: {len(copied)} plugins from {source}')
+    return copied
 
 
 def shader_pak():
@@ -168,6 +263,12 @@ def agent_test_hook_enabled(executable):
     # Inspect the artifact rather than a possibly stale CMake cache. The hook loader always
     # carries this filename, including in stripped builds (the production scanner uses it too).
     return b'agent-test.json' in executable.read_bytes()
+
+
+def needed_libraries(binary: Path):
+    """The DT_NEEDED names of an ELF file."""
+    dynamic = subprocess.run(['readelf', '-d', str(binary)], capture_output=True, text=True, check=True).stdout
+    return {line.split('[', 1)[1].split(']', 1)[0] for line in dynamic.splitlines() if '(NEEDED)' in line}
 
 
 def package_snapexcl(source: Path, library: Path, original: Path):
@@ -373,8 +474,10 @@ def main():
     shutil.copy2(dxc, tools_dir / 'libdxcompiler.so')
     os.chmod(tools_dir / 'libdxcompiler.so', 0o755)
     shader_tools.append(tools_dir / 'libdxcompiler.so')
+    qt = qt_version(launcher)
+    qt_plugins = bundle_qt_plugins(folder) if qt else []
     libraries = {}
-    for binary in (exe, launcher, game, compat_exe, compat_game, *shader_tools):
+    for binary in (exe, launcher, game, compat_exe, compat_game, *shader_tools, *qt_plugins):
         libraries.update(ldd(binary))
     licenses = folder / 'licenses'
     licenses.mkdir()
@@ -404,14 +507,22 @@ def main():
         os.chmod(lib / 'librashader.so', 0o755)
     else:
         print('lib: librashader.so not built; shader presets will be off on Linux')
-    print(f'lib: {len(list(lib.iterdir()))} libraries from {len(packages)} packages')
+    print(f'lib: {sum(1 for p in lib.iterdir() if p.is_file())} libraries from {len(packages)} packages')
     # A program's RUNPATH only serves its own direct dependencies, so each bundled library gets its own
     # ($ORIGIN = lib/): otherwise libcurl looked for librtmp and libssl in the system's folders, which
     # failed on SteamOS (librtmp missing, a newer libssl than the bundled libcrypto).
     for path in lib.iterdir():
-        run('patchelf', '--set-rpath', '$ORIGIN', path)
-    run('patchelf', '--set-rpath', '$ORIGIN/lib', folder / 'melee_game.so')
-    run('patchelf', '--set-rpath', '$ORIGIN/lib', folder / 'melee_game_compat.so')
+        if path.is_file():
+            run('patchelf', '--set-rpath', '$ORIGIN', path)
+    for path in qt_plugins:
+        run('patchelf', '--set-rpath', '$ORIGIN/../../..', path)
+    # The game libraries get a RUNPATH only when they need a bundled library. They are linked at a fixed
+    # address with their own layout, and patchelf can damage that: on Debian 13 (binutils 2.44,
+    # patchelf 0.18) it moved .dynstr and wrote a wrong .gnu.hash header, so the loader crashed opening
+    # melee_game.so (signal 11 in ld-linux). Today they need only libc and libm, which are the system's.
+    for game_library in (folder / 'melee_game.so', folder / 'melee_game_compat.so'):
+        if needed_libraries(game_library) & {p.name for p in lib.iterdir()}:
+            run('patchelf', '--set-rpath', '$ORIGIN/lib', game_library)
     # Last step that changes either game library: bind the snapshot ranges to the shipped size now.
     package_snapexcl(snapexcl, folder / 'melee_game.so', game)
     package_snapexcl(compat_snapexcl, folder / 'melee_game_compat.so', compat_game)
@@ -421,7 +532,8 @@ def main():
     env = {k: v for k, v in os.environ.items() if k != 'LD_LIBRARY_PATH'}
     wrong = []
     for binary in [folder / EXE, folder / 'MeleeUnlocked', folder / 'melee_game.so', folder / (EXE + '_compat'),
-                   folder / 'melee_game_compat.so', *shader_tools, *lib.iterdir()]:
+                   folder / 'melee_game_compat.so', *shader_tools, *(p for p in lib.iterdir() if p.is_file()),
+                   *qt_plugins]:
         out = subprocess.run(['ldd', str(binary)], capture_output=True, text=True, env=env).stdout
         dynamic = subprocess.run(['readelf', '-d', str(binary)], capture_output=True, text=True).stdout
         needed = {line.split('[', 1)[1].split(']', 1)[0] for line in dynamic.splitlines() if '(NEEDED)' in line}
@@ -437,6 +549,13 @@ def main():
     if wrong:
         raise SystemExit('bundled libraries do not resolve inside lib/:\n  ' + '\n  '.join(wrong[:20]))
     print('lib: every bundled dependency resolves inside lib/')
+    # And each game library still loads: the launcher's crash report showed only the loader for this.
+    for game_library in (folder / 'melee_game.so', folder / 'melee_game_compat.so'):
+        loaded = subprocess.run([sys.executable, '-I', '-c', 'import ctypes, sys; ctypes.CDLL(sys.argv[1], mode=1)',
+                                 str(game_library)], capture_output=True, text=True, env=env, timeout=120)
+        if loaded.returncode != 0:
+            raise SystemExit(f'{game_library.name} does not load (exit {loaded.returncode}): {loaded.stderr.strip()[-300:]}')
+    print('game: melee_game.so and melee_game_compat.so load')
 
     # The game files, as in the Windows release.
     sys_src = ROOT / 'port/slippi_sys'
@@ -486,7 +605,9 @@ def main():
         (folder / 'Mods/StageBuilder' / sub).mkdir(parents=True, exist_ok=True)
     shutil.copy2(UDEV, folder / UDEV.name)
     staging = 'STAGING AGENT-TEST BUILD — NOT FOR PRODUCTION\n\n' if agent_hook else ''
-    (folder / 'README.txt').write_text(staging + README.format(version=version), encoding='utf-8')
+    (folder / 'README.txt').write_text(staging + README.format(
+        version=version, ui_requirements=README_QT_REQUIREMENTS if qt else README_IMGUI_REQUIREMENTS,
+        ui_notes=README_QT_NOTES if qt else ''), encoding='utf-8')
     shutil.copy2(ROOT / 'recomplauncher.json', folder / 'recomplauncher.json')   # RecompLauncher's file, top level
     for src, dst in ((ROOT / 'LICENSE', 'COPYING.txt'), (ROOT / 'NOTICE', 'NOTICE.txt'),
                      (ROOT / 'port/third_party/dht/LICENCE', 'dht.txt'),
@@ -514,6 +635,16 @@ def main():
         if not src.is_file():
             raise SystemExit(f'missing license text: {src}')
         shutil.copy2(src, licenses / dst)
+    if qt:
+        lgpl = next((p for p in (Path('/usr/share/common-licenses/LGPL-3'),
+                                 *sorted(Path('/usr/share/doc').glob('libqt6core6*/copyright'))) if p.is_file()), None)
+        if not lgpl:
+            raise SystemExit("missing Qt's license text (/usr/share/common-licenses/LGPL-3)")
+        shutil.copyfile(lgpl, licenses / 'qt-LGPL-3.0.txt')
+        os.chmod(licenses / 'qt-LGPL-3.0.txt', 0o644)
+        with open(licenses / 'NOTICE.txt', 'a', encoding='utf-8') as notice:
+            notice.write(f'\n- Qt {qt} (LGPL-3.0-only), the launcher\'s toolkit, linked dynamically: its libraries are the\n'
+                         f'  libQt6*.so files in lib/ and its plugins are in lib/qt/plugins/; licenses/qt-LGPL-3.0.txt.\n')
     ship_vulkan_cache(ROOT / 'shadercache/vulkan-v1', folder / 'shadercache/vulkan-v1')
     # The Lab view's fighter packs are their own download, as on Windows: MeleeUnlocked-Lab.zip on the
     # content release, fetched the first time the Lab view is used. The same checks as
@@ -554,10 +685,14 @@ def main():
                     shutil.copy2(os.path.realpath(path), lib / soname)
         else:
             print(f'warning: {wanted} not found on this system; mod archives will need it installed')
-    # A desktop entry players can copy to their applications directory.
+    # A desktop entry players can copy to their applications directory. The launcher also offers, on its first start,
+    # to write one with absolute paths into ~/.local/share (qt/DesktopEntry.cpp), which also opens meleeunlocked:// links.
+    # %u passes such a link through; StartupWMClass matches the window (WM_CLASS instance MeleeUnlocked).
     (folder / 'MeleeUnlocked.desktop').write_text(
         '[Desktop Entry]\nType=Application\nName=Melee Unlocked\nComment=Super Smash Bros. Melee, natively\n'
-        'Exec=sh -c \'cd "$(dirname "$(readlink -f "%k")")" && ./MeleeUnlocked\'\nTerminal=false\nCategories=Game;\n',
+        'Exec=sh -c \'cd "$(dirname "$(readlink -f "%k")")" && exec ./MeleeUnlocked "$@"\' sh %u\n'
+        'Icon=meleeunlocked\nTerminal=false\nCategories=Game;\n'
+        'MimeType=x-scheme-handler/meleeunlocked;\nStartupWMClass=MeleeUnlocked\n',
         encoding='utf-8')
     for path in folder.rglob('*'):
         if path.name.endswith('.md') and path.parent == folder and path.name != 'TrainingMods.md':

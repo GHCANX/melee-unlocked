@@ -245,7 +245,7 @@ static inline const char* mu_lobby_hint_text(unsigned hint)
     case MU_LOBBY_HINT_SQUAD_BUDGET: return "These two games can't play Squad Strike together.";
     case MU_LOBBY_HINT_SQUAD_RULES: return "Squad Strike needs 4 stocks and no teams.";
     case MU_LOBBY_HINT_SQUAD_UNAVAILABLE: return "Squad Strike isn't available in this room yet.";
-    case MU_LOBBY_HINT_MELEEVS_TWO: return "MeleeVS is 2 players for now. Each team is a player and a CPU assist.";
+    case MU_LOBBY_HINT_MELEEVS_TWO: return "MeleeVS needs 2 players. Each gets a CPU assist.";
     case MU_LOBBY_HINT_MELEEVS_UNAVAILABLE: return "Everyone needs the latest update for MeleeVS.";
     case MU_LOBBY_HINT_OPENING: return "Opening the lobby...";
     case MU_LOBBY_HINT_PRESS_START: return "Press START to pick a stage";

@@ -735,6 +735,10 @@ int mu_lab_input(void* fighter, MuLabInput* out)
                     out->buttons = (lab_pos % 90) < 3 ? HSD_PAD_X : 0;
                 }
             }
+            /* The D-pad is the lab's own keys, never the dummy's input: a recording that caught the Up that starts
+             * playback pressed Up again on the dummy's port at its end, which lab_pressed (every port) read as a new
+             * playback, for ever (player report 12-12, "Game froze in Training mode": 1871 loops). */
+            out->buttons &= ~(u32) (HSD_PAD_DPADUP | HSD_PAD_DPADDOWN | HSD_PAD_DPADLEFT | HSD_PAD_DPADRIGHT);
             lab_rec[lab_pos++] = *out;
             lab_rec_len = lab_pos;
             if (lab_pos >= LAB_MAX_FRAMES) {

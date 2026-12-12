@@ -119,7 +119,8 @@ jobs:
         run: |
           sudo apt-get install -y -q libcurl4-openssl-dev libusb-1.0-0-dev libsdl2-dev libglew-dev libgl-dev \
             libx11-dev libxext-dev libssl-dev libavformat-dev libavcodec-dev libswscale-dev libswresample-dev \
-            libavutil-dev glslang-tools spirv-cross
+            libavutil-dev glslang-tools spirv-cross \
+            qt6-base-dev qt6-svg-dev qt6-wayland qt6-base-dev-tools patchelf
 
       - name: Build the host
         if: steps.host-cache.outputs.cache-hit != 'true'
@@ -132,7 +133,10 @@ jobs:
             -DMELEE_PORT_GEN="$RUNNER_TEMP/port-gen"
           name=melee_source; [ "${{ matrix.cpu }}" = AVX2 ] || name=melee_source_compat
           # The launcher too (MeleeUnlocked): it carries the Stage Builder's "Opponent stages" switch, as on Windows.
-          cmake --build build-host --target "$name" melee_launcher --parallel
+          # The launcher is the Qt one from GHCANX/melee-unlocked (MELEE_LAUNCHER_UI=qt, the default), with the switch
+          # right under the sidebar's Beta button; its core test checks the sbdownloads= line.
+          cmake --build build-host --target "$name" melee_launcher linux_launcher_core_test --parallel
+          build-host/port/linux/full/launcher/linux_launcher_core_test
           cp "build-host/port/linux/full/launcher/MeleeUnlocked" build-game/MeleeUnlocked
           strip --strip-unneeded build-game/MeleeUnlocked
           strings build-game/MeleeUnlocked | grep -q "MELEE_SB_DOWNLOADS" || { echo "::error::no Opponent stages switch in the launcher"; exit 1; }
@@ -141,7 +145,12 @@ jobs:
           test "$("build-game/$name" --version)" = "$(tr -d '[:space:]' < VERSION)"
           strings "build-game/$name" | grep -q "sb stage: port" || { echo "::error::no stage transfer in the host"; exit 1; }
           ls -la "build-game/$name"
-          mkdir -p host-bin && cp "build-game/$name" build-game/MeleeUnlocked host-bin/
+          # The Qt launcher's own libraries, plugins and qt.conf, so it starts in an install whose launcher was the
+          # older ImGui one (no Qt in its lib/), with every library it and melee_source need (an install built elsewhere
+          # has other versions: ICU 74 was missing on Debian).
+          python3 -I tools/stagebuilder_qt_runtime.py build-game
+          mkdir -p host-bin && cp -r "build-game/$name" build-game/MeleeUnlocked build-game/lib build-game/qt.conf \
+            build-game/licenses host-bin/
 
       - name: Keep the host for the next push
         if: steps.host-cache.outputs.cache-hit != 'true'
@@ -152,7 +161,7 @@ jobs:
 
       - name: Use the host built from the same files (checked when it was built)
         if: steps.host-cache.outputs.cache-hit == 'true'
-        run: cp -v host-bin/* build-game/
+        run: cp -rv host-bin/* build-game/
 
       - uses: actions/upload-artifact@v4
         with:
@@ -164,6 +173,9 @@ jobs:
             build-game/melee_source
             build-game/melee_source_compat
             build-game/MeleeUnlocked
+            build-game/qt.conf
+            build-game/lib
+            build-game/licenses
           if-no-files-found: warn
 
   # The stage transfer a peer and the game drive (port/runtime/hle/sb_stage_wire.h): its unit test, then a fuzz run

@@ -589,11 +589,14 @@ inline Incoming decode(const json& m, Profile profile = Profile::FriendsV2) {
     if (m.count("action") && m["action"].is_string()) s.action = m["action"].get<std::string>().substr(0, 16);
     // Rooms' bare refusal for a room without the lobby: {t, v, op:'state', error:'unsupported'}.
     if (!s.error.empty() && !m.count("seats")) { s.bare = true; in.op = Op::State; in.state = s; return in; }
+    // The room's own seat count (owner 12-12, "no one can join my lobby"): a six-seat ask can come back as a
+    // four-seat room, and a state with fewer seats than six was dropped, so nobody ever met in that room.
+    if (!m.count("seats") || !m["seats"].is_array() || m["seats"].size() < 2 || m["seats"].size() > (size_t)n) { in.why = "seats"; return in; }
+    n = (int)m["seats"].size();
     if (m.count("host") && !m["host"].is_null()) {
       if (!integer(m["host"], 0, n - 1)) { in.why = "host"; return in; }
       s.host = (int)m["host"].get<int64_t>();
     }
-    if (!m.count("seats") || !m["seats"].is_array() || m["seats"].size() != (size_t)n) { in.why = "seats"; return in; }
     s.size = n;
     for (int i = n; i < kSeatsMax; ++i) s.seats[i].seat = i;
     for (size_t i = 0; i < (size_t)n; ++i) {

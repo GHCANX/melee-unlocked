@@ -340,6 +340,8 @@ bool pub_chan_feed(HDC dc, double x, double top, double w, double bottom);   // 
 void pub_chan_next();
 bool pub_chan_send(const std::wstring& text);   // false: All (the caller sends it to public chat)
 void public_body_draw(HDC dc, const std::wstring& body, double x, double body_x, double right, double y, bool inline_body);
+double chat_body_h(const std::wstring& body, double w);          // a chat message's text, wrapped to w (owner 12-12 look)
+void chat_body_draw(HDC dc, const std::wstring& body, double x, double y, double w);
 void beta_chat(HDC dc, const launcher::yglobby::Data& d, double rt, double rb) {
   line_box(dc, kChatL, rt, kChatW, rb - rt, 10, P.line_strong);
   mt(dc, L"Chat", kChatL + 16, rt + 21, 23, RGB(255, 255, 255));   // follows the divider (M8 / M10)
@@ -357,7 +359,7 @@ void beta_chat(HDC dc, const launcher::yglobby::Data& d, double rt, double rb) {
                 {"test-2", L"Sandy", L"Room is open", 1796640240LL, false, {}, 15}};
   }
   const double iy = rb - 8, line_h = 34;
-  box(dc, kChatL + 11, iy - line_h, kChatW - 22, line_h - 2, 7, &P.page, &P.line_strong);
+  box(dc, kChatL + 11, iy - line_h, kChatW - 22, line_h - 2, (line_h - 2) / 2, &P.page, &P.line_strong);   // a rounded pill (owner 12-12 look)
   const double editor_x = kChatL + 21;
   const std::wstring chan = pub_chan_label();
   const double channel_w = text_w(dc, g_f13b, chan) * 96.0 / dpi() + 8;
@@ -398,7 +400,25 @@ void beta_chat(HDC dc, const launcher::yglobby::Data& d, double rt, double rb) {
   };
   const double body_ascent = ascent(g_f13), name_offset = body_ascent - ascent(g_chat_name);
   const double time_offset = body_ascent - ascent(g_f11), time_w = text_w(dc, g_f11, L"88:88") * 96.0 / dpi();
-  double y = msg_bottom;
+  // Owner 12-11: scroll back through all of it; names and @mentions open the player's menu; a line that names you shows.
+  g_pub_area = R(kChatL, top, kChatW, msg_bottom - top);
+  g_chat_hit_codes.clear(); g_chat_hit_names.clear();
+  const std::wstring my_name = d.me.name, my_code = d.me.code;
+  auto names_me = [&](const std::wstring& body) {
+    for (const std::wstring& n : {my_name, my_code}) {
+      if (n.empty()) continue;
+      for (size_t at = body.find(L'@'); at != std::wstring::npos; at = body.find(L'@', at + 1))
+        if (_wcsnicmp(body.c_str() + at + 1, n.c_str(), n.size()) == 0) return true;
+    }
+    return false;
+  };
+  auto clickable = [&](const std::wstring& code, const std::wstring& name, RECT r) {
+    if (code.empty() || r.bottom <= X(top) || r.top >= X(msg_bottom)) return;
+    g_chat_hit_codes.push_back(code); g_chat_hit_names.push_back(name);
+    hit(r, A_PLAYER_MENU, kChatHitBase + (int)g_chat_hit_codes.size() - 1);
+  };
+  double y = msg_bottom + g_pub_scroll;
+  bool reached_oldest = true;
   auto card = live.rbegin();
   const auto draw_newer_rooms = [&](int64_t cutoff) {
     while (card != live.rend() && (*card)->time_ms > cutoff) {
@@ -410,34 +430,105 @@ void beta_chat(HDC dc, const launcher::yglobby::Data& d, double rt, double rb) {
     }
     return true;
   };
+  // Owner 12-12 ("make the chat 10x prettier"): Discord-like. A run of lines from one person within 5 minutes is one
+  // group (avatar, their own name colour and the time once, the lines under it); each day starts with a centred label.
+  static const COLORREF kNameCols[] = {RGB(0x7C, 0xB7, 0xFF), RGB(0xFF, 0x9F, 0x6E), RGB(0x8F, 0xE3, 0x88), RGB(0xE7, 0x8C, 0xFF),
+                                       RGB(0xFF, 0xD1, 0x5C), RGB(0x6F, 0xE0, 0xD8), RGB(0xFF, 0x7E, 0x9D), RGB(0xB3, 0xA4, 0xFF)};
+  auto name_col = [&](const std::wstring& n) { uint32_t h = 2166136261u; for (wchar_t c : n) h = (h ^ (uint32_t)towlower(c)) * 16777619u; return kNameCols[h % 8]; };
+  auto ms_of = [](const launcher::yglobby::PublicLine& l) -> int64_t { return l.at >= 100000000000LL ? l.at : l.at * 1000; };
+  auto day_of = [](int64_t ms) { std::time_t t = (std::time_t)(ms / 1000); std::tm tm{}; localtime_s(&tm, &t); return tm.tm_year * 400 + tm.tm_yday; };
+  auto day_label = [&](int64_t ms) -> std::wstring {
+    const int64_t now = (int64_t)std::time(nullptr) * 1000;
+    if (day_of(ms) == day_of(now)) return L"Today";
+    if (day_of(ms) == day_of(now - 86400000LL)) return L"Yesterday";
+    std::time_t t = (std::time_t)(ms / 1000); std::tm tm{}; localtime_s(&tm, &t);
+    wchar_t buf[40]; wcsftime(buf, 40, L"%A, %B %d", &tm); return buf;
+  };
+  auto clock_of = [](int64_t ms) -> std::wstring {
+    std::time_t t = (std::time_t)(ms / 1000); std::tm tm{}; localtime_s(&tm, &t);
+    wchar_t buf[16]; std::swprintf(buf, 16, L"%d:%02d %s", tm.tm_hour % 12 ? tm.tm_hour % 12 : 12, tm.tm_min, tm.tm_hour < 12 ? L"AM" : L"PM");
+    return buf;
+  };
+  const double x = kChatL + 14, right = kChatL + kChatW - 16, content_x = x + 36, content_w = right - content_x;
   for (auto it = pc.lines.rbegin(); it != pc.lines.rend(); ++it) {
-    const int64_t line_ms = it->at >= 100000000000LL ? it->at : it->at * 1000;
-    if (!draw_newer_rooms(line_ms)) break;
-    double x = kChatL + 18;
-    const double right = kChatL + kChatW - 18;
-    wchar_t label[40]{};
-    if (g_chat_times && it->at > 0)
-      wcsncpy_s(label, chat_stamp((std::time_t)(it->at >= 100000000000LL ? it->at / 1000 : it->at)).c_str(), _TRUNCATE);
+    const int64_t line_ms = ms_of(*it);
+    if (g_pub_scroll <= 0 && !draw_newer_rooms(line_ms)) break;   // the join cards ride with the newest lines only
+    const auto older = std::next(it);
+    const bool has_older = older != pc.lines.rend();
+    const int64_t older_ms = has_older ? ms_of(*older) : 0;
+    const bool new_day = !has_older || (line_ms > 0 && older_ms > 0 && day_of(line_ms) != day_of(older_ms));
+    const bool grouped = has_older && !new_day && older->name == it->name && older->mine == it->mine &&
+                         line_ms > 0 && older_ms > 0 && line_ms - older_ms < 5 * 60 * 1000;
     const auto* sender = public_chat_player(*it, d);
     const int main = it->main >= 0 ? it->main : sender ? sender->main : -1;
-    const double stamp_w = *label ? text_w(dc, g_f11, label) * 96.0 / dpi() : 0.0;   // a dated stamp is wider than 88:88
-    const double icon_x = x + (*label ? std::max(time_w, stamp_w) + 7 : g_chat_times ? time_w + 7 : 0);
-    const double name_x = icon_x + 21;
-    const double name_w = std::min(104.0, text_w(dc, g_chat_name, it->name) * 96.0 / dpi());
-    const double body_x = name_x + name_w + 6;
-    bool inline_body = true;
-    const double h = public_body_height(it->body, x, body_x, right, &inline_body);
-    if (y - h < top) break;
+    const double body_h = chat_body_h(it->body, content_w);
+    const double head_h = grouped ? 0 : 21, h = head_h + body_h + (grouped ? 2 : 9);
     y -= h;
-    const int saved = SaveDC(dc);
-    IntersectClipRect(dc, X(x), X(top), X(right), X(msg_bottom));
-    if (*label) tx(dc, label, x, y + time_offset, g_f11, P.dim, std::max(time_w, stamp_w), DT_RIGHT);
-    avatar(dc, main, icon_x, y + (21 - 16) / 2, 16, sender ? sender->avatar : std::string(), it->name);
-    tx(dc, it->name, name_x, y + name_offset, g_chat_name, it->mine ? kOk : P.accent, name_w + 2);
-    public_body_draw(dc, it->body, x, body_x, right, y, inline_body);
-    if (saved) RestoreDC(dc, saved);
+    if (y + h <= top) { reached_oldest = false; break; }   // above the panel: older lines are still there
+    if (y < msg_bottom) {
+      const int saved = SaveDC(dc);
+      IntersectClipRect(dc, X(x - 6), X(top), X(right + 8), X(msg_bottom));
+      const bool me_named = !it->mine && names_me(it->body);
+      if (me_named) {   // someone named you: the message on gold, a bar at its left
+        fill_box(dc, x - 6, y + (grouped ? 0 : 3), right - x + 12, h - (grouped ? 0 : 5), 6, RGB(0x3A, 0x30, 0x14));
+        fill_box(dc, x - 6, y + (grouped ? 0 : 3), 3, h - (grouped ? 0 : 5), 1, kAmber);
+      }
+      const double by = y + (grouped ? 0 : 7) + head_h;
+      if (!grouped) {
+        avatar(dc, main, x, y + 7, 28, sender ? sender->avatar : std::string(), it->name);
+        const COLORREF nc = it->mine ? kOk : name_col(it->name);
+        const double nw = std::min(content_w - 70, text_w(dc, g_chat_name, it->name) * 96.0 / dpi());
+        tx(dc, it->name, content_x, y + 6, g_chat_name, nc, nw + 2);
+        if (line_ms > 0) tx(dc, clock_of(line_ms), content_x + nw + 8, y + 9, g_f11, P.dim, 70);
+      }
+      chat_body_draw(dc, it->body, content_x, by, content_w);
+      if (saved) RestoreDC(dc, saved);
+      if (!it->mine && !grouped)
+        clickable(!it->sender.empty() ? it->sender : sender ? sender->code : std::wstring(), it->name,
+                  R(x, y + 5, content_x - x + std::min(content_w, text_w(dc, g_chat_name, it->name) * 96.0 / dpi()) + 4, 26));
+      if (body_h <= 22) {   // @name in a one-line message: that name opens its player's menu too
+        for (size_t at = it->body.find(L'@'); at != std::wstring::npos; at = it->body.find(L'@', at + 1)) {
+          size_t end = at + 1;
+          while (end < it->body.size() && (iswalnum(it->body[end]) || it->body[end] == L'_' || it->body[end] == L'#')) ++end;
+          if (end == at + 1) continue;
+          const std::wstring word = it->body.substr(at + 1, end - at - 1);
+          const launcher::yglobby::Player* who = nullptr;
+          for (const auto& pl : d.players)
+            if (_wcsicmp(pl.name.c_str(), word.c_str()) == 0 || _wcsicmp(pl.code.c_str(), word.c_str()) == 0) { who = &pl; break; }
+          if (!who || who->you) continue;
+          const double from = content_x + text_w(dc, g_f13, it->body.substr(0, at)) * 96.0 / dpi();
+          const double wide = text_w(dc, g_f13, it->body.substr(at, end - at)) * 96.0 / dpi();
+          clickable(who->code, who->name, R(from, by, wide, 20));
+        }
+      }
+    }
+    if (new_day && line_ms > 0) {   // the day's label above its first message
+      y -= 26;
+      if (y + 26 > top && y < msg_bottom) {
+        const std::wstring lab = day_label(line_ms);
+        const double lw = text_w(dc, g_f11, lab) * 96.0 / dpi() + 18, cx = (x + right) / 2;
+        const int saved = SaveDC(dc);
+        IntersectClipRect(dc, X(x - 6), X(top), X(right + 8), X(msg_bottom));
+        hline(dc, x, y + 13, cx - lw / 2 - 6 - x, P.line_strong);
+        hline(dc, cx + lw / 2 + 6, y + 13, right - (cx + lw / 2 + 6), P.line_strong);
+        box(dc, cx - lw / 2, y + 4, lw, 18, 9, &P.raised, nullptr);
+        tx(dc, lab, cx - lw / 2, y + 5, g_f11, P.text2, lw, DT_CENTER);
+        if (saved) RestoreDC(dc, saved);
+      }
+    }
   }
-  if (!quiet) draw_newer_rooms(0);
+  if (reached_oldest) {   // the oldest line is on screen: scroll no further than its top; ask YouGame for the page before
+    g_pub_scroll_max = std::max(0.0, g_pub_scroll - (y - top));
+    if (g_pub_scroll > g_pub_scroll_max) g_pub_scroll = g_pub_scroll_max;
+    if (pc.more) launcher::yglobby::public_chat_more();
+  } else g_pub_scroll_max = g_pub_scroll + 100000;
+  if (g_pub_scroll > 0) {   // scrolled up: a button back to the newest lines
+    const double bw = 86, bx = kChatL + kChatW / 2 - bw / 2, by = msg_bottom - 30;
+    box(dc, bx, by, bw, 24, 12, &P.raised, &P.accent);
+    tx(dc, L"\u2193 Newest", bx, by + 4, g_f12, P.text, bw, DT_CENTER);
+    hit(R(bx, by, bw, 24), A_CHAT_NEWEST);
+  }
+  if (!quiet && g_pub_scroll <= 0) draw_newer_rooms(0);
   if (pc.lines.empty() && live.empty()) {
     RECT r = R(kChatL + 18, top + 20, kChatW - 36, 120); HGDIOBJ o = SelectObject(dc, g_f13); SetBkMode(dc, TRANSPARENT); SetTextColor(dc, P.dim);
     const std::wstring s = L10(pc.loaded ? L"No messages yet. Say hi to everyone playing Melee Unlocked." : L"Loading the chat...");
@@ -828,8 +919,9 @@ std::vector<PItem> pmenu_items(const launcher::yglobby::Player& pl) {
 void beta_player_menu(HDC dc, const launcher::yglobby::Data& d, int W, int H) {
   if (g_pmenu < 0) return;
   const auto who = std::find_if(d.players.begin(), d.players.end(), [&](const auto& p) { return _wcsicmp(p.code.c_str(), g_pmenu_user.c_str()) == 0; });
-  if (who == d.players.end() || who->you) { g_pmenu = -1; return; }
-  const auto& pl = *who;
+  const bool stub = who == d.players.end() && !g_pmenu_stub.code.empty() && _wcsicmp(g_pmenu_stub.code.c_str(), g_pmenu_user.c_str()) == 0;
+  if ((who == d.players.end() && !stub) || (!stub && who->you)) { g_pmenu = -1; return; }
+  const auto& pl = stub ? g_pmenu_stub : *who;
   const auto items = pmenu_items(pl);
   const double mw_ = 184, ih = 31, hh = 50, mh = hh + ih * items.size() + 8;
   const double right = W * 96.0 / dpi(), bottom = H * 96.0 / dpi();
@@ -855,8 +947,9 @@ void beta_player_action(int id) {
   if (g_pmenu < 0) return;
   g_pmenu = -1;
   const auto who = std::find_if(d.players.begin(), d.players.end(), [&](const auto& p) { return _wcsicmp(p.code.c_str(), g_pmenu_user.c_str()) == 0; });
-  if (who == d.players.end() || who->you) return;
-  const auto& pl = *who;
+  const bool stub = who == d.players.end() && !g_pmenu_stub.code.empty() && _wcsicmp(g_pmenu_stub.code.c_str(), g_pmenu_user.c_str()) == 0;
+  if ((who == d.players.end() && !stub) || (!stub && who->you)) return;
+  const auto& pl = stub ? g_pmenu_stub : *who;
   const auto items = pmenu_items(pl);
   if (std::none_of(items.begin(), items.end(), [&](const auto& item) { return item.id == id && item.on; })) return;
   const std::string user(pl.code.begin(), pl.code.end());
@@ -1056,6 +1149,15 @@ void public_body_draw(HDC dc, const std::wstring& body, double x, double body_x,
   const float px = (float)X(13);
   const ctext::Laid laid = ctext::lay(public_body8(body), px, (float)X(right - (inline_body ? body_x : x)));
   ctext::draw_laid(dc, laid, (float)X(inline_body ? body_x : x), (float)X(inline_body ? y + 1 : y + 18), px, P.text);
+}
+double chat_body_h(const std::wstring& body, double w) {
+  const float px = (float)X(13);
+  return std::max(18.0, (double)ctext::lay(public_body8(body), px, (float)X(w)).h * 96.0 / dpi());
+}
+void chat_body_draw(HDC dc, const std::wstring& body, double x, double y, double w) {
+  const float px = (float)X(13);
+  const ctext::Laid laid = ctext::lay(public_body8(body), px, (float)X(w));
+  ctext::draw_laid(dc, laid, (float)X(x), (float)X(y), px, P.text);
 }
 void picker_button(HDC dc, double x, double y, bool pub) {
   const bool hot = is_hot(A_DM_PICK, pub ? 1 : 0) || (g_pick_open && g_pick_pub == pub);

@@ -1069,7 +1069,10 @@ static_assert(invite_first_row(0, 2) == 0 && invite_first_row(3, 6) == 0 &&
 // there, anchored to the widened picture's edge (owner 12-11 screenshot).
 static float select_left(const Frame& f) {
   const float gw = f.game_x1 - f.game_x0, gh = f.game_y1 - f.game_y0;
-  return f.wide && gw > gh * 4.0f / 3.0f ? (f.game_x0 + f.game_x1) / 2 - gh * 2.0f / 3.0f : f.game_x0;
+  // The measures' picture is 1168 wide for 960 tall (the game's own picture, narrower than 4:3): centred on that, not on
+  // 4:3, or everything sat about 60 px left of its door (owner 12-11: the invite menu between two doors).
+  const float picture_w = gh * 1168.0f / 960.0f;
+  return f.wide && gw > picture_w ? (f.game_x0 + f.game_x1) / 2 - picture_w / 2 : f.game_x0;
 }
 void door_menu(const Frame& f) {
   const int door = f.menu_door, row = f.menu_row; const bool host = f.menu_host;

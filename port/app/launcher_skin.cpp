@@ -77,7 +77,7 @@ enum Act { A_BUILD_MENU, A_PLAYER_MENU, A_ADD_TYPED, A_SIGN_IN, A_STATUS, A_RAIL
            A_CHAT_TIMES, A_PMENU_CLOSE, A_PMENU_KEEP, A_PMENU_ITEM,
            A_DM_TAB, A_DM_FOCUS, A_DM_CLOSE, A_DM_STYLE, A_DM_ADD, A_DM_SEND, A_DM_JOIN, A_CHAT_PARTY, A_CHAT_RAIL_KEEP,
            A_DM_PICK, A_DM_PICK_ITEM, A_DM_PICK_KEEP, A_DM_DRAG, A_SPLIT,
-           A_CR_KEEP, A_CR_STEP, A_CR_CANCEL, A_CR_GO, A_INV_ACCEPT, A_INV_DECLINE, A_BETA, A_SB_DOWNLOADS };   // A_CR_*: the Create room dialog (launcher_skin_beta.inl)   // the last four: the lobby beta (launcher_skin_beta.inl)
+           A_CR_KEEP, A_CR_STEP, A_CR_CANCEL, A_CR_GO, A_INV_ACCEPT, A_INV_DECLINE, A_CHAT_NEWEST, A_BETA, A_SB_DOWNLOADS };   // A_CR_*: the Create room dialog (launcher_skin_beta.inl)   // the last four: the lobby beta (launcher_skin_beta.inl)
 // The lobby beta (set_beta, launcher_beta.h): the RS7 Play page and the PF2 rail. Off: this look exactly as before.
 bool g_beta = false;
 bool g_sb_downloads = false;               // Stage Builder: "Opponent stages" (launcher.cpp toggle_sb_downloads)
@@ -87,6 +87,14 @@ bool g_chat_times = true;                              // the beta chat's Times 
 int g_pmenu = -1; double g_pmenu_x = 0, g_pmenu_y = 0;
 std::wstring g_pmenu_user;
 std::vector<std::wstring> g_player_hit_codes;
+// Owner 12-11 chat asks: the public chat scrolls back as far as there is history (g_pub_scroll: units up from the newest
+// line; the wheel over g_pub_area moves it), and a sender's name in it opens the same player menu as the rail
+// (A_PLAYER_MENU with kChatHitBase + an index into g_chat_hit_codes, refilled each paint).
+double g_pub_scroll = 0, g_pub_scroll_max = 0;
+RECT g_pub_area{};
+std::vector<std::wstring> g_chat_hit_codes, g_chat_hit_names;
+launcher::yglobby::Player g_pmenu_stub;   // a chat sender who is not online now: the menu still opens for them
+constexpr int kChatHitBase = 100000;
 POINT g_click{};   // the last click in this window (client pixels): the beta's menu opens there
 std::function<std::wstring(const std::string&)> g_play_listed;   // set_play_listed
 struct Hit { RECT r; int act, arg; };
@@ -419,6 +427,11 @@ void scrollbar(HDC dc, const Scroll& s, double x, double top, double h) {
 }
 // The wheel over a list: three rows a notch, never past its last row.
 bool wheel(POINT p, int delta) {
+  if (PtInRect(&g_pub_area, p)) {   // the public chat: 48 units a notch, never past the oldest line or below the newest
+    const double before = g_pub_scroll;
+    g_pub_scroll = std::clamp(g_pub_scroll + delta * 48.0 / WHEEL_DELTA, 0.0, std::max(0.0, g_pub_scroll_max));
+    return g_pub_scroll != before;
+  }
   for (Scroll* s : {&g_rail_scroll, &g_list_scroll}) if (PtInRect(&s->area, p)) {
     static int acc = 0; acc += delta;   // touchpads send small steps
     const int rows = acc * 3 / WHEEL_DELTA; acc -= rows * WHEEL_DELTA / 3;
@@ -849,9 +862,10 @@ void rail(HDC dc, const launcher::yglobby::Data& d, int W, int H) {
       }
     }
     const bool watchable = !pl.watch_room.empty() && !pl.you;
-    if (!pl.hidden) sx += tx(dc, watchable ? L"In match" : party_mate ? L"In your party" : !pl.party.empty() ? (launcher::yglobby::room_locked(std::string(pl.party.begin(), pl.party.end())) ? L"In a party (password)" : L"In a party") : pl.in_match ? L"In match" : !pl.searching.empty() ? L"Searching " + pl.searching : L"Online", sx, sy, g_f12,
+    // Your own row always says where you are (owner 12-11: blank under his name while YouGame's roster had not listed him).
+    if (!pl.hidden || pl.you) sx += tx(dc, watchable ? L"In match" : party_mate ? L"In your party" : !pl.party.empty() ? (launcher::yglobby::room_locked(std::string(pl.party.begin(), pl.party.end())) ? L"In a party (password)" : L"In a party") : pl.in_match ? L"In match" : !pl.searching.empty() ? L"Searching " + pl.searching : L"Online", sx, sy, g_f12,
              watchable ? kAmber : party_mate || !pl.party.empty() ? kOk : pl.in_match ? kAmber : !pl.searching.empty() ? kOk : P.dim) * 96.0 / dpi();
-    if (!g_elo || t < 0) { if (!pl.hidden) sx += tx(dc, kDot, sx, sy, g_f12, P.dim) * 96.0 / dpi(); tx(dc, t >= 0 ? kTierName[t] : L"No rank yet", sx, sy, g_f12, t >= 0 ? kTier[t] : P.dim); }   // no rating: "No rank yet" (owner 11-27: "Unranked" beside "In match" read as the queue), Elo on or off
+    if (!g_elo || t < 0) { if (!pl.hidden || pl.you) sx += tx(dc, kDot, sx, sy, g_f12, P.dim) * 96.0 / dpi(); tx(dc, t >= 0 ? kTierName[t] : L"No rank yet", sx, sy, g_f12, t >= 0 ? kTier[t] : P.dim); }   // no rating: "No rank yet" (owner 11-27: "Unranked" beside "In match" read as the queue), Elo on or off
     if (build) tx(dc, kBuild[pl.build], x0 + 42, sy + 16, g_f12, kBuildCol[pl.build], 135);
     if (!watchable && !pl.party.empty() && !pl.you) {   // their party: ask to join (it opens their lobby in the game)
       const int i = (int)g_party_codes.size(); g_party_codes.push_back(pl.party);
@@ -1073,8 +1087,11 @@ void act(int a, int arg) {
     case A_DM_PICK: case A_DM_PICK_ITEM: case A_DM_PICK_KEEP: case A_DM_DRAG: case A_SPLIT:
     case A_CR_KEEP: case A_CR_STEP: case A_CR_CANCEL: case A_CR_GO:
       beta_dm_action(a, arg); InvalidateRect(g_window, nullptr, FALSE); return;
-    case A_PLAYER_MENU: if (g_beta && arg >= 0 && arg < (int)g_player_hit_codes.size()) {   // PF2: pin the displayed identity, not a live list index
-        const auto& code = g_player_hit_codes[arg];
+    case A_CHAT_NEWEST: g_pub_scroll = 0; break;   // the chat's "Newest" button: back to the latest lines
+    case A_PLAYER_MENU: if (g_beta && ((arg >= kChatHitBase && arg - kChatHitBase < (int)g_chat_hit_codes.size()) ||
+                                       (arg >= 0 && arg < (int)g_player_hit_codes.size()))) {   // PF2: pin the displayed identity, not a live list index
+        const std::wstring code = arg >= kChatHitBase ? g_chat_hit_codes[arg - kChatHitBase] : g_player_hit_codes[arg];
+        if (arg >= kChatHitBase) { g_pmenu_stub = {}; g_pmenu_stub.code = code; g_pmenu_stub.name = g_chat_hit_names[arg - kChatHitBase]; }
         if (code.empty()) return;
         g_pmenu_user = code;
         const POINT p = g_click;
