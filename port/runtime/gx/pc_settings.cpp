@@ -2709,6 +2709,8 @@ void load_pc_settings(RenderOptions& options, int& volume) {
       // chain below (one more link there passed MSVC's nesting limit, C1061).
       if (key.size() == 5 && key.rfind("xinv", 0) == 0 && key[4] >= '0' && key[4] <= '3')
         host::g_xinput_stick_invert[key[4] - '0'] = (uint8_t)(std::stoi(value) & 15);
+      if (key.size() == 6 && key.rfind("gcinv", 0) == 0 && key[5] >= '0' && key[5] <= '3')
+        host::g_gc_stick_invert[key[5] - '0'] = (uint8_t)(std::stoi(value) & 15);
       if (key == "inputoverlaystick") options.input_overlay_stick = std::clamp(std::atoi(value.c_str()), 1, 10);
       else if (key.rfind("inputoverlayrect", 0) == 0 && key.size() == 17 && key[16] >= '0' && key[16] <= '3') {
         // x y width height, then the screen it was placed on (0.9.994); older lines have no screen.
@@ -6017,6 +6019,8 @@ static bool write_settings_file_impl(const SettingsState& state, const RenderOpt
     if (host::g_hid_stick_invert[idx]) file << "\nhid" << idx << "_invert " << (int)host::g_hid_stick_invert[idx];
   for (int idx = 0; idx < 4; ++idx)
     if (host::g_xinput_stick_invert[idx]) file << "\nxinv" << idx << " " << (int)host::g_xinput_stick_invert[idx];
+  for (int idx = 0; idx < 4; ++idx)
+    if (host::g_gc_stick_invert[idx]) file << "\ngcinv" << idx << " " << (int)host::g_gc_stick_invert[idx];
   for (int idx = 0; idx < 4; ++idx) {
     bool any = false;
     for (const uint8_t axis : host::g_hid_axis_role[idx]) any = any || axis != host::kHidAxisAuto;
@@ -13129,6 +13133,27 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
         else if (tab <= 12) { tab_kind = host::CaptureDevice::GCAdapter; tab_index = tab - 9; }
         else if (tab <= 16) { tab_kind = host::CaptureDevice::SwitchPro; tab_index = tab - 13; }
         else { tab_kind = host::CaptureDevice::HidPad; tab_index = tab - 17; }
+        // Owner 12-11 ("just make it work right and not confusing"): one row at the top of every controller's page turns a
+        // stick round, whichever way the game reads that controller (box / DInput, XInput, GameCube adapter).
+        {
+          uint8_t* inv = tab_kind == host::CaptureDevice::HidPad ? &host::g_hid_stick_invert[tab_index & 3]
+                       : tab_kind == host::CaptureDevice::XInputPad ? &host::g_xinput_stick_invert[tab_index & 3]
+                       : tab_kind == host::CaptureDevice::GCAdapter ? &host::g_gc_stick_invert[tab_index & 3] : nullptr;
+          if (inv) {
+            ImGui::TextUnformatted("Stick going the wrong way? Flip it here (works in the game too):");
+            static const char* const flip_names[4] = {"Flip left/right", "Flip up/down", "Flip C-stick left/right", "Flip C-stick up/down"};
+            static const int order[4] = {1, 0, 3, 2};   // up/down first: the one people need
+            ImGui::PushID("flip");
+            for (int n = 0; n < 4; ++n) {
+              const int k = order[n];
+              bool on = (*inv >> k) & 1;
+              if (n % 2) ImGui::SameLine();
+              if (settings_toggle(flip_names[k], &on)) { *inv = (uint8_t)((*inv & ~(1u << k)) | (on ? 1u << k : 0u)); changed = true; }
+            }
+            ImGui::PopID();
+            ImGui::Spacing();
+          }
+        }
 
         // A rebind in progress for this device: wait for its next press.
         const bool capturing_here = state.rebind_action >= 0 && state.rebind_kind == tab_kind && state.rebind_index == tab_index;
@@ -13331,18 +13356,6 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
         }
         // XInput pads (a Frame1 or another box in XInput mode, owner 12-11): a direction reported reversed is turned
         // round here, as Box layouts does for DInput. Watch the stick in the controller test while pressing it.
-        if (tab_kind == host::CaptureDevice::XInputPad && settings_widgets::CollapsingHeader("Stick directions")) {
-          static const char* const names[4] = {"Invert stick left/right", "Invert stick up/down",
-                                               "Invert C-stick left/right", "Invert C-stick up/down"};
-          for (int k = 0; k < 4; ++k) {
-            bool on = (host::g_xinput_stick_invert[tab_index & 3] >> k) & 1;
-            if (k % 2) ImGui::SameLine();
-            if (settings_toggle(names[k], &on)) {
-              host::g_xinput_stick_invert[tab_index & 3] = (uint8_t)((host::g_xinput_stick_invert[tab_index & 3] & ~(1u << k)) | (on ? 1u << k : 0u));
-              changed = true;
-            }
-          }
-        }
         if (tab_kind == host::CaptureDevice::HidPad && settings_widgets::CollapsingHeader("Box layouts")) {
           if (settings_widgets::Button("B0XX (vJoy / b0xx-ahk)")) { host::g_hid_bindings[tab_index] = host::vjoy_b0xx_bindings(); changed = true; }
           ImGui::SameLine();
@@ -13350,20 +13363,7 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
           ImGui::SameLine();
           if (settings_widgets::Button("Generic")) { host::g_hid_bindings[tab_index] = host::default_hid_bindings()[0]; changed = true; }
           settings_hint("vJoy and HayBox boxes in DInput mode get their layout automatically.");
-          // Sticks have no binding (they read the pad's own axes): a direction the pad reports reversed
-          // is turned round here. Watch "Axes" below while pressing the direction.
-          {
-            static const char* const names[4] = {"Invert stick left/right", "Invert stick up/down",
-                                                 "Invert C-stick left/right", "Invert C-stick up/down"};
-            for (int k = 0; k < 4; ++k) {
-              bool on = (host::g_hid_stick_invert[tab_index] >> k) & 1;
-              if (k % 2) ImGui::SameLine();
-              if (settings_toggle(names[k], &on)) {
-                host::g_hid_stick_invert[tab_index] = (uint8_t)((host::g_hid_stick_invert[tab_index] & ~(1u << k)) | (on ? 1u << k : 0u));
-                changed = true;
-              }
-            }
-          }
+          // Sticks have no binding (they read the pad's own axes); a reversed one is turned round by the Flip row at the top.
           // Which axis is which, chosen by moving it: a pad's own description does not say which axis is the
           // C-stick and which a trigger, and a trigger on an axis nothing read could not be used at all.
           if (!host::hidpad_frame1_dinput(tab_index)) {
