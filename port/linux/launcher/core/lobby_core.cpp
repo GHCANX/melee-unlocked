@@ -7,8 +7,12 @@
 #include "core_internal.h"
 #include <nlohmann/json.hpp>
 #include "launcher_lobby_p2p.h"
+#include "launcher_lang.h"
+#include "replay_slpz.h"
 #include "slippi_account.h"
 #include <algorithm>
+#include <cstdio>
+#include <fstream>
 #include <filesystem>
 #include <memory>
 #include <set>
@@ -26,6 +30,8 @@ std::unique_ptr<launcher::lobby::PeerLobby> g_lobby;
 std::string g_lobby_problem;
 int g_lobby_character = 2;   // Fox: the character the game is started with for a lobby match
 std::set<std::string> g_lobby_launched;
+std::set<std::string> g_replay_offers_shown;   // incoming replay offers the front end has asked about
+unsigned g_lobby_notice_seq = 0;              // the last lobby notice put on the status line
 
 nlohmann::json lobby_profile() {
   nlohmann::json p = nlohmann::json::object();
@@ -84,8 +90,18 @@ void lobby_tick() {
   if (!g_lobby) return;
   g_lobby->tick();
   lobby_launches();
+  // What became of a replay sent or offered (sent, saved, declined, failed) goes on the status line, as the Windows
+  // lobby shows its notices. The offer itself is asked about by the front end (take_replay_offer).
+  const nlohmann::json st = g_lobby->state();
+  for (const auto& n : st.value("notices", nlohmann::json::array())) {
+    if (!n.is_object() || n.value("seq", 0u) <= g_lobby_notice_seq) continue;
+    g_lobby_notice_seq = n.value("seq", 0u);
+    const std::string kind = n.value("kind", std::string());
+    if (kind.rfind("replay_", 0) == 0 && kind != "replay_offer") status(n.value("text", std::string()));
+  }
 }
 void lobby_shutdown() { g_lobby.reset(); }
+bool lobby_transferring() { return g_lobby && g_lobby->transferring(); }
 }  // namespace core::internal
 
 namespace core::lobby {
@@ -137,4 +153,74 @@ void send_chat(const std::string& text) {
 }
 int character() { return in::g_lobby_character; }
 void set_character(int character) { in::g_lobby_character = std::clamp(character, 0, 25); }
+
+std::vector<ReplayTarget> replay_targets() {
+  std::vector<ReplayTarget> out;
+  if (!in::g_lobby) return out;
+  const nlohmann::json st = in::g_lobby->state();
+  std::set<std::string> seen;
+  for (const char* list : {"friends", "players"})
+    for (const auto& p : st.value(list, nlohmann::json::array())) {
+      if (!p.is_object() || !p.value("replays", false)) continue;
+      const std::string id = p.value("id", std::string());
+      if (id.empty() || id == in::g_lobby->id() || !seen.insert(id).second) continue;
+      out.push_back({id, p.value("name", std::string("?"))});
+    }
+  return out;
+}
+
+bool send_replay(const std::string& player_id, const std::string& path) {
+  if (!in::g_lobby) { in::status(launcher::lang::tr("lobby.replay.no_players")); return false; }
+  std::string send_path = path, name = fs::u8path(path).filename().u8string();
+  fs::path temp;
+  // A .slp goes compressed: 8 to 12 times fewer chunks. The other player's launcher reads .slpz like .slp.
+  if (fs::u8path(path).extension() == ".slp") {
+    std::vector<uint8_t> slp, slpz;
+    if (::slpz::read_replay(path, slp) && ::slpz::compress(slp, slpz)) {
+      std::error_code ec;
+      temp = fs::temp_directory_path(ec) / ("mu-replay-" + std::to_string(GetCurrentProcessId()) + "-" + std::to_string(slp.size()) + ".slpz");
+      std::ofstream out(temp, std::ios::binary | std::ios::trunc);
+      if (out.write(reinterpret_cast<const char*>(slpz.data()), std::streamsize(slpz.size())) && out.flush()) {
+        send_path = temp.u8string();
+        name = fs::u8path(path).stem().u8string() + ".slpz";
+      }
+    }
+  }
+  bool ok = true;
+  try {
+    in::g_lobby->command("replay_send", {{"target", player_id}, {"path", send_path}, {"name", name}});
+  } catch (const std::exception& e) {
+    in::status(e.what());
+    ok = false;
+  }
+  if (!temp.empty()) { std::error_code ec; fs::remove(temp, ec); }   // the lobby read the file into memory
+  return ok;
+}
+
+bool take_replay_offer(ReplayOffer& offer) {
+  if (!in::g_lobby) return false;
+  const nlohmann::json st = in::g_lobby->state();
+  for (const auto& t : st.value("replays", nlohmann::json::array())) {
+    if (!t.is_object() || t.value("outgoing", true) || t.value("state", std::string()) != "incoming") continue;
+    const std::string id = t.value("id", std::string());
+    if (!in::g_replay_offers_shown.insert(id).second) continue;
+    const double size = t.value("size", 0.0);
+    char text[32];
+    if (size >= 1024 * 1024) std::snprintf(text, sizeof text, "%.1f MB", size / (1024.0 * 1024.0));
+    else std::snprintf(text, sizeof text, "%d KB", int((size + 1023) / 1024));
+    offer = {id, t.value("name", std::string("?")), t.value("file", std::string()), text};
+    return true;
+  }
+  return false;
+}
+
+void answer_replay(const std::string& id, bool accept) {
+  if (!in::g_lobby) return;
+  try {
+    if (accept) in::g_lobby->command("replay_accept", {{"id", id}, {"folder", (fs::u8path(in::replay_dir()) / "Received").u8string()}});
+    else in::g_lobby->command("replay_decline", {{"id", id}});
+  } catch (const std::exception& e) {
+    in::status(e.what());
+  }
+}
 }  // namespace core::lobby

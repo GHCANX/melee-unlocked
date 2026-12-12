@@ -1258,7 +1258,7 @@ TickResult tick() {
   return result;
 }
 
-bool busy() { return core::mods::busy() || in::playing() || in::g_batch_running || in::g_stats_loading || !in::g_version_pending.empty() || in::g_live_watch || in::g_replay_scanning || in::g_sending || in::g_unpack; }
+bool busy() { return core::mods::busy() || in::playing() || in::g_batch_running || in::g_stats_loading || !in::g_version_pending.empty() || in::g_live_watch || in::g_replay_scanning || in::g_sending || in::g_unpack || in::lobby_transferring(); }
 void shutdown() {
   core::pad::set_active(false);   // the adapter reader's threads end before anything else goes
   launcher::room::shutdown();

@@ -916,6 +916,15 @@ void ReplaysPage::context_menu(int row, QPoint global) {
   const bool batch = core::replays::batch().running;
   QMenu m(this);
   m.addAction(L10(QStringLiteral("Show in folder")), this, [r] { core::replays::show_in_folder(r.path); });
+  // Send to a player in the lobby whose launcher takes replays; they are asked before anything is sent.
+  QMenu* send = m.addMenu(QString::fromStdString(core::lang::tr("lobby.replay.send")));
+  const auto targets = core::lobby::replay_targets();
+  if (targets.empty()) {
+    send->addAction(QString::fromStdString(core::lang::tr("lobby.replay.no_players")))->setEnabled(false);
+  } else {
+    for (const auto& t : targets)
+      send->addAction(QString::fromStdString(t.name), this, [r, id = t.id] { core::lobby::send_replay(id, r.path); });
+  }
   m.addAction(L10(QStringLiteral("Delete (to the Trash)")), this, [r] {
     std::string why;
     if (!core::replays::remove(r.path, &why)) core::status::set(r.file_name + " could not be moved to the trash: " + why + ".");
