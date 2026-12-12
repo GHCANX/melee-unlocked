@@ -3538,6 +3538,24 @@ static void note_recent_late(bool late) {
   g_recent_late[n % g_recent_late.size()].store(late, std::memory_order_relaxed);
   g_recent_late_count.store(n + 1, std::memory_order_relaxed);
 }
+// The same without the time spent handing frames to a renderer that is behind (SIM_QUEUE): the game's own work,
+// what the authored capture's relief can lower (owner 12-11: a slow-drawn match switched the in-between frames
+// away from authored, though the game itself fit, and Falcon's shoulder pads broke).
+static std::array<std::atomic<float>, 120> g_recent_own{};
+static std::atomic<unsigned> g_recent_own_count{0};
+static void note_recent_own(double ms) {
+  const unsigned n = g_recent_own_count.load(std::memory_order_relaxed);
+  g_recent_own[n % g_recent_own.size()].store((float)ms, std::memory_order_relaxed);
+  g_recent_own_count.store(n + 1, std::memory_order_relaxed);
+}
+double recent_sim_frame_own_ms() {
+  const unsigned have = std::min<unsigned>(g_recent_own_count.load(std::memory_order_relaxed), (unsigned)g_recent_own.size());
+  if (!have) return 0.0;
+  std::array<float, 120> sorted{};
+  for (unsigned i = 0; i < have; ++i) sorted[i] = g_recent_own[i].load(std::memory_order_relaxed);
+  std::sort(sorted.begin(), sorted.begin() + have);
+  return sorted[std::min(have - 1, have * 19 / 20)];
+}
 bool recent_sim_frames_steady() {
   const unsigned have = std::min<unsigned>(g_recent_late_count.load(std::memory_order_relaxed), (unsigned)g_recent_late.size());
   if (have < 60) return false;   // too little seen yet to say
@@ -3878,6 +3896,7 @@ void retrace() {
         g_last_frame_decode_us.store(us(work_frame.get(perf::Stage::Decode)), std::memory_order_relaxed);
       }
       note_recent_work(g_last_sim_work_ms);
+      note_recent_own(std::max(0.0, g_last_sim_work_ms - g_sim_costs[SIM_QUEUE] * 1000.0));
       g_sim_ms_window += g_last_sim_ms;
       if (g_last_sim_ms > g_sim_ms_worst) g_sim_ms_worst = g_last_sim_ms;
       // A PC whose every frame is slow wrote 17 lines a frame here, on the thread short of time (a

@@ -278,6 +278,7 @@ double last_sim_frame_work_ms();       // the same frame without its in-frame pa
 // runs on the simulation thread), and its GX decode outside the hand-over (exclusive; inside the first).
 void last_sim_frame_parts(double* own_us, double* handover_us, double* decode_us);
 bool last_sim_frame_late();          // the most recent frame finished after its 60 Hz deadline (the pacer had nothing to wait)
+double recent_sim_frame_own_ms();    // the same without waiting on a renderer that is behind (SIM_QUEUE)
 double recent_sim_frame_work_ms();   // what 19 of 20 of the last 120 frames' work needed (menus included); any thread
 bool recent_sim_frames_steady();     // at least 60 frames seen and at most 1 in 20 of the last 120 missed its 60 Hz place
 
