@@ -439,12 +439,12 @@ void test_room_password() {
   using namespace core::yglobby;
   const std::string locked = invite_code_in("Join my party in Melee Unlocked (party code mfseimi0001) (password)");
   const std::string open = invite_code_in("Join my party in Melee Unlocked (party code mfkirbo0001)");
-  assert(locked == "mfseimi0001" && open == "mfkirbo0001");
-  assert(room_locked("mfseimi0001") && room_locked("MFSEIMI0001") && !room_locked("mfkirbo0001") && !room_locked(""));
+  CHECK(locked == "mfseimi0001" && open == "mfkirbo0001");
+  CHECK(room_locked("mfseimi0001") && room_locked("MFSEIMI0001") && !room_locked("mfkirbo0001") && !room_locked(""));
   int asked = 0;
   set_password_prompt([&](std::string*) { ++asked; return false; });   // Cancel
   join_party_code("mfseimi0001", "Seimi");
-  assert(asked == 1);
+  CHECK(asked == 1);
   set_password_prompt(nullptr);
   std::printf("room password: ok\n");
 }
@@ -472,6 +472,21 @@ int main() {
   test_links();
   test_slippi_follow(dir);
   test_room_password();
+  core::settings::set_dir(dir.string());
+  core::settings::load_ini();
+  auto lobby = core::settings::options();
+  CHECK(!lobby.lobby_beta && !core::restart_requested());
+  lobby.lobby_beta = true;
+  core::settings::set_options(lobby);
+  CHECK(core::restart_requested());
+  CHECK(has_line(read_lines(dir / "launcher.ini"), "lobbybeta=1"));
+  core::settings::load_ini();
+  CHECK(core::settings::options().lobby_beta);
+  lobby.lobby_beta = false;
+  core::settings::set_options(lobby);
+  core::settings::load_ini();
+  CHECK(!core::settings::options().lobby_beta);
+  CHECK(!has_line(read_lines(dir / "launcher.ini"), "lobbybeta=1"));
   fs::remove_all(dir);
   if (g_failures) { std::fprintf(stderr, "%d check(s) failed\n", g_failures); return 1; }
   std::printf("linux_launcher_core_test: all checks passed\n");
