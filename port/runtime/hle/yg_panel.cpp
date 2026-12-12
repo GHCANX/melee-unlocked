@@ -719,7 +719,7 @@ Image panel(const Model& m) {
                      front >= 0 ? (!m.friends[front].watch_room.empty() ? "L/R: turn   A: watch   B: back" : "L/R: turn   A: join   B: back") :
                      m.main_menu && m.area == 0 ? (m.show_chat ? "X: Lobbies   Y / Enter: chat" : "X: Lobbies") :
                      m.show_chat ? "Y / Enter: chat" : "Chat unavailable";
-  if (m.main_menu && m.typing_on) {   // the line being typed, in the panel itself (owner 12-11): Enter sends, Esc closes
+  if (m.typing_on) {   // the line being typed, in the panel itself (owner 12-11): Enter sends, Esc closes
     const std::string line = "You: " + m.typing + "_";
     const float w = text_w(line, 22);
     text(c, line, w > R - L ? R - w : L, kNfFooter + 12, 22, kWhite, R-L);

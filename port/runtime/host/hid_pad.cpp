@@ -388,6 +388,11 @@ bool hidpad_raw_input(void* device_handle, const uint8_t* report, uint32_t size,
       static std::vector<HANDLE> named;
       if (path.find("IG_") != std::string::npos && std::find(named.begin(), named.end(), device) == named.end() && named.size() < 16) {
         named.push_back(device);
+        {
+          std::string lower = friendly_name(path, info.hid);
+          for (char& ch : lower) ch = (char)std::tolower((unsigned char)ch);
+          if (lower.find("frame1") != std::string::npos) g_frame1_xinput_named.store(true);
+        }
         host::log("hid pad: %s (%04X:%04X) is read through XInput", friendly_name(path, info.hid).c_str(),
                   (unsigned)info.hid.dwVendorId, (unsigned)info.hid.dwProductId);
       }
