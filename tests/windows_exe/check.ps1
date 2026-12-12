@@ -23,8 +23,8 @@ Run 1.0.78 @('--play', '--foo')
 Check 'first run unpacks' ((Get-Content "$data\program-file.txt") -eq 'shipped')
 Check 'first run writes the stamp' ((Get-Content "$data\.fork-release") -eq '1.0.78')
 Check 'empty folders are made' (Test-Path "$data\Replays" -PathType Container)
-Write-Host "launched.txt: $((Launches) -join ' | ')"
-Check 'first run starts the launcher with the arguments' ((Launches).Count -eq 1 -and (Launches)[-1] -like '1.0.76 args=*--play --foo*')
+Write-Host "launched.txt: $(@(Launches) -join ' | ')"
+Check 'first run starts the launcher with the arguments' (@(Launches).Count -eq 1 -and @(Launches)[-1] -like '1.0.76 args=*--play --foo*')
 Check 'Start menu shortcut' (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Melee Unlocked.lnk")
 
 'mine' | Set-Content "$data\port-settings.ini"
@@ -32,7 +32,7 @@ Check 'Start menu shortcut' (Test-Path "$env:APPDATA\Microsoft\Windows\Start Men
 'changed' | Set-Content "$data\program-file.txt"
 Run 1.0.78
 Check 'same release: nothing unpacked' ((Get-Content "$data\program-file.txt") -eq 'changed')
-Check 'same release: launcher started' ((Launches).Count -eq 2)
+Check 'same release: launcher started' (@(Launches).Count -eq 2)
 
 Run 1.0.79
 Check 'newer fork release: unpacked' ((Get-Content "$data\program-file.txt") -eq 'shipped')
@@ -46,11 +46,11 @@ Check 'older fork release: nothing unpacked' ((Get-Content "$data\program-file.t
 Copy-Item (Join-Path $Fixtures 'launcher-1.0.77.exe') "$data\MeleeUnlockedLauncher.exe" -Force
 Run 1.0.79
 Check 'folder moved past it by the updater: nothing unpacked' ((Get-Content "$data\program-file.txt") -eq 'changed')
-Check 'folder moved past it by the updater: its launcher started' ((Launches)[-1] -like '1.0.77 args=*')
+Check 'folder moved past it by the updater: its launcher started' (@(Launches)[-1] -like '1.0.77 args=*')
 
 Run 1.0.79 @('--reinstall')
 Check '--reinstall unpacks' ((Get-Content "$data\program-file.txt") -eq 'shipped')
-Check '--reinstall is not passed on' ((Launches)[-1] -notlike '*reinstall*')
+Check '--reinstall is not passed on' (@(Launches)[-1] -notlike '*reinstall*')
 
 Write-Host "launches:"; Launches | ForEach-Object { Write-Host "  $_" }
 if ($fail) { throw "$fail check(s) failed" }
