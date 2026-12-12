@@ -72,6 +72,7 @@ bool g_save_replays = true;
 bool g_compress_replays = false;  // launcher.ini compressreplays=1: the game keeps earlier replays as .slpz
 bool g_yg_extension = false;      // launcher.ini ygextension=1: explicitly opt into the YouGame extension
 bool g_lobby_beta = false;        // launcher.ini lobbybeta=1: "Beta: new lobby system" (launcher_beta.h, owner 12-04)
+bool g_sb_downloads = false;      // launcher.ini sbdownloads=1: Stage Builder "Opponent stages" (as the Windows launcher)
 bool g_restart_self = false;      // the beta switch changed: start this launcher again on the way out
 std::string g_replay_folder;      // launcher.ini replaydir=: where replays are saved; empty = <g_dir>/Replays
 bool g_replay_as_played = false;
@@ -107,6 +108,7 @@ void load_ini() {
     else if (line == "ygextension=0" || line == "ygextension=1") g_yg_extension = line.back() == '1';
     else if (line == launcher::beta::kIniLine) g_lobby_beta = launcher::beta::kShips;   // a build without the beta keeps it off
     else if (line == "compressreplays=1") g_compress_replays = true;
+    else if (line == "sbdownloads=1") g_sb_downloads = true;
     else if (line.rfind("replaydir=", 0) == 0) g_replay_folder = line.substr(10);
     else if (line == "replayasplayed=1") g_replay_as_played = true;
     else if (line == "replayhideshort=1") g_replay_hide_short = true;
@@ -122,6 +124,7 @@ void save_ini() {
   if (g_yg_extension) f << "ygextension=1\n";
   if (g_lobby_beta) f << launcher::beta::kIniLine << "\n";
   if (g_compress_replays) f << "compressreplays=1\n";
+  if (g_sb_downloads) f << "sbdownloads=1\n";
   if (!g_replay_folder.empty()) f << "replaydir=" << g_replay_folder << "\n";
   if (g_replay_as_played) f << "replayasplayed=1\n";
   if (g_replay_hide_short) f << "replayhideshort=1\n";
@@ -254,7 +257,8 @@ bool start_process(const std::vector<std::string>& argv) {
   std::vector<std::string> env_store;
   for (char** e = environ; *e; ++e)
     if (std::strncmp(*e, "YOUGAME_", 8) != 0 && std::strncmp(*e, "MELEE_YOUGAME_", 14) != 0 &&
-        std::strncmp(*e, "MELEE_LOBBY_BETA=", 17) != 0) env_store.push_back(*e);
+        std::strncmp(*e, "MELEE_LOBBY_BETA=", 17) != 0 && std::strncmp(*e, "MELEE_SB_DOWNLOADS=", 19) != 0)
+      env_store.push_back(*e);
   // This launcher signs in through the YouGame app (Connect, sign_in_app): it holds no YouGame sign-in of
   // its own, so its bridge answers every game request "Connect YouGame in the launcher" (the launcher said
   // Connected and the game said not signed in, with no window to sign in at: Linux report 11-22). The game
@@ -284,6 +288,10 @@ bool start_process(const std::vector<std::string>& argv) {
     env_store.push_back(std::string(launcher::beta::kGameEnv) + "=1");
     std::fprintf(stderr, "beta: new lobby system on: the game starts with it (MELEE_LOBBY_BETA=1)\n");
   }
+  // Stage Builder: "Opponent stages" (the switch under the Beta's). Off: a Slippi Direct opponent's custom stage is never
+  // downloaded (the game reads MELEE_SB_DOWNLOADS, port/runtime/hle/slippi_online.cpp).
+  if (g_sb_downloads) env_store.push_back("MELEE_SB_DOWNLOADS=1");
+  std::fprintf(stderr, "stage builder: opponent stages %s\n", g_sb_downloads ? "on (downloaded)" : "off (never downloaded)");
   std::vector<char*> env;
   for (auto& s : env_store) env.push_back(s.data());
   env.push_back(nullptr);
@@ -1059,6 +1067,13 @@ void yougame_line() {
     host::log("beta: new lobby system %s; the launcher starts again", g_lobby_beta ? "on" : "off");
     g_restart_self = true;
     host::g_exit_requested.store(true);
+  }
+  // Stage Builder: its "Opponent stages" switch right under the Beta's, as on Windows. It applies from the next game start.
+  if (ImGui::Checkbox("Opponent stages: download Slippi Direct opponents' custom stages", &g_sb_downloads)) {
+    save_ini();
+    host::log("stage builder: opponent stages %s", g_sb_downloads ? "on" : "off");
+    status(g_sb_downloads ? "Opponent stages on: Direct opponents can send you their custom stages (from the next game start)."
+                          : "Opponent stages off: custom stages are not downloaded.");
   }
   {
     std::lock_guard<std::mutex> lock(g_yg_mutex);
