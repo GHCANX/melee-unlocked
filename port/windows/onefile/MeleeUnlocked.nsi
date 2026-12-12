@@ -130,7 +130,8 @@ Function .onInit
   ${IfNot} ${Errors}
     CreateDirectory $Data
     ExecShell "open" "$Data"
-    Abort
+    SetErrorLevel 0
+    Quit
   ${EndIf}
 
   ClearErrors
@@ -143,7 +144,8 @@ Function .onInit
   Call NeedsUnpack
   ${If} $0 == 0
     Call Launch
-    Abort    ; nothing to unpack: no window
+    SetErrorLevel 0   ; Abort would exit with 2
+    Quit              ; nothing to unpack: no window
   ${EndIf}
 FunctionEnd
 

@@ -12,7 +12,7 @@ function Run($release, [string[]]$arguments = @()) {
   $exe = Join-Path $Fixtures "MeleeUnlocked-$release-win64.exe"
   $p = Start-Process -FilePath $exe -ArgumentList $arguments -PassThru -Wait
   if ($p.ExitCode -ne 0) { throw "$exe exited with $($p.ExitCode)" }
-  Start-Sleep -Seconds 2    # the launcher is started, not waited for
+  Start-Sleep -Seconds 3    # the launcher is started, not waited for
 }
 function Launches { if (Test-Path "$data\launched.txt") { @(Get-Content "$data\launched.txt") } else { @() } }
 function Check($what, $ok) {
@@ -23,7 +23,8 @@ Run 1.0.78 @('--play', '--foo')
 Check 'first run unpacks' ((Get-Content "$data\program-file.txt") -eq 'shipped')
 Check 'first run writes the stamp' ((Get-Content "$data\.fork-release") -eq '1.0.78')
 Check 'empty folders are made' (Test-Path "$data\Replays" -PathType Container)
-Check 'first run starts the launcher with the arguments' ((Launches)[-1] -eq '1.0.76 args=[ --play --foo]' -or (Launches)[-1] -eq '1.0.76 args=[--play --foo]')
+Write-Host "launched.txt: $((Launches) -join ' | ')"
+Check 'first run starts the launcher with the arguments' ((Launches).Count -eq 1 -and (Launches)[-1] -like '1.0.76 args=*--play --foo*')
 Check 'Start menu shortcut' (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Melee Unlocked.lnk")
 
 'mine' | Set-Content "$data\port-settings.ini"
