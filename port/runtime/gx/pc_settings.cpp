@@ -2870,6 +2870,10 @@ void load_pc_settings(RenderOptions& options, int& volume) {
         for (int i = 0; i < (int)host::BindAction::Count; ++i)
           if (key == std::string("pad_") + kActionNames[i]) host::g_pad_bindings[0].mask[i] = (unsigned short)std::stoi(value);
       }
+      // XInput pads' stick invert switches: "xinv<idx> <bits>" (owner 12-11).
+      else if (key.size() == 5 && key.rfind("xinv", 0) == 0 && key[4] >= '0' && key[4] <= '3') {
+        host::g_xinput_stick_invert[key[4] - '0'] = (uint8_t)(std::stoi(value) & 15);
+      }
       // Current format: "pad<idx>_<Action>" / "gc<idx>_<Action>", idx 0-3.
       else if (key.size() > 4 && key.rfind("pad", 0) == 0 && std::isdigit((unsigned char)key[3])) {
         size_t us = key.find('_');
@@ -6011,6 +6015,8 @@ static bool write_settings_file_impl(const SettingsState& state, const RenderOpt
       file << "\nhid" << idx << "_" << kActionNames[i] << " " << host::g_hid_bindings[idx].mask[i];
   for (int idx = 0; idx < 4; ++idx)
     if (host::g_hid_stick_invert[idx]) file << "\nhid" << idx << "_invert " << (int)host::g_hid_stick_invert[idx];
+  for (int idx = 0; idx < 4; ++idx)
+    if (host::g_xinput_stick_invert[idx]) file << "\nxinv" << idx << " " << (int)host::g_xinput_stick_invert[idx];
   for (int idx = 0; idx < 4; ++idx) {
     bool any = false;
     for (const uint8_t axis : host::g_hid_axis_role[idx]) any = any || axis != host::kHidAxisAuto;
@@ -13322,6 +13328,20 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
           ImGui::PushID("phob");
           draw_phob_menu(tab_index);
           ImGui::PopID();
+        }
+        // XInput pads (a Frame1 or another box in XInput mode, owner 12-11): a direction reported reversed is turned
+        // round here, as Box layouts does for DInput. Watch the stick in the controller test while pressing it.
+        if (tab_kind == host::CaptureDevice::XInputPad && settings_widgets::CollapsingHeader("Stick directions")) {
+          static const char* const names[4] = {"Invert stick left/right", "Invert stick up/down",
+                                               "Invert C-stick left/right", "Invert C-stick up/down"};
+          for (int k = 0; k < 4; ++k) {
+            bool on = (host::g_xinput_stick_invert[tab_index & 3] >> k) & 1;
+            if (k % 2) ImGui::SameLine();
+            if (settings_toggle(names[k], &on)) {
+              host::g_xinput_stick_invert[tab_index & 3] = (uint8_t)((host::g_xinput_stick_invert[tab_index & 3] & ~(1u << k)) | (on ? 1u << k : 0u));
+              changed = true;
+            }
+          }
         }
         if (tab_kind == host::CaptureDevice::HidPad && settings_widgets::CollapsingHeader("Box layouts")) {
           if (settings_widgets::Button("B0XX (vJoy / b0xx-ahk)")) { host::g_hid_bindings[tab_index] = host::vjoy_b0xx_bindings(); changed = true; }
