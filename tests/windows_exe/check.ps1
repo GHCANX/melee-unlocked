@@ -86,5 +86,23 @@ Check 'in use: waits for it to close, nothing unpacked' (-not $p.HasExited -and 
 $p | Stop-Process -Force
 $lock.Close()
 
+# The launcher updating its own copy: --reinstall --into=<its folder>, whatever MELEE_UNLOCKED_HOME says.
+$own = Join-Path $env:RUNNER_TEMP 'mu own folder'
+$p = Start-Process -FilePath (Join-Path $Fixtures 'MeleeUnlocked-1.0.79-win64.exe') -ArgumentList @('--reinstall', "--into=`"$own`"") -PassThru
+$null = $p.Handle; $p.WaitForExit(); Start-Sleep -Seconds 3
+Check '--into: unpacked into that folder' ((Get-Content "$own\.fork-release") -eq '1.0.79')
+Check '--into: launcher started with no arguments' (@(Get-Content "$own\launched.txt")[-1] -eq '1.0.76 args=[]')
+
+# Settings > Apps: the entry, and an uninstall that keeps the player's files (/S: the quiet one, which keeps them).
+$key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\MeleeUnlocked-GHCANX'
+Check 'Apps entry' ((Get-ItemProperty $key).DisplayVersion -eq '1.0.79' -and (Get-ItemProperty $key).InstallLocation -eq $own)
+'mine' | Set-Content "$own\port-settings.ini"
+# _?= runs the uninstaller in place, so this waits for it (it otherwise copies itself to %TEMP% and returns at once).
+$p = Start-Process -FilePath "$own\Uninstall Melee Unlocked.exe" -ArgumentList @('/S', "_?=$own") -PassThru
+$null = $p.Handle; $p.WaitForExit()
+Check 'uninstall: the release is gone' (-not (Test-Path "$own\MeleeUnlockedLauncher.exe") -and -not (Test-Path "$own\program-file.txt") -and -not (Test-Path "$own\lang"))
+Check "uninstall: the player's files stay" ((Get-Content "$own\port-settings.ini") -eq 'mine')
+Check 'uninstall: Apps entry and Start menu shortcut gone' (-not (Test-Path $key) -and -not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Melee Unlocked.lnk"))
+
 Write-Host "launches:"; Launches | ForEach-Object { Write-Host "  $_" }
 if ($fail) { throw "$fail check(s) failed" }

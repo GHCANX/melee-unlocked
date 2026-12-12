@@ -143,7 +143,9 @@ jobs:
           line = (f"- **Windows, one file:** `{exe}` ({size} MB), the same files as the zip in one program. Run it: the first "
                   "time it unpacks everything into `%LOCALAPPDATA%\\MeleeUnlocked\\Game` (a few seconds to a minute), adds a "
                   "**Melee Unlocked** shortcut to the Start menu and starts the launcher; later runs start the launcher "
-                  "straight away. Your settings, saves, replays and mods in that folder are never overwritten. Set "
+                  "straight away. Your settings, saves, replays and mods in that folder are never overwritten. It is listed in "
+                  "Windows **Settings > Apps** as *Melee Unlocked (GHCANX fork)*, where you can uninstall it (it asks "
+                  "whether to keep your saves, replays and settings). Set "
                   "`MELEE_UNLOCKED_HOME` to use another folder. Not code-signed: SmartScreen may say \"Windows protected "
                   "your PC\" (choose **More info**, then **Run anyway**).")
           body = re.sub(r'^- \*\*Windows, one file:\*\*.*\n?', '', body, flags=re.M)

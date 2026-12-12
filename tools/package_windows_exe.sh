@@ -26,10 +26,16 @@ game=$(basename "$folder"); game=${game#MeleeUnlocked-}
 (cd "$folder" && find . -mindepth 1 -type d -empty | sed 's|^\./||; s|/|\\|g' | sort |
   while read -r d; do printf 'CreateDirectory "$Data\\%s"\n' "$d"; done) > "$work/empty-dirs.nsh"
 
+# The uninstaller removes the release's own files by name (the player's stay), then the folders left empty.
+(cd "$folder" && { find . -type f | sed 's|^\./||; s|/|\\|g' | sort | while read -r f; do printf 'Delete "$INSTDIR\\%s"\n' "$f"; done
+  find . -mindepth 1 -type d | sed 's|^\./||; s|/|\\|g' | awk '{ print gsub(/\\/, "&") "\t" $0 }' | sort -rn | cut -f2- |
+    while read -r d; do printf 'RMDir "$INSTDIR\\%s"\n' "$d"; done; }) > "$work/payload-files.nsh"
+kb=$(du -sk "$folder" | cut -f1)
+
 mkdir -p "$out"
 exe="$out/MeleeUnlocked-$release-win64.exe"
 makensis -V2 -NOCD \
   "-DPAYLOAD=$folder" "-DFORK_VERSION=$release" "-DGAME_VERSION=$game" "-DOUTFILE=$exe" \
-  "-DICON=$root/port/app/launcher.ico" "-DEMPTY_DIRS=$work/empty-dirs.nsh" \
+  "-DICON=$root/port/app/launcher.ico" "-DEMPTY_DIRS=$work/empty-dirs.nsh" "-DPAYLOAD_FILES=$work/payload-files.nsh" "-DPAYLOAD_KB=$kb" \
   "$root/port/windows/onefile/MeleeUnlocked.nsi"
 echo "$exe ($(du -m "$exe" | cut -f1) MB): release $release, game $game, $(find "$folder" -type f | wc -l) files"
