@@ -19,7 +19,7 @@ permissions:
   contents: write
 
 env:
-  TAG: "1.0.81"     # the fork release whose MeleeUnlocked-<TAG>-win64.zip is wrapped, and that gets the exe
+  TAG: "1.0.82"     # the fork release whose MeleeUnlocked-<TAG>-win64.zip is wrapped, and that gets the exe
 
 jobs:
   build:
