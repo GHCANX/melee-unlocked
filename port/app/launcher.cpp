@@ -641,7 +641,7 @@ bool verify_iso(const std::string& path, std::string* why) {
   return true;
 }
 
-const UINT WM_APP_VIDEO_EXPORT = WM_APP + 81;   // Replays page > Export video: progress 0..100, then 101 saved / 102 failed (lParam: heap std::string*)
+const UINT WM_APP_VIDEO_EXPORT = WM_APP + 82;   // (81 is Wii Setup's, launcher_wii.inl) Replays page > Export video: progress 0..100, then 101 saved / 102 failed (lParam: heap std::string*)
 // Use the game's account discovery and credential checks so this line reflects a usable login.
 #ifndef MELEE_NO_SLIPPI
 // The account's current name and code from Slippi's server, once per launch and account (GitHub #139:
