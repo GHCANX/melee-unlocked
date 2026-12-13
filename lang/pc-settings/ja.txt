@@ -1398,7 +1398,7 @@ On: controllers keep playing while another window is in front\n(a stream, Discor
 The game's own choice = ゲーム本体の設定
 Japanese = 日本語
 English = 英語
-Japanese gives the Japanese menus, fighter names and announcer calls,\nas the game's own Options > Language does.\nThe game's own choice follows that option. Applies as each screen loads. = 日本語にすると、ゲームの「オプション > 言語」と同じく\nメニュー、ファイター名、アナウンスが日本語になります。\n「ゲーム本体の設定」はそのオプションに従います。各画面の読み込み時に反映されます。
+Japanese gives the Japanese menus, fighter names and announcer calls,\nas the game's own Options > Language does.\nAutomatic: Japanese when the launcher is in Japanese, otherwise\nthe game's own Options > Language. Applies as each screen loads. = 日本語にすると、ゲームの「オプション > 言語」と同じく\nメニュー、ファイター名、アナウンスが日本語になります。\n「自動」はランチャーが日本語なら日本語、それ以外は\nゲームの「オプション > 言語」に従います。各画面の読み込み時に反映されます。
 On: every fighter, stage and mode is available from the start.\nOff: your save file decides, and the game unlocks things as you play.\nOffline only: online play always has everything. Takes effect on the next screen. = オン: 最初からすべてのファイター、ステージ、モードを使えます。\nオフ: セーブデータに従い、プレイに応じて解放されます。\nオフライン専用: オンラインでは常にすべて使えます。次の画面から反映されます。
 When you pick Zelda, the match starts as Sheik, as holding A at the start does in Versus.\nWorks in every mode, rogueMelee included. Down B still changes between them.\nOffline only: online, use Slippi's own character choice. Source Port only. = ゼルダを選ぶと、対戦で開始時に A を押したときのようにシークで始まります。\nrogueMelee を含むすべてのモードで有効。下B で切り替えもできます。\nオフライン専用: オンラインでは Slippi のキャラ選択を使ってください。Source Port のみ。
 Movement Assists = 移動アシスト

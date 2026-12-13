@@ -11721,12 +11721,12 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
                         "Off: the game ignores all input until you click back into its window."));
 
     // The game's own language option (Options > Language) lives in its save. This offers the same
-    // choice here: the game is answered with it wherever it asks for its saved language, on both
+    // choice here (Automatic: Japanese when the launcher is in Japanese, else the save's): the game is answered with it wherever it asks for its saved language, on both
     // engines, and the save is left as it is.
     settings_section("Language");
     {
       int language = host::g_game_language.load();
-      const char* languages[] = {"The game's own choice", "Japanese", "English"};
+      const char* languages[] = {"Automatic", "Japanese", "English"};
       ImGui::SetNextItemWidth(220.0f);
       if (settings_combo("Game language", &language, languages, 3)) {
         host::g_game_language.store(language);
@@ -11735,7 +11735,8 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
       if (ImGui::IsItemHovered())
         ImGui::SetTooltip("%s", settings_lang::text("Japanese gives the Japanese menus, fighter names and announcer calls,\n"
                           "as the game's own Options > Language does.\n"
-                          "The game's own choice follows that option. Applies as each screen loads."));
+                          "Automatic: Japanese when the launcher is in Japanese, otherwise\n"
+                          "the game's own Options > Language. Applies as each screen loads."));
     }
 
     // "20XX CPUs": one plain option on both engines, not a 20XX TE feature (no TE save needed). The
