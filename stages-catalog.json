@@ -40,6 +40,16 @@
       "file": "stages/barrel_roll.sbstage",
       "sha256": "a0cb7cd7c6224629c86573530f4025245090d739d8d65fbb79cc8d7fc43c509c",
       "size": 4355
+    },
+    {
+      "id": "seesaw",
+      "name": "Seesaw",
+      "author": "GHCANX",
+      "host": "battlefield",
+      "description": "One long plank balanced over a pit. Your weight, landings and attacks tip it; stand still on a slope and you slide, and a fast-rising end launches you.",
+      "file": "stages/seesaw.sbstage",
+      "sha256": "62c6f4476c44e5b7c1d8dee80ebb8fde7da027cb3978332be320bf751a8fea75",
+      "size": 1720
     }
   ]
 }
