@@ -4,7 +4,7 @@ name: Fork release publish
 # building again. Set RUN_ID, TAG, TARGET and NOTES below, then push.
 on:
   push:
-    branches: ['claude/project-thread-mv9npn']
+    branches: ['claude/project-thread-j00n58']
     paths: ['.github/workflows/fork-publish.yml']
 
 permissions:
@@ -12,11 +12,11 @@ permissions:
   actions: read
 
 env:
-  RUN_ID: "48998056046"
-  TAG: "1.0.77"
-  TARGET: "03301c9d02c1fd7a9f3360bfee3580b1b7b19dc7"
-  TITLE: "Melee Unlocked 1.0.77 (fork: MP4 export, Linux AppImage, F1 translations, Stage Builder on 1.0.76)"
-  NOTES: release-notes/fork-1.0.77.md
+  RUN_ID: "49122968574"
+  TAG: "1.0.80"
+  TARGET: "8a70501d18188051262cad8034da346b67d46319"
+  TITLE: "Melee Unlocked 1.0.80 (fork: upstream 1.0.77 with Wii Setup, plugins API 2, Triples on two adapters)"
+  NOTES: release-notes/fork-1.0.80.md
 
 jobs:
   publish:
