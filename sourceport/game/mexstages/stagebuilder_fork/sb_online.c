@@ -65,6 +65,7 @@ int sb_o_mkdir_m(const char* path, unsigned int mode) __asm__("mkdir");
 
 void sb_play_begin(const char* path); /* stagebuilder/mu_gr_stagebuilder.c */
 void sb_play_end(void);
+void sb_replay_note(const char* path); /* sb_replay.c: the stage a replay names */
 void sb_base_prepare(int stage);  /* sb_base.c */
 int sb_base_ready(int stage);
 
@@ -392,6 +393,19 @@ static int sb_on_find(uint64_t h)
         }
     }
     return 0;
+}
+
+/* sb_replay.c: the key of a .sbstage (0 if it cannot be read), and this player's copy of the stage with that key into
+ * out (1 if found), for a replay that names its custom stage. */
+uint64_t sb_online_file_key(const char* path) { return sb_on_file_key(path, NULL, NULL); }
+
+int sb_online_find_copy(uint64_t key, char* out, size_t cap)
+{
+    if (!sb_on_find(key)) {
+        return 0;
+    }
+    snprintf(out, cap, "%s", s_play_copy);
+    return 1;
 }
 
 /* ---- the host's transfer (phase B) ------------------------------------------------------------------------------ */
@@ -1122,6 +1136,7 @@ void sb_online_scene_enter(void)
                  play > 0 ? ": " : "", play > 0 ? s_play_copy : "");
         if (play > 0) {
             s_agreed = 1;
+            sb_replay_note(s_play_copy);
             sb_play_begin(s_play_copy);
         }
         return;
@@ -1156,6 +1171,7 @@ void sb_online_scene_enter(void)
              (unsigned) (sb_on_now_ms() - t), play > 0 ? ": " : "", play > 0 ? s_play_copy : "");
     if (play > 0) {
         s_agreed = 1;
+        sb_replay_note(s_play_copy);
         sb_play_begin(s_play_copy);
     }
 }
@@ -1353,6 +1369,7 @@ int sb_online_splash(void)
         return 0;
     }
     s_agreed = 1;
+    sb_replay_note(s_play_copy);
     sb_play_begin(s_play_copy);
     return s_play_host;
 }
