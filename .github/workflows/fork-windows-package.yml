@@ -8,7 +8,7 @@ name: Fork Windows package
 # fork-windows-exe.yml checks such an exe on Windows), and attaches both to the fork release.
 on:
   push:
-    branches: ['claude/project-thread-mv9npn']
+    branches: ['claude/project-thread-j00n58']
     paths: ['.github/workflows/fork-windows-package.yml']
 
 permissions:
@@ -16,11 +16,11 @@ permissions:
   actions: read
 
 env:
-  RUN_ID: "48998056046"        # the Fork release build run the release was made from
-  UPSTREAM_TAG: "v1.0.76"      # upstream's release of the same game version
-  UPSTREAM_VERSION: "1.0.76"
-  TAG: "1.0.77"                # the fork release to attach to
-  NOTES: release-notes/fork-1.0.77.md
+  RUN_ID: "49122968574"        # the Fork release build run the release was made from
+  UPSTREAM_TAG: "v1.0.77"      # upstream's release of the same game version
+  UPSTREAM_VERSION: "1.0.77"
+  TAG: "1.0.80"                # the fork release to attach to
+  NOTES: release-notes/fork-1.0.80.md
 
 jobs:
   package:
