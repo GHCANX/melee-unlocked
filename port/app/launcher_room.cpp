@@ -195,13 +195,15 @@ void run(bool public_room, bool creating) {
         callbacks.launch(plan.variant, plan.arena, hosting, hosting ? ready_file : std::string());
       }
       if (launch_at) {
-        std::ifstream file(std::filesystem::u8path(ready_file));
-        std::string code; file >> code;
-        if (code == plan.arena) {
-          { std::lock_guard<std::mutex> lock(mutex); state.host_ready(); }
+        // Owner 12-13: Start opens a Friends room in the host's game (no arena). Its code, once the game hosts it,
+        // goes to every member, whose launcher opens their game into it.
+        const std::string code = callbacks.hosted_room ? callbacks.hosted_room() : std::string();
+        if (valid_code(code)) {
+          { std::lock_guard<std::mutex> lock(mutex); state.host_ready(code); }
+          rtrace("start: the host's game holds Friends room " + code);
           launch_at = 0; notify();
         } else if (GetTickCount64() - launch_at > 90000)
-          throw std::runtime_error("The host game could not open the arena. Close it and create the room again.");
+          throw std::runtime_error("Your game could not open the room. Close it and press Start again.");
       }
       flush(socket);
       json frame;
@@ -237,7 +239,7 @@ void leave() {
   { std::lock_guard<std::mutex> lock(mutex); state = {}; commands.clear(); }
   notify();
 }
-void open(const std::string& code, int variant, bool public_room) {
+void open(const std::string& code, int variant, bool public_room, int privacy, const std::string& pass) {
   if (!code.empty() && !valid_code(code)) { failure("A room code has 6 to 12 letters or numbers."); return; }
   leave();
   if (code.empty()) {
@@ -251,6 +253,8 @@ void open(const std::string& code, int variant, bool public_room) {
   {
     std::lock_guard<std::mutex> lock(mutex);
     state.code = selected; state.variant = variant;
+    state.privacy = creating ? privacy : kPublic; state.pass = pass;   // host: the room's rule; guest: the password it offers
+    state.is_friend = callbacks.is_friend;
     state.name = yougame::account().name + "'s room";
     state.arena = yougame::new_room_code();
   }
@@ -260,6 +264,14 @@ void open(const std::string& code, int variant, bool public_room) {
   notify();
 }
 void start() { std::lock_guard<std::mutex> lock(mutex); commands.push_back(1); }
+void allow(const std::string& user) {
+  std::lock_guard<std::mutex> lock(mutex);
+  if (!user.empty()) state.invited.insert(State::lower(user));
+}
+std::string locked_code() {
+  std::lock_guard<std::mutex> lock(mutex);
+  return state.hosting() && !state.pass.empty() ? state.code : std::string();
+}
 void invite() { std::lock_guard<std::mutex> lock(mutex); commands.push_back(2); }
 bool chat_send(const std::string& expected_room_code, const std::string& text) {
   bool sent;

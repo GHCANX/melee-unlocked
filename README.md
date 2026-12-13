@@ -44,51 +44,26 @@ the Slippi team.
 
 **v0.5.0 Gameplay footage** can be found here: https://www.youtube.com/watch?v=JlmTDW6wQms
 
-## Stage Builder (this fork)
+## Stage Builder
 
-This repository is a mod and extension of Melee Unlocked that adds a
-**stage builder** to the game and lets you **play your custom stages**, in local VS and online.
+Build stages inside the game and play them in local VS and online. The editor module comes from
+[GHCANX/melee-stagebuilder](https://github.com/GHCANX/melee-stagebuilder) (GPL-3.0, see
+`sourceport/game/mexstages/stagebuilder/`).
 
-- **Build stages in the game.** VS Mode gets a **Stage Builder** row: pick your fighters and you are dropped
-  into a match with the in-game editor open. Draw platforms, walls, polygons and circles, make them move, spin,
-  crumble or break, and playtest them right away. When you're happy with a stage, export it as a shareable
-  `.sbstage` file.
-- **Custom stage matches in local VS.** The stage select gets a **Custom stage** tile next to the stage icons.
-  Pick any stage you made or imported and play it with your normal VS rules (time, stocks, items).
-- **Custom stage matches online.** The same tile is on the online stage select in **Slippi Direct** and, for the
-  room's host, in **YouGame Friends rooms** of up to six players, Team Battle included. In **matchmade Doubles**
-  the home's owner picks one on the Doubles panel with D-Pad Left/Right, and the strangers the search finds play it
-  too. If someone doesn't have your
-  stage yet, their game downloads it from yours during the match check (only the stage data, size-checked and
-  verified before it's saved), and you all play on it. If even one player can't get it, everyone plays the normal
-  stage.
-- **Share stages.** Exported and downloaded stages are plain files you can trade with friends or post anywhere.
+- **VS Mode > Stage Builder**: pick your fighters (one player is enough) and the match starts with the in-game
+  editor open. It is a time match with no clock, and pause is allowed. Draw platforms, walls, polygons and circles,
+  make them move, spin, crumble or break, playtest them, and export a stage as a shareable `.sbstage` file.
+- **Custom stage matches**: the stage select gets a **Custom stage** tile, in local VS and online in Slippi Direct,
+  YouGame Friends rooms (2 to 6 players, teams too) and matchmade Doubles. A player who doesn't have the stage
+  downloads it from the others during the match check. Only the stage data is sent, and it is size-checked and
+  verified first. If anyone can't get it, everyone plays the normal stage. Unranked and Ranked 1v1 are unchanged.
+- **Opponent stages** (launcher switch, off by default; `launcher.ini` `sbdownloads=1`, or `--sb-downloads`): when
+  it is off, no stage is ever downloaded and those matches use the plain stage.
+- The editor's base stage is built by the game from the player's own disc and used only during Stage Builder
+  sessions. Normal and online matches keep the retail stages, and nothing is written to `Mods/Files`.
 
-> **Online today:** custom stages work in **Slippi Direct**, **YouGame Friends rooms** (2 to 6 players, teams
-> too) and **matchmade Doubles**. Unranked and Ranked 1v1 still play the normal stages.
-
-Everything else is Melee Unlocked, unchanged: the rest of this README is Melee Unlocked's own (also on
-[their repository](https://github.com/hero88go/melee-unlocked#readme)). The fork is kept small so it follows
-each new Melee Unlocked release.
-
-The stage builder itself (the browser editor, the baker and the native editor module) is developed in
-[GHCANX/melee-stagebuilder](https://github.com/GHCANX/melee-stagebuilder).
-
-### Installing the Stage Builder
-
-On this branch the Stage Builder is part of the build itself: the Linux archive from
-`bash tools/build_linux_release.sh` already has the editor, the online stage transfer, the launcher's
-**Opponent stages** button (under **Try the Beta lobby**) and the `StageBuilder/` folder. Unpack it, start
-`MeleeUnlocked`, choose your disc and open **VS Mode > Stage Builder**. Building needs the .NET 10 SDK once
-(`apt install dotnet-sdk-10.0`, or `curl -sSL https://dot.net/v1/dotnet-install.sh | bash -s -- --channel 10.0`)
-for the base stage kit.
-
-Your stages live in `Mods/StageBuilder/`: `exports/` (stages you made), `imports/` (stages from others) and
-`downloads/` (stages you got online).
-
-For how the fork works, what it changes, and how it keeps up with Melee Unlocked, see [FORK.md](FORK.md).
-Questions and bugs about the Stage Builder go to this repository's
-[issues](https://github.com/GHCANX/melee-unlocked-stagebuilder/issues); the Discord below is Melee Unlocked's.
+Stages live in `Mods/StageBuilder/`: `exports/` (yours), `imports/` (from others) and `downloads/` (from online
+matches). Building the release needs the .NET 10 SDK once, for the base stage kit (`tools/build_stagebuilder_kit.py`).
 
 ### Stage Builder credits
 
