@@ -35,10 +35,15 @@ struct Room { std::wstring name, host, rules; std::vector<int> members; int mode
               int attributes = -1; };
 struct Side { int main; std::wstring name; };
 struct Live { std::vector<Side> a, b; int kind = 0; std::wstring what, game; int viewers = 0; int build = 0; std::wstring code; };
+struct Standing { std::wstring name, user; int place, rating, wins, matches; };
+struct RankedResult { std::wstring at, result; int rating, change; };
 struct Data {
+  std::vector<RankedResult> results;
+  std::vector<Standing> leaders;
   bool known = false;
   int online = 0, in_match = 0, in_rooms = 0, waiting[3] = {}, playing[3] = {};
   std::vector<Player> players;
+  std::vector<Player> offline_friends;   // YouGame friends not online now (owner 12-12: the Friends tab lists them too)
   std::vector<Room> rooms;
   std::vector<Live> live;
   Player me;
@@ -86,6 +91,7 @@ void sign_out_code();
 void friend_action(const std::string& username, bool accept, std::function<void(const std::wstring&)> done);
 void fit();   // the launcher window changed size
 void refresh();
+void refresh_history();
 bool me_pending();   // the YouGame app runs and its answer for you has not come yet   // a lobby setting changed outside the page (the skin): the launcher saves it
 void set_seen_mains(std::map<std::string, int> seen);   // other players' last characters in your replays (lower-case name or code)
 // What you are playing right now (a character 0-25, -1 none), asked by the worker at most every few seconds: shared
@@ -106,6 +112,7 @@ std::string party_pass(const std::string& code);
 // Challenge on a player (owner 12-01: "make a real room and invite the person I'm challenging"): their code from the names
 // the launchers share, then the game starts with this player's lobby open and that player invited (play(7)). False when
 // their code is not known (the lobby still opens; they type its code). take_challenge: the code for play(7).
+bool invite_with_rules(const std::string& user, int mode, int stocks, int items, int privacy, int seats);
 bool challenge(const std::string& username, std::wstring* say);
 std::string take_challenge();
 // This player's lobby in the game (User/lobby-now.json, written by the game): the same lobby both launcher looks show.
@@ -129,6 +136,13 @@ bool pick_main(HWND owner, POINT screen);   // the character menu; true when the
 // For another view of the same lobby (the Brawl Online skin): its data, how the YouGame source is doing
 // (0 loading, 1 answering, 2 not opened to the launcher yet, 3 not reachable), and its actions.
 Data current();
+std::string hosted_friends_room();
+bool room_settings_public();
+// Reactions on a public chat line (owner 12-13, as Discord): each emoji, who reacted, and whether you did; a toggle adds or
+// takes off yours (shown at once, everyone's at the next refresh).
+struct Reaction { std::string emoji; std::vector<std::string> users; bool mine = false; };
+std::vector<Reaction> reactions(const std::string& message_id);
+void toggle_reaction(const std::string& message_id, const std::string& emoji);          // the Create room dialog's privacy is Public   // the Friends room this PC's game hosts now, "" otherwise
 int source_state();
 void game_wants_view();
 void set_game_running(bool on);   // while a game this launcher started runs, the lobby stays fresh for its YouGame page   // the game's YouGame page asked for the lobby (muLobbyView): keep it fresh for 15 s

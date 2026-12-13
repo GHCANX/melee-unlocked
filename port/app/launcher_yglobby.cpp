@@ -73,6 +73,9 @@ Data preview_data() {
   d.waiting[0] = 3; d.waiting[1] = 1; d.waiting[2] = 0; d.playing[0] = 38; d.playing[1] = 52; d.playing[2] = 6;
   d.me = {L"hero", L"HERO#984", 2, false, false, 1520, 0};
   d.me_matches = 24; d.me_wins = 14; d.me_losses = 10; d.me_label = L"Gold";
+  // preview only (lobbypreview=1): a ladder for the Leaderboard page's pictures
+  d.leaders = {{L"knee", L"KNEE#1", 1, 2104, 61, 80}, {L"shine4days", L"SHNE#22", 2, 1987, 48, 70}, {L"wavedash_wendy", L"WEND#7", 3, 1902, 40, 61},
+               {L"Moonwalker", L"MOON#3", 4, 1811, 33, 52}, {L"Pichu4L", L"PCHU#4", 5, 1760, 29, 47}, {L"puffpuff", L"PUFF#9", 6, 1702, 27, 45}};
   d.me_history = {1440, 1452, 1447, 1466, 1471, 1460, 1478, 1490, 1486, 1499, 1493, 1505, 1512, 1504, 1511, 1520};
   d.players = {
     {L"Hero88go", L"hero88go", 9, false, true, 1180, 0},   // a tagged row (DEV), matched by username like the live list
@@ -236,6 +239,9 @@ void parse_rooms(const json& rooms, Data& d) {
 const char kMainsWorld[] = "player-mains";
 void trace(const char* fmt, int a = 0, int b = 0, int c = 0);
 std::mutex g_mains_mx;
+// Public chat reactions (owner 12-13): message id -> emoji -> users, and this player's toggles waiting for the world.
+std::map<std::string, std::map<std::string, std::vector<std::string>>> g_reactions;
+std::vector<std::pair<std::string, std::string>> g_react_ops;
 std::map<std::string, int> g_mains;     // username -> first main
 std::map<std::string, int> g_seen_mains;   // lower-case name or code -> last character in your replays (set_seen_mains)
 std::map<std::string, int> g_playing;      // username -> the character they are playing now (playing:<user>, fresh only)
@@ -504,8 +510,11 @@ bool visit_mains_world(bool staging, const std::string& version) {
           if (launcher::room_sharing::valid_code(code) && unix_s - at < 600 && at - unix_s < 60) locked.insert(lobby_code::fold(code));
         }
         if (!me.empty()) {
-          const std::string room = lobby_now_host(), key = "lock:" + me;
-          const bool mine = !room.empty() && launcher::room_sharing::valid_code(room) && lobby_now_locked();
+          // The game's locked room, else the launcher room this player hosts with a password (owner 12-13).
+          const std::string game_room = lobby_now_host(), launcher_room = launcher::room::locked_code();
+          const bool game_locked = !game_room.empty() && lobby_now_locked();
+          const std::string room = game_locked ? game_room : launcher_room, key = "lock:" + me;
+          const bool mine = !room.empty() && launcher::room_sharing::valid_code(room) && (game_locked || !launcher_room.empty());
           const json want = mine ? json::array({room, unix_s}) : json::array();
           const json have = st.is_object() && st.count(key) ? st[key] : json();
           const bool stale = have.is_array() && have.size() >= 2 && have[1].is_number_integer() && unix_s - have[1].get<long long>() > 60;
@@ -519,6 +528,59 @@ bool visit_mains_world(bool staging, const std::string& version) {
           if (mine) locked.insert(lobby_code::fold(room));
         }
         std::lock_guard<std::mutex> lock(g_mains_mx); g_locked_rooms = std::move(locked);
+      }
+      {   // Reactions on public chat lines (owner 12-13, as Discord): react:<message id>:<user> = [emoji..., unix s], each
+          // player's own key (at most 3 emoji a message, their 20 newest messages kept). Everyone's are read into counts.
+        const long long unix_s = (long long)std::time(nullptr);
+        std::vector<std::pair<std::string, std::string>> ops;
+        { std::lock_guard<std::mutex> lock(g_mains_mx); ops.swap(g_react_ops); }
+        std::map<std::string, std::vector<std::string>> mine;   // message id -> my emoji, as stored
+        std::map<std::string, long long> mine_at;
+        std::map<std::string, std::map<std::string, std::vector<std::string>>> all;   // id -> emoji -> users
+        const std::string suffix = me.empty() ? std::string() : ":" + me;
+        if (st.is_object()) for (auto e = st.begin(); e != st.end(); ++e) {
+          const std::string& k = e.key();
+          if (k.rfind("react:", 0) != 0 || !e.value().is_array()) continue;
+          const size_t colon = k.find(':', 6);
+          if (colon == std::string::npos || colon == 6 || colon + 1 >= k.size() || colon - 6 > 64) continue;
+          const std::string id = k.substr(6, colon - 6), user = k.substr(colon + 1);
+          std::vector<std::string> emoji;
+          long long at = 0;
+          for (const auto& v : e.value()) {
+            if (v.is_string() && v.get<std::string>().size() <= 32 && emoji.size() < 3) emoji.push_back(v.get<std::string>());
+            else if (v.is_number_integer()) at = v.get<long long>();
+          }
+          if (emoji.empty()) continue;
+          if (!me.empty() && lower(user) == me) { mine[id] = emoji; mine_at[id] = at; }
+          for (const auto& em : emoji) all[id][em].push_back(user);
+        }
+        auto write = [&](const std::string& key, const json& value) {
+          const std::string out = json{{"t", "set"}, {"d", {{key, value}}}, {"id", 8}}.dump();
+          if (WinHttpWebSocketSend(ws, WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE, (PVOID)out.data(), (DWORD)out.size()) == NO_ERROR)
+            for (int i = 0; i < 20 && receive(msg); ++i) { const json m = json::parse(msg, nullptr, false); if (m.is_object() && m.value("t", std::string()) == "ack") break; }
+        };
+        if (!me.empty()) {
+          for (const auto& [id, em] : ops) {   // a toggle: add if not mine yet, else take it off
+            auto& list = mine[id];
+            auto found = std::find(list.begin(), list.end(), em);
+            auto& users = all[id][em];
+            if (found != list.end()) { list.erase(found); users.erase(std::remove_if(users.begin(), users.end(), [&](const std::string& u) { return lower(u) == me; }), users.end()); }
+            else if (list.size() < 3) { list.push_back(em); users.push_back(me); }
+            if (users.empty()) all[id].erase(em);
+            json value = json::array();
+            for (const auto& x : list) value.push_back(x);
+            if (!list.empty()) value.push_back(unix_s);
+            write("react:" + id + suffix, list.empty() ? json() : value);
+            mine_at[id] = unix_s;
+            if (list.empty()) mine.erase(id);
+          }
+          while (mine.size() > 20) {   // the oldest of my reactions goes (the world stays small)
+            auto oldest = std::min_element(mine.begin(), mine.end(), [&](const auto& a, const auto& b) { return mine_at[a.first] < mine_at[b.first]; });
+            write("react:" + oldest->first + suffix, json());
+            mine.erase(oldest);
+          }
+        }
+        std::lock_guard<std::mutex> lock(g_mains_mx); g_reactions = std::move(all);
       }
       // Signed in through the app, the list's own row may carry no username: the account's code is the same key,
       // so your last character still reaches everyone's list (it was never written then).
@@ -904,9 +966,11 @@ void parse_players(const json& players, Data& d) {
 // YouGame's friends list (social?part=friends: { friends: [{ username, name, online, here, playing }] }). The players
 // list has only people with the game open, so a friend with just the launcher (or YouGame) open was missing and the
 // Friends tab said 0 (runs yg1206_launch inv4/inv5). Friends on YouGame now are added (marked friends) so Invite
-// reaches them; a friend already listed is marked a friend. Offline friends stay out.
+// reaches them; a friend already listed is marked a friend. Offline friends go to offline_friends (the Friends tab's
+// Offline list, owner 12-12), never into the online players.
 void merge_friends(const json& j, Data& d) {
   if (!j.is_object() || !j.count("friends") || !j["friends"].is_array()) return;
+  d.offline_friends.clear();
   int added = 0, marked = 0;
   for (const auto& f : j["friends"]) {
     if (!f.is_object()) continue;
@@ -924,7 +988,13 @@ void merge_friends(const json& j, Data& d) {
       found = true; ++marked;
     }
     const bool on = f.value("online", false) || f.value("here", false);
-    if (found || (!on && !pending)) continue;
+    if (!found && !on && !pending) {
+      Player x; x.code = user; x.name = wide(str(f, "name")); if (x.name.empty()) x.name = user;
+      x.friend_ = true; x.link = friend_reply::Friends; x.main = -1; x.rating = rating;
+      d.offline_friends.push_back(x);
+      continue;
+    }
+    if (found) continue;
     Player x; x.code = user; x.name = wide(str(f, "name")); if (x.name.empty()) x.name = user;
     x.friend_ = !pending; x.link = pending ? relation : friend_reply::Friends; x.main = -1; x.rating = rating;
     d.players.push_back(x); ++added;
@@ -965,6 +1035,11 @@ void record_rating(int rating) {
 }
 // A rank answer ({queue, mode, player, rank:{tier, division, label, placed, rating, matches}}, as the game reads mpRank).
 bool parse_rank(const json& r, Data& d) {
+  if (r.is_object() && !r.count("rank") && r.count("me") && r["me"].is_object()) {
+    const auto& me = r["me"];
+    if (!me.count("rank") || !me["rank"].is_object()) return false;
+    return parse_rank(me,d);
+  }
   const json rank = r.is_object() && r.count("rank") ? r["rank"] : json();
   if (!rank.is_object()) return false;
   const bool placed = rank.value("placed", false);
@@ -982,6 +1057,16 @@ bool parse_rank(const json& r, Data& d) {
   if (r.count("wins") && r["wins"].is_number() && d.me_matches >= 0) { d.me_wins = (int)r["wins"].get<double>(); d.me_losses = std::max(0, d.me_matches - d.me_wins); }
   if (d.me.rating >= 0) record_rating(d.me.rating);
   d.me_history = rating_history();
+  d.results.clear();
+  if (r.count("history") && r["history"].is_array()) for (const auto& row : r["history"]) {
+    if (!row.is_object()) continue;
+    auto number=[&](const char* key,int fallback) {return row.count(key) && row[key].is_number() ? (int)row[key].get<double>() : fallback;};
+    auto at = str(row, "at"), result = str(row, "result");
+    if (at.size() < 16 || result.empty()) continue;
+    at.resize(16); at[10] = ' ';
+    d.results.push_back({wide(at),wide(result),number("rating",-1),number("change",INT_MIN)});
+    if (d.results.size() == 20) break;
+  }
   return true;
 }
 
@@ -1244,6 +1329,11 @@ void work(std::string version) {
     next_round = now + kEvery;
     Snapshot l; { std::lock_guard<std::mutex> lock(g_live_mx); l = g_live_state; }
     const auto acc = launcher::yougame::account();
+    // History is private. Do not carry it over when the signed-in identity changes.
+    if(!acc.signed_in || l.data.me.code!=wide(acc.code)) {
+      l.data.results.clear();
+      l.rank_known=false;
+    }
     const bool rank_wanted = !l.rank_known;
     trace("round: start");
     // 1. the public lobby read
@@ -1275,7 +1365,7 @@ void work(std::string version) {
       l.data.me_known = true; l.data.me.name = wide(acc.name); l.data.me.code = wide(acc.code);
       if (!acc.app) {
         std::string body;
-        if (rank_wanted && launcher::yougame::site_get(std::string("/api/multiplayer/rank?slug=") + kSlug + "&mode=singles&self=1", &body) == 200)
+        if (rank_wanted && launcher::yougame::site_get(std::string("/api/multiplayer/rank?slug=") + kSlug + "&mode=singles&history=1", &body) == 200)
           l.rank_known = parse_rank(json::parse(body, nullptr, false), l.data);
         if (now >= next_friends) {   // who's online (friends marked), as the signed-in player sees it
           const int st = launcher::yougame::site_get(std::string("/api/games/") + kSlug + "/social?part=players", &body);
@@ -1310,7 +1400,7 @@ void work(std::string version) {
           if (fs == 200) merge_friends(json::parse(fb, nullptr, false), l.data);
         }
         if (rank_wanted) {
-          std::string rb; const int rs = https_req(L"GET", device::host(), L"/api/multiplayer/rank?slug=" + wide(kSlug) + L"&mode=singles", std::string(), bearer, &rb, nullptr);
+          std::string rb; const int rs = https_req(L"GET", device::host(), L"/api/multiplayer/rank?slug=" + wide(kSlug) + L"&mode=singles&history=1", std::string(), bearer, &rb, nullptr);
           const json r = rs == 200 ? json::parse(rb, nullptr, false) : json();
           if (r.is_object() && r.count("me") && r["me"].is_object()) {
             l.rank_known = parse_rank(r["me"], l.data);
@@ -1326,6 +1416,13 @@ void work(std::string version) {
         const json b = json::parse(bb, nullptr, false);
         if (b.is_object() && b.count("top") && b["top"].is_array()) {
           board.clear();
+          l.data.leaders.clear();
+          for (const auto& e : b["top"]) {
+            if (!e.is_object()) continue;
+            auto number=[&](const char* key) {return e.count(key) && e[key].is_number() ? (int)e[key].get<double>() : -1;};
+            l.data.leaders.push_back({wide(str(e,"name")),wide(str(e,"username")),number("place"),number("rating"),number("wins"),number("matches")});
+            if(l.data.leaders.size()==10) break;
+          }
           for (const auto& t : b["top"]) { const std::string u = str(t, "username"), a = str(t, "avatar_url"); if (!u.empty() && a.rfind("https://", 0) == 0) board[u] = a; }
         }
       }
@@ -1338,7 +1435,7 @@ void work(std::string version) {
       std::vector<json> asks;
       if (l.lobby != SRC_OK) asks = {{{"type", "socialCounts"}}, {{"type", "socialRooms"}}};
       if (!players_ok) asks.push_back({{"type", "socialPlayers"}, {"friends", false}});
-      if (rank_wanted) asks.push_back({{"type", "mpRank"}, {"mode", "singles"}});
+      if (rank_wanted) asks.push_back({{"type", "mpRank"}, {"mode", "singles"}, {"standing", true}, {"history", true}});
       const auto got = launcher::yougame::app::social(staging, version, asks);
       bool any = false;
       auto result = [&](const char* type) -> json {
@@ -1389,7 +1486,7 @@ int g_hot = -1; int g_hot_act = -1, g_hot_arg = 0;   // the hovered item (index 
 bool g_tracking = false;
 
 enum Act { A_TAB_ONLINE, A_TAB_FRIENDS, A_ELO, A_LIVE_WATCH, A_PLAY, A_TAB_ROOMS, A_TAB_LIVE, A_FILTER,
-           A_PUBLIC, A_PRIVATE, A_CREATE, A_CODE_JOIN, A_ROOM, A_LIVE_ROW, A_PLAYER_WATCH, A_MY_MAIN, A_SIGN_IN,
+           A_PUBLIC, A_PRIVATE, A_HUB, A_CREATE, A_CODE_JOIN, A_ROOM, A_LIVE_ROW, A_PLAYER_WATCH, A_MY_MAIN, A_SIGN_IN,
            A_ROOM_START, A_ROOM_INVITE, A_ROOM_LEAVE, A_ROOM_COPY, A_GAME_ROOM_COPY };
 struct Hit { RECT r; int act, arg; };
 std::vector<Hit> g_hits;
@@ -1423,6 +1520,16 @@ Data data_raw() {
     it = g_seen_mains.find(low(p.code)); if (it == g_seen_mains.end()) it = g_seen_mains.find(low(p.name));
     if (it != g_seen_mains.end()) p.main = it->second;
   }
+  // Owner 12-13 (his own icon showed "H"): with no main picked, you get the same as everyone else's row: your last
+  // character as your launcher shared it, else the one you play in this PC's replays. Your row in the list matches.
+  if (d.me.main < 0) {
+    for (const std::string& key : {low(d.me.code), low(d.me.name)}) {
+      if (key.empty()) continue;
+      if (auto shared = g_mains.find(key); shared != g_mains.end()) { d.me.main = shared->second; break; }
+      if (auto seen = g_seen_mains.find(key); seen != g_seen_mains.end()) { d.me.main = seen->second; break; }
+    }
+  }
+  if (d.me.main >= 0) for (auto& p : d.players) if (p.you && p.main < 0) p.main = d.me.main;
   return d;
 }
 // Live games most watched first everywhere: the featured match (LIVE bar, Spectate) is the one most people watch.
@@ -1721,7 +1828,7 @@ void online_list(HDC dc, const Data& d, RECT p) {
       hit(e, A_PLAYER_WATCH, index);
     }
     badge(dc, t, badgeX + S(1), midY + S(1), 22);
-    if (g_elo) text(dc, q.rating >= 0 ? std::to_wstring(q.rating) : L"\u2013", rc(x1 - S(30), midY, S(30), S(24)), g_f.btn, t >= 0 ? kTierColor[t] : C_FAINT, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+    if (g_elo && q.rating >= 0) text(dc, std::to_wstring(q.rating), rc(x1 - S(30), midY, S(30), S(24)), g_f.btn, t >= 0 ? kTierColor[t] : C_FAINT, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
     y += h + S(2);
     return true;
   };
@@ -1899,6 +2006,11 @@ void rooms_panel(HDC dc, const Data& d, RECT p) {
       y += S(6);
     }
     button(dc, rc(x0, y, S(108), S(30)), L"Create room", true, A_CREATE);
+    const wchar_t* tools[] = {L"Rulesets",L"Friends",L"History",L"Alerts",L"Ranks"};
+    for(int i=0;i<5;i++) {
+      const int left=x0+S(116+i*78);
+      if(left+S(74)<=x1) button(dc,rc(left,y,S(74),S(30)),tools[i],false,A_HUB,6+i);
+    }
     y += S(40);
     if (!d.known) {
       text(dc, status_line(L"public rooms"), rc(x0, y + S(20), x1 - x0, S(60)), g_f.body, C_DIM, DT_CENTER | DT_WORDBREAK);
@@ -2077,6 +2189,7 @@ void act(int a, int arg) {
       toast(copied ? L"Room code copied. Your friend types it in Join." : L"Could not copy the room code.");
       return;
     }
+    case A_HUB: PostMessageW(g_owner, WM_APP + 184, arg, 0); return;
     case A_CREATE:
       if (repeat_press()) return;
       create_room(g_public); return;
@@ -2649,6 +2762,37 @@ bool repeat_press() {
   const bool repeat = last && now - last < 1000; if (!repeat) last = now; return repeat;
 }
 void refresh() { publish_view(); }
+void refresh_history() {
+  static ULONGLONG next=0;
+  if(GetTickCount64()<next)return;
+  next=GetTickCount64()+30000;
+  {std::lock_guard<std::mutex> lock(g_live_mx);g_live_state.rank_known=false;}
+  g_reopened.store(true);
+}
+std::vector<Reaction> reactions(const std::string& message_id) {
+  std::vector<Reaction> out;
+  std::lock_guard<std::mutex> lock(g_mains_mx);
+  const auto it = g_reactions.find(message_id);
+  if (it == g_reactions.end()) return out;
+  const std::string me = lower(launcher::yougame::account().code), my_name = lower(launcher::yougame::account().name);
+  for (const auto& [emoji, users] : it->second) {
+    Reaction x; x.emoji = emoji;
+    for (const auto& u : users) { x.users.push_back(u); if (lower(u) == me || lower(u) == my_name) x.mine = true; }
+    out.push_back(std::move(x));
+  }
+  std::sort(out.begin(), out.end(), [](const Reaction& a, const Reaction& b) { return a.users.size() > b.users.size(); });
+  return out;
+}
+void toggle_reaction(const std::string& message_id, const std::string& emoji) {
+  if (message_id.empty() || message_id.size() > 64 || emoji.empty() || emoji.size() > 32) return;
+  std::lock_guard<std::mutex> lock(g_mains_mx);
+  g_react_ops.push_back({message_id, emoji});
+  auto& users = g_reactions[message_id][emoji];   // shown at once; the next visit of the world makes it everyone's
+  const std::string me = launcher::yougame::account().code;
+  auto f = std::find_if(users.begin(), users.end(), [&](const std::string& u) { return lower(u) == lower(me); });
+  if (f != users.end()) users.erase(f); else users.push_back(me);
+  if (users.empty()) g_reactions[message_id].erase(emoji);
+}
 bool room_locked(const std::string& code) {
   if (code.empty()) return false;
   const std::string key = lobby_code::fold(code);
@@ -2864,6 +3008,7 @@ void set_room_settings_want(int privacy, int size, const std::string& pass) {
   g_settings_want = std::to_string(privacy) + "," + std::to_string(size) + "," + (h.empty() ? std::string("-") : h);
 }
 std::string take_room_settings_want() { return std::exchange(g_settings_want, std::string()); }
+bool room_settings_public() { return g_settings_want.rfind("0,", 0) == 0; }   // the dialog said Public (privacy 0)
 void create_room(bool is_public) {
   int want = is_public ? 1 : 0;
   g_public_want = want;
@@ -2877,6 +3022,18 @@ void set_elo(bool on) { g_elo = on; if (g_window) InvalidateRect(g_window, nullp
 void set_seen_mains(std::map<std::string, int> seen) { std::lock_guard<std::mutex> lock(g_mains_mx); g_seen_mains = std::move(seen); }
 void set_playing_probe(std::function<int()> probe) { g_playing_probe = std::move(probe); }
 std::string g_challenge;   // play(7): the challenged player's code
+bool invite_with_rules(const std::string& user, int mode, int stocks, int items, int privacy, int seats) {
+  const auto people=launcher::identity_resolver::matches(user,known_players());
+  std::string code=people.size()==1 ? people.front().connect_code : resolve_name(user);
+  if(code.empty() && g_preview && std::getenv("MELEE_LAUNCHER_TEST")) code=user;
+  if(!g_cb.play || code.size()>16 || code.find('#')==std::string::npos ||
+     code.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#")!=std::string::npos) return false;
+  {std::lock_guard<std::mutex> lock(g_board_mx);g_challenge=code;}
+  set_room_rules_want(mode,stocks,items);
+  set_room_settings_want(privacy,seats,"");
+  g_cb.play(7);
+  return true;
+}
 bool challenge(const std::string& username, std::wstring* say) {
   const std::string code = resolve_name(username);
   { std::lock_guard<std::mutex> lk(g_board_mx); g_challenge = code.find('#') != std::string::npos ? code : std::string(); }
@@ -2886,6 +3043,20 @@ bool challenge(const std::string& username, std::wstring* say) {
   return code.find('#') != std::string::npos;
 }
 std::string take_challenge() { std::lock_guard<std::mutex> lk(g_board_mx); return std::exchange(g_challenge, std::string()); }
+// The Friends room this PC's game hosts now ("" otherwise): lobby-now.json, fresh, active and hosting.
+std::string hosted_friends_room() {
+  std::wstring file; { std::lock_guard<std::mutex> lk(g_board_mx); file = g_board_file; }
+  const size_t slash = file.find_last_of(L"\\/");
+  if (slash == std::wstring::npos) return {};
+  const std::filesystem::path path(file.substr(0, slash + 1) + L"lobby-now.json");
+  std::error_code ec;
+  const auto age = std::filesystem::file_time_type::clock::now() - std::filesystem::last_write_time(path, ec);
+  if (ec || age > std::chrono::seconds(10)) return {};
+  std::ifstream f(path);
+  const json j = f ? json::parse(f, nullptr, false) : json();
+  if (!j.is_object() || !j.value("active", false) || !j.value("hosting", false)) return {};
+  return j.value("code", std::string());
+}
 GameLobby game_lobby() {
   static GameLobby cached;
   static ULONGLONG at = 0;

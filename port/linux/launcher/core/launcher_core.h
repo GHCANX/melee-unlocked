@@ -423,6 +423,8 @@ struct Room {
 };
 struct Side { int main = -1; std::string name; };
 struct Live { std::vector<Side> a, b; int kind = 0, viewers = 0, build = 0; std::string what, game, code; };
+// One row of YouGame's public ladder for the game (the Leaderboard page): -1 where YouGame did not say.
+struct Standing { std::string name, user; int place = -1, rating = -1, wins = -1, matches = -1; };
 struct Data {
   bool known = false, preview = false;
   int online = 0, in_match = 0, in_rooms = 0, waiting[3] = {}, playing[3] = {};
@@ -434,6 +436,7 @@ struct Data {
   int me_matches = -1, me_wins = -1, me_losses = -1, me_tier = -1;   // tier: 0 Bronze to 5 Challenger
   std::string me_label;
   std::vector<int> me_history;    // your ratings as this launcher saw them, oldest first
+  std::vector<Standing> leaders;  // the ladder's top 10 (asked for while a lobby view or the Leaderboard is shown)
 };
 // 0 loading, 1 answering, 2 not opened to the launcher yet, 3 not reachable.
 int source();
@@ -482,8 +485,10 @@ void dm_close(const std::string& user);
 void dm_toggle(const std::string& user);
 void dm_send(const std::string& user, const std::string& text);
 struct PublicLine { std::string id, name, body, sender; long long at = 0; bool mine = false; int main = -1; };
-struct PublicChat { std::vector<PublicLine> lines; std::string note; bool signed_in = false, loaded = false; };
+struct PublicChat { std::vector<PublicLine> lines; std::string note; bool signed_in = false, loaded = false;
+                    bool more = false; };   // more: YouGame has older lines than these
 PublicChat public_chat();
+void public_chat_more();   // the next older page of the public chat, in the background (scrolling up asks for it)
 void public_chat_send(const std::string& text);
 // The Beta lobby's party (launcher_skin_beta.inl beta_party): the game's room while the game holds one, else the
 // launcher's own YouGame room (launcher_room.cpp). Invites wait as "Invited" for ten minutes or until that player is in.
