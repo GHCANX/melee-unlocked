@@ -30,6 +30,16 @@
       "file": "stages/crumble_tiles.sbstage",
       "sha256": "276a5fe0b0d3701d1ccf73bbb8fd6ba35253e336999e652daee3d8f34cc34cce",
       "size": 3835
+    },
+    {
+      "id": "barrel_roll",
+      "name": "Barrel Roll",
+      "author": "GHCANX",
+      "host": "battlefield",
+      "description": "A hollow square with gaps at the corners turns once every 25 seconds: the floor becomes a wall, then the ceiling. Platforms inside turn with it.",
+      "file": "stages/barrel_roll.sbstage",
+      "sha256": "a0cb7cd7c6224629c86573530f4025245090d739d8d65fbb79cc8d7fc43c509c",
+      "size": 4355
     }
   ]
 }
