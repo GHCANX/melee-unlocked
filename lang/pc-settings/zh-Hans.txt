@@ -1398,7 +1398,7 @@ On: controllers keep playing while another window is in front\n(a stream, Discor
 The game's own choice = 游戏自身的选择
 Japanese = 日语
 English = 英语
-Japanese gives the Japanese menus, fighter names and announcer calls,\nas the game's own Options > Language does.\nThe game's own choice follows that option. Applies as each screen loads. = 日语会显示日文菜单、斗士名称和解说语音,\n与游戏内“选项 > 语言”相同。\n“游戏自身的选择”跟随该选项。在每个画面加载时生效。
+Japanese gives the Japanese menus, fighter names and announcer calls,\nas the game's own Options > Language does.\nAutomatic: Japanese when the launcher is in Japanese, otherwise\nthe game's own Options > Language. Applies as each screen loads. = 日语会显示日文菜单、斗士名称和解说语音,\n与游戏内“选项 > 语言”相同。\n“自动”:启动器为日语时使用日语,否则\n跟随游戏内“选项 > 语言”。在每个画面加载时生效。
 On: every fighter, stage and mode is available from the start.\nOff: your save file decides, and the game unlocks things as you play.\nOffline only: online play always has everything. Takes effect on the next screen. = 开启:所有斗士、场地和模式从一开始就可用。\n关闭:由存档决定,游戏随游玩解锁。\n仅限离线:在线始终全部可用。在下一个画面生效。
 When you pick Zelda, the match starts as Sheik, as holding A at the start does in Versus.\nWorks in every mode, rogueMelee included. Down B still changes between them.\nOffline only: online, use Slippi's own character choice. Source Port only. = 选择塞尔达时,对局以希克开始,就像在对战开局按住 A 一样。\n适用于所有模式,包括 rogueMelee。下+B 仍可切换。\n仅限离线:在线请使用 Slippi 自身的角色选择。仅 Source Port。
 Movement Assists = 移动辅助
