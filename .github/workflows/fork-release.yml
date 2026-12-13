@@ -18,6 +18,14 @@ permissions:
 jobs:
   linux:
     runs-on: ubuntu-24.04
+    # Every compile goes through ccache (CMake reads the launcher from the environment when build_linux.py configures),
+    # kept between release builds: a release whose sources barely changed recompiles only what changed.
+    env:
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_BASEDIR: ${{ github.workspace }}
+      CCACHE_MAXSIZE: 3G   # AVX2 and SSE2, game and host
     steps:
       - uses: actions/checkout@v4
         with:
@@ -38,7 +46,14 @@ jobs:
           sudo apt-get install -y -q gcc-14 g++-14 ninja-build cmake pkg-config desktop-file-utils \
             libcurl4-openssl-dev libusb-1.0-0-dev libsdl2-dev libglew-dev libgl-dev libx11-dev libxext-dev \
             libssl-dev libavformat-dev libavcodec-dev libswscale-dev libswresample-dev libavutil-dev \
-            glslang-tools spirv-cross qt6-base-dev qt6-svg-dev qt6-wayland qt6-base-dev-tools patchelf file
+            glslang-tools spirv-cross qt6-base-dev qt6-svg-dev qt6-wayland qt6-base-dev-tools patchelf file ccache
+
+      - name: Compiler cache
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-release-linux-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-release-linux-
 
       - name: Generated host headers
         run: |
@@ -60,7 +75,10 @@ jobs:
       - name: Full Linux release build (tar.gz and AppImage)
         env:
           APPIMAGE_EXTRACT_AND_RUN: "1"
-        run: bash tools/build_linux_release.sh
+        run: |
+          ccache -z
+          bash tools/build_linux_release.sh
+          ccache -s
 
       - name: Checksums
         run: |
@@ -82,3 +100,5 @@ jobs:
     uses: ./.github/workflows/stagebuilder.yml
     with:
       artifact_prefix: release-
+      # Only the Windows builds and the kit are used from it: the linux job above builds the Linux release itself.
+      windows_only: true
