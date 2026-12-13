@@ -75,6 +75,7 @@ jobs:
           cp -r lang/. "$root/lang/"
           rm -rf "$root/StageBuilder" && cp -r art/release-stagebuilder-kit-win-x64/StageBuilder "$root/StageBuilder"
           for sub in exports imports downloads; do mkdir -p "$root/Mods/StageBuilder/$sub"; done
+          python3 tools/check_stages_catalog.py --install "$root"   # the curated custom stages, installed already
           printf '%s\r\n' "Melee Unlocked $TAG (GHCANX fork), Windows." \
             "Upstream's official $UPSTREAM_VERSION package with the fork's Source Port, launcher, F1 translations" \
             "and Stage Builder. The game reports $UPSTREAM_VERSION. Untested in the real game; the fork's programs are" \
