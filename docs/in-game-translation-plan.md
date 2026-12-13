@@ -227,11 +227,11 @@ Latin scripts and a transliteration elsewhere. The full list goes into the gloss
    `MU_HOST_API_VERSION`): `const char* (*ui_language)(void)` and `const char* (*ui_text)(const char* domain,
    const char* english)`. The shim calls `ui_text("game", "...")` where it builds SIS text today. A game library
    built against an older host keeps English.
-4. **Game language follows the launcher by default.** The setting is two bits (`MU_OPTION_LANGUAGE_MASK`
-   `0xC0000000`), and value 3 is unused. Add it as **Follow the launcher**: `ja` gives Japanese disc text and the
-   Japanese announcer; every other language gives English disc text with the port's translations on top. Make
-   it the default only for settings files without a `gamelanguage` line, so a player who picked one keeps it.
-   `mu_language_override` and `host::game_language_override` map 3 to 0 or 1 from `ui_language()`.
+4. **Game language follows the launcher.** Done in this branch: the first choice of **Game language** is now
+   **Automatic** (it was "The game's own choice", value 0, so settings files need no change). Automatic gives the
+   Japanese game (menus, names, announcer) when the launcher is in Japanese, and the game's own Options >
+   Language otherwise. `host::game_language_choice()` resolves it for both engines (`source_host.cpp` game
+   options, `host.cpp` static recomp redirects). Japanese and English still force either.
 5. **Display only.** Nothing here may change what the simulation reads. The disc language already differs between
    players online today (JP/US saves) without desyncs, but `.dat` and `.usd` files differ in size, so the heap
    checks that the title demo and stage loads do (`host.cpp` title demo note) must be re-run with the Japanese
@@ -285,14 +285,83 @@ pack.
 | Phase | Work | Languages after it | Effort |
 |---|---|---|---|
 | 0 | Esc menu: route its labels, hints and quit dialog through the lookup. Translations for `BACK TO GAME`, `Quit game?` and others already exist in `lang/pc-settings/*.txt` but the draw code in `pc_settings.cpp` (`---- the Esc menu ----`) passes English straight to `AddText`. Also finish the known settings leftovers (names and units, status lines built from pieces). | all 9 | S |
-| 1 | Language read at host start, `ui_lang` domains, glossary file, **Follow the launcher** as value 3 of Game language, font merging on every in-game ImGui face. | ja fully (disc + announcer) | M |
+| 1 | Language read at host start, `ui_lang` domains, glossary file, font merging on every in-game ImGui face. (**Automatic** Game language is done.) | ja fully (disc + announcer) | M |
 | 2 | Port overlays (A): Practice, training overlay, PhOB, arena, chat, lab, replay, net, sign-in, toasts, using the same extraction scripts as the settings (`/mnt/project-files/translate-settings/`). | all 9 for overlays | L |
 | 3 | Redesigned UI (B): tables, menus, rules, results, HUD, pause; Cyrillic/CJK on its fonts; full stage list in the glossary. Recommend the launcher suggest the Redesigned UI to players on a language Melee does not have. | all 9 for menus/HUD with the Redesigned UI on | L |
 | 4 | Glyph cache (4.3), `MuHostApi.ui_text`, then the game-side port text (C) module by module, most visible first: online pages and lobby, CSS panels, ranked, Stage Builder tile hints, then HP mode, Maker, Rogue, 20XX/TE, Stage Builder editor. | all 9 for port text in Melee's menus | XL (L + M per module) |
 | 5 | Baked labels per language (F). | all 9 | S-M |
 | 6 (optional) | Disc text (D) for menus and results, then trophies; texture packs (E). | six more for Melee's own text | L each, art per language |
 
-## 7. Open questions
+## 7. Drawing the new text in the right style and size (simplest way)
+
+The rule: new text is drawn by whatever already draws the English in that place, with that place's font, size and
+box, and the translation is squeezed to the English's box rather than moving anything. One lookup, three drawing
+paths.
+
+### 7.1 One lookup for everything
+
+`ui_lang::text(domain, english)` on the host, the same call through `MuHostApi.ui_text` in the game library. Files
+stay `English = translation`. Nothing about style or size lives in the language files; translators only give words.
+A missing line shows English, so a half-done language never breaks a screen.
+
+### 7.2 Port overlays and the Redesigned UI (ImGui)
+
+- **Style:** wrap each literal at its draw call (`AddText(font, size, pos, col, ui_lang::text("overlays", "..."))`).
+  Font, size, colour and position stay as they are. The only font work is giving every in-game face the missing
+  scripts at the same pixel size, with `settings_merge_script_font` (already written for the F1 panel): the Esc
+  menu label font, the Redesigned UI display/heading/body faces, the practice and training fonts. Bold system CJK
+  faces (Yu Gothic Bold, Microsoft YaHei Bold, Malgun Gothic Bold, Noto Sans CJK Bold) for bold Latin faces, so
+  headings keep their weight.
+- **Size:** one helper, `fit_text(font, size, max_width, text)`, that keeps the size when the text fits the box the
+  English was drawn in, and otherwise lowers it down to 80% of the size, then ellipsizes. Use it where a label sits
+  in a fixed box (buttons, rails, tiles, HUD plates); free text and wrapped paragraphs keep wrapping as now.
+
+### 7.3 Port text in Melee's own text engine (SIS)
+
+This is where "Melee's style" matters most, because the text sits next to Melee's own. The engine draws each
+character as a 32x32 4-bit tile with a left/right width pair; codes `0x2000`-`0x3FFF` are the 287 built-in tiles
+(`HSD_SisLib_FontAtlas`, widths in `HSD_SisLib_8040CB00`), `0x4000`+ are tiles carried by the loaded SIS file
+(`sis->textures`, `sis->kerning`). The simplest extension adds a third range for tiles the port makes:
+
+1. **Range:** codes `0x6000`+ index a host-owned tile table (512-byte I4 tiles plus a width pair each). The encoder
+   (`hsd_3A64.c`) asks the host for a code when a UTF-8 character is not in the built-in table; the draw and measure
+   paths (`hsd_3A76.c`, at its `glyph_idx < 0x4000U` tests) read `>= 0x6000` from the
+   host table. Three small `#ifdef MU_NATIVE` hunks; the static recomp gets the same through its host redirects.
+2. **Tiles made from Melee's own tiles first, so the style is exact:**
+   - accented Latin for es, pt-BR, fr, de (á é í ó ú à è ù â ê î ô û ä ë ï ö ü ñ ç ã õ and capitals): the built-in
+     letter's tile with a mark stamped above (or the cedilla below) at the same stroke width; the marks cut from
+     built-in tiles (`’` for acute and grave mirrored, `＾`, `〜`, `・` doubled for the diaeresis). `ß` is
+     drawn as `ss`. That covers every character the four Latin languages need without any outside font.
+   - Cyrillic letters that are Latin shapes (А В Е К М Н О Р С Т Х а е о р с у х, and Ё/ё as Е/е with the diaeresis)
+     are the Latin tiles; the rest (Б Г Д Ж З И Й Л П У Ф Ц Ч Ш Щ Ъ Ы Ь Э Ю Я and lower case) are drawn as in the
+     next point.
+3. **Everything else rendered from a system font fitted to Melee's tiles:** rasterize at 16x, scaled so the cap
+   height and stroke match the built-in `Ｈ` and kana tiles (measured once from `HSD_SisLib_FontAtlas`
+   at start), on the same baseline, down to a 32x32 coverage tile quantized to 4 bits; the width pair from the
+   tile's ink bounds plus the built-in letters' average side bearing. Fonts: the same candidates as the settings
+   (Bold faces preferred). This gives Cyrillic, kanji beyond the 15 built in, Chinese and Hangul. It is the same
+   approach `tools/bake_online_labels.py` already uses to match native menu text, done at runtime.
+4. **Size:** each tile is the same 32x32 cell, so the Text's own scale (`font_size`, `x80`) sizes new characters
+   exactly like the English around them. For width, use Melee's own box fitting (`sisFitLineToBox`, the per-text
+   fitting the game uses for long names): wherever the shim draws a translated string, give the text a fitting
+   width equal to the English string's measured width (or the row's existing box), so a longer translation is
+   squeezed horizontally like Melee's long fighter names and never overflows. Past a 0.7 squeeze the line is too
+   long for the place and is flagged (7.5).
+
+### 7.4 Baked label pictures
+
+Run the existing bake tools once per language with that script's bold system font and the same fitted parameters
+(cap height, weight, outline, slant), emitting one array per language, and choose the array by language at runtime.
+Same style rules as today, no runtime cost.
+
+### 7.5 A check for every language file
+
+`tools/check_game_text.py`: for each translation, measure it with the built-in widths (SIS lines) or the overlay
+fonts (ImGui lines) against its English, and list lines that need more than the allowed squeeze, characters no font
+on the build machine has, and format strings whose placeholders differ. Run in `python-checks`, so a translation
+that would overflow a box is caught before a release instead of on screen.
+
+## 8. Open questions
 
 - **Nintendo's text.** Phases 0-5 translate only the port's own words. Phase 6 publishes translations of
   Melee's menus and trophies, which are derivative of Nintendo's text, in a project whose rule is "nothing from the
