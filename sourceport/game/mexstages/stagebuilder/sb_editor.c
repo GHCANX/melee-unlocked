@@ -1783,15 +1783,30 @@ static uint32_t sb_rd16(const uint8_t* p) { return (uint32_t)p[0] | ((uint32_t)p
 static uint32_t sb_rd32(const uint8_t* p) { return sb_rd16(p) | (sb_rd16(p + 2) << 16); }
 
 #define SB_IMPORT_MAX_FILE (2u * 1024u * 1024u) /* preview.png included; sbstage.py allows 8 MB, the game reads 2 */
-static uint8_t s_import_buf[SB_IMPORT_MAX_FILE];
+/* Read into the heap, only for the call: a 2 MB static buffer kept the game library past its 24 MB window
+ * (game-linux-layout.ld) once upstream's 1.0.77 grew it, and .bss is snapshotted with every rollback. */
+static uint8_t* s_import_buf;
+void* malloc(__SIZE_TYPE__ size); /* the C library's, as mu_css_state.c: the decomp's <stdlib.h> has none */
+void free(void* p);
 
 static int import_fail(char* err, uint32_t cap, const char* why) {
     if (err && cap) snprintf(err, cap, "%s", why);
     return -1;
 }
 
+static int import_sbstage(SbEditor* ed, const char* path, char* err, uint32_t cap);
+
 int sb_editor_import_sbstage(SbEditor* ed, const char* path, char* err, uint32_t cap) {
     if (err && cap) err[0] = '\0';
+    s_import_buf = (uint8_t*)malloc(SB_IMPORT_MAX_FILE);
+    if (!s_import_buf) return import_fail(err, cap, "out of memory");
+    const int r = import_sbstage(ed, path, err, cap);
+    free(s_import_buf);
+    s_import_buf = NULL;
+    return r;
+}
+
+static int import_sbstage(SbEditor* ed, const char* path, char* err, uint32_t cap) {
     if (!ed || !path) return import_fail(err, cap, "no file");
     SB_FILE* f = sb_fopen(path, "rb");
     if (!f) return import_fail(err, cap, "cannot open it");
