@@ -1871,3 +1871,6 @@ On the Friends lobby's select, each player with voice chat on: green while they 
 Your replays keep the match's voice chat (a .voice file beside the replay), and it plays\nwith the replay. Only on your PC; delete the .voice file to remove it. = リプレイに試合のボイスチャットを保存し(リプレイの隣の .voice ファイル)、\nリプレイと一緒に再生します。自分の PC のみ。削除するには .voice ファイルを消してください。
 Players in this match = この試合のプレイヤー
 Mute %s (P%d)%s = %s をミュート (P%d)%s
+
+# The Esc menu under the YouGame app
+Shift+Tab / YouGame menu (D-pad + Start) = Shift+Tab / YouGameメニュー(十字ボタン+スタート)

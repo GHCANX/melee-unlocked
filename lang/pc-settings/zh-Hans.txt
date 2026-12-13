@@ -1871,3 +1871,6 @@ On the Friends lobby's select, each player with voice chat on: green while they 
 Your replays keep the match's voice chat (a .voice file beside the replay), and it plays\nwith the replay. Only on your PC; delete the .voice file to remove it. = 你的回放会保留对局的语音聊天(回放旁的 .voice 文件),并随回放\n播放。仅保存在你的电脑上;删除 .voice 文件即可移除。
 Players in this match = 本场对局的玩家
 Mute %s (P%d)%s = 静音 %s(P%d)%s
+
+# The Esc menu under the YouGame app
+Shift+Tab / YouGame menu (D-pad + Start) = Shift+Tab / YouGame 菜单(十字键 + Start)

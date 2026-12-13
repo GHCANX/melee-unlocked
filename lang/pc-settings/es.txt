@@ -1871,3 +1871,6 @@ On the Friends lobby's select, each player with voice chat on: green while they 
 Your replays keep the match's voice chat (a .voice file beside the replay), and it plays\nwith the replay. Only on your PC; delete the .voice file to remove it. = Tus repeticiones conservan el chat de voz del combate (un archivo .voice junto a la repetición), y suena\ncon la repetición. Solo en tu PC; borra el archivo .voice para quitarlo.
 Players in this match = Jugadores en este combate
 Mute %s (P%d)%s = Silenciar a %s (P%d)%s
+
+# The Esc menu under the YouGame app
+Shift+Tab / YouGame menu (D-pad + Start) = Shift+Tab / menú de YouGame (cruceta + Start)
