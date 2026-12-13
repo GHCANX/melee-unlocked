@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "stages": [
+    {
+      "id": "pendulum_pit",
+      "name": "Pendulum Pit",
+      "author": "GHCANX",
+      "host": "battlefield",
+      "description": "A ball on a rope hangs over Battlefield. Hit it to swing it; a fast ball hits everyone but the last fighter to hit it, and shields bounce it back.",
+      "file": "stages/pendulum_pit.sbstage",
+      "sha256": "eee3ca9c0fa297bc78afda95f327cecd39fa23a3008d42e14b12520cdb2be267",
+      "size": 2298
+    },
+    {
+      "id": "twin_pendulum",
+      "name": "Twin Pendulum",
+      "author": "GHCANX",
+      "host": "battlefield",
+      "description": "Two pendulum balls hang at the stage edges. Hit them to swing them; a fast ball hits everyone but the last fighter to hit it.",
+      "file": "stages/twin_pendulum.sbstage",
+      "sha256": "72083d6c14a08546c588770aa4e2dd7ce94ead440e163020803ddcc1f7378710",
+      "size": 2744
+    },
+    {
+      "id": "crumble_tiles",
+      "name": "Crumble Tiles",
+      "author": "GHCANX",
+      "host": "battlefield",
+      "description": "Tiles wear while fighters stand on them or slam down on them. They crack, shake and darken, fall away, then grow back once clear.",
+      "file": "stages/crumble_tiles.sbstage",
+      "sha256": "276a5fe0b0d3701d1ccf73bbb8fd6ba35253e336999e652daee3d8f34cc34cce",
+      "size": 3835
+    }
+  ]
+}
