@@ -2718,6 +2718,7 @@ void load_pc_settings(RenderOptions& options, int& volume) {
       if (!matched) {
       // XInput pads' stick invert switches: "xinv<idx> <bits>" (owner 12-11). On its own, before the long else-if
       // chain below (one more link there passed MSVC's nesting limit, C1061).
+      if (key == "skip_wii_matches") options.skip_wii_matches = value == "1";   // on its own too (C1061)
       if (key.size() == 5 && key.rfind("xinv", 0) == 0 && key[4] >= '0' && key[4] <= '3')
         host::g_xinput_stick_invert[key[4] - '0'] = (uint8_t)(std::stoi(value) & 15);
       if (key.size() == 6 && key.rfind("gcinv", 0) == 0 && key[5] >= '0' && key[5] <= '3')
@@ -3101,6 +3102,7 @@ void load_pc_settings(RenderOptions& options, int& volume) {
   if (!offline_delay_frames_seen) options.offline_delay_frames = slippi::online::config().delay;
   RenderOptions::live_offline_delay_frames() = options.offline_delay_frames;
   host::early_input::set_enabled(options.early_inputs);
+  slippi::online::set_skip_wii_matches(options.skip_wii_matches);
   host::late_read::set_enabled(options.online_late_read);
 #ifndef MELEE_NO_SLIPPI
   RenderOptions::live_slippi_spectator() = options.slippi_spectator;
@@ -5843,6 +5845,7 @@ static bool write_settings_file_impl(const SettingsState& state, const RenderOpt
        << "\nonlinedelayauto " << (slippi::online::config().auto_delay ? 1 : 0)
        << "\noffline_delay " << (options.offline_delay ? 1 : 0)
        << "\noffline_delay_frames " << options.offline_delay_frames
+       << "\nskip_wii_matches " << (options.skip_wii_matches ? 1 : 0)
        << "\nearly_inputs3 " << (options.early_inputs ? 1 : 0) << "\nlate_read " << (options.online_late_read ? 1 : 0)
        << "\nquickchat " << slippi::online::config().chat
        << "\ndirectpause " << (slippi::online::config().direct_pause ? 1 : 0)
@@ -11987,6 +11990,13 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
       // Early inputs (host/early_input.h): the other player's game learns of a press up to a frame
       // sooner, so it guesses right more often and rolls back less. Only between two Melee Unlocked
       // players who both have it on; a Slippi Dolphin opponent is never sent anything new.
+      if (settings_toggle("Skip Wii players in Ranked / Unranked", &options.skip_wii_matches)) {
+        slippi::online::set_skip_wii_matches(options.skip_wii_matches);
+        changed = true;
+      }
+      if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Ranked and Unranked never match you with a player on Melee for the Wii: that match is left and\n"
+                          "the search goes on. Direct codes and Friends rooms are not affected.");
       if (settings_toggle("Early inputs", &options.early_inputs)) {
         host::early_input::set_enabled(options.early_inputs);
         changed = true;
@@ -13433,9 +13443,11 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
           draw_controller_test(tab_index);
           ImGui::PopID();
         }
-        if (tab_kind == host::CaptureDevice::GCAdapter && settings_widgets::CollapsingHeader("PhobGCC")) {
+        // An Xbox-mode pad's sticks have a PhobGCC slot too (4 + pad; owner 12-12, a HayBox with a PhobGCC stick).
+        if ((tab_kind == host::CaptureDevice::GCAdapter || tab_kind == host::CaptureDevice::XInputPad) &&
+            settings_widgets::CollapsingHeader("PhobGCC")) {
           ImGui::PushID("phob");
-          draw_phob_menu(tab_index);
+          draw_phob_menu(tab_kind == host::CaptureDevice::XInputPad ? 4 + (tab_index & 3) : tab_index);
           ImGui::PopID();
         }
         // XInput pads (a Frame1 or another box in XInput mode, owner 12-11): a direction reported reversed is turned
@@ -14447,6 +14459,14 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
     media_was = media_now;
     // Volume moved there: saved with the game's settings (Music saves itself from the jukebox's value).
     if (media_plugin->take_settings_changed()) { if (host::audio_running()) g_volume = host::audio_volume(); state.dirty = true; }
+  }
+  if (!state.fill_window && !state.open && !state.menu_open && !signin_overlay::open()) {   // the other plugins (API 2)
+    const ImVec2 screen = ImGui::GetIO().DisplaySize;
+    const float aspect = presented_aspect(options, (int)screen.x, (int)screen.y, true);
+    float gw = screen.x, gh = gw / std::max(aspect, 0.1f);
+    if (gh > screen.y) { gh = screen.y; gw = gh * aspect; }
+    const float gx0 = (screen.x - gw) * 0.5f, gy0 = (screen.y - gh) * 0.5f;
+    mu_plugin::draw_overlays(gx0, gy0, gx0 + gw, gy0 + gh, settings_accent(0), settings_heading_font());
   }
   {
     // Menu sounds: a tick when the highlighted category or control changes, a brighter one when
