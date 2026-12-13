@@ -16,11 +16,11 @@ permissions:
   actions: read
 
 env:
-  RUN_ID: "49146515750"        # the Fork release build run the release was made from
+  RUN_ID: "49150715026"        # the Fork release build run the release was made from
   UPSTREAM_TAG: "v1.0.78"      # upstream's release of the same game version
   UPSTREAM_VERSION: "1.0.78"
-  TAG: "1.0.81"                # the fork release to attach to
-  NOTES: release-notes/fork-1.0.81.md
+  TAG: "1.0.82"                # the fork release to attach to
+  NOTES: release-notes/fork-1.0.82.md
 
 jobs:
   package:
@@ -82,6 +82,7 @@ jobs:
             "not code-signed. Release notes: https://github.com/${{ github.repository }}/releases/tag/$TAG" \
             > "$root/README-FORK.txt"
           ls -la "$root"
+          python3 .github/release-check/check_release_folder.py "$root" windows art   # every feature, before it ships
           mkdir out
           (cd pkg && zip -q -r -9 "../out/MeleeUnlocked-$TAG-win64.zip" .)
           ls -la out
