@@ -3,6 +3,7 @@
 #define NOMINMAX
 #include "controls.h"   // hidden test runs: the control options test switch
 #include "test_env.h"
+#include "../runtime/gx/pc_settings_lang.h"   // the launcher's language, for the settings and Game language
 #include <functional>
 #include <windows.h>
 #include <dbghelp.h>
@@ -1925,7 +1926,10 @@ static int melee_main(int argc, char** argv) {
   for (int i = 1; i < argc; ++i) {
     std::string arg = argv[i];
     if (arg == "--hidden" || arg == "--headless") { automated = true; controls::set_test_run(true); }
-    if (arg == "--settings-path" && i+1 < argc) gfx.settings_path = argv[++i];
+    if (arg == "--settings-path" && i+1 < argc) {
+      gfx.settings_path = argv[++i];
+      settings_lang::set_launcher_folder(gfx.settings_path);   // launcher.ini (the language) is beside it
+    }
     // Loading the settings logs, and the log file opens on its first line: without this the lines
     // before the full parse went to melee_port.log and so did the rest of the run.
     else if (arg == "--log-file" && i+1 < argc) host::options.log_file = argv[++i];
