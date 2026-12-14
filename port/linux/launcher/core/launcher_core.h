@@ -17,6 +17,7 @@
 #include "launcher_replay_data.h"   // plain: the replay summary and match stats (port/app)
 #include "launcher_trace_view.h"    // plain: the network and timing overview (port/app)
 #include "launcher_replay_stats.h"  // plain: search, sorts, clocks and the Overall stats rows (port/app)
+#include "launcher_highlights.h"    // plain: the combos, kills and zero-to-deaths of a game, and their filters (port/app)
 #include <optional>
 #include <string>
 #include <vector>
@@ -226,6 +227,41 @@ bool rendering_video();        // the replay is still being played into the work
 void cancel_video_export();    // stop that game; the export ends as cancelled
 std::string video_folder();
 }  // namespace replays
+
+// Highlights (the Replays page's Highlights view): the combos, kills and zero-to-deaths of every listed two-player
+// game (launcher_highlights.h), read on a worker thread with the match stats and kept in a cache
+// (User/highlights-cache.json, by path, size and time) so a game is read once.
+namespace highlights {
+struct Item {
+  size_t replay_index = 0;           // replays::Row::index of its game
+  std::string path, file_name, date, stage;
+  int stage_id = 0;
+  replays::Side attacker, victim;
+  launcher::highlights::Highlight h;
+  std::string what, when;            // describe() ("Kill · 4 hits · 38% to KO · ...") and at() ("2:14")
+};
+struct Scan {
+  bool running = false;
+  int done = 0, total = 0;           // games read (or found in the cache) of the listed ones
+};
+// Read the listed games not read yet; again after the replay list changes. Does nothing while a scan runs, except
+// to run once more after it.
+void scan();
+Scan progress();
+size_t total();                      // highlights found so far, before the search and the filters
+// The list after the search text (as the Games view's: players, characters, stage, file) and the filter.
+std::vector<Item> snapshot(const std::string& search, const launcher::highlights::Filter& filter,
+                           launcher::highlights::Sort sort = launcher::highlights::Sort::Best);
+// The view's choices, kept in launcher.ini: hlkinds= (bits: 1 combos, 2 kills, 4 zero-to-deaths), hlminhits=, hlsort=,
+// hlmine=1 (only the signed-in player's own).
+struct Choices {
+  launcher::highlights::Filter filter;
+  launcher::highlights::Sort sort = launcher::highlights::Sort::Best;
+  bool mine = false;
+};
+Choices choices();
+void set_choices(const Choices& c);
+}  // namespace highlights
 
 namespace crash {
 bool sending();
