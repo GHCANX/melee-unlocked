@@ -30,6 +30,36 @@
       "file": "stages/crumble_tiles.sbstage",
       "sha256": "276a5fe0b0d3701d1ccf73bbb8fd6ba35253e336999e652daee3d8f34cc34cce",
       "size": 3835
+    },
+    {
+      "id": "barrel_roll",
+      "name": "Barrel Roll",
+      "author": "GHCANX",
+      "host": "battlefield",
+      "description": "A hollow square with gaps at the corners turns once every 25 seconds: the floor becomes a wall, then the ceiling. Platforms inside turn with it.",
+      "file": "stages/barrel_roll.sbstage",
+      "sha256": "a0cb7cd7c6224629c86573530f4025245090d739d8d65fbb79cc8d7fc43c509c",
+      "size": 4355
+    },
+    {
+      "id": "seesaw",
+      "name": "Seesaw",
+      "author": "GHCANX",
+      "host": "battlefield",
+      "description": "One long plank balanced over a pit. Your weight, landings and attacks tip it; stand still on a slope and you slide, and a fast-rising end launches you.",
+      "file": "stages/seesaw.sbstage",
+      "sha256": "62c6f4476c44e5b7c1d8dee80ebb8fde7da027cb3978332be320bf751a8fea75",
+      "size": 1720
+    },
+    {
+      "id": "rope_bridge",
+      "name": "Rope Bridge",
+      "author": "GHCANX",
+      "host": "battlefield",
+      "description": "Ten wooden planks strung between two cliffs. The bridge sags under weight, bounces fighters off, snaps under a heavy crowd and reels itself back.",
+      "file": "stages/rope_bridge.sbstage",
+      "sha256": "ff28e70c0ac7b3ff0501b76666d49857575b33b223df7e5b809eab966fb63ed0",
+      "size": 3640
     }
   ]
 }

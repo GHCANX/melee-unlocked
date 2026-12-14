@@ -345,6 +345,13 @@ static void animate(const SbEdShape* s, uint32_t frame, float pend_angle, float*
         *rot += ang;
         return;
     }
+    if (s->behav_kind == SB_BH_SEESAW || s->behav_kind == SB_BH_BRIDGE) {
+        /* tilted about its own centre by the angle its behaviour reached (a bridge plank also moves by its offset) */
+        float ang = pend_angle;
+        if (!(ang == ang) || ang > 2.0f || ang < -2.0f) ang = 0.0f; /* the engine keeps it within its stops */
+        *rot += ang;
+        return;
+    }
     if (s->behav_kind == SB_BH_MOVE) {
         uint32_t period = s->behav_period >= 2u ? s->behav_period : 240u;
         float t = (float)(frame % period) / (float)period;
@@ -354,7 +361,18 @@ static void animate(const SbEdShape* s, uint32_t frame, float pend_angle, float*
     } else if (s->behav_kind == SB_BH_SPIN) {
         uint32_t period = s->behav_period >= 2u ? s->behav_period : 360u;
         float turn = (float)(frame % period) / (float)period * 2.0f * 3.14159265f;
-        *rot += s->behav_cw ? -turn : turn;
+        if (s->behav_cw) turn = -turn;
+        *rot += turn;
+        /* about a shared pivot (behav_a, behav_b from the centre; 0, 0 = the centre): the centre goes round it too */
+        float ax = s->behav_a, ay = s->behav_b;
+        if (!(ax == ax) || !(ay == ay) || ax > SB_SPIN_PIVOT_MAX || ax < -SB_SPIN_PIVOT_MAX ||
+            ay > SB_SPIN_PIVOT_MAX || ay < -SB_SPIN_PIVOT_MAX) ax = ay = 0.0f;
+        if (ax != 0.0f || ay != 0.0f) {
+            float c = cosf(turn), sn = sinf(turn);
+            float px = *x + ax, py = *y + ay;
+            *x = px + (-ax) * c - (-ay) * sn;
+            *y = py + (-ax) * sn + (-ay) * c;
+        }
     }
 }
 

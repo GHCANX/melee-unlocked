@@ -240,6 +240,7 @@ static void host_set_joint_offset(void* ctx, uint16_t jobj_idx, float dx, float 
     SbRuntimeCtx* rc = (SbRuntimeCtx*)ctx;
     if (SB_ED_IS_SHAPE_KEY(jobj_idx)) {
         uint16_t i = (uint16_t)(jobj_idx & 0x7FFFu);
+        if (i >= SB_ED_MAX_SHAPES) return;
         rc->live.offset[i][0] = dx;
         rc->live.offset[i][1] = dy;
         return;
@@ -627,6 +628,24 @@ static bool sb_text_ensure(SbRuntimeCtx* rc) {
     s_hud_rc = rc;
     t->render_callback = sb_hud_render;
     for (int i = 0; i < SB_HUD_TEXTS; i++) HSD_SisLib_803A6B98(t, 0.0f, 0.0f, "%s", "");
+    /* The menu's whole buffer at once (1.0.78 crash, "Memory Empty" at sislib.c:86 in sb_text_set after ~5000 frames
+     * of editing in a match): each sub-text that outgrew the buffer took a new, larger block and freed the old one,
+     * which this allocator never hands out again for a larger size, until the match's 18 KB text heap ran out. The
+     * buffer only shrinks its contents in place, so after this it never grows. */
+    {
+        SisBuffer* a = t->alloc_data;
+        const u32 want = 0x1400;   /* every sub-text full: about 3 KB with the rewrite's own margin */
+        if (a != NULL && a->data != NULL && a->size < want) {
+            const u32 used = (u32)(a->end - a->data) + 1u;
+            u8* nb = HSD_SisLib_Alloc((s32)want);
+            memcpy(nb, a->data, used);
+            HSD_SisLib_Free(a->data);
+            a->end = nb + (used - 1u);
+            a->data = nb;
+            a->size = want;
+            t->sis_buffer = nb;
+        }
+    }
     rc->last_text[0] = '\0';
     return true;
 }
@@ -904,14 +923,8 @@ static float sb_bone_scale(HSD_JObj* bone) {
     return sqrtf(a * a + b * b + c * c);
 }
 
-static bool sb_pend_device(Ground_GObj* gobj, Fighter_GObj* fobj, Vec3* arg) {
-    (void)gobj;
-    SbRuntimeCtx* rc = s_pend_rc;
-    if (!rc || !fobj || !arg || rc->editor.active) return false;
-    Fighter* fp = GET_FIGHTER(fobj);
-    if (!fp) return false;
-    bool any = false;
-    for (uint16_t i = 0; i < rc->state.behav_count && !any; i++) any = rc->state.behaviours[i].desc.kind == SB_BH_PENDULUM;
+/* A pendulum touching one of the fighter's hurtboxes (sb_pendulum_contact) fills *hit. */
+static bool sb_pend_hurt(SbRuntimeCtx* rc, Fighter* fp, uint8_t slot, bool any, SbStageHit* hit) {
     if (!any) return false;
     SbHurtCapsule caps[15];
     uint32_t n = 0;
@@ -928,9 +941,26 @@ static bool sb_pend_device(Ground_GObj* gobj, Fighter_GObj* fobj, Vec3* arg) {
         caps[n].radius = hc->scale * sb_bone_scale(hc->bone);
         n++;
     }
+    if (!sb_pendulum_contact(&rc->state, slot, fp->player_idx, fp->x221B_b0, fp->facing_dir, caps, n, hit)) return false;
+    return true;
+}
+
+static bool sb_pend_device(Ground_GObj* gobj, Fighter_GObj* fobj, Vec3* arg) {
+    (void)gobj;
+    SbRuntimeCtx* rc = s_pend_rc;
+    if (!rc || !fobj || !arg || rc->editor.active) return false;
+    Fighter* fp = GET_FIGHTER(fobj);
+    if (!fp) return false;
+    /* The game has one stage hazard slot (ft_804D6570): pendulums, seesaws and rope bridges share this callback. */
     uint8_t slot = sb_fighter_slot(fp);
     SbStageHit hit;
-    if (!sb_pendulum_contact(&rc->state, slot, fp->player_idx, fp->x221B_b0, fp->facing_dir, caps, n, &hit)) return false;
+    bool any = false, seesaw = false;
+    for (uint16_t i = 0; i < rc->state.behav_count; i++) {
+        uint8_t k = rc->state.behaviours[i].desc.kind;
+        if (k == SB_BH_PENDULUM) any = true;
+        if (k == SB_BH_SEESAW || k == SB_BH_BRIDGE) seesaw = true; /* both launch through sb_seesaw_launch */
+    }
+    if (!(seesaw && sb_seesaw_launch(&rc->state, slot, &hit)) && !sb_pend_hurt(rc, fp, slot, any, &hit)) return false;
     lbColl_80008D30_arg1* d = &s_pend_hit[slot];
     memset(d, 0, sizeof(*d));
     d->state = HitCapsule_Enabled;
@@ -1550,6 +1580,9 @@ static void sb_proc(HSD_GObj* gobj) {
         /* on a ledge: CliffCatch through CliffJumpQuick2, the twelve ledge states (Crumble Tiles' crumble_tiles.c) */
         sn->on_ledge = fp->motion_id >= ftCo_MS_CliffCatch && fp->motion_id <= ftCo_MS_CliffCatch + 11;
         sn->facing = fp->facing_dir;
+        sn->weight = fp->co_attrs.weight;         /* seesaws: weight x distance tips them */
+        sn->vel_y = fp->self_vel.y;               /* and the speed a fighter lands with */
+        sn->idle = fp->motion_id == ftCo_MS_Wait; /* standing still slides downhill */
         sn->shield = fp->x221B_b0 && fp->shield_hit.bone;
         sn->shield_x = sn->shield_y = sn->shield_r = 0.0f;
         if (sn->shield) {
