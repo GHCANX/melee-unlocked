@@ -11721,12 +11721,12 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
                         "Off: the game ignores all input until you click back into its window."));
 
     // The game's own language option (Options > Language) lives in its save. This offers the same
-    // choice here: the game is answered with it wherever it asks for its saved language, on both
+    // choice here (Automatic: Japanese when the launcher is in Japanese, else the save's): the game is answered with it wherever it asks for its saved language, on both
     // engines, and the save is left as it is.
     settings_section("Language");
     {
       int language = host::g_game_language.load();
-      const char* languages[] = {"The game's own choice", "Japanese", "English"};
+      const char* languages[] = {"Automatic", "Japanese", "English"};
       ImGui::SetNextItemWidth(220.0f);
       if (settings_combo("Game language", &language, languages, 3)) {
         host::g_game_language.store(language);
@@ -11735,7 +11735,8 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
       if (ImGui::IsItemHovered())
         ImGui::SetTooltip("%s", settings_lang::text("Japanese gives the Japanese menus, fighter names and announcer calls,\n"
                           "as the game's own Options > Language does.\n"
-                          "The game's own choice follows that option. Applies as each screen loads."));
+                          "Automatic: Japanese when the launcher is in Japanese, otherwise\n"
+                          "the game's own Options > Language. Applies as each screen loads."));
     }
 
     // "20XX CPUs": one plain option on both engines, not a 20XX TE feature (no TE save needed). The
@@ -14040,12 +14041,12 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
     // Under the YouGame app, quitting is going back to YouGame: its page is right behind this window.
     const bool app = yougame::stdio_bridge();
     draw->AddText(label_font, label_size, ImVec2(p.x + 20 * k, p.y + 14 * k), IM_COL32(250, 244, 248, 255),
-                  state.menu_quit ? (app ? "BACK TO YOUGAME?" : "QUIT MELEE UNLOCKED?") : "MELEE UNLOCKED");
+                  state.menu_quit ? settings_lang::text(app ? "BACK TO YOUGAME?" : "QUIT MELEE UNLOCKED?") : "MELEE UNLOCKED");
     if (state.menu_quit)
       draw->AddText(body_font, body_size, ImVec2(p.x + 20 * k, p.y + 41 * k), IM_COL32(183, 174, 190, 255),
-                    g_hud_fight ? "The current match will end."
-                    : app       ? "Melee closes and your YouGame page is right behind it."
-                                : "Melee Unlocked closes.");
+                    settings_lang::text(g_hud_fight ? "The current match will end."
+                                        : app       ? "Melee closes and your YouGame page is right behind it."
+                                                    : "Melee Unlocked closes."));
     const float gap = 10.0f * k;
     const bool media_row = !app && media_plugin && media_plugin->menu_label;   // a plugin's row (SHFFL), outside the YouGame app
     const int count = state.menu_quit ? 2 : media_row ? 4 : 3;
@@ -14100,10 +14101,19 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
         const ImVec2 outline[] = {face[0], face[1], shadow[1], shadow[2], shadow[3], face[3]};
         draw->AddPolyline(outline, 6, settings_mix_color(accent, IM_COL32_WHITE, .75f), ImDrawFlags_Closed, 2.0f * k);
       }
-      const ImVec2 text_size = label_font->CalcTextSizeA(label_size, FLT_MAX, 0.0f, label);
-      draw->AddText(label_font, label_size,
+      // The label in the player's language (the log above keeps the English). A translation wider than the
+      // button's face is drawn smaller, down to 3/4 of the size, so it stays inside the slanted face.
+      const char* shown = settings_lang::text(label);
+      const float room = button_w - 2.0f * slant - 8.0f * k;
+      float size = label_size;
+      ImVec2 text_size = label_font->CalcTextSizeA(size, FLT_MAX, 0.0f, shown);
+      if (text_size.x > room && text_size.x > 0.0f) {
+        size = std::round(std::max(label_size * .75f, label_size * room / text_size.x));
+        text_size = label_font->CalcTextSizeA(size, FLT_MAX, 0.0f, shown);
+      }
+      draw->AddText(label_font, size,
                     ImVec2(std::round(q.x + (button_w - text_size.x) * .5f), std::round(q.y + (face_h - text_size.y) * .5f)),
-                    IM_COL32(255, 250, 253, 255), label);
+                    IM_COL32(255, 250, 253, 255), shown);
       return activated;
     };
     const ImVec2 hint_at(p.x + 20 * k, p.y + 140 * k);
@@ -14124,15 +14134,16 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
         state.menu_quit = true;
         state.menu_quit_focus_pending = true;
       }
-      const std::string media_hint = media_row && media_plugin->menu_hint ? std::string("     ") + media_plugin->menu_hint : std::string();
+      const std::string media_hint = media_row && media_plugin->menu_hint ? std::string("     ") + settings_lang::text(media_plugin->menu_hint) : std::string();
+      const std::string keys = settings_lang::text("ESC  BACK TO GAME     F1  SETTINGS");
       draw->AddText(body_font, body_size, hint_at, hint_color,
-                    app ? yougame::parity::kMenuHint : media_hint.empty() ? "ESC  BACK TO GAME     F1  SETTINGS" : ("ESC  BACK TO GAME     F1  SETTINGS" + media_hint).c_str());
+                    app ? settings_lang::text(yougame::parity::kMenuHint) : (keys + media_hint).c_str());
     } else {
       if (action("##confirm_quit", app ? "BACK TO YOUGAME" : "QUIT", 0)) { state.menu_open = false; state.menu_quit = false; host::request_user_exit(); }
       ImGui::SetItemDefaultFocus();
       if (action("##cancel_quit", "CANCEL", 1)) { state.menu_open = false; state.menu_quit = false; }
       draw->AddText(body_font, body_size, hint_at, hint_color,
-                    app ? yougame::parity::kMenuHint : "ENTER  SELECT     ESC  CANCEL");
+                    settings_lang::text(app ? yougame::parity::kMenuHint : "ENTER  SELECT     ESC  CANCEL"));
     }
     ImGui::End();
   }

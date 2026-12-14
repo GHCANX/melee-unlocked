@@ -277,6 +277,7 @@ Data current() {
   o.me_known = d.me_known; o.players_known = d.players_known;
   o.me_matches = d.me_matches; o.me_wins = d.me_wins; o.me_losses = d.me_losses;
   o.me_tier = yg::my_tier(d); o.me_label = in::utf8(d.me_label); o.me_history = d.me_history;
+  for (const auto& r : d.leaders) o.leaders.push_back({in::utf8(r.name), in::utf8(r.user), r.place, r.rating, r.wins, r.matches});
   return o;
 }
 std::string status_line(const std::string& what) {
@@ -374,11 +375,12 @@ void dm_send(const std::string& user, const std::string& text) { yg::dm_send(use
 PublicChat public_chat() {
   const auto c = yg::public_chat();
   PublicChat o;
-  o.note = in::utf8(c.note); o.signed_in = c.signed_in; o.loaded = c.loaded;
+  o.note = in::utf8(c.note); o.signed_in = c.signed_in; o.loaded = c.loaded; o.more = c.more;
   for (const auto& l : c.lines) o.lines.push_back({l.id, in::utf8(l.name), in::utf8(l.body), in::utf8(l.sender), l.at, l.mine, l.main});
   return o;
 }
 void public_chat_send(const std::string& text) { yg::public_chat_send(in::wide(text)); }
+void public_chat_more() { yg::public_chat_more(); }
 
 namespace {
 std::string bare_name(const std::string& n) { const size_t h = n.find('#'); return h != std::string::npos && h > 0 ? n.substr(0, h) : n; }
