@@ -13,11 +13,11 @@ permissions:
   actions: read
 
 env:
-  RUN_ID: "49150715026"
-  TAG: "1.0.82"
-  TARGET: "c88184dca8670a1cd2f64741704308004d8651a5"
-  TITLE: "Melee Unlocked 1.0.82 (fork: Custom stages page, three stages included, game language follows a Japanese launcher)"
-  NOTES: release-notes/fork-1.0.82.md
+  RUN_ID: "49191469974"
+  TAG: "1.0.83"
+  TARGET: "05706875673b75af68a5c942f58bc69fcb3488f2"
+  TITLE: "Melee Unlocked 1.0.83 (fork: upstream 1.0.79, Custom stages page with six stages included, in-game menus in your language)"
+  NOTES: release-notes/fork-1.0.83.md
 
 jobs:
   publish:
