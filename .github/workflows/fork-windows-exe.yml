@@ -19,7 +19,7 @@ permissions:
   contents: write
 
 env:
-  TAG: "1.0.82"     # the fork release whose MeleeUnlocked-<TAG>-win64.zip is wrapped, and that gets the exe
+  TAG: "1.0.83"     # the fork release whose MeleeUnlocked-<TAG>-win64.zip is wrapped, and that gets the exe
 
 jobs:
   build:
@@ -134,7 +134,7 @@ jobs:
           sha256sum MeleeUnlocked-* | tee SHA256SUMS.txt
           gh release upload "$TAG" -R "$R" --clobber SHA256SUMS.txt
           cd ..
-          gh api "repos/$R/releases/tags/$TAG" --jq .body > body.md
+          gh release view "$TAG" -R "$R" --json body --jq .body > body.md   # works on a draft too
           size=$(( $(stat -c %s "out/$exe") / 1000000 ))
           python3 - "$exe" "$size" <<'PY'
           import re, sys
