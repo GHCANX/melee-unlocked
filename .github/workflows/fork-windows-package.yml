@@ -16,11 +16,11 @@ permissions:
   actions: read
 
 env:
-  RUN_ID: "49150715026"        # the Fork release build run the release was made from
-  UPSTREAM_TAG: "v1.0.78"      # upstream's release of the same game version
-  UPSTREAM_VERSION: "1.0.78"
-  TAG: "1.0.82"                # the fork release to attach to
-  NOTES: release-notes/fork-1.0.82.md
+  RUN_ID: "49191469974"        # the Fork release build run the release was made from
+  UPSTREAM_TAG: "v1.0.79"      # upstream's release of the same game version
+  UPSTREAM_VERSION: "1.0.79"
+  TAG: "1.0.83"                # the fork release to attach to
+  NOTES: release-notes/fork-1.0.83.md
 
 jobs:
   package:
