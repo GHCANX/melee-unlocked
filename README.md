@@ -410,6 +410,14 @@ melee_source.exe -i comm.json -b -e "C:/path/to/melee.iso"
 
 Add `--hidden` to play it without a window, and `--volume 0` for no sound.
 
+### Find highlights in your replays
+
+On Linux, the Replays page's **Highlights** button (top right) lists the combos, kills and zero-to-deaths of every
+two-player game in your replay folders, best first. Tick **Combos**, **Kills** or **Zero-to-deaths**, choose how many
+hits at least, or tick **Only mine** to see only your own (by your Slippi connect code). The search box works as in the
+Games view. Watch plays the game; the card says at what time the moment is. Games are read once and remembered in
+`User/highlights-cache.json`.
+
 ### Export a replay as a video
 
 Right-click a replay on the launcher's Replays page and choose **Export video (MP4)**. The replay plays

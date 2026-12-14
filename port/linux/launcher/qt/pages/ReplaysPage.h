@@ -1,5 +1,6 @@
 // The Replays page (Windows launcher_replays.inl): the toolbar, the replay cards with their stock icons, the queue,
-// live watching, and the stats view with the network and timing graph. Painted in Windows' layout units, the content
+// live watching, the stats view with the network and timing graph, and the Highlights view (the fork's: the combos,
+// kills and zero-to-deaths of every two-player game, launcher_highlights.h). Painted in Windows' layout units, the content
 // column at window x 212 of a window whose first 190 px are the sidebar; the list and the stats grow with the window.
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
@@ -120,6 +121,7 @@ class ReplaysPage : public QWidget {
   explicit ReplaysPage(QWidget* parent = nullptr);
   void refresh();   // from the window's tick: the list, the status line, the stats once they are read
   void shown();     // the page was opened: scan when nothing is listed yet
+  void set_view(bool highlights);   // Games (false) or Highlights (true), as the view switch at the top right
 
  protected:
   void paintEvent(QPaintEvent*) override;
@@ -146,7 +148,6 @@ class ReplaysPage : public QWidget {
   void watch(int row);
   // The Highlights view: its list after the search and the choices, the switch between the views, its menus.
   void rebuild_highlights(bool keep_selection = true);
-  void set_view(bool highlights);
   void watch_highlight(int row);
   void highlight_menu(int row, QPoint global);
   void min_hits_menu();
