@@ -1053,6 +1053,9 @@ const char* sb_online_notice(void) { return s_notice; }
 
 void sb_online_notice_clear(void) { s_notice = ""; }
 
+/* sb_play.c: a pick this player cannot make online. */
+void sb_online_notice_set(const char* text) { s_notice = text != NULL ? text : ""; }
+
 /* sb_base.c: the players agreed to play a custom stage in this online match. */
 int sb_online_agreed(void) { return s_agreed; }
 
@@ -1230,7 +1233,12 @@ static int sb_on_dbl_host(const char* path)
     }
     sb_editor_init(probe, "Custom stage");
     if (sb_editor_import_sbstage(probe, path, err, sizeof(err)) == 0) {
-        host = probe->doc.host % 2u ? 32 : 31;
+        host = sb_editor_host_stage(probe->doc.host);
+        if (host != 31 && host != 32) {
+            /* Online play agrees on Battlefield and Final Destination stages only (sb_online_close). */
+            OSReport("sb_online: %s is on stage %d: Battlefield and Final Destination stages only online\n", path, host);
+            host = 0;
+        }
     } else {
         OSReport("sb_online: %s does not load (%s)\n", path, err);
     }

@@ -1,6 +1,7 @@
 /* Custom stage on stage select (this fork only). A "Custom stage" tile in the top-left corner of VS stage select
  * opens a list of the .sbstage files in Mods/StageBuilder/exports (then imports, then downloads); D-Pad Up/Down picks one, A plays
- * it, B closes the list. The match then runs on the stage's host (Battlefield or Final Destination) with the VS
+ * it, B closes the list. The match then runs on the stage's host (Battlefield, Final Destination, Dream Land, Yoshi's
+ * Story or Fountain of Dreams; online Battlefield and Final Destination only) with the VS
  * rules the players chose: the editor's base stage is served for the host's file (sb_base.c, sb_dvd_override) and
  * the module draws the stage's shapes with its live pool, with the editor shut (mu_gr_stagebuilder.c, sb_play_*).
  *
@@ -74,9 +75,22 @@ void sb_online_clear(void);
 void sb_replay_note(const char* path); /* sb_replay.c */
 const char* sb_online_notice(void);
 void sb_online_notice_clear(void);
+void sb_online_notice_set(const char* text);
 int sb_online_offered(void);
 void mnStageSel_SbTileArt(HSD_JObj* jobj, int frame); /* mnstagesel.c: an icon's picture */
 static char s_shown[SB_SSS_ROWS + 3][64];
+
+/* The stage select table's row (mnStageSel_803F06D0) for a host's external stage id. */
+static int sb_sss_row(int stage)
+{
+    switch (stage) {
+    case 32: return 25; /* Final Destination */
+    case 28: return 26; /* Dream Land */
+    case 8: return 6;   /* Yoshi's Story */
+    case 2: return 8;   /* Fountain of Dreams */
+    default: return 24; /* Battlefield */
+    }
+}
 /* A picked file is read once into a scratch editor first, for its host and to refuse a broken one. On the heap: the
  * game's image must stay inside the console's address window. */
 void* sb_p_malloc(__SIZE_TYPE__ n) __asm__("malloc");
@@ -361,13 +375,19 @@ int sb_sss_input(unsigned int pressed)
             if (probe != NULL) {
                 sb_editor_init(probe, "Custom stage");
                 if (sb_editor_import_sbstage(probe, s_paths[s_row], err, sizeof(err)) == 0) {
-                    host_stage = probe->doc.host % 2u ? 32 : 31; /* Final Destination, Battlefield */
+                    host_stage = sb_editor_host_stage(probe->doc.host); /* 31, 32, 28, 8 or 2 */
                 }
                 sb_p_free(probe);
             }
-            if (host_stage != 0) {
+            const int online = mu_slippi_on_online_sss();
+            if (host_stage != 0 && online && host_stage != 31 && host_stage != 32) {
+                /* Online play agrees on Battlefield and Final Destination stages only (sb_online.c). */
+                OSReport("sb_play: %s is on stage %d: not online\n", s_paths[s_row], host_stage);
+                sb_online_notice_set("BF and FD only online");
+                s_open = 0;
+            } else if (host_stage != 0) {
                 sb_base_prepare(host_stage);
-                if (mu_slippi_on_online_sss()) {
+                if (online) {
                     sb_online_pick(s_paths[s_row], host_stage); /* played only if the opponent has it too */
                 } else {
                     sb_replay_note(s_paths[s_row]); /* recorded replays name it (sb_replay.c) */
@@ -375,7 +395,7 @@ int sb_sss_input(unsigned int pressed)
                 }
                 s_open = 0;
                 OSReport("sb_play: %s on stage %d\n", s_paths[s_row], host_stage);
-                result = host_stage == 32 ? 25 : 24; /* their rows in the stage select table */
+                result = sb_sss_row(host_stage);
             } else {
                 OSReport("sb_play: %s refused: %s\n", s_paths[s_row], err);
             }
