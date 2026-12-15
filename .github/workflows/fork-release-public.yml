@@ -1,0 +1,44 @@
+name: Fork release make public
+
+# GHCANX/melee-unlocked: makes a checked fork release draft public and latest after verifying every download
+# asset is attached and its SHA-256 is listed in the release notes.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Draft release tag to make public, e.g. 1.0.85'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+env:
+  TAG: ${{ inputs.tag }}
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check the draft and make it public
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          R="${{ github.repository }}"
+          gh api "repos/$R/releases?per_page=20" --jq "[.[] | select(.tag_name == \"$TAG\" and .draft)][0]" > rel.json
+          python3 - <<'PY'
+          import json
+          r = json.load(open('rel.json'))
+          if not r: raise SystemExit('no draft for this tag')
+          tag = r['tag_name']
+          want = sorted([f'MeleeUnlocked-{tag}-linux-x86_64.tar.gz', f'MeleeUnlocked-{tag}-win64.exe',
+                         f'MeleeUnlocked-{tag}-win64.zip', f'MeleeUnlocked-{tag}-x86_64.AppImage', 'SHA256SUMS.txt'])
+          names = sorted(a['name'] for a in r['assets'])
+          if names != want: raise SystemExit(f'assets {names}, want {want}')
+          for a in r['assets']:
+              if a['name'] != 'SHA256SUMS.txt' and a['digest'].split(':', 1)[1] not in r['body']:
+                  raise SystemExit(f"notes lack the SHA-256 of {a['name']}")
+          open('id', 'w').write(str(r['id']))
+          PY
+          gh api -X PATCH "repos/$R/releases/$(cat id)" -F draft=false -f make_latest=true --jq '[.tag_name, .draft, .html_url] | @tsv'
