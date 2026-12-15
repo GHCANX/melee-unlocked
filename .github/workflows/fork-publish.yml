@@ -1,10 +1,11 @@
 name: Fork release publish
 
 # GHCANX/melee-unlocked: publishes one fork release from a finished "Fork release build" run's artifacts, without
-# building again. Set RUN_ID, TAG, TARGET and NOTES below, then push.
+# building again. Set RUN_ID, TAG, TARGET and NOTES below, then push. This branch makes it a draft, after checking the
+# Linux packages carry every feature; it is made public once the Windows zip and exe are attached and checked.
 on:
   push:
-    branches: ['claude/project-thread-mv9npn']
+    branches: ['claude/project-thread-j00n58']
     paths: ['.github/workflows/fork-publish.yml']
 
 permissions:
@@ -12,19 +13,17 @@ permissions:
   actions: read
 
 env:
-  RUN_ID: "48998056046"
-  TAG: "1.0.77"
-  TARGET: "03301c9d02c1fd7a9f3360bfee3580b1b7b19dc7"
-  TITLE: "Melee Unlocked 1.0.77 (fork: MP4 export, Linux AppImage, F1 translations, Stage Builder on 1.0.76)"
-  NOTES: release-notes/fork-1.0.77.md
+  RUN_ID: "49191469974"
+  TAG: "1.0.83"
+  TARGET: "05706875673b75af68a5c942f58bc69fcb3488f2"
+  TITLE: "Melee Unlocked 1.0.83 (fork: upstream 1.0.79, Custom stages page with six stages included, in-game menus in your language)"
+  NOTES: release-notes/fork-1.0.83.md
 
 jobs:
   publish:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-        with:
-          sparse-checkout: release-notes
 
       - name: Download the build's artifacts
         env:
@@ -58,6 +57,19 @@ jobs:
           (cd out && sha256sum * | tee SHA256SUMS.txt)
           ls -la out
 
+      - name: Check the Linux tar.gz and AppImage carry every feature
+        run: |
+          set -euo pipefail
+          mkdir -p chk/tar chk/appimage
+          tar -xzf "out/MeleeUnlocked-$TAG-linux-x86_64.tar.gz" -C chk/tar
+          d=$(find chk/tar -mindepth 1 -maxdepth 1 -type d | head -1); echo "tar.gz folder: $d"
+          python3 .github/release-check/check_release_folder.py "$d" linux
+          (cd chk/appimage && "$GITHUB_WORKSPACE/out/MeleeUnlocked-$TAG-x86_64.AppImage" --appimage-extract >/dev/null)
+          p=chk/appimage/squashfs-root/usr/share/meleeunlocked
+          python3 .github/release-check/check_release_folder.py "$p" linux
+          # The AppImage carries the tar.gz's folder (less the debug symbols, plus its VERSION stamp).
+          diff -r -q -x '*.dbg' -x VERSION "$d" "$p"
+
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -65,4 +77,4 @@ jobs:
           sha=$(gh api repos/${{ github.repository }}/commits/$TARGET --jq .sha)
           { cat "$NOTES"; echo; echo '## SHA-256'; echo '```'; cat out/SHA256SUMS.txt; echo '```'; } > notes.md
           gh release create "$TAG" -R "${{ github.repository }}" --target "$sha" --title "$TITLE" \
-            --notes-file notes.md --latest out/*
+            --notes-file notes.md --draft out/*

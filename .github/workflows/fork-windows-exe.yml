@@ -6,7 +6,7 @@ name: Fork Windows exe
 # to the release, wraps it, checks the exe on Windows and attaches it beside the zip. Set TAG below, then push.
 on:
   push:
-    branches: ['claude/project-thread-m3dssv']
+    branches: ['claude/project-thread-j00n58']
     paths: ['.github/workflows/fork-windows-exe.yml', 'port/windows/onefile/**', 'tools/package_windows_exe.sh', 'tests/windows_exe/**']
   workflow_dispatch:
     inputs:
@@ -19,7 +19,7 @@ permissions:
   contents: write
 
 env:
-  TAG: "1.0.78"     # the fork release whose MeleeUnlocked-<TAG>-win64.zip is wrapped, and that gets the exe
+  TAG: "1.0.83"     # the fork release whose MeleeUnlocked-<TAG>-win64.zip is wrapped, and that gets the exe
 
 jobs:
   build:
@@ -134,7 +134,7 @@ jobs:
           sha256sum MeleeUnlocked-* | tee SHA256SUMS.txt
           gh release upload "$TAG" -R "$R" --clobber SHA256SUMS.txt
           cd ..
-          gh api "repos/$R/releases/tags/$TAG" --jq .body > body.md
+          gh release view "$TAG" -R "$R" --json body --jq .body > body.md   # works on a draft too
           size=$(( $(stat -c %s "out/$exe") / 1000000 ))
           python3 - "$exe" "$size" <<'PY'
           import re, sys
