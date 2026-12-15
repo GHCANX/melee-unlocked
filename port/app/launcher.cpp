@@ -15,6 +15,7 @@
 #endif
 #include <ctime>
 #include <windows.h>
+#include <tlhelp32.h>
 #include <windowsx.h>
 #include <commdlg.h>
 #include <commctrl.h>
@@ -343,6 +344,35 @@ HWND running_game_window(bool source_only = false) {
   }, (LPARAM)&f);
   return f.w;
 }
+// Any game program of this install running, by process, not by window (two players 12-13/12-14: "my game keeps
+// updating itself during play", "it closed and showed the update"; a launcher opened while the game ran found no
+// window of it and installed under it). melee_source*.exe / melee_port*.exe whose file is in this install's folder or
+// any folder under it (Versions\\ included).
+bool game_process_running() {
+  HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+  if (snap == INVALID_HANDLE_VALUE) return false;
+  std::wstring root = widen(g_dir);
+  for (auto& c : root) c = (wchar_t)towlower(c);
+  if (!root.empty() && root.back() != L'\\') root += L'\\';
+  PROCESSENTRY32W e{sizeof e};
+  bool found = false;
+  for (BOOL ok = Process32FirstW(snap, &e); ok && !found; ok = Process32NextW(snap, &e)) {
+    std::wstring exe = e.szExeFile;
+    for (auto& c : exe) c = (wchar_t)towlower(c);
+    if (exe.rfind(L"melee_source", 0) != 0 && exe.rfind(L"melee_port", 0) != 0) continue;
+    HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, e.th32ProcessID);
+    if (!h) continue;
+    wchar_t path[MAX_PATH] = {}; DWORD n = MAX_PATH;
+    if (QueryFullProcessImageNameW(h, 0, path, &n)) {
+      std::wstring p(path);
+      for (auto& c : p) c = (wchar_t)towlower(c);
+      found = p.rfind(root, 0) == 0;
+    }
+    CloseHandle(h);
+  }
+  CloseHandle(snap);
+  return found;
+}
 // A game this install left open while the launcher was closed (owner 12-08: chat stayed "Chat unavailable", the launcher
 // "not answering"): its bridge token died with the old launcher. This launcher takes the game as its own: the build is
 // registered, and a fresh token goes into User/launcher-bridge.json with the game's process id; the game reads it when
@@ -545,6 +575,7 @@ void load_ini() {
       else if (line.rfind("roomsplit=", 0) == 0) launcher::skin::set_room_split(std::atoi(line.c_str() + 10));   // M8 / M10 divider
       else if (line == "dmstyle=1") launcher::yglobby::set_dm_style(1);   // the chats as tabs in the rail (default: windows)
       else if (line == "chattimes=0") launcher::skin::set_chat_times(false);
+      else if (line == "gpuaccel=1") { launcher::skin::set_gpu_accel(true); launcher::yougame::web::set_gpu(true); }
       else if (line.rfind("look=", 0) == 0) launcher::melee_look::set_look(std::atoi(line.c_str() + 5));
       else if (line.rfind("pointer=", 0) == 0) launcher::melee_look::set_pointer(std::atoi(line.c_str() + 8), launcher::melee_look::pointer_left());
       else if (line == "pointer_left=1") launcher::melee_look::set_pointer(launcher::melee_look::pointer(), true);
@@ -613,6 +644,7 @@ void save_ini() {
     if (launcher::yglobby::elo()) f << "lobbyelo=1\n";
     if (launcher::yglobby::dm_style() == 1) f << "dmstyle=1\n";
     if (!launcher::skin::chat_times()) f << "chattimes=0\n";
+    if (launcher::skin::gpu_accel()) f << "gpuaccel=1\n";
     if (launcher::skin::room_split() != 425) f << "roomsplit=" << launcher::skin::room_split() << "\n";
     f << "look=" << (g_look_saved >= 0 ? g_look_saved : launcher::melee_look::look()) << "\n";
     f << "pointer=" << launcher::melee_look::pointer() << "\n";
@@ -3181,13 +3213,13 @@ void refresh_updater() {
     // Install updates automatically: no question, only while no game runs (it waits for the game to close). A game this
     // launcher did not start (the YouGame app's, one already open) counts too: installing under it dropped the player
     // out of an online match (player report 12-11, "makes it so you dc in a game").
-    if (!g_playing && !g_building && !running_game_window()) {
+    if (!g_playing && !g_building && !running_game_window() && !game_process_running()) {
       g_update_prompted = true;
       settings_standby_stop();
       host::updater::download_and_install();
       st = host::updater::state();
     }
-  } else if (st == State::UpdateAvailable && !g_update_prompted && !g_playing && !running_game_window()) {   // asked once the game is closed
+  } else if (st == State::UpdateAvailable && !g_update_prompted && !g_playing && !running_game_window() && !game_process_running()) {   // asked once the game is closed
     g_update_prompted = true;
     std::string text = "Melee Unlocked " + host::updater::latest_version() + " is available (you have " MELEE_PORT_VERSION ").\n\nUpdate now? The game folder is updated in place; settings, saves and replays are kept.\n\nNo keeps this version; the Update button stays on the Play page.";
     bool always = false;
@@ -3350,6 +3382,7 @@ void choose_version() {
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
   }
   AppendMenuW(menu, MF_STRING | (g_auto_update ? MF_CHECKED : 0), 1901, launcher::lang::txw(L"Install updates automatically").c_str());
+  AppendMenuW(menu, MF_STRING | (launcher::skin::gpu_accel() ? MF_CHECKED : 0), 1904, launcher::lang::txw(L"Hardware acceleration (GPU, after a restart)").c_str());
   if (launcher::beta::kShips) AppendMenuW(menu, MF_STRING | (g_lobby_beta ? MF_CHECKED : 0), 1903, launcher::lang::txw(L"Beta: new lobby system (restarts the launcher)").c_str());
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(menu, MF_STRING | (g_active_version.empty() ? MF_CHECKED : 0), 1900, launcher::lang::txw(L"Current install").c_str());
@@ -3384,6 +3417,7 @@ void choose_version() {
   const UINT picked = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_BOTTOMALIGN, at.x, at.y, 0, g_main, nullptr);
   DestroyMenu(menu);
   SetTimer(g_main, ID_TIMER_STANDBY, 800, nullptr);
+  if (picked == 1904) { launcher::skin::set_gpu_accel(!launcher::skin::gpu_accel()); save_ini(); return; }   // the web view keeps its start value until a restart, as the drawing does
   if (picked == 1901) { g_auto_update = !g_auto_update; save_ini(); g_update_prompted = false; return; }
   // Beta: new lobby system (owner 12-04): saved, then the launcher starts again in that mode, as a language change does.
   if (picked == 1903 && launcher::beta::kShips) { toggle_lobby_beta(); return; }
@@ -3631,6 +3665,8 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
               if (focus) { SendMessageW(focus, WM_SETFOCUS, 0, 0); for (char c : t) { PostMessageW(focus, WM_CHAR, (WPARAM)(unsigned char)c, 1); Sleep(30); } } Sleep(250); }
             else if (op == "key") { int vk = 0; ss >> vk; HWND w = focus ? focus : g_main; PostMessageW(w, WM_KEYDOWN, vk, 1); PostMessageW(w, WM_KEYUP, vk, 0xC0000001); Sleep(250); }
             else if (op=="hub") {int n=0;ss>>n;SendMessageW(g_main,WM_APP+184,n,0);Sleep(150);}
+            else if (op == "gamecheck") log_line("test: a game of this install is %srunning (by process)", game_process_running() ? "" : "not ");   // tests
+            else if (op == "crash") { volatile int* nowhere = nullptr; *nowhere = 1; }   // tests: the launcher's crash file
             else if (op == "capture") { std::string n; ss >> n; SendMessageW(g_main, WM_APP + 73, 0, (LPARAM)new std::string(n + ".bmp")); }
             else if (op == "look") { int l = 0; ss >> l; SendMessageW(g_main, WM_APP + 74, l, 0); Sleep(500); }
             else if (op == "size") {   // the client area becomes w x h (96 dpi px), as a player dragging the border
@@ -4425,6 +4461,41 @@ static void note_last_update() {
   for (const auto& line : lines) launcher::lobby::log("update: " + line);
 }
 
+// The launcher's own crash (12-13: two players' launchers closed after signing in to YouGame and nothing said why):
+// where it stopped, as module+offset frames, in launcher-crash.txt beside launcher.log; Send logs carries it.
+static LONG WINAPI launcher_crash_filter(EXCEPTION_POINTERS* info) {
+  static volatile LONG entered = 0;
+  if (InterlockedExchange(&entered, 1)) return EXCEPTION_CONTINUE_SEARCH;
+  FILE* f = std::fopen("launcher-crash.txt", "w");
+  if (!f) return EXCEPTION_CONTINUE_SEARCH;
+  const EXCEPTION_RECORD* er = info->ExceptionRecord;
+  auto where = [](DWORD64 at, char* out, size_t n) {
+    HMODULE m = nullptr; char name[MAX_PATH] = "?";
+    if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)at, &m))
+      GetModuleFileNameA(m, name, MAX_PATH);
+    const char* leaf = std::strrchr(name, '\\') ? std::strrchr(name, '\\') + 1 : name;
+    std::snprintf(out, n, "%s+0x%llX", leaf, (unsigned long long)(at - (DWORD64)m));
+  };
+  char line[400];
+  where((DWORD64)er->ExceptionAddress, line, sizeof line);
+  std::fprintf(f, "LAUNCHER CRASH: exception %08lX at %s, version %s, thread %lu\n", er->ExceptionCode, line, MELEE_PORT_VERSION,
+               GetCurrentThreadId());
+  if (er->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && er->NumberParameters >= 2)
+    std::fprintf(f, "%s address %016llX\n", er->ExceptionInformation[0] ? "writing" : "reading", (unsigned long long)er->ExceptionInformation[1]);
+  CONTEXT c = *info->ContextRecord;
+  for (int frame = 0; frame < 32 && c.Rip; ++frame) {
+    where(c.Rip, line, sizeof line);
+    std::fprintf(f, "stack %2d: %s\n", frame, line);
+    DWORD64 image = 0;
+    PRUNTIME_FUNCTION fn = RtlLookupFunctionEntry(c.Rip, &image, nullptr);
+    if (!fn) { __try { c.Rip = *(const DWORD64*)c.Rsp; c.Rsp += 8; } __except (EXCEPTION_EXECUTE_HANDLER) { break; } continue; }
+    void* handler_data = nullptr; DWORD64 establisher = 0;
+    __try { RtlVirtualUnwind(UNW_FLAG_NHANDLER, image, c.Rip, fn, &c, &handler_data, &establisher, nullptr); }
+    __except (EXCEPTION_EXECUTE_HANDLER) { break; }
+  }
+  std::fclose(f);
+  return EXCEPTION_CONTINUE_SEARCH;
+}
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int show) {
   // The hidden copy that talks to the YouGame app for the launcher (no window): answers and exits.
   if (int code = 0; launcher::yougame::app::helper_main(cmdline, &code)) return code;
@@ -4433,6 +4504,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int show) {
   wchar_t exe[MAX_PATH]; GetModuleFileNameW(nullptr, exe, MAX_PATH);
   g_dir = narrow(exe); g_dir.resize(g_dir.find_last_of("\\/"));
   SetCurrentDirectoryW(widen(g_dir).c_str());
+  SetUnhandledExceptionFilter(launcher_crash_filter);
   g_dpi = (int)GetDpiForSystem();
   NONCLIENTMETRICSW ncm{sizeof ncm}; SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof ncm, &ncm, 0);
   LOGFONTW lf = ncm.lfMessageFont;

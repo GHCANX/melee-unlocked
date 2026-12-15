@@ -3397,6 +3397,7 @@ std::vector<GameInboxLine> g_inbox;   // for the game (muDmInbox): new messages 
 std::set<std::string> g_forwarded;                          // message ids already given to the game
 std::set<std::string> g_shown_in_game;                      // users whose DMs the game took: read them on YouGame (owner 12-06)
 std::string g_since;                                        // only messages newer than this (ISO time) go to the game
+std::atomic<unsigned long long> g_last_ask{0};              // GetTickCount64 of the game's last muDmInbox
 std::atomic<int> g_style{0};
 std::atomic<bool> g_started{false};
 // a repaint only (notify() also makes the lobby ask YouGame again)
@@ -3443,7 +3444,9 @@ void worker() {
     std::vector<std::pair<std::string, bool>> open;
     { std::lock_guard<std::mutex> lock(g_mx); for (const auto& c : g_chats) open.push_back({c.user, c.expanded}); }
     const int every = open.empty() ? 15 : 20;   // sdk.md: 15 to 30 s while a chat is open; an invite's bar shows within 15 s (owner 12-07)
-    if (!g_game_running.load()) g_since.clear();
+    // A game this launcher did not start (adopted after a launcher restart) still asks: only a game that stopped asking
+    // for 10 s starts over, or every ask counted as its first and the last public lines came again (1.0.81 report 12-14).
+    if (!g_game_running.load() && GetTickCount64() - g_last_ask.load() > 10000) { std::lock_guard<std::mutex> lk(g_mx); g_since.clear(); }
     if (since >= every) {
       since = 0;
       int status = 0; std::string body, why;
@@ -3716,8 +3719,9 @@ void take(const json& j, bool older_page = false) {
     g_id_order.push_back(id);
     if (g_id_order.size() > 1024) { g_ids.erase(g_id_order.front()); g_id_order.pop_front(); }
     PublicLine l; l.id = id; l.body = wide(body); l.mine = launcher::room_snapshot::bool_value(m, "mine");
-    l.sender = wide(str(m, "from"));
-    if (l.sender.empty()) l.sender = wide(str(m, "username"));
+    l.from = wide(str(m, "from"));
+    l.sender = wide(str(m, "username"));
+    if (l.sender.empty()) l.sender = l.from;
     const int main = launcher::room_snapshot::int_value(m, "main", -1);
     if (main >= 0 && main < 26) l.main = main;
     std::wstring n = wide(str(m, "name").empty() ? str(m, "username") : str(m, "name"));
@@ -3726,7 +3730,7 @@ void take(const json& j, bool older_page = false) {
     l.at = timestamp(m);
     // owner 12-06, one chat: what others say in public reaches the game while it runs (its own lines are already there)
     const auto millis = l.at > 0 && l.at < 100000000000LL ? l.at * 1000 : l.at;
-    if (!l.mine && g_game_from && g_game_running.load() && (millis == 0 || millis >= g_game_from)) {
+    if (!l.mine && g_game_from && (g_game_running.load() || GetTickCount64() - dm::g_last_ask.load() < 10000) && (millis == 0 || millis >= g_game_from)) {
       std::lock_guard<std::mutex> dl(dm::g_mx);
       if (dm::g_inbox.size() < 200) dm::g_inbox.push_back({true, str(m, "from"), to_utf8(l.name), str(m, "body")});
     }
@@ -3796,8 +3800,26 @@ void public_chat_send(const std::wstring& text) {
     publish_view();
   }).detach();
 }
+void public_chat_delete(const std::string& id) {
+  if (id.empty() || id.size() > 128 || id.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_") != std::string::npos) return;
+  std::thread([id] {
+    int status = 0; std::string body, why;
+    const bool ok = launcher::yougame::site_call("DELETE", std::string("/api/games/") + kSlug + "/chat?message=" + id, "", &status, &body, &why);
+    trace("public chat: delete status %d", status);
+    {
+      std::lock_guard<std::mutex> lock(pubchat::g_mx);
+      if (ok && status >= 200 && status < 300) {
+        auto& v = pubchat::g_chat.lines;
+        v.erase(std::remove_if(v.begin(), v.end(), [&](const PublicLine& l) { return l.id == id; }), v.end());
+        pubchat::g_chat.note.clear();
+      } else pubchat::g_chat.note = pubchat::refusal(ok ? status : 0, body);
+    }
+    publish_view();
+  }).detach();
+}
 std::vector<GameInboxLine> dm_take_inbox() {
   dm::start();
+  dm::g_last_ask.store(GetTickCount64());
   pubchat::start();
   bool first;
   { std::lock_guard<std::mutex> lock(dm::g_mx); first = dm::g_since.empty(); }
@@ -3811,7 +3833,7 @@ std::vector<GameInboxLine> dm_take_inbox() {
     if (first) {
       const auto& lines = pubchat::g_chat.lines;
       for (size_t i = lines.size() > 5 ? lines.size() - 5 : 0; i < lines.size(); ++i)
-        recent.push_back({true, to_utf8(lines[i].sender.empty() ? lines[i].name : lines[i].sender), to_utf8(lines[i].name), to_utf8(lines[i].body)});
+        recent.push_back({true, to_utf8(!lines[i].from.empty() ? lines[i].from : lines[i].sender.empty() ? lines[i].name : lines[i].sender), to_utf8(lines[i].name), to_utf8(lines[i].body)});
     }
   }
   std::lock_guard<std::mutex> lock(dm::g_mx);

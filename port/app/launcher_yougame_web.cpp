@@ -39,6 +39,8 @@ using Microsoft::WRL::ComPtr;
 using json = nlohmann::json;
 
 namespace launcher::yougame::web {
+bool g_web_gpu = false;
+void set_gpu(bool on) { g_web_gpu = on; }
 namespace {
 
 // A page of the site with little on it: the view sits here between requests.
@@ -401,6 +403,8 @@ void create_view() {
   std::filesystem::create_directories(folder, ec);
   g->creating = true;
   const std::wstring browser = browser_folder();
+  // GPU off unless the player turns Hardware acceleration on (owner 12-14, as Discord); WebView2 reads this at creation.
+  if (!g_web_gpu) SetEnvironmentVariableW(L"WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", L"--disable-gpu --disable-gpu-compositing");
   const HRESULT hr = CreateCoreWebView2EnvironmentWithOptions(browser.empty() ? nullptr : browser.c_str(), folder.c_str(), nullptr,
       Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
           [](HRESULT hr, ICoreWebView2Environment* env) {

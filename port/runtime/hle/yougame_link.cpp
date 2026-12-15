@@ -5418,7 +5418,13 @@ Match find_match(const Search& search_in, const std::function<bool()>& cancel_re
     } else if (lobby_route) {
       g_friends_lobby_visibility = -1;
       if (lobby_room.empty()) {
-        const int visibility = g_next_friends_visibility.exchange(-1);
+        int visibility = g_next_friends_visibility.exchange(-1);
+        // Owner 12-14: tests never reach real players. A test lobby (MELEE_TEST_FRIENDS_LOBBY) is always private, so
+        // it never shows in anyone's room list (a 1.0.81 player tried a test build's public room and was refused).
+        if (host::test_env::getenv("MELEE_TEST_FRIENDS_LOBBY")) {
+          if (visibility != 0) host::log("friends lobby: a test room is private (was %d)", visibility);
+          visibility = 0;
+        }
         g_friends_lobby_visibility = visibility;
         std::string home;
         if (!friends_flow()) {
@@ -5791,6 +5797,13 @@ Match find_match(const Search& search_in, const std::function<bool()>& cancel_re
     // (friends::Events::refusal_text).
     // A kind refusal reroutes even a hinted join (it never means another build); a lobby_mismatch only an unhinted one.
     const bool kind_refusal = room->socket->kind_refused();
+    // A known Friends lobby (a listed room, or one joined before) that answers lobby_mismatch runs another version or
+    // other mods: one plain line, not the server's words and no other kind (1.0.81 report 12-14).
+    if (!cancelled() && !kind_refusal && room->socket->lobby_mismatch() &&
+        friends::events.room_kind(room_code) == friends::kRoomFriends4) {
+      host::log("friends: room %s is a Friends lobby of another version or other mods; not joining", room_code.c_str());
+      return fail(friends::kOtherVersionRoom);
+    }
     if (!kind_heard && !cancelled() && (room->socket->lobby_mismatch() || kind_refusal) &&
         friends::events.mismatch_reroutes(room_code, kind_refusal)) {
       const int next = friends::events.mismatch_next(room_code, joined_kind, error, kind_refusal);
@@ -5933,6 +5946,7 @@ Match find_match(const Search& search_in, const std::function<bool()>& cancel_re
   const auto close_app = [](const json& q, int ms) { return bridge(q, ms); };
   std::unique_ptr<lobby::Session> lobby_session;
   std::shared_ptr<const lobby::Plan> lobby_plan;
+  std::string meleevs_waiting_match;   // MeleeVS rotation: the match this player sits out (never planned again)
   std::string room_match_id;          // the room's running match, from its own messages (matchId; null between matches)
   bool unplayed_logged = false;
   json lobby_view = json::array();
@@ -6514,7 +6528,16 @@ Match find_match(const Search& search_in, const std::function<bool()>& cancel_re
     }
     if (lobby_match && lobby_session && !lobby_session->setup_unplayed()) {
       if (!lobby_plan && lobby_session->has_setup()) {
+        // MeleeVS rotation: the match this player sits out is never planned again (it waits for the state without it).
+        if (!meleevs_waiting_match.empty() && lobby_session->setup().match_id == meleevs_waiting_match) {} else {
         auto built = std::make_shared<lobby::Plan>(lobby::plan(lobby_session->setup(), lobby_me, lobby_settings, lobby_card, lobby_profile, lobby_session->squad_budget()));
+        if (!built->ok && built->why == lobby::kMeleeVsBenched) {
+          // MeleeVS rotation (owner 12-14): this player waits for the next game on the green team. They stay in the room
+          // and on the select while the others play; the room's state without the setup brings the next match.
+          meleevs_waiting_match = built->match_id.empty() ? std::string("(frozen)") : built->match_id;
+          host::log("friends lobby: MeleeVS: this player waits for the next game (match %s)", meleevs_waiting_match.c_str());
+          friends::events.notice("You're up next: the others are playing this MeleeVS game.", now_ms());
+        } else {
         if (!built->ok) {
           host::log("%s: the room's setup is unusable (%s)", queued_room ? "doubles" : "friends lobby", built->why.c_str());
           return fail(lobby::kSetupUnusable);
@@ -6533,6 +6556,8 @@ Match find_match(const Search& search_in, const std::function<bool()>& cancel_re
         lobby_plan = built;
         // The select shows Starting (the home's pump publishes it; the home itself never gets a setup).
         if (queued_room && search.lobby_control) search.lobby_control->set_matched(true);
+        }
+        }
       }
     }
     if (lobby_match) lobby_view = lobby_plan ? lobby::match_roster(participants, *lobby_plan) : json::array();

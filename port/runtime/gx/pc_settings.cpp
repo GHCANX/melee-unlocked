@@ -118,7 +118,7 @@ static constexpr bool kShowFasterSoundEffects = true;
 #include "replay_coach.h"
 #include "replay_hud.h"
 #include "chat.h"           // chat: its settings lines
-#include "../host/send_logs.h"   // Send logs from the game (Game > Help, F12)
+#include "../host/send_logs.h"   // Send logs from the game (Game > Help, Shift+F12)
 #ifndef MELEE_NO_SLIPPI
 #include "arena_panel.h"
 #include "chat_overlay.h"
@@ -5598,8 +5598,14 @@ static void draw_chat(RenderOptions& options) {
     f.open_doors = (unsigned char)(((f.six_doors ? 0x3Fu : 0x0Fu) & ~taken));
   }
   if (f.many_doors && host::lobby_beta()) {   // "Ready" on the cards (owner 12-05, as Brawl Online shows it)
-    for (const auto& m : slippi::online::friends_room_view().members)
-      if (m.picked && m.seat >= 0 && m.seat < 6 && m.local_index == 0) f.door_ready |= (unsigned char)(1u << m.seat);
+    const auto room = slippi::online::friends_room_view();
+    for (const auto& m : room.members) {
+      if (m.seat < 0 || m.seat >= 6 || m.local_index != 0) continue;
+      // MeleeVS rotation (owner 12-14): a person on the green team sits this game out: "Next game" on their card.
+      if (room.native_mode == "meleevs" && m.kind == "human" && m.team == 2)   // yougame::lobby::kMeleeVsBenchTeam
+        f.door_waiting |= (unsigned char)(1u << m.seat);
+      else if (m.picked) f.door_ready |= (unsigned char)(1u << m.seat);
+    }
   }
   if (f.many_doors || friends_lobby) {   // LS2, and VR3's tabs on the Rules screen (the select's doors are gone there)
     std::vector<uint8_t> panel;
@@ -7066,7 +7072,7 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
       reset_settings_home("F11 legacy menu");
     }
   }
-  // Send logs from the game (host/send_logs.h): F12, the controller chord or Game > Help. The snapshot is frozen
+  // Send logs from the game (host/send_logs.h): Shift+F12, the controller chord or Game > Help. The snapshot is frozen
   // first and the settings panel steps aside for a frame or two so the picture is the game; then the dialog opens.
   {
     static int phase = 0;              // 0 closed, 1 taking the picture, 2 open
@@ -7130,7 +7136,7 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
             host::send_logs::discard(); phase = 0; state.open = reopen_settings;
           }
           ImGui::EndDisabled();
-          ImGui::TextDisabled("%s", settings_lang::text("F12 or L + R + Z + D-pad Left (hold) opens this from anywhere."));
+          ImGui::TextDisabled("%s", settings_lang::text("Shift+F12 or L + R + Z + D-pad Left (hold) opens this from anywhere."));
         }
       }
       ImGui::End();
@@ -12787,7 +12793,7 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
     settings_section("Help");
     if (settings_widgets::Button("Send logs", ImVec2(220, 0))) host::send_logs::request();
     if (ImGui::IsItemHovered())
-      ImGui::SetTooltip("%s", settings_lang::text("Send us what just happened: the game log, the last 90 seconds, your settings and a\npicture of the screen, with a note. F12 or L + R + Z + D-pad Left (hold) opens it anywhere."));
+      ImGui::SetTooltip("%s", settings_lang::text("Send us what just happened: the game log, the last 90 seconds, your settings and a\npicture of the screen, with a note. Shift+F12 or L + R + Z + D-pad Left (hold) opens it anywhere."));
 
       }
       if (settings_page_shown(state.active_tab, 3)) {
