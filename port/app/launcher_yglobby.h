@@ -142,9 +142,15 @@ bool room_settings_public();
 // takes off yours (shown at once, everyone's at the next refresh).
 struct Reaction { std::string emoji; std::vector<std::string> users; bool mine = false; };
 std::vector<Reaction> reactions(const std::string& message_id);
+// Owner 12-14 (as Discord): a public line's edit by its author (body replaced, "(edited)"), and the line it replies to.
+bool edited_body(const std::string& id, const std::wstring& author_username, std::wstring* body);
+std::string reply_parent(const std::string& id, const std::wstring& author_username);
+void edit_message(const std::string& id, const std::wstring& body);
 void toggle_reaction(const std::string& message_id, const std::string& emoji);          // the Create room dialog's privacy is Public   // the Friends room this PC's game hosts now, "" otherwise
 int source_state();
 void game_wants_view();
+bool game_running();
+int main_of_user(const std::wstring& username);
 void set_game_running(bool on);   // while a game this launcher started runs, the lobby stays fresh for its YouGame page   // the game's YouGame page asked for the lobby (muLobbyView): keep it fresh for 15 s
 void attach_view(HWND view);   // the worker also runs while this window is in view, and posts WM_APP + 1 to it
 // Feedback belongs to the invoking view; absent a sink, it goes to the native lobby page.
@@ -175,6 +181,7 @@ bool is_dev(const Player& p);   // Melee Unlocked's developer account (by YouGam
 // naming themselves.
 struct NameTag { const wchar_t* word; int style; COLORREF name = 0; };   // name: the holder's name in that colour (0 the usual)
 const NameTag* tag_of(const Player& p);
+COLORREF chat_name_colour(const Player& p, COLORREF fallback);
 // The tag drawn in r (pixels): its look (animated looks move with the clock; tag_animating() says to repaint).
 void draw_tag(HDC dc, RECT r, const NameTag& tag, HFONT f, COLORREF bg);
 double tag_lead(const NameTag& tag, double h);   // extra width before the word (a heart), in h's units
@@ -208,14 +215,18 @@ struct GameInboxLine { bool pub = false; std::string user, name, text; };
 std::vector<GameInboxLine> dm_take_inbox();
 // The game's public chat (YouGame's #general for Melee Unlocked, /api/games/<slug>/chat; owner 12-06). Polled while
 // the launcher is open; send answers YouGame's refusal as given ("sign_in", "muted", "banned").
+// sender: the YouGame username (owner 12-14: "Message" on a chat name opened "Player not found" with the game's u- id);
+// from: the game's own id for them (u-...), what the game's chat uses.
 struct PublicLine { std::string id; std::wstring name, body; long long at = 0; bool mine = false;
-                    std::wstring sender; int main = -1; };
+                    std::wstring sender, from; int main = -1; };
 struct PublicChat { std::vector<PublicLine> lines; std::wstring note; bool signed_in = false, loaded = false;
                     bool more = false;   // YouGame has older lines than these (scrolling up asks for them) };
 };
 // Owner 12-11 ("scroll chat up basically infinitely"): the next older page of public chat, in the background.
 void public_chat_more();
 PublicChat public_chat();
-void public_chat_send(const std::wstring& text);
+void public_chat_send(const std::wstring& text, const std::string& reply_to = std::string());
+// Removes your own public line (YouGame DELETE /api/games/<slug>/chat?message=<id>; owner 12-14: within 1 minute).
+void public_chat_delete(const std::string& id);
 
 }  // namespace launcher::yglobby

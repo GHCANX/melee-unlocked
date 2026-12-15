@@ -1855,9 +1855,11 @@ std::atomic<bool> g_stage_file_modded{false};
 std::atomic<bool> g_stage_water{false};
 std::atomic<bool> g_hide_hud_emblems{false};   // "Hide emblems behind percents", see apply_hud_emblems
 std::atomic<uint32_t> g_community_codes{0};       // "Community codes", MU_DISPLAY_OPTION_CODES_ALL bits
-// Automatic (0) follows the launcher: the launcher's language (launcher.ini's language= beside the game, else the
-// system's, as the launcher itself decides) is read once. Japanese gives the Japanese game; any other language leaves
-// the game's own choice (its save), as before.
+// The game's language follows the launcher's language picker: Japanese gives the Japanese game (menus, names,
+// announcer), every other language the English one. The launcher's language is launcher.ini's language= (beside the
+// game, or beside its settings file when the game runs from Versions\<version>), else the system's, as the launcher
+// itself decides; read once (the launcher restarts itself when it changes, and the game starts again from it).
+// --language japanese|english (scripted runs) still forces either.
 static bool launcher_is_japanese() {
   static const bool ja = [] {
     std::string code = settings_lang::launcher_choice("");
@@ -1867,9 +1869,9 @@ static bool launcher_is_japanese() {
   return ja;
 }
 int game_language_choice() {
-  const int choice = g_game_language.load(std::memory_order_relaxed);
-  if (choice == 0 && launcher_is_japanese()) return 1;
-  return choice;
+  const int forced = g_game_language.load(std::memory_order_relaxed);
+  if (forced == 1 || forced == 2) return forced;
+  return launcher_is_japanese() ? 1 : 2;
 }
 int game_language_override() {
   const int choice = game_language_choice();

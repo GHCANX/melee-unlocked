@@ -8,8 +8,8 @@
       "host": "battlefield",
       "description": "A ball on a rope hangs over Battlefield. Hit it to swing it; a fast ball hits everyone but the last fighter to hit it, and shields bounce it back.",
       "file": "stages/pendulum_pit.sbstage",
-      "sha256": "eee3ca9c0fa297bc78afda95f327cecd39fa23a3008d42e14b12520cdb2be267",
-      "size": 2298
+      "sha256": "6932c0ef84fd3456f5dfebf0722042b060506448eab3c0bfe4ccb3483a01ed0b",
+      "size": 2336
     },
     {
       "id": "twin_pendulum",
@@ -18,7 +18,7 @@
       "host": "battlefield",
       "description": "Two pendulum balls hang at the stage edges. Hit them to swing them; a fast ball hits everyone but the last fighter to hit it.",
       "file": "stages/twin_pendulum.sbstage",
-      "sha256": "72083d6c14a08546c588770aa4e2dd7ce94ead440e163020803ddcc1f7378710",
+      "sha256": "b1ac4aa41267014c699dfae33f2078e6c68fc0c4cefbecd7ffd603d096668678",
       "size": 2744
     },
     {
@@ -28,8 +28,38 @@
       "host": "battlefield",
       "description": "Tiles wear while fighters stand on them or slam down on them. They crack, shake and darken, fall away, then grow back once clear.",
       "file": "stages/crumble_tiles.sbstage",
-      "sha256": "276a5fe0b0d3701d1ccf73bbb8fd6ba35253e336999e652daee3d8f34cc34cce",
-      "size": 3835
+      "sha256": "cf15ff7d2ae47133c8cf7a3eabee84336a94a40fe3881c229666020c03c4910a",
+      "size": 3851
+    },
+    {
+      "id": "barrel_roll",
+      "name": "Barrel Roll",
+      "author": "GHCANX",
+      "host": "battlefield",
+      "description": "A hollow square with gaps at the corners turns once every 25 seconds: the floor becomes a wall, then the ceiling. Platforms inside turn with it.",
+      "file": "stages/barrel_roll.sbstage",
+      "sha256": "3edb32742fae67e38ba87ccabdec8305433c5b8498b0ff60c0745d81c973db41",
+      "size": 4601
+    },
+    {
+      "id": "seesaw",
+      "name": "Seesaw",
+      "author": "GHCANX",
+      "host": "battlefield",
+      "description": "One long plank balanced over a pit. Your weight, landings and attacks tip it; stand still on a slope and you slide, and a fast-rising end launches you.",
+      "file": "stages/seesaw.sbstage",
+      "sha256": "17e9036e1c6fe749f9ad6941c619243b1118755a21d203e9e4406852dfb72cd2",
+      "size": 2610
+    },
+    {
+      "id": "rope_bridge",
+      "name": "Rope Bridge",
+      "author": "GHCANX",
+      "host": "battlefield",
+      "description": "Ten wooden planks strung between two cliffs. The bridge sags under weight, bounces fighters off, snaps under a heavy crowd and reels itself back.",
+      "file": "stages/rope_bridge.sbstage",
+      "sha256": "e784acc68b51792eba2f141e62d170f36499558935450d1786d021d170b5284a",
+      "size": 4398
     }
   ]
 }

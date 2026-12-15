@@ -227,11 +227,11 @@ Latin scripts and a transliteration elsewhere. The full list goes into the gloss
    `MU_HOST_API_VERSION`): `const char* (*ui_language)(void)` and `const char* (*ui_text)(const char* domain,
    const char* english)`. The shim calls `ui_text("game", "...")` where it builds SIS text today. A game library
    built against an older host keeps English.
-4. **Game language follows the launcher.** Done in this branch: the first choice of **Game language** is now
-   **Automatic** (it was "The game's own choice", value 0, so settings files need no change). Automatic gives the
-   Japanese game (menus, names, announcer) when the launcher is in Japanese, and the game's own Options >
-   Language otherwise. `host::game_language_choice()` resolves it for both engines (`source_host.cpp` game
-   options, `host.cpp` static recomp redirects). Japanese and English still force either.
+4. **Game language follows the launcher.** Done: the launcher's language picker decides the game's language, and
+   the F1 settings no longer have a Game language row. A launcher in Japanese gives the Japanese game (menus,
+   names, announcer); every other language gives the English one. `host::game_language_choice()` resolves it for
+   both engines; `--language japanese|english` still forces either for scripted runs; a saved `gamelanguage`
+   line is ignored.
 5. **Display only.** Nothing here may change what the simulation reads. The disc language already differs between
    players online today (JP/US saves) without desyncs, but `.dat` and `.usd` files differ in size, so the heap
    checks that the title demo and stage loads do (`host.cpp` title demo note) must be re-run with the Japanese
@@ -285,7 +285,7 @@ pack.
 | Phase | Work | Languages after it | Effort |
 |---|---|---|---|
 | 0 | Esc menu: route its labels, hints and quit dialog through the lookup. Translations for `BACK TO GAME`, `Quit game?` and others already exist in `lang/pc-settings/*.txt` but the draw code in `pc_settings.cpp` (`---- the Esc menu ----`) passes English straight to `AddText`. Also finish the known settings leftovers (names and units, status lines built from pieces). | all 9 | S |
-| 1 | Language read at host start, `ui_lang` domains, glossary file, font merging on every in-game ImGui face. (**Automatic** Game language is done.) | ja fully (disc + announcer) | M |
+| 1 | Language read at host start, `ui_lang` domains, glossary file, font merging on every in-game ImGui face. (Game language following the launcher is done.) | ja fully (disc + announcer) | M |
 | 2 | Port overlays (A): Practice, training overlay, PhOB, arena, chat, lab, replay, net, sign-in, toasts, using the same extraction scripts as the settings (`/mnt/project-files/translate-settings/`). | all 9 for overlays | L |
 | 3 | Redesigned UI (B): tables, menus, rules, results, HUD, pause; Cyrillic/CJK on its fonts; full stage list in the glossary. Recommend the launcher suggest the Redesigned UI to players on a language Melee does not have. | all 9 for menus/HUD with the Redesigned UI on | L |
 | 4 | Glyph cache (4.3), `MuHostApi.ui_text`, then the game-side port text (C) module by module, most visible first: online pages and lobby, CSS panels, ranked, Stage Builder tile hints, then HP mode, Maker, Rogue, 20XX/TE, Stage Builder editor. | all 9 for port text in Melee's menus | XL (L + M per module) |
