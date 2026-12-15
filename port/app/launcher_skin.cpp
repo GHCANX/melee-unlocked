@@ -55,6 +55,41 @@ HWND g_main = nullptr, g_window = nullptr, g_code = nullptr, g_live_search = nul
 // Owner 12-12 ("I still can't @ players"): typing @ in the public chat box lists the matching players (the ones online and
 // everyone in the chat, filled at each paint); Tab or a click puts in the whole name.
 std::vector<std::wstring> g_mention_pool, g_mention_hits;
+// Owner 12-14 (as Discord): Enter picks the highlighted name instead of sending half a tag; Up and Down move the highlight.
+int g_mention_sel = 0;
+// Owner 12-14 (as Discord): the chat box replies to a message or edits your own (a strip above the box says which).
+std::string g_reply_to, g_edit_id; std::wstring g_reply_name;
+// Owner 12-14 ("make it so I can paste the whole message ... show the limit like Discord, red -321"): a pasted line break
+// shows as this mark in the one-line box and goes out as a real one. Everyone has kChatLimit characters a message;
+// a DEV tag holder has none (a long one goes as several messages, YouGame takes at most 2000 bytes each).
+constexpr wchar_t kLineMark = L'\u21B5';
+constexpr int kChatLimit = 1000;
+bool chat_unlimited() { const auto d = launcher::yglobby::current(); return launcher::yglobby::is_dev(d.me); }
+int chat_limit() { return chat_unlimited() ? 0 : kChatLimit; }
+std::wstring box_text(HWND e) {
+  std::wstring t(GetWindowTextLengthW(e) + 1, L'\0');
+  t.resize(GetWindowTextW(e, t.data(), (int)t.size()));
+  for (auto& c : t) if (c == kLineMark) c = L'\n';
+  return t;
+}
+// Pieces of at most ~1800 UTF-8 bytes, cut at a line break, else a space, else anywhere.
+std::vector<std::wstring> chat_pieces(const std::wstring& t) {
+  std::vector<std::wstring> out; size_t at = 0;
+  auto bytes = [](const std::wstring& s) { return WideCharToMultiByte(CP_UTF8, 0, s.c_str(), (int)s.size(), nullptr, 0, nullptr, nullptr); };
+  while (at < t.size()) {
+    size_t n = std::min(t.size() - at, (size_t)1800);
+    while (n > 1 && bytes(t.substr(at, n)) > 1800) n = n * 9 / 10;
+    if (at + n < t.size()) {
+      size_t cut = t.rfind(L'\n', at + n); if (cut == std::wstring::npos || cut <= at) cut = t.rfind(L' ', at + n);
+      if (cut != std::wstring::npos && cut > at + n / 2) n = cut - at;
+    }
+    std::wstring piece = t.substr(at, n);
+    while (!piece.empty() && (piece.back() == L'\n' || piece.back() == L' ')) piece.pop_back();
+    if (!piece.empty()) out.push_back(piece);
+    at += n; while (at < t.size() && (t[at] == L'\n' || t[at] == L' ')) ++at;
+  }
+  return out;
+}
 // The "@word" right before the caret: its '@' index into *text, or -1.
 int mention_at(std::wstring* text, std::wstring* prefix, DWORD* caret) {
   if (!g_pub_edit) return -1;
@@ -70,6 +105,11 @@ int mention_at(std::wstring* text, std::wstring* prefix, DWORD* caret) {
   return i;
 }
 void mention_refresh() {
+  const std::wstring was_sel = g_mention_sel >= 0 && g_mention_sel < (int)g_mention_hits.size() ? g_mention_hits[g_mention_sel] : std::wstring();
+  struct KeepSel { const std::wstring& was; ~KeepSel() {   // the highlight stays on its name while the list changes under it
+    g_mention_sel = 0;
+    for (int i = 0; i < (int)g_mention_hits.size(); ++i) if (g_mention_hits[i] == was) g_mention_sel = i;
+  } } keep{was_sel};
   g_mention_hits.clear();
   std::wstring text, prefix; DWORD caret = 0;
   if (!g_pub_edit || !IsWindowVisible(g_pub_edit) || mention_at(&text, &prefix, &caret) < 0) return;
@@ -122,12 +162,13 @@ enum Act { A_BUILD_MENU, A_PLAYER_MENU, A_ADD_TYPED, A_SIGN_IN, A_STATUS, A_RAIL
            A_CHAT_TIMES, A_PMENU_CLOSE, A_PMENU_KEEP, A_PMENU_ITEM,
            A_DM_TAB, A_DM_FOCUS, A_DM_CLOSE, A_DM_STYLE, A_DM_ADD, A_DM_SEND, A_DM_JOIN, A_CHAT_PARTY, A_CHAT_RAIL_KEEP,
            A_DM_PICK, A_DM_PICK_ITEM, A_DM_PICK_KEEP, A_DM_DRAG, A_SPLIT,
-           A_CR_KEEP, A_CR_STEP, A_CR_CANCEL, A_CR_GO, A_INV_ACCEPT, A_INV_DECLINE, A_CHAT_NEWEST, A_BETA, A_SB_DOWNLOADS, A_MENTION, A_REACT_LINE, A_REACT_ADD, A_REACT_CHIP };   // A_CR_*: the Create room dialog (launcher_skin_beta.inl)   // the last four: the lobby beta (launcher_skin_beta.inl)
+           A_CR_KEEP, A_CR_STEP, A_CR_CANCEL, A_CR_GO, A_INV_ACCEPT, A_INV_DECLINE, A_CHAT_NEWEST, A_BETA, A_SB_DOWNLOADS, A_MENTION, A_REACT_LINE, A_REACT_ADD, A_REACT_CHIP, A_CHAT_DELETE, A_REACT_QUICK, A_MSG_TRANSLATE, A_MSG_REPLY, A_MSG_MORE, A_MSG_CANCEL };   // A_CR_*: the Create room dialog (launcher_skin_beta.inl)   // the last four: the lobby beta (launcher_skin_beta.inl)
 // The lobby beta (set_beta, launcher_beta.h): the RS7 Play page and the PF2 rail. Off: this look exactly as before.
 bool g_beta = false;
 bool g_sb_downloads = false;               // Stage Builder: "Opponent stages" (launcher.cpp toggle_sb_downloads)
 std::function<void()> g_sb_downloads_toggle;
 std::function<void()> g_beta_toggle;   // set_beta_switch: the sidebar's beta button (launcher.cpp toggle_lobby_beta)
+bool g_gpu_accel = false;
 bool g_chat_times = true;                              // the beta chat's Times switch
 int g_pmenu = -1; double g_pmenu_x = 0, g_pmenu_y = 0;
 // Paint timing (Seimy 12-13: "the launcher runs at 1 FPS"): parts of a repaint in ms, and a slow one written down.
@@ -144,6 +185,10 @@ std::vector<std::wstring> g_player_hit_codes;
 // (A_PLAYER_MENU with kChatHitBase + an index into g_chat_hit_codes, refilled each paint).
 double g_pub_scroll = 0, g_pub_scroll_max = 0;
 RECT g_pub_area{};
+// Owner 12-14 ("scrolling, hovering and typing in the chat is really slow"): the chat panel's pixels, so a wheel notch,
+// a hover on a message and a key in its box repaint only the panel (the rest of the window stays as it was drawn).
+RECT g_chat_panel{};
+void invalidate_chat(HWND w) { if (IsRectEmpty(&g_chat_panel)) InvalidateRect(w, nullptr, FALSE); else InvalidateRect(w, &g_chat_panel, FALSE); }
 std::vector<std::wstring> g_chat_hit_codes, g_chat_hit_names;
 launcher::yglobby::Player g_pmenu_stub;   // a chat sender who is not online now: the menu still opens for them
 constexpr int kChatHitBase = 100000;
@@ -333,24 +378,24 @@ void press_effect(HDC dc) {
   if (h->act == A_PMENU_CLOSE || h->act == A_PMENU_KEEP || h->act == A_DM_FOCUS || h->act == A_DM_DRAG || h->act == A_SPLIT || h->act == A_CR_KEEP || h->act == A_DM_PICK_KEEP || h->act == A_CHAT_RAIL_KEEP ||
       h->act == A_PLAYER_MENU) return;   // a player's row (owner 12-04: its background flashed black) opens a menu, never presses
   const RECT r = h->r; const int w = r.right - r.left, ht = r.bottom - r.top;
-  if (w <= 0 || ht <= 2 || (w > X(420) && ht > X(200))) return;
+  // Owner 12-14 ("whenever I click onto the launcher it flashes black and looks glitchy"): only button-sized things press;
+  // a panel, a list or the chat feed under a click never darkens and shifts.
+  if (w <= 0 || ht <= 2 || w > X(420) || ht > X(110)) return;
   const int s = std::max(0, (int)std::lround(2.0 * d * g_fit_dpi / 96));
   if (s > 0) {
     BitBlt(dc, r.left, r.top + s, w, ht - s, dc, r.left, r.top, SRCCOPY);
     if (r.top > 0) StretchBlt(dc, r.left, r.top, w, s, dc, r.left, r.top - 1, w, 1, SRCCOPY);
   }
-  static HDC black = nullptr;
-  if (!black) { black = CreateCompatibleDC(nullptr); HBITMAP b = CreateCompatibleBitmap(GetDC(nullptr), 1, 1); SelectObject(black, b);
-    RECT one{0, 0, 1, 1}; FillRect(black, &one, (HBRUSH)GetStockObject(BLACK_BRUSH)); }
-  BLENDFUNCTION bf{AC_SRC_OVER, 0, (BYTE)(70 * d), 0};
-  AlphaBlend(dc, r.left, r.top + s, w, ht - s, black, 0, 0, 1, 1, bf);
+  // Owner 12-14 ("clicking Online and Friends still has an extremely ugly black ground"): no dark overlay, only the sink.
 }
 // The framed accent button (Melee's frame, the accent gradient), label centered in Melee's font.
 COLORREF darker(COLORREF c, double k) { return RGB((int)(GetRValue(c) * k), (int)(GetGValue(c) * k), (int)(GetBValue(c) * k)); }
 // dark: a game is starting or running (as the Game page's PLAY greys out): drawn dim and not clickable.
 ULONGLONG glow_start = 0;
 constexpr UINT_PTR kGlowTimer = 0x47C;
+RECT g_glow_rect{};   // the glow's pixels: its timer repaints only them
 void room_glow(HDC dc,double x,double y,double w,double h) {
+  { RECT r = R(x - 24, y - 24, w + 48, h + 48); if (IsRectEmpty(&g_glow_rect)) g_glow_rect = r; else UnionRect(&g_glow_rect, &g_glow_rect, &r); }
   if (!glow_start) {
     BOOL motion = TRUE;
     SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&motion,0);
@@ -406,6 +451,7 @@ const COLORREF kBuildCol[4] = {0, RGB(255, 179, 168), RGB(168, 212, 255), RGB(21
 const wchar_t kDot[] = L" \u00B7 ";
 
 // ---------------------------------------------------------------- the sidebar (216 px)
+void toast(const std::wstring& s);
 void sidebar(HDC dc, const launcher::yglobby::Data& d, int H, double sw = 216) {
   const double o = sw - 216;   // narrower beside a launcher page
   { RECT r{0, 0, X(sw), H}; HBRUSH b = CreateSolidBrush(P.shell); FillRect(dc, &r, b); DeleteObject(b);
@@ -443,6 +489,33 @@ void sidebar(HDC dc, const launcher::yglobby::Data& d, int H, double sw = 216) {
     icon(dc,art[i],24,y+row/2-9,17,P.text2);
     mt(dc,links[i],56,y+row/2-8,18,P.text,140+o);
     hit(R(12,y,191+o,row),A_TOOL,acts[i]);
+    if (i == 1) {   // Owner 12-14: a red bubble with the friend requests and unread messages waiting (as Discord)
+      int waiting = 0;
+      for (const auto* list : {&d.players, &d.offline_friends}) for (const auto& q : *list) waiting += q.link == launcher::friend_reply::Incoming;
+      for (const auto& c : launcher::yglobby::dm_chats()) waiting += c.unread;
+      if (waiting > 0) {
+        const std::wstring n = waiting > 99 ? L"99+" : std::to_wstring(waiting);
+        const double bw = std::max(20.0, text_w(dc, g_f11b, n) * 96.0 / dpi() + 12), bx = 12 + 191 + o - bw - 10, by = y + row / 2 - 10;
+        fill_box(dc, bx, by, bw, 20, 10, RGB(0xF2, 0x3F, 0x43));
+        tx(dc, n, bx, by + 3, g_f11b, RGB(255, 255, 255), bw, DT_CENTER);
+      }
+    }
+  }
+  {   // A new friend request or message: said once, at the bottom of the window; a new message opens its chat window
+    static std::set<std::wstring> seen_requests; static std::map<std::string, int> seen_unread; static bool primed = false;
+    std::vector<std::wstring> fresh;
+    for (const auto* list : {&d.players, &d.offline_friends}) for (const auto& q : *list)
+      if (q.link == launcher::friend_reply::Incoming && seen_requests.insert(q.code).second && primed) fresh.push_back(L"New friend request from " + q.name);
+    for (const auto& c : launcher::yglobby::dm_chats()) {
+      int& was = seen_unread[c.user];
+      if (c.unread > was && primed) {
+        fresh.push_back(L"New message from " + (c.name.empty() ? std::wstring(c.user.begin(), c.user.end()) : c.name));
+        if (!c.expanded && !launcher::yglobby::game_running()) launcher::yglobby::dm_toggle(c.user);
+      }
+      was = c.unread;
+    }
+    if (d.known) primed = true;   // the requests already waiting at start are counted by the bubble, not announced
+    if (!fresh.empty()) toast(fresh.size() == 1 ? fresh[0] : fresh[0] + L" (+" + std::to_wstring(fresh.size() - 1) + L" more)");
   }
   const double switches_y = tools_y + row * 2 + 10;   // under Leaderboard and Friends
   if (g_beta_toggle) frame_button(dc, 12, switches_y, 191 + o, 34, g_beta ? L"Leave the lobby Beta" : L"Try the lobby Beta", 16, A_BETA);
@@ -616,7 +689,8 @@ void play_page(HDC dc, const launcher::yglobby::Data& d, double bottom) {
     const bool spark = big && d.me_history.size() >= 2;
     const double tw = std::max({140.0, text_w(dc, g_f15, l1) * 96.0 / dpi(), text_w(dc, g_f12, l3) * 96.0 / dpi()});
     const double h = big ? (spark ? 101.5 : 72) : 40, top = 80 + (130 - std::max(76.0, h)) / 2 + std::max(0.0, (76 - h) / 2);
-    const double bx = 944 - tw - 16 - 76, by = 80 + (130 - 76) / 2.0;
+    // Owner 12-14 ("big empty space to the right of the rank"): at the card's own right edge, which follows the window.
+    const double bx = page_right() - 16 - tw - 16 - 76, by = 80 + (130 - 76) / 2.0;
     launcher::yglobby::draw_tier_badge(dc, t, X(bx), X(by), X(76));
     const double x = bx + 92;
     tx(dc, l1, x, top, g_f15, c1);
@@ -1097,6 +1171,12 @@ void paint(HDC target) {
     const double f = g_compact ? 1.0 : std::min({1.0, W / (1264.0 * real / 96), H / (560.0 * real / 96)});
     g_fit_dpi = std::max(48, (int)std::floor(real * f)); }
   HDC dc = CreateCompatibleDC(target); HBITMAP bm = CreateCompatibleBitmap(target, W, H); HGDIOBJ old = SelectObject(dc, bm);
+  // Only the part that changed is drawn (every hit is still placed: the code runs, the clipped drawing costs nothing).
+  const RECT whole{0, 0, W, H};
+  RECT dirty = whole;
+  if (const int kind = GetClipBox(target, &dirty); kind == ERROR || kind == NULLREGION || !IntersectRect(&dirty, &dirty, &whole)) dirty = whole;
+  IntersectClipRect(dc, dirty.left, dirty.top, dirty.right, dirty.bottom);
+  ctext::trim_cache(); g_chat_panel = RECT{};   // set again by beta_chat when the chat is drawn (else a chat-only repaint would hit stale pixels)
   fonts(); palette(); g_hits.clear(); g_party_codes.clear(); g_watch_codes.clear(); g_elo = launcher::yglobby::elo();
   LARGE_INTEGER t_data = now_qpc();
   const auto d = launcher::yglobby::current();
@@ -1104,7 +1184,8 @@ void paint(HDC target) {
   if (g_compact) {
     sidebar(dc, d, H, W * 96.0 / dpi());
     press_effect(dc);
-    BitBlt(target, 0, 0, W, H, dc, 0, 0, SRCCOPY); SelectObject(dc, old); DeleteObject(bm); DeleteDC(dc); return;
+    BitBlt(target, dirty.left, dirty.top, dirty.right - dirty.left, dirty.bottom - dirty.top, dc, dirty.left, dirty.top, SRCCOPY);
+    SelectObject(dc, old); DeleteObject(bm); DeleteDC(dc); return;
   }
   g_card_prev = g_card_rect; g_card_rect = RECT{};   // last paint's player card: place_edit keeps a box under it hidden
   const RECT page = RECT{X(216), 0, W - X(272), H};
@@ -1183,7 +1264,7 @@ void paint(HDC target) {
   }
   if (IsRectEmpty(&g_card_rect) && !IsRectEmpty(&g_card_prev)) InvalidateRect(g_window, nullptr, FALSE);   // the card went: one more paint brings the box back
   press_effect(dc);
-  BitBlt(target, 0, 0, W, H, dc, 0, 0, SRCCOPY);
+  BitBlt(target, dirty.left, dirty.top, dirty.right - dirty.left, dirty.bottom - dirty.top, dc, dirty.left, dirty.top, SRCCOPY);
   SelectObject(dc, old); DeleteObject(bm); DeleteDC(dc);
 }
 
@@ -1285,6 +1366,8 @@ void act(int a, int arg) {
       beta_dm_action(a, arg); InvalidateRect(g_window, nullptr, FALSE); return;
     case A_MENTION: mention_complete(arg); return;
     case A_REACT_LINE: return;   // hovering a message (its react button shows); a click on the line itself does nothing
+    case A_REACT_QUICK: case A_MSG_TRANSLATE: case A_MSG_REPLY: case A_MSG_MORE: case A_MSG_CANCEL: beta_msg_action(a, arg); InvalidateRect(g_window, nullptr, FALSE); return;
+    case A_CHAT_DELETE: if (arg >= 0 && arg < (int)g_react_line_ids.size()) launcher::yglobby::public_chat_delete(g_react_line_ids[arg]); InvalidateRect(g_window, nullptr, FALSE); return;
     case A_REACT_ADD: case A_REACT_CHIP: beta_react_action(a, arg); InvalidateRect(g_window, nullptr, FALSE); return;
     case A_CHAT_NEWEST: g_pub_scroll = 0; break;   // the chat's "Newest" button: back to the latest lines
     case A_PLAYER_MENU: if (g_beta && ((arg >= kChatHitBase && arg - kChatHitBase < (int)g_chat_hit_codes.size()) ||
@@ -1383,12 +1466,18 @@ LRESULT CALLBACK proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
     case WM_TIMER:
       if (wp == kGlowTimer) {
         if (GetTickCount64()-glow_start>=3600 || !IsWindowVisible(w)) KillTimer(w,wp);
-        InvalidateRect(w,nullptr,FALSE); return 0;
+        if (IsRectEmpty(&g_glow_rect)) InvalidateRect(w,nullptr,FALSE); else InvalidateRect(w,&g_glow_rect,FALSE);
+        return 0;
       }
       if (wp == kPressTimer) {
         if (g_press_held && !g_press_script && !(GetAsyncKeyState(VK_LBUTTON) & 0x8000)) press_release();
         if (!g_press_held && press_depth() <= 0) KillTimer(w, wp);
-        InvalidateRect(w, nullptr, FALSE); return 0;
+        // Only the pressed button's pixels (Phoenix's rule: an animation never repaints the whole window).
+        RECT pr{};
+        for (const auto& x : g_hits) if (x.act == g_press_act && x.arg == g_press_arg) pr = x.r;
+        if (IsRectEmpty(&pr)) InvalidateRect(w, nullptr, FALSE);
+        else { InflateRect(&pr, X(4), X(4)); InvalidateRect(w, &pr, FALSE); }
+        return 0;
       }
       if (wp == kTagTimer) { if (tag_should_move()) InvalidateRect(w, &g_tag_rect, FALSE); else KillTimer(w, wp); return 0; }
       if (wp == kNativePartyTimer) {
@@ -1407,7 +1496,7 @@ LRESULT CALLBACK proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
       if ((HWND)lp == g_search && HIWORD(wp) == EN_CHANGE) { g_rail_scroll.skip = 0; InvalidateRect(w, nullptr, FALSE); } return 0;
     case WM_MOUSEWHEEL: {
       POINT p{(short)LOWORD(lp), (short)HIWORD(lp)}; ScreenToClient(w, &p);
-      if (wheel(p, GET_WHEEL_DELTA_WPARAM(wp))) InvalidateRect(w, nullptr, FALSE);
+      if (const bool in_chat = PtInRect(&g_pub_area, p); wheel(p, GET_WHEEL_DELTA_WPARAM(wp))) { if (in_chat) invalidate_chat(w); else InvalidateRect(w, nullptr, FALSE); }
       return 0;
     }
     case WM_MOUSEMOVE: {
@@ -1430,7 +1519,15 @@ LRESULT CALLBACK proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
       if (static const bool script_run = std::getenv("MELEE_LAUNCHER_TEST") && std::getenv("MELEE_LAUNCHER_TEST_SCRIPT"); script_run && !(wp & 0x4000)) return 0;
       POINT p{(short)LOWORD(lp), (short)HIWORD(lp)}; int hot = -1;
       for (int i = 0; i < (int)g_hits.size(); ++i) if (PtInRect(&g_hits[i].r, p)) hot = i;
-      if (hot != g_hot) { g_hot = hot; g_hot_act = hot >= 0 ? g_hits[hot].act : -1; g_hot_arg = hot >= 0 ? g_hits[hot].arg : 0; InvalidateRect(w, nullptr, FALSE); }
+      if (hot != g_hot) {
+        // A hover that only changes the chat (a message's react button, a chip, an @ suggestion) repaints the chat only.
+        auto chat_only = [](int act) { return act == -1 || act == A_REACT_LINE || act == A_REACT_ADD || act == A_REACT_CHIP || act == A_MENTION || act == A_CHAT_DELETE ||
+                                     act == A_REACT_QUICK || act == A_MSG_TRANSLATE || act == A_MSG_REPLY || act == A_MSG_MORE; };
+        const int new_act = hot >= 0 ? g_hits[hot].act : -1;
+        const bool local = chat_only(g_hot_act) && chat_only(new_act) && PtInRect(&g_chat_panel, p) && g_pmenu < 0 && !g_pick_open;
+        g_hot = hot; g_hot_act = new_act; g_hot_arg = hot >= 0 ? g_hits[hot].arg : 0;
+        if (local) invalidate_chat(w); else InvalidateRect(w, nullptr, FALSE);
+      }
       // Scripted hidden test runs have no real pointer over the window (leave would come at once): hover stays.
       static const bool scripted = std::getenv("MELEE_LAUNCHER_TEST") && std::getenv("MELEE_LAUNCHER_TEST_SCRIPT");
       if (!g_tracking && !scripted) { TRACKMOUSEEVENT t{sizeof t, TME_LEAVE, w, 0}; TrackMouseEvent(&t); g_tracking = true; }
@@ -1485,7 +1582,9 @@ LRESULT CALLBACK proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
       POINT p{(short)LOWORD(lp), (short)HIWORD(lp)};
       g_click = p;
       for (int i = (int)g_hits.size() - 1; i >= 0; --i) if (PtInRect(&g_hits[i].r, p)) {
-        if (g_hits[i].act == A_PLAYER_MENU) act(A_PLAYER_MENU, g_hits[i].arg); else if (g_pmenu >= 0) { g_pmenu = -1; InvalidateRect(w, nullptr, FALSE); }
+        if (g_hits[i].act == A_PLAYER_MENU) act(A_PLAYER_MENU, g_hits[i].arg);
+        else if (g_hits[i].act == A_REACT_LINE || g_hits[i].act == A_REACT_QUICK || g_hits[i].act == A_MSG_MORE) beta_msg_action(A_MSG_MORE, g_hits[i].act == A_REACT_QUICK ? g_hits[i].arg / 3 : g_hits[i].arg);
+        else if (g_pmenu >= 0) { g_pmenu = -1; InvalidateRect(w, nullptr, FALSE); }
         break;
       }
       return 0;
@@ -1533,18 +1632,67 @@ void show() {
     g_pub_edit = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | ES_AUTOHSCROLL, 0, 0, 10, 10, g_window, nullptr, GetModuleHandleW(nullptr), nullptr);
     g_cr_pass = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | ES_AUTOHSCROLL, 0, 0, 10, 10, g_window, nullptr, GetModuleHandleW(nullptr), nullptr);
     SendMessageW(g_cr_pass, WM_SETFONT, (WPARAM)g_f13, FALSE); SendMessageW(g_cr_pass, EM_LIMITTEXT, 24, 0);   // YouGame: at most 24
-    SendMessageW(g_pub_edit, WM_SETFONT, (WPARAM)g_f13, FALSE); SendMessageW(g_pub_edit, EM_LIMITTEXT, 500, 0);
+    SendMessageW(g_pub_edit, WM_SETFONT, (WPARAM)g_f13, FALSE); SendMessageW(g_pub_edit, EM_LIMITTEXT, 60000, 0);   // the chat's own limit is counted (chat_limit), so a paste is never cut
     SendMessageW(g_pub_edit, EM_SETCUEBANNER, TRUE, (LPARAM)L10(L"Message everyone").c_str());
     SetWindowSubclass(g_pub_edit, [](HWND e, UINT m, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR) -> LRESULT {
       if (m == WM_GETDLGCODE && lp && ((MSG*)lp)->message == WM_KEYDOWN && ((MSG*)lp)->wParam == VK_RETURN) return DLGC_WANTALLKEYS;
       // Tab: the next channel (All, Party, each friend's conversation; owner 12-08)
       if (m == WM_GETDLGCODE && lp && ((MSG*)lp)->message == WM_KEYDOWN && ((MSG*)lp)->wParam == VK_TAB) return DLGC_WANTALLKEYS;
-      if (m == WM_KEYDOWN && wp == VK_TAB) { if (!mention_complete(0)) pub_chan_next(); return 0; }   // Tab: a name being typed after @ first
+      if (m == WM_GETDLGCODE && lp && ((MSG*)lp)->message == WM_KEYDOWN && ((MSG*)lp)->wParam == VK_ESCAPE && (!g_edit_id.empty() || !g_reply_to.empty())) return DLGC_WANTALLKEYS;
+      if (m == WM_KEYDOWN && wp == VK_ESCAPE && (!g_edit_id.empty() || !g_reply_to.empty())) {   // Esc: no reply, no edit
+        if (!g_edit_id.empty()) SetWindowTextW(e, L"");
+        g_edit_id.clear(); g_reply_to.clear(); g_reply_name.clear(); if (g_window) InvalidateRect(g_window, nullptr, FALSE); return 0;
+      }
+      if (m == WM_CHAR && wp == 27) return 0;
+      if (m == WM_KEYDOWN && wp == VK_TAB) { if (!mention_complete(g_mention_sel)) pub_chan_next(); return 0; }   // Tab: a name being typed after @ first
       if (m == WM_CHAR && wp == L'\t') return 0;
-      if ((m == WM_KEYUP || m == WM_CHAR) && g_window) InvalidateRect(g_window, nullptr, FALSE);   // the @ suggestions follow the typing
+      if (m == WM_KEYDOWN && (wp == VK_UP || wp == VK_DOWN)) {   // the @ list open: move its highlight
+        mention_refresh();
+        if (!g_mention_hits.empty()) {
+          const int n = (int)g_mention_hits.size();
+          g_mention_sel = (g_mention_sel + (wp == VK_DOWN ? 1 : n - 1)) % n;
+          if (g_window) InvalidateRect(g_window, nullptr, FALSE);
+          return 0;
+        }
+      }
+      if ((m == WM_KEYUP || m == WM_CHAR) && g_window) invalidate_chat(g_window);   // the @ suggestions follow the typing (inside the chat)
       if (m == WM_KEYDOWN && wp == VK_RETURN) {   // Enter sends to the channel shown: public chat (YouGame's #general), party, a friend
-        wchar_t buf[512] = {}; GetWindowTextW(e, buf, 511);
-        if (buf[0]) { if (!pub_chan_send(buf)) launcher::yglobby::public_chat_send(buf); SetWindowTextW(e, L""); }
+        if (mention_complete(g_mention_sel)) return 0;   // a name being typed after @: Enter finishes it first (as Discord)
+        const std::wstring text = box_text(e);
+        const wchar_t* buf = text.c_str();
+        if (const int lim = chat_limit(); lim > 0 && (int)text.size() > lim) { MessageBeep(MB_OK); return 0; }   // the red count says by how much
+        if (!g_edit_id.empty()) {   // editing your own message: Enter saves it
+          if (buf[0]) launcher::yglobby::edit_message(g_edit_id, chat_pieces(text).empty() ? text : chat_pieces(text)[0]);
+          g_edit_id.clear(); SetWindowTextW(e, L""); if (g_window) InvalidateRect(g_window, nullptr, FALSE); return 0;
+        }
+        if (buf[0] && !g_reply_to.empty() && pub_chan_label() == L"[All]") {   // a reply: the name first, for chats without threads
+          std::wstring t = buf;
+          if (!g_reply_name.empty() && _wcsnicmp(t.c_str(), (L"@" + g_reply_name).c_str(), g_reply_name.size() + 1) != 0) t = L"@" + g_reply_name + L" " + t;
+          launcher::yglobby::public_chat_send(t, g_reply_to);
+          g_reply_to.clear(); g_reply_name.clear(); SetWindowTextW(e, L""); if (g_window) InvalidateRect(g_window, nullptr, FALSE); return 0;
+        }
+        if (buf[0]) {
+          if (!pub_chan_send(buf)) for (const auto& piece : chat_pieces(text)) launcher::yglobby::public_chat_send(piece);
+          SetWindowTextW(e, L"");
+        }
+        return 0;
+      }
+      if (m == WM_PASTE) {   // every line of a paste (a one-line box keeps only the first): breaks become the mark
+        if (OpenClipboard(e)) {
+          std::wstring t;
+          if (HANDLE h = GetClipboardData(CF_UNICODETEXT)) if (const wchar_t* p = (const wchar_t*)GlobalLock(h)) { t = p; GlobalUnlock(h); }
+          CloseClipboard();
+          std::wstring out; out.reserve(t.size());
+          for (size_t i = 0; i < t.size(); ++i) {
+            if (t[i] == L'\r') { out.push_back(kLineMark); if (i + 1 < t.size() && t[i + 1] == L'\n') ++i; }
+            else if (t[i] == L'\n') out.push_back(kLineMark);
+            else if (t[i] == L'\t') out.push_back(L' ');
+            else out.push_back(t[i]);
+          }
+          while (!out.empty() && out.back() == kLineMark) out.pop_back();
+          SendMessageW(e, EM_REPLACESEL, TRUE, (LPARAM)out.c_str());
+          if (g_window) invalidate_chat(g_window);
+        }
         return 0;
       }
       if (m == WM_CHAR && (wp == L'\r' || wp == L'\n')) return 0;
@@ -1682,6 +1830,8 @@ void compact(int nav) {
   SetWindowPos(g_window, HWND_TOP, 0, 0, rail, client.bottom, SWP_NOACTIVATE | SWP_SHOWWINDOW); InvalidateRect(g_window, nullptr, FALSE);
 }
 void set_color(COLORREF theme) { g_theme = theme; if (g_window) InvalidateRect(g_window, nullptr, FALSE); }
+bool gpu_accel() { return g_gpu_accel; }
+void set_gpu_accel(bool on) { g_gpu_accel = on; }
 bool chat_times() { return g_chat_times; }
 void set_chat_times(bool enabled) { g_chat_times = enabled; if (g_window) InvalidateRect(g_window, nullptr, FALSE); }
 void set_beta(bool on) { g_beta = on; if (!on) g_pmenu = -1; if (g_window) InvalidateRect(g_window, nullptr, FALSE); }

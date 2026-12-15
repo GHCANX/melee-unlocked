@@ -118,7 +118,7 @@ static constexpr bool kShowFasterSoundEffects = true;
 #include "replay_coach.h"
 #include "replay_hud.h"
 #include "chat.h"           // chat: its settings lines
-#include "../host/send_logs.h"   // Send logs from the game (Game > Help, F12)
+#include "../host/send_logs.h"   // Send logs from the game (Game > Help, Shift+F12)
 #ifndef MELEE_NO_SLIPPI
 #include "arena_panel.h"
 #include "chat_overlay.h"
@@ -2571,7 +2571,7 @@ void load_pc_settings(RenderOptions& options, int& volume) {
       else if (key == "onlineframeprotection") {}   // removed setting (online drop to 60): older files still carry it
       else if (key == "music") slippi::jukebox::set_user_volume(std::stoi(value));
       else if (key == "musicpacks") slippi::jukebox::set_music_packs_enabled(value == "1");
-      else if (key == "audio_mode") options.audio_mode = std::clamp(std::stoi(value), 0, 3);
+      else if (key == "audio_mode") options.audio_mode = std::clamp(std::stoi(value), 0, 4);
       else if (key == "audio_asio_driver") options.audio_asio_driver = value;
       else if (key == "audio_asio_buffer") { const int b = std::stoi(value); options.audio_asio_buffer = b == 0 ? 0 : std::clamp(b, 32, 2048); }
       else if (key == "audio_device") options.audio_device = value;
@@ -2763,7 +2763,7 @@ void load_pc_settings(RenderOptions& options, int& volume) {
       else if (key == "rumble") host::g_rumble_enabled.store(value != "0", std::memory_order_relaxed);
       else if (key == "backgroundinput") host::g_background_input = value != "0";
       else if (key == "match_to_front") host::g_match_to_front = value != "0";
-      else if (key == "gamelanguage") host::g_game_language.store(value == "1" ? 1 : value == "2" ? 2 : 0);
+      // gamelanguage: once the Game language setting; the launcher's language picker decides now, so a saved value is ignored
       else if (key == "cpu_20xx") options.cpu_20xx = value == "1";
       else if (key == "freeze_fd") options.freeze_fd = value == "1";
       else if (key.size() == 9 && key.compare(0, 8, "tag_bind") == 0 && key[8] >= '0' && key[8] <= '3')
@@ -5598,8 +5598,14 @@ static void draw_chat(RenderOptions& options) {
     f.open_doors = (unsigned char)(((f.six_doors ? 0x3Fu : 0x0Fu) & ~taken));
   }
   if (f.many_doors && host::lobby_beta()) {   // "Ready" on the cards (owner 12-05, as Brawl Online shows it)
-    for (const auto& m : slippi::online::friends_room_view().members)
-      if (m.picked && m.seat >= 0 && m.seat < 6 && m.local_index == 0) f.door_ready |= (unsigned char)(1u << m.seat);
+    const auto room = slippi::online::friends_room_view();
+    for (const auto& m : room.members) {
+      if (m.seat < 0 || m.seat >= 6 || m.local_index != 0) continue;
+      // MeleeVS rotation (owner 12-14): a person on the green team sits this game out: "Next game" on their card.
+      if (room.native_mode == "meleevs" && m.kind == "human" && m.team == 2)   // yougame::lobby::kMeleeVsBenchTeam
+        f.door_waiting |= (unsigned char)(1u << m.seat);
+      else if (m.picked) f.door_ready |= (unsigned char)(1u << m.seat);
+    }
   }
   if (f.many_doors || friends_lobby) {   // LS2, and VR3's tabs on the Rules screen (the select's doors are gone there)
     std::vector<uint8_t> panel;
@@ -5979,7 +5985,6 @@ static bool write_settings_file_impl(const SettingsState& state, const RenderOpt
        << "\nrumble " << (host::g_rumble_enabled.load(std::memory_order_relaxed) ? 1 : 0)
        << "\nbackgroundinput " << (host::g_background_input ? 1 : 0)
        << "\nmatch_to_front " << (host::g_match_to_front ? 1 : 0)
-       << "\ngamelanguage " << host::g_game_language.load()
        << "\ncpu_20xx " << (options.cpu_20xx ? 1 : 0)
        << "\nfreeze_fd " << (options.freeze_fd ? 1 : 0)
        << "\ntag_bind0 " << options.tag_bind[0] << "\ntag_bind1 " << options.tag_bind[1]
@@ -7066,7 +7071,7 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
       reset_settings_home("F11 legacy menu");
     }
   }
-  // Send logs from the game (host/send_logs.h): F12, the controller chord or Game > Help. The snapshot is frozen
+  // Send logs from the game (host/send_logs.h): Shift+F12, the controller chord or Game > Help. The snapshot is frozen
   // first and the settings panel steps aside for a frame or two so the picture is the game; then the dialog opens.
   {
     static int phase = 0;              // 0 closed, 1 taking the picture, 2 open
@@ -7130,7 +7135,7 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
             host::send_logs::discard(); phase = 0; state.open = reopen_settings;
           }
           ImGui::EndDisabled();
-          ImGui::TextDisabled("%s", settings_lang::text("F12 or L + R + Z + D-pad Left (hold) opens this from anywhere."));
+          ImGui::TextDisabled("%s", settings_lang::text("Shift+F12 or L + R + Z + D-pad Left (hold) opens this from anywhere."));
         }
       }
       ImGui::End();
@@ -10170,16 +10175,18 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
         ImGui::SetTooltip("%s", settings_lang::text("SHFFL still reads the D-pad for music and volume. This only changes what the game receives in an online match."));
       if (media_plugin->panel_open()) state.open = false;   // one of its rows opened the panel
     }
-    const char* audio_modes[] = {"Auto: Windows shared (recommended)", "Low latency: Windows shared", "WASAPI exclusive", "ASIO\xC2\xAE (audio interface)"};
+    const char* audio_modes[] = {"Auto: Windows shared (recommended)", "Low latency: Windows shared", "WASAPI exclusive", "ASIO\xC2\xAE (audio interface)", "Compatibility: classic Windows output"};
     static const int mode_at_start = options.audio_mode;
-    if (settings_combo("Audio mode", &options.audio_mode, audio_modes, 4)) {
+    if (settings_combo("Audio mode", &options.audio_mode, audio_modes, 5)) {
       if (options.audio_mode == 1) options.audio_buffer_ms = 30;
       host::audio_set_buffering(options.audio_mode, options.audio_buffer_ms);
       changed = true;
     }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", settings_lang::text("Auto and Low latency share the Windows output with other apps.\nAuto adjusts buffering and remembers it per device; Low latency keeps your selected software buffer fixed.\nWASAPI exclusive takes over the Windows output while the game runs.\nASIO uses an installed interface driver and its outputs 1 and 2; if it cannot start, Auto is used.\nThe fastest stable choice depends on the device and driver."));
     if (options.audio_mode != mode_at_start) { ImGui::TextDisabled("%s", settings_lang::text("Applies after restart.")); restart_now_button("audio_mode"); }
-    if (options.audio_mode >= 2)
+    if (options.audio_mode == 4)
+      ImGui::TextWrapped("%s", settings_lang::text("Compatibility uses the classic Windows output on the default device. Try it when a headset plays nothing."));
+    if (options.audio_mode == 2 || options.audio_mode == 3)
       ImGui::TextWrapped("%s", settings_lang::text("Exclusive and ASIO bypass the Windows app volume. Lower the game volume and your amp before switching."));
     // This dialog can enable the manually selected interface mode, so its official logo is
     // shown with the picker even before that mode is selected. Preserve the artwork's alpha
@@ -11720,24 +11727,8 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
                         "(a stream, Discord, a second monitor).\n"
                         "Off: the game ignores all input until you click back into its window."));
 
-    // The game's own language option (Options > Language) lives in its save. This offers the same
-    // choice here (Automatic: Japanese when the launcher is in Japanese, else the save's): the game is answered with it wherever it asks for its saved language, on both
-    // engines, and the save is left as it is.
-    settings_section("Language");
-    {
-      int language = host::g_game_language.load();
-      const char* languages[] = {"Automatic", "Japanese", "English"};
-      ImGui::SetNextItemWidth(220.0f);
-      if (settings_combo("Game language", &language, languages, 3)) {
-        host::g_game_language.store(language);
-        changed = true;
-      }
-      if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("%s", settings_lang::text("Japanese gives the Japanese menus, fighter names and announcer calls,\n"
-                          "as the game's own Options > Language does.\n"
-                          "Automatic: Japanese when the launcher is in Japanese, otherwise\n"
-                          "the game's own Options > Language. Applies as each screen loads."));
-    }
+    // The game's language (Japanese or English menus, names and announcer) is no setting here: it follows the
+    // launcher's language picker (host.cpp, game_language_choice).
 
     // "20XX CPUs": one plain option on both engines, not a 20XX TE feature (no TE save needed). The
     // Source Port plays its native version of the 20XX Hack Pack's AI (shim/mu_20xx_ai.c); the Static
@@ -12051,6 +12042,8 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
         {   // owner 12-11: public chat shows in the game for everyone (never in a ranked match); this keeps it out entirely
           bool hide_public = !cs.public_in_game;
           if (settings_toggle("Hide public chat in game (only match chat)", &hide_public)) { cs.public_in_game = !hide_public; chat_changed = true; }
+          if (settings_toggle("Public chat everywhere (else the main menu only; Tab to Public shows it)", &cs.public_everywhere)) chat_changed = true;
+          if (settings_toggle("Party chat in game", &cs.party_in_game)) chat_changed = true;
         }
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", settings_lang::text("On: bad words in other players' lines show as asterisks. Off: uncensored.\nOnly changes what you see: everyone types what they like."));
         ImGui::SetNextItemWidth(220.0f);
@@ -12787,7 +12780,7 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
     settings_section("Help");
     if (settings_widgets::Button("Send logs", ImVec2(220, 0))) host::send_logs::request();
     if (ImGui::IsItemHovered())
-      ImGui::SetTooltip("%s", settings_lang::text("Send us what just happened: the game log, the last 90 seconds, your settings and a\npicture of the screen, with a note. F12 or L + R + Z + D-pad Left (hold) opens it anywhere."));
+      ImGui::SetTooltip("%s", settings_lang::text("Send us what just happened: the game log, the last 90 seconds, your settings and a\npicture of the screen, with a note. Shift+F12 or L + R + Z + D-pad Left (hold) opens it anywhere."));
 
       }
       if (settings_page_shown(state.active_tab, 3)) {

@@ -213,12 +213,13 @@ class Session {
   bool meleevs_available() const {
     return !doubles() && opt_.profile == Profile::FriendsV2 && find_friends_mode(state_.friends, kMeleeVsMode) != nullptr;
   }
-  // MeleeVS v1's room: exactly 2 people and 2 CPU assists, each team one person and one CPU (the people's
-  // picks are the points, the CPUs' the assists).
+  // MeleeVS v1's room: exactly 2 people and 2 CPU assists playing, each team one person and one CPU (the people's
+  // picks are the points, the CPUs' the assists). People on the green team wait for the next game (rotation).
   template <class Seats> static bool meleevs_shape(const Seats& seats) {
     int humans = 0, cpus = 0, team_humans[kSeatsMax] = {}, team_cpus[kSeatsMax] = {};
     for (const auto& s : seats) {
       if ((s.kind == Kind::Open || s.kind == Kind::Closed)) continue;
+      if (s.kind == Kind::Human && s.pick.team == kMeleeVsBenchTeam) continue;   // waiting for the next game
       if (s.pick.team < 0 || s.pick.team >= kSeatsMax) return false;
       if (s.kind == Kind::Human) { ++humans; ++team_humans[s.pick.team]; }
       else if (s.kind == Kind::Cpu) { ++cpus; ++team_cpus[s.pick.team]; }
@@ -248,10 +249,12 @@ class Session {
       if (!x.squad) { saved_rules_ = x; saved_rules_ok_ = true; }
       x = Rules{}; x.meleevs = true; x.teams = true; x.stocks = 3; x.minutes = 8;   // MeleeVS's own defaults
       int filled = 0, humans = 0;
-      for (const auto& seat : state_.seats) if (seat.kind != Kind::Open) {
+      for (const auto& seat : state_.seats) if (seat.kind != Kind::Open && seat.kind != Kind::Closed) {   // a closed seat is nobody
         ++filled; if (seat.kind == Kind::Human) ++humans;
       }
-      if (humans != 2 || filled != 4) {
+      // Two people and two CPUs play; more people may sit in the room and wait for the next game (rotation): Start
+      // checks who plays (meleevs_shape).
+      if (humans < 2 || filled - humans != 2) {
         refusal_ = "meleevs_two_players"; refusal_action_ = "rules"; ++refusal_count_;
       }
     };
@@ -275,7 +278,7 @@ class Session {
         saved_rules_ = r; saved_rules_ok_ = true;
         r.squad = true; r.teams = false; r.time = false; r.stocks = 4;
         int filled = 0, humans = 0;
-        for (const auto& seat : state_.seats) if (seat.kind != Kind::Open) {
+        for (const auto& seat : state_.seats) if (seat.kind != Kind::Open && seat.kind != Kind::Closed) {   // a closed seat is nobody
           ++filled; if (seat.kind == Kind::Human) ++humans;
         }
         if (filled != 2 || humans != 2) {
