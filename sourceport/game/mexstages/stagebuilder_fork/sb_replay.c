@@ -11,7 +11,8 @@
  *
  *   0x40  'S' 'B'         tag (a console address there starts with 0x80, so a Dolphin replay never matches)
  *   0x42  1               version
- *   0x43  31 or 32        the host stage (Battlefield, Final Destination)
+ *   0x43  stage id        the host stage: 31 Battlefield, 32 Final Destination, 28 Dream Land, 8 Yoshi's Story,
+ *                         2 Fountain of Dreams (sb_editor.c's hosts)
  *   0x44  8 bytes         the stage's key, big-endian: as online play agrees on it (sb_online.c, sb_on_file_key)
  *   0x4C  16 bytes        the stage's name (the editor's Name row, else its file name), NUL padded: the launcher
  *                         shows it; both players of an online match record the same one when the stage is named
@@ -92,7 +93,7 @@ void sb_replay_stamp(unsigned char* info, int stage)
 {
     /* A Stage Builder session edits its stage as it plays: no file to name, so it is not stamped. */
     if (info == NULL || !sb_play_active() || sb_session_active() || s_noted[0] == '\0' ||
-        (stage != 31 && stage != 32))
+        sb_editor_host_of_stage(stage) < 0)
     {
         return;
     }
@@ -116,7 +117,7 @@ void sb_replay_stamp(unsigned char* info, int stage)
 static uint64_t sb_rp_read(const unsigned char* info, int* host, char* name)
 {
     const unsigned char* t = info + SB_RP_AT;
-    if (t[0] != 'S' || t[1] != 'B' || t[2] != SB_RP_VERSION || (t[3] != 31 && t[3] != 32)) {
+    if (t[0] != 'S' || t[1] != 'B' || t[2] != SB_RP_VERSION || sb_editor_host_of_stage(t[3]) < 0) {
         return 0;
     }
     uint64_t key = 0;

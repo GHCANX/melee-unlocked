@@ -68,6 +68,38 @@ index 70dd5e3..2c0a799 100644
  }
  
  void grBattle_OnLoad(void) {}
+diff --git a/src/melee/gr/grizumi.c b/src/melee/gr/grizumi.c
+index b726578..1258e95 100644
+--- a/src/melee/gr/grizumi.c
++++ b/src/melee/gr/grizumi.c
+@@ -203,6 +203,12 @@ void grIzumi_801CBB88(void)
+             OSReport("Lagless FoD: unexpected byte %02x in the stage file\n", *flags);
+         }
+     }
++    {
++        /* Stage Builder fork: on the base stage, the collision groups are the stage's own (its pool), so the
++         * platforms' joint table (collision groups 0 to 2 on map gobj 3) must not bind them. */
++        extern int sb_base_loaded(void);
++        grIz_StageData.joint_count = sb_base_loaded() ? 0 : ARRAY_SIZE(grIz_803E0D60);
++    }
+ #endif
+     yakumono_param = Ground_GetYakumonoParam();
+     stage_info.unk8C.b4 = 0;
+@@ -213,6 +219,14 @@ void grIzumi_801CBB88(void)
+     grAnime_801C8780(r3, 3, 0, 0.0f, 1.0f);
+     Ground_801C39C0();
+     Ground_801C3BB4();
++#ifdef MU_NATIVE
++    {
++        /* Stage Builder fork: Fountain of Dreams is a backdrop host. On its base stage the live pool is map gobj
++         * 0, whose collision this stage's code neither binds nor re-syncs (stagebuilder_fork/sb_base.c). */
++        extern void sb_attach_runtime_host(int mover_map_id, int host, unsigned flags);
++        sb_attach_runtime_host(0, 4, 3u);
++    }
++#endif
+ }
+ 
+ void grIzumi_OnLoad(void)
 diff --git a/src/melee/gr/grlast.c b/src/melee/gr/grlast.c
 index 97ded94..7174aa0 100644
 --- a/src/melee/gr/grlast.c
@@ -85,6 +117,25 @@ index 97ded94..7174aa0 100644
  }
  
  static void grLast_OnLoad(void) {}
+diff --git a/src/melee/gr/groldpupupu.c b/src/melee/gr/groldpupupu.c
+index fa8ff0a..075ebf2 100644
+--- a/src/melee/gr/groldpupupu.c
++++ b/src/melee/gr/groldpupupu.c
+@@ -165,6 +165,14 @@ void grOldPupupu_802107E0(void)
+     Ground_801C39C0();
+     Ground_801C3BB4();
+     grOp_804D6A9C = NULL;
++#ifdef MU_NATIVE
++    {
++        /* Stage Builder fork: Dream Land is a backdrop host. On its base stage the live pool is map gobj 0, whose
++         * collision this stage's code neither binds nor re-syncs (stagebuilder_fork/sb_base.c). */
++        extern void sb_attach_runtime_host(int mover_map_id, int host, unsigned flags);
++        sb_attach_runtime_host(0, 2, 3u);
++    }
++#endif
+ }
+ 
+ void grOldPupupu_80210884(void) {}
 diff --git a/src/melee/gr/ground.c b/src/melee/gr/ground.c
 index 7bd89cc..d3e7055 100644
 --- a/src/melee/gr/ground.c
@@ -130,6 +181,38 @@ index 7bd89cc..d3e7055 100644
      for (i = 0; i < count; i++) {
          if (param->stkind == stkind) {
              s32 j;
+diff --git a/src/melee/gr/grstory.c b/src/melee/gr/grstory.c
+index f14f2c9..f9b2176 100644
+--- a/src/melee/gr/grstory.c
++++ b/src/melee/gr/grstory.c
+@@ -79,9 +79,27 @@ void grStory_801E3030(void)
+     grStory_801E30D8(0);
+     grStory_801E30D8(1);
+     grStory_801E30D8(3);
++#ifdef MU_NATIVE
++    {
++        /* Stage Builder fork: no Randall on the base stage (its platform is gone; it would only puff). */
++        extern int sb_base_loaded(void);
++        if (!sb_base_loaded()) {
++            grStory_801E30D8(2);
++        }
++    }
++#else
+     grStory_801E30D8(2);
++#endif
+     Ground_801C39C0();
+     Ground_801C3BB4();
++#ifdef MU_NATIVE
++    {
++        /* Stage Builder fork: Yoshi's Story is a backdrop host. On its base stage the live pool is map gobj 0, whose
++         * collision this stage's code neither binds nor re-syncs (stagebuilder_fork/sb_base.c). */
++        extern void sb_attach_runtime_host(int mover_map_id, int host, unsigned flags);
++        sb_attach_runtime_host(0, 3, 3u);
++    }
++#endif
+ }
+ 
+ void grStory_UnkStage0_OnLoad(void) {}
 diff --git a/src/melee/mn/forward.h b/src/melee/mn/forward.h
 index ef91db0..19f224a 100644
 --- a/src/melee/mn/forward.h
