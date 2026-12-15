@@ -1,23 +1,42 @@
 name: Fork release publish
 
-# GHCANX/melee-unlocked: publishes one fork release from a finished "Fork release build" run's artifacts, without
-# building again. Set RUN_ID, TAG, TARGET and NOTES below, then push. This branch makes it a draft, after checking the
-# Linux packages carry every feature; it is made public once the Windows zip and exe are attached and checked.
+# GHCANX/melee-unlocked: publishes one fork release draft from a finished "Fork release build" run's artifacts,
+# after checking the Linux tar.gz and AppImage carry every feature.
 on:
-  push:
-    branches: ['claude/project-thread-j00n58']
-    paths: ['.github/workflows/fork-publish.yml']
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Finished "Fork release build" workflow run ID'
+        required: true
+        type: string
+      tag:
+        description: 'Release tag, e.g. 1.0.85'
+        required: true
+        type: string
+      target:
+        description: 'Commit SHA or branch for the tag (default: main)'
+        required: false
+        default: 'main'
+        type: string
+      title:
+        description: 'Release title'
+        required: true
+        type: string
+      notes:
+        description: 'Path to release notes file, e.g. release-notes/fork-1.0.85.md'
+        required: true
+        type: string
 
 permissions:
   contents: write
   actions: read
 
 env:
-  RUN_ID: "49191469974"
-  TAG: "1.0.83"
-  TARGET: "05706875673b75af68a5c942f58bc69fcb3488f2"
-  TITLE: "Melee Unlocked 1.0.83 (fork: upstream 1.0.79, Custom stages page with six stages included, in-game menus in your language)"
-  NOTES: release-notes/fork-1.0.83.md
+  RUN_ID: ${{ inputs.run_id }}
+  TAG: ${{ inputs.tag }}
+  TARGET: ${{ inputs.target }}
+  TITLE: ${{ inputs.title }}
+  NOTES: ${{ inputs.notes }}
 
 jobs:
   publish:
@@ -51,7 +70,6 @@ jobs:
           cp -r art/release-stagebuilder-kit-win-x64/StageBuilder "$w/StageBuilder"
           mkdir -p "$w/Mods/StageBuilder/imports"
           printf '%s\r\n' "Melee Unlocked $TAG (GHCANX fork) - Windows game files, not a full install." \
-            "Copy everything here over an official Melee Unlocked 1.0.76 Windows folder, after backing it up." \
             "Untested in the real game. Not code-signed. See the release notes on GitHub." > "$w/README-FORK.txt"
           (cd win && zip -q -r -9 "../out/MeleeUnlocked-$TAG-windows-x64-gamefiles.zip" MeleeUnlocked-windows-gamefiles)
           (cd out && sha256sum * | tee SHA256SUMS.txt)
@@ -70,7 +88,7 @@ jobs:
           # The AppImage carries the tar.gz's folder (less the debug symbols, plus its VERSION stamp).
           diff -r -q -x '*.dbg' -x VERSION "$d" "$p"
 
-      - name: Publish the release
+      - name: Publish the draft release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

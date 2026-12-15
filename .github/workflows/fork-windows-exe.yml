@@ -1,17 +1,16 @@
 name: Fork Windows exe
 
-# GHCANX/melee-unlocked: the fork release's Windows zip as one program, MeleeUnlocked-<release>-win64.exe
-# (tools/package_windows_exe.sh, port/windows/onefile/MeleeUnlocked.nsi). It unpacks the zip's folder into
-# %LOCALAPPDATA%\MeleeUnlocked\Game the first time and starts the launcher from there. This takes the zip already attached
-# to the release, wraps it, checks the exe on Windows and attaches it beside the zip. Set TAG below, then push.
+# GHCANX/melee-unlocked: wraps MeleeUnlocked-<TAG>-win64.zip into a self-extracting one-file exe, verifies
+# install/update/uninstall and byte-for-byte unpack on windows-2022, and attaches it to the release.
 on:
-  push:
-    branches: ['claude/project-thread-j00n58']
-    paths: ['.github/workflows/fork-windows-exe.yml', 'port/windows/onefile/**', 'tools/package_windows_exe.sh', 'tests/windows_exe/**']
   workflow_dispatch:
     inputs:
+      tag:
+        description: 'Release tag, e.g. 1.0.85'
+        required: true
+        type: string
       attach:
-        description: 'Attach the exe to the release'
+        description: 'Attach the verified exe to the release'
         type: boolean
         default: true
 
@@ -19,7 +18,7 @@ permissions:
   contents: write
 
 env:
-  TAG: "1.0.83"     # the fork release whose MeleeUnlocked-<TAG>-win64.zip is wrapped, and that gets the exe
+  TAG: ${{ inputs.tag }}
 
 jobs:
   build:
@@ -87,8 +86,6 @@ jobs:
           foreach ($f in 'melee_source.exe', 'melee_game.dll', 'melee_source_compat.exe', 'StageBuilder', 'lang\pc-settings', 'Replays', 'Mods\StageBuilder\imports') {
             if (-not (Test-Path "$data\$f")) { throw "missing $f" }
           }
-          # Start-Process -Wait would also wait for the launcher it starts: WaitForExit waits for the exe alone.
-          # A second run has nothing to unpack: it starts the launcher straight away.
           $t = Measure-Command { $p = Start-Process $exe.FullName -PassThru; $null = $p.Handle; $p.WaitForExit() }
           "second run: exit $($p.ExitCode) after $([math]::Round($t.TotalSeconds, 1)) s"
           Start-Sleep -Seconds 3
@@ -114,7 +111,7 @@ jobs:
 
   attach:
     needs: check
-    if: github.event_name == 'push' || inputs.attach
+    if: inputs.attach
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@v4
@@ -134,7 +131,7 @@ jobs:
           sha256sum MeleeUnlocked-* | tee SHA256SUMS.txt
           gh release upload "$TAG" -R "$R" --clobber SHA256SUMS.txt
           cd ..
-          gh release view "$TAG" -R "$R" --json body --jq .body > body.md   # works on a draft too
+          gh release view "$TAG" -R "$R" --json body --jq .body > body.md
           size=$(( $(stat -c %s "out/$exe") / 1000000 ))
           python3 - "$exe" "$size" <<'PY'
           import re, sys
@@ -148,7 +145,7 @@ jobs:
                   "whether to keep your saves, replays and settings). Set "
                   "`MELEE_UNLOCKED_HOME` to use another folder. Not code-signed: SmartScreen may say \"Windows protected "
                   "your PC\" (choose **More info**, then **Run anyway**).")
-          if f'`{exe}`' not in body:   # notes written before the exe (1.0.78) get a line for it; later ones have it
+          if f'`{exe}`' not in body:
               body = re.sub(r'^- \*\*Windows, one file:\*\*.*\n?', '', body, flags=re.M)
               body = re.sub(r'(^- \*\*Windows:\*\*.*$)', lambda m: m.group(1) + '\n' + line, body, count=1, flags=re.M)
               if line not in body:

@@ -1,17 +1,20 @@
 name: Fork release make public
 
-# GHCANX/melee-unlocked: makes a checked fork release draft (fork-publish.yml, then the Windows zip and exe) public and
-# the latest release, after checking it has every download and its notes list their SHA-256. Set TAG below, then push.
+# GHCANX/melee-unlocked: makes a checked fork release draft public and latest after verifying every download
+# asset is attached and its SHA-256 is listed in the release notes.
 on:
-  push:
-    branches: ['claude/project-thread-j00n58']
-    paths: ['.github/workflows/fork-release-public.yml']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Draft release tag to make public, e.g. 1.0.85'
+        required: true
+        type: string
 
 permissions:
   contents: write
 
 env:
-  TAG: "1.0.83"
+  TAG: ${{ inputs.tag }}
 
 jobs:
   publish:

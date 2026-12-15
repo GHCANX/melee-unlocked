@@ -3,7 +3,7 @@
 
     check_release_folder.py <release folder> <linux|windows> [<artifact folder to compare programs against>]
 
-Fails (exit 1) and says what is missing. Kept on the release branch: it checks the release, not main.
+Fails (exit 1) and says what is missing.
 """
 import hashlib, json, sys
 from pathlib import Path
@@ -17,9 +17,10 @@ def sha(p): return hashlib.sha256(p.read_bytes()).hexdigest()
 def need(cond, what):
     (ok if cond else bad).append(what)
 
-# Stage Builder: the kit's overlays and the curated custom stages, installed and listed.
+# Stage Builder: all 5 base stage overlays and the curated custom stages, installed and listed.
 sb = folder / 'StageBuilder'
-need(any(sb.glob('base_*.overlay.dat')), 'StageBuilder/base_*.overlay.dat (Stage Builder kit)')
+for host in ('battlefield', 'finaldestination', 'dreamland', 'yoshistory', 'fountain'):
+    need((sb / f'base_{host}.overlay.dat').is_file(), f'StageBuilder/base_{host}.overlay.dat')
 need((sb / 'LICENSE.md').is_file(), 'StageBuilder/LICENSE.md')
 cat = sb / 'stages-catalog.json'
 need(cat.is_file() and cat.read_bytes() == (ROOT / 'stages-catalog.json').read_bytes(),
@@ -52,8 +53,11 @@ launchers = ('MeleeUnlockedLauncher', 'MeleeUnlocked') if kind == 'windows' else
 checks = [
     ('Custom stages page reads stages-catalog.json (launcher)', 'stages-catalog.json', launchers),
     ('Custom stages page button (launcher)', 'Custom stages', launchers),
+    ('Highlights cache (launcher)', 'highlights-cache.json', launchers),
+    ('Highlights clip playback (--replay-start-frame)', '--replay-start-frame', ()),
+    ('Highlights clip export (--replay-end-frame)', '--replay-end-frame', ()),
     ('custom-stage replays (game library)', 'sb_replay: played on custom stage', ('melee_game',)),
-    ('Game language Automatic follows a Japanese launcher', 'Automatic: Japanese when the launcher', ()),
+    ('Game language override (--language)', '--language', ('melee_source',)),
     ('Stage Builder in the game library', 'Stage Builder', ('melee_game',)),
     ('MP4 export (unpaced replay dump)', '--dump-unpaced', ()),
     ('MP4 export (muxing)', '--mux-video', ()),
