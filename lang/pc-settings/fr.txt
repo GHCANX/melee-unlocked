@@ -2185,3 +2185,5 @@ No, stop searching = Non, arrêter la recherche
 PLAY WHILE SEARCHING = JOUEZ PENDANT LA RECHERCHE
 Warm up = S'échauffer
 Leave, keep my place = Partir, garder ma place
+Compatibility: classic Windows output = Compatibilité : sortie Windows classique
+Compatibility uses the classic Windows output on the default device. Try it when a headset plays nothing. = Compatibilité utilise la sortie Windows classique sur le périphérique par défaut. Essayez-la quand un casque ne joue rien.
