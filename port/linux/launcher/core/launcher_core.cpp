@@ -674,28 +674,33 @@ fs::path video_export_folder() {
   return fs::u8path(replay_dir()) / "Videos";
 }
 
-void video_export_start(const fs::path& file) {
+void video_export_start(const fs::path& file, const std::string& custom_stem = {}, int start_frame = INT_MIN, int end_frame = INT_MIN) {
   if (g_export.rendering || g_export.muxing.load()) { status("A video is already being exported."); return; }
   std::error_code ec;
   const fs::path folder = video_export_folder();
   fs::create_directories(folder, ec);
-  fs::path out = folder / (file.stem().string() + ".mp4");
-  for (int n = 2; fs::exists(out, ec); ++n) out = folder / (file.stem().string() + " (" + std::to_string(n) + ").mp4");
+  const std::string base = custom_stem.empty() ? file.stem().string() : custom_stem;
+  fs::path out = folder / (base + ".mp4");
+  for (int n = 2; fs::exists(out, ec); ++n) out = folder / (base + " (" + std::to_string(n) + ").mp4");
   const fs::path work = fs::path(g_dir) / "VideoExport";
   fs::remove_all(work, ec);
   fs::create_directories(work, ec);
-  g_export.replay = file.filename().string();
+  const bool clip = start_frame != INT_MIN || end_frame != INT_MIN;
+  g_export.replay = clip ? (base + ".mp4") : file.filename().string();
   g_export.out = out.string();
   g_export.work = work.string();
   g_export.cancelled = false;
   g_replay_playing.clear();
-  if (replay_start(file, {"--output-directory", work.string(), "--dump-unpaced", "--volume", "0"}) != ReplayStart::Started) {
+  std::vector<std::string> extra = {"--output-directory", work.string(), "--dump-unpaced", "--volume", "0"};
+  if (start_frame != INT_MIN) { extra.push_back("--replay-start-frame"); extra.push_back(std::to_string(start_frame)); }
+  if (end_frame != INT_MIN) { extra.push_back("--replay-end-frame"); extra.push_back(std::to_string(end_frame)); }
+  if (replay_start(file, extra) != ReplayStart::Started) {
     fs::remove_all(work, ec);
     return;
   }
   g_export.rendering = true;
-  status("Exporting " + g_export.replay + ": the replay plays once, out of sight and as fast as your PC can draw it. "
-         "Right-click a replay to cancel.");
+  status("Exporting " + g_export.replay + (clip ? ": rendering the highlight clip out of sight. Right-click to cancel."
+                                                : ": the replay plays once, out of sight and as fast as your PC can draw it. Right-click a replay to cancel."));
 }
 
 // The game has ended while exporting: join the files, or clean up after a stop.
@@ -883,7 +888,7 @@ void load_stats(const std::string& path) {
 // Highlights: every listed game's combos, kills and zero-to-deaths (launcher_highlights.h), read with the match stats
 // on one worker thread, newest game first. The cache (User/highlights-cache.json) keeps each game's list by path,
 // size and write time, so only new or changed games are read again; kHighlightsVersion drops it when the rules change.
-constexpr int kHighlightsVersion = 1;
+constexpr int kHighlightsVersion = 2;
 struct HighlightGame {
   uintmax_t size = 0;
   long long written = 0;
@@ -915,7 +920,7 @@ void read_highlights_cache_file() {
       for (const auto& e : *list) {
         if (!e.is_array() || e.size() != 11) continue;
         launcher::highlights::Highlight h;
-        h.kind = launcher::highlights::Kind(std::clamp(e[0].get<int>(), 0, 2));
+        h.kind = launcher::highlights::Kind(std::clamp(e[0].get<int>(), 0, 3));
         h.attacker = e[1].get<int>();
         h.victim = e[2].get<int>();
         h.start_frame = e[3].get<int>();
@@ -1882,8 +1887,10 @@ Stats stats() {
   st.trace = in::g_stats_trace;
   return st;
 }
-Start start(const std::string& path) {
-  switch (in::replay_start(fs::path(path))) {
+Start start(const std::string& path, int start_frame) {
+  std::vector<std::string> extra;
+  if (start_frame != INT_MIN) { extra.push_back("--replay-start-frame"); extra.push_back(std::to_string(start_frame)); }
+  switch (in::replay_start(fs::path(path), extra)) {
     case in::ReplayStart::Started: return Start::Started;
     case in::ReplayStart::Skipped: return Start::Skipped;
     default: return Start::Failed;
@@ -1911,6 +1918,9 @@ void play_queue() {
 bool live_watching() { return in::g_live_watch; }
 void live_toggle() { in::live_toggle(); }
 void export_video(const std::string& path) { in::video_export_start(fs::path(path)); }
+void export_clip(const std::string& path, const std::string& stem, int start_frame, int end_frame) {
+  in::video_export_start(fs::path(path), stem, start_frame, end_frame);
+}
 bool exporting_video() { return in::g_export.rendering || in::g_export.muxing.load(); }
 bool rendering_video() { return in::g_export.rendering; }
 // The export's game has no window on screen to close: stop it from here.
@@ -2000,6 +2010,7 @@ Choices choices() {
     c.filter.combos = k & 1;
     c.filter.kills = k & 2;
     c.filter.zero_to_deaths = k & 4;
+    c.filter.edgeguards = k & 8;
   }
   if (!min_hits.empty()) c.filter.min_hits = std::clamp(std::atoi(min_hits.c_str()), 1, 20);
   if (!sort.empty()) c.sort = hl::Sort(std::clamp(std::atoi(sort.c_str()), 0, 3));
@@ -2007,9 +2018,10 @@ Choices choices() {
   return c;
 }
 void set_choices(const Choices& c) {
-  const int kinds = (c.filter.combos ? 1 : 0) | (c.filter.kills ? 2 : 0) | (c.filter.zero_to_deaths ? 4 : 0);
+  const int kinds = (c.filter.combos ? 1 : 0) | (c.filter.kills ? 2 : 0) | (c.filter.zero_to_deaths ? 4 : 0) |
+                    (c.filter.edgeguards ? 8 : 0);
   // Defaults are not written, so launcher.ini stays as it was for a player who never changes them.
-  in::set_ini_extra("hlkinds", kinds == 7 ? std::string() : std::to_string(kinds));
+  in::set_ini_extra("hlkinds", kinds == 15 ? std::string() : std::to_string(kinds));
   in::set_ini_extra("hlminhits", c.filter.min_hits == 3 ? std::string() : std::to_string(c.filter.min_hits));
   in::set_ini_extra("hlsort", c.sort == hl::Sort::Best ? std::string() : std::to_string(int(c.sort)));
   in::set_ini_extra("hlmine", c.mine ? "1" : "");

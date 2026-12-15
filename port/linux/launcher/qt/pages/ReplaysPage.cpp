@@ -23,6 +23,7 @@
 #include <QScrollBar>
 
 #include <algorithm>
+#include <filesystem>
 #include <cmath>
 
 namespace pages {
@@ -1069,9 +1070,9 @@ void ReplaysPage::set_view(bool highlights) {
 void ReplaysPage::watch_highlight(int row) {
   if (row < 0 || row >= int(hl_list_->items().size())) return;
   const auto it = hl_list_->items()[size_t(row)];
-  // Phase 1 plays the whole game; the status line says where the moment is.
-  if (core::replays::start(it.path) == core::replays::Start::Started) {
-    status_ = L10a(QStringLiteral("Watching %1: the highlight is at %2.")).arg(q(it.file_name), q(it.when));
+  const int start = launcher::highlights::watch_start_frame(it.h);
+  if (core::replays::start(it.path, start) == core::replays::Start::Started) {
+    status_ = L10a(QStringLiteral("Watching %1 from %2.")).arg(q(it.file_name), q(it.when));
     status_is_count_ = false;
     window()->showMinimized();
   }
@@ -1081,12 +1082,18 @@ void ReplaysPage::highlight_menu(int row, QPoint global) {
   if (row < 0 || row >= int(hl_list_->items().size())) return;
   const auto it = hl_list_->items()[size_t(row)];
   QMenu m(this);
-  m.addAction(L10(QStringLiteral("Watch replay")), this, [this, row] { watch_highlight(row); })->setEnabled(!core::game::playing());
-  m.addAction(L10(QStringLiteral("Show in folder")), this, [it] { core::replays::show_in_folder(it.path); });
+  m.addAction(L10(QStringLiteral("Watch highlight")), this, [this, row] { watch_highlight(row); })->setEnabled(!core::game::playing());
+  m.addAction(L10(QStringLiteral("Export clip (MP4)")), this, [it] {
+    namespace hl = launcher::highlights;
+    const std::string stem = hl::clip_stem(std::filesystem::path(it.path).stem().string(), it.h);
+    core::replays::export_clip(it.path, stem, hl::clip_start_frame(it.h), hl::clip_end_frame(it.h));
+  })->setEnabled(!core::replays::exporting_video() && !core::game::playing());
   m.addAction(L10(QStringLiteral("Export game video (MP4)")), this, [it] { core::replays::export_video(it.path); })
       ->setEnabled(!core::replays::exporting_video() && !core::game::playing());
   if (core::replays::rendering_video())
     m.addAction(L10(QStringLiteral("Cancel video export")), this, [] { core::replays::cancel_video_export(); });
+  m.addSeparator();
+  m.addAction(L10(QStringLiteral("Show in folder")), this, [it] { core::replays::show_in_folder(it.path); });
   m.exec(global);
 }
 
@@ -1325,11 +1332,13 @@ void ReplaysPage::act(int a) {
     case R_HL_COMBOS:
     case R_HL_KILLS:
     case R_HL_ZTD:
+    case R_HL_EDGEGUARDS:
     case R_HL_MINE: {
       auto c = core::highlights::choices();
       if (a == R_HL_COMBOS) c.filter.combos = !c.filter.combos;
       else if (a == R_HL_KILLS) c.filter.kills = !c.filter.kills;
       else if (a == R_HL_ZTD) c.filter.zero_to_deaths = !c.filter.zero_to_deaths;
+      else if (a == R_HL_EDGEGUARDS) c.filter.edgeguards = !c.filter.edgeguards;
       else c.mine = !c.mine;
       core::highlights::set_choices(c);
       rebuild_highlights(false);
@@ -1418,17 +1427,18 @@ void ReplaysPage::paintEvent(QPaintEvent*) {
       // The kinds, then how many hits at least.
       double x = CX;
       auto kind_chip = [&](const QString& label, bool on, int act) {
-        const double w = text_w(label, 12, QFont::DemiBold) + 30;
+        const double w = text_w(label, 12, QFont::DemiBold) + 26;
         chip(p, QRectF(x, 128, w, 26), label, on, act);
-        x += w + 8;
+        x += w + 6;
       };
       kind_chip(L10(QStringLiteral("Combos")), hc.filter.combos, R_HL_COMBOS);
       kind_chip(L10(QStringLiteral("Kills")), hc.filter.kills, R_HL_KILLS);
       kind_chip(L10(QStringLiteral("Zero-to-deaths")), hc.filter.zero_to_deaths, R_HL_ZTD);
+      kind_chip(L10(QStringLiteral("Edgeguards")), hc.filter.edgeguards, R_HL_EDGEGUARDS);
       const QString hits = hc.filter.min_hits <= 1 ? L10(QStringLiteral("Any number of hits"))
                                                    : L10a(QStringLiteral("%1 hits or more")).arg(hc.filter.min_hits);
-      const double hw = std::max(150.0, text_w(hits, 13, QFont::Normal) + 40);
-      push(p, QRectF(x + 8, 126, hw, 30), hits + QStringLiteral("  ") + QChar(0x25BE), true, R_HL_MIN_HITS);
+      const double hw = std::max(150.0, text_w(hits, 13, QFont::Normal) + 36);
+      push(p, QRectF(x + 6, 126, hw, 30), hits + QStringLiteral("  ") + QChar(0x25BE), true, R_HL_MIN_HITS);
     }
 
     // The empty state, while nothing is listed.
@@ -1444,7 +1454,7 @@ void ReplaysPage::paintEvent(QPaintEvent*) {
                            : reading ? L10(QStringLiteral("Reading your games..."))
                                      : L10(QStringLiteral("No highlights yet"));
         const QString sub = any ? L10(QStringLiteral("Try another search, tick more kinds, or allow fewer hits."))
-                          : reading ? L10(QStringLiteral("Combos, kills and zero-to-deaths appear here as each game is read."))
+                          : reading ? L10(QStringLiteral("Combos, kills, zero-to-deaths and edgeguards appear here as each game is read."))
                                     : L10(QStringLiteral("Highlights come from two-player games in your replay folders."));
         const double mid = frame.center().y();
         text(p, head, QRectF(CX, mid - 53, frame.width(), 34), 20, QFont::DemiBold, P.text, Qt::AlignCenter);

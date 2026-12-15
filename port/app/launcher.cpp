@@ -76,6 +76,7 @@
 #include "launcher_yougame_web.h"   // raise_sign_in: Connect pressed while the sign-in window is open
 #include "launcher_theme.h"
 #include "launcher_replay_data.h"
+#include "launcher_highlights.h"
 #include "replay_exit.h"
 #include "launcher_trace_view.h"
 #include "launcher_lang.h"
@@ -264,6 +265,9 @@ std::string g_replay_folder;  // launcher.ini replaydir=: where replays are save
 // an index into kReplaySorts) and "Hide short games" (replayhideshort=1).
 int g_replay_sort = 0;
 bool g_replay_hide_short = false;
+// Highlights view choices (launcher.ini hlkinds=, hlminhits=, hlsort=, hlmine=1).
+int g_hl_kinds = 15, g_hl_min_hits = 3, g_hl_sort = 0;
+bool g_hl_mine = false;
 std::string g_slippi_line, g_version_line;
 COLORREF g_version_dot = C_FAINT;
 std::atomic<bool> g_building{false}, g_playing{false};
@@ -569,6 +573,10 @@ void load_ini() {
       else if (line.rfind("replaydir=", 0) == 0) g_replay_folder = line.substr(10);
       else if (line == "replayhideshort=1") g_replay_hide_short = true;
       else if (line.rfind("replaysort=", 0) == 0) g_replay_sort = std::clamp(std::atoi(line.c_str() + 11), 0, 3);
+      else if (line.rfind("hlkinds=", 0) == 0) g_hl_kinds = std::atoi(line.c_str() + 8) & 15;
+      else if (line.rfind("hlminhits=", 0) == 0) g_hl_min_hits = std::clamp(std::atoi(line.c_str() + 10), 1, 20);
+      else if (line.rfind("hlsort=", 0) == 0) g_hl_sort = std::clamp(std::atoi(line.c_str() + 7), 0, 3);
+      else if (line == "hlmine=1") g_hl_mine = true;
       else if (line.rfind("lobbyopen=", 0) == 0) g_lobby_prefs.open_to = line.substr(10);
       else if (line == "lobbypreview=1") launcher::yglobby::set_preview(true);
       else if (line == "lobbyelo=1") launcher::yglobby::set_elo(true);
@@ -640,6 +648,10 @@ void save_ini() {
     if (!g_replay_folder.empty()) f << "replaydir=" << g_replay_folder << "\n";
     if (g_replay_sort != 0) f << "replaysort=" << g_replay_sort << "\n";
     if (g_replay_hide_short) f << "replayhideshort=1\n";
+    if (g_hl_kinds != 15) f << "hlkinds=" << g_hl_kinds << "\n";
+    if (g_hl_min_hits != 3) f << "hlminhits=" << g_hl_min_hits << "\n";
+    if (g_hl_sort != 0) f << "hlsort=" << g_hl_sort << "\n";
+    if (g_hl_mine) f << "hlmine=1\n";
     if (launcher::yglobby::preview()) f << "lobbypreview=1\n";
     if (launcher::yglobby::elo()) f << "lobbyelo=1\n";
     if (launcher::yglobby::dm_style() == 1) f << "dmstyle=1\n";
@@ -2280,7 +2292,7 @@ void draw_button(DRAWITEMSTRUCT* di) {
   RECT r = di->rcItem;
   bool disabled = (di->itemState & ODS_DISABLED) != 0;
   bool down = (di->itemState & ODS_SELECTED) != 0;
-  bool primary = di->hwndItem == g_play_btn;
+  bool primary = di->hwndItem == g_play_btn || replay_button_active(di->CtlID);
   const bool replay_check = di->CtlID == ID_REPLAY_ASPLAYED;
   bool checkbox = di->hwndItem == g_warm_cache_check || replay_check;
   if(di->CtlID==ID_THEME) {
@@ -3825,9 +3837,9 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       EndPaint(hwnd, &ps);
       return 0;
     }
-    case WM_DRAWITEM: if(((DRAWITEMSTRUCT*)lp)->CtlID==ID_REPLAY_LIST) draw_replay((DRAWITEMSTRUCT*)lp); else draw_buffered((DRAWITEMSTRUCT*)lp, draw_button); return TRUE;
-    case WM_MEASUREITEM: if(((MEASUREITEMSTRUCT*)lp)->CtlID==ID_REPLAY_LIST) { ((MEASUREITEMSTRUCT*)lp)->itemHeight=S(84); return TRUE; } break;
-    case WM_CONTEXTMENU: if((HWND)wp==g_replays[0]&&g_replays[0]) { replay_context_menu(GET_X_LPARAM(lp),GET_Y_LPARAM(lp)); return 0; } break;
+    case WM_DRAWITEM: if(((DRAWITEMSTRUCT*)lp)->CtlID==ID_REPLAY_LIST) draw_replay((DRAWITEMSTRUCT*)lp); else if(((DRAWITEMSTRUCT*)lp)->CtlID==ID_REPLAY_HL_LIST) draw_highlight((DRAWITEMSTRUCT*)lp); else draw_buffered((DRAWITEMSTRUCT*)lp, draw_button); return TRUE;
+    case WM_MEASUREITEM: if(((MEASUREITEMSTRUCT*)lp)->CtlID==ID_REPLAY_LIST||((MEASUREITEMSTRUCT*)lp)->CtlID==ID_REPLAY_HL_LIST) { ((MEASUREITEMSTRUCT*)lp)->itemHeight=S(84); return TRUE; } break;
+    case WM_CONTEXTMENU: if((HWND)wp==g_replays[0]&&g_replays[0]) { replay_context_menu(GET_X_LPARAM(lp),GET_Y_LPARAM(lp)); return 0; } if((HWND)wp==g_hl_list&&g_hl_list) { highlight_context_menu(GET_X_LPARAM(lp),GET_Y_LPARAM(lp)); return 0; } break;
     case WM_MOUSEMOVE: {
       POINT p{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
       int hot = -1;
@@ -3975,6 +3987,15 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case ID_REPLAY_BROWSE: browse_replay(); break;
         case ID_REPLAY_FOLDER: pick_replay_folder(); break;
         case ID_REPLAY_HISTORY: PostMessageW(hwnd, WM_APP + 184, 8, 0); break;   // the hub on Match history
+        case ID_REPLAY_VIEW_GAMES: replay_set_highlights_view(false); break;
+        case ID_REPLAY_VIEW_HL: replay_set_highlights_view(true); break;
+        case ID_REPLAY_HL_COMBOS: highlights_toggle_kind(1); break;
+        case ID_REPLAY_HL_KILLS: highlights_toggle_kind(2); break;
+        case ID_REPLAY_HL_ZTD: highlights_toggle_kind(4); break;
+        case ID_REPLAY_HL_EDGE: highlights_toggle_kind(8); break;
+        case ID_REPLAY_HL_MINHITS: pick_highlights_min_hits(); break;
+        case ID_REPLAY_HL_MINE: highlights_toggle_mine(); break;
+        case ID_REPLAY_HL_LIST: if(HIWORD(wp)==LBN_SELCHANGE) replay_buttons(); break;
         case ID_REPLAY_WATCH: watch_replay(); break;
         case ID_REPLAY_REFRESH: refresh_replays(); break;
         case ID_REPLAY_LIST: if(HIWORD(wp)==LBN_SELCHANGE) replay_selection_changed(); break;
@@ -4047,6 +4068,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_APP_REPLAYS_LISTED: replays_listed((ReplayScan*)lp); return 0;
     case WM_APP_REPLAY_LOADED: replay_loaded((ReplayLoaded*)lp); return 0;
     case WM_APP_REPLAYS_MORE: replays_more((ReplayScan*)lp); return 0;
+    case WM_APP_HIGHLIGHTS: highlights_progress(); return 0;
     case WM_APP_BUILD_DONE:
       g_building = false;
       set_iso(g_iso);

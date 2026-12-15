@@ -207,7 +207,7 @@ Info inspect(const std::filesystem::path& path,bool with_stats) {
       const int frame=int32_t(be32(event+1));
       if(auto* target=slot(event)) {
         target->post={true,int(be16(event+8)),event[7],event[0x21],event[0x1e],length>0x33?event[0x33]:0,
-                      befloat(event+0x16),befloat(event+0x22)};
+                      befloat(event+0x16),befloat(event+0x22),befloat(event+0x0a),befloat(event+0x0e)};
         info.last_frame=std::max(info.last_frame,frame);
       }
     }

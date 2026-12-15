@@ -6044,6 +6044,12 @@ void h_replay_frame(int32_t frame, MuReplayFrame* out) {
   replay_names_sync();
   *out = MuReplayFrame{};
   if (!g_replay) { out->result = MU_REPLAY_TERMINATE; return; }
+  const int32_t end = replay_control::end_frame();
+  if (end != replay_control::kNoFrame && frame > end) {
+    host::log("replay: reached end frame %d; playback ends there", end);
+    out->result = MU_REPLAY_TERMINATE;
+    return;
+  }
   // A replay still being written (a live broadcast the Slippi Launcher saves as it arrives) has no
   // Game End yet: a frame that is not there, not fully received or not yet finalized is waited for,
   // as Dolphin's mirror mode does. Once Game End is read, a missing frame ends playback.

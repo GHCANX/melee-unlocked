@@ -9,17 +9,24 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <string>
 #include <vector>
 
 namespace launcher::highlights {
 
-enum class Kind { Combo = 0, Kill = 1, ZeroToDeath = 2 };   // the most specific one: a zero-to-death is also a kill
+enum class Kind { Combo = 0, Kill = 1, ZeroToDeath = 2, Edgeguard = 3 };   // the most specific one: a zero-to-death or edgeguard is also a kill
 
 // A zero-to-death: a punish that took a stock from under this percent.
 constexpr float kZeroToDeathPercent = 10.f;
 // The shortest punish listed at all, in hits (a single hit is listed only when it took a stock).
 constexpr int kMinHitsListed = 2;
+// Slippi frame numbering: frame 0 of Conversion/Highlight is Slippi frame -123.
+constexpr int kSlippiFirstFrame = -123;
+// Lead-in and follow-through around a highlight when watching or exporting a clip (at 60 fps).
+constexpr int kClipPreRoll = 120;    // 2 seconds before the opening hit
+constexpr int kClipPostRoll = 90;    // 1.5 seconds after the conversion ends
+constexpr int kClipFallbackLen = 300; // 5 seconds when end_frame is open (-1)
 
 struct Highlight {
   Kind kind = Kind::Combo;
@@ -39,6 +46,7 @@ inline int score(const Highlight& h) {
   int s = h.hits * 8 + int(std::lround(h.damage()));
   if (h.killed) s += 30;
   if (h.kind == Kind::ZeroToDeath) s += 50;
+  else if (h.kind == Kind::Edgeguard) s += 25;
   if (h.killed && h.direction == 0) s += 10;   // off the bottom: a spike or a meteor more often than not
   return s;
 }
@@ -64,7 +72,8 @@ inline std::vector<Highlight> find(const launcher::replay::Info& info) {
       if (c.killed) {
         for (const auto& s : victim.stock_list)
           if (s.direction >= 0 && s.end_frame == c.end_frame) { h.direction = s.direction; break; }
-        h.kind = c.start_percent < kZeroToDeathPercent ? Kind::ZeroToDeath : Kind::Kill;
+        h.kind = c.start_percent < kZeroToDeathPercent ? Kind::ZeroToDeath
+               : c.edgeguard ? Kind::Edgeguard : Kind::Kill;
       }
       h.score = score(h);
       out.push_back(h);
@@ -76,12 +85,13 @@ inline std::vector<Highlight> find(const launcher::replay::Info& info) {
 
 // What the Highlights view lists: a highlight is kept when one of its ticked kinds says so and it has the hits.
 struct Filter {
-  bool combos = true, kills = true, zero_to_deaths = true;
+  bool combos = true, kills = true, zero_to_deaths = true, edgeguards = true;
   int min_hits = 3;
   std::string code;   // only highlights this connect code made (any case); empty = anyone's
 };
 inline bool kind_wanted(const Highlight& h, const Filter& f) {
   if (h.kind == Kind::ZeroToDeath && f.zero_to_deaths) return true;
+  if (h.kind == Kind::Edgeguard && f.edgeguards) return true;
   if (h.killed) return f.kills;
   return f.combos;
 }
@@ -108,7 +118,10 @@ inline bool before(const Highlight& a, const Highlight& b, Sort s) {
 }
 
 inline const char* kind_name(Kind k) {
-  return k == Kind::ZeroToDeath ? "Zero-to-death" : k == Kind::Kill ? "Kill" : "Combo";
+  return k == Kind::ZeroToDeath ? "Zero-to-death" : k == Kind::Edgeguard ? "Edgeguard" : k == Kind::Kill ? "Kill" : "Combo";
+}
+inline const char* kind_slug(Kind k) {
+  return k == Kind::ZeroToDeath ? "ztd" : k == Kind::Edgeguard ? "edgeguard" : k == Kind::Kill ? "kill" : "combo";
 }
 inline const char* direction_name(int d) {
   return d == 0 ? "off the bottom" : d == 1 ? "off the left" : d == 2 ? "off the right" : d == 3 ? "off the top" : "";
@@ -129,5 +142,21 @@ inline std::string describe(const Highlight& h) {
 }
 // The m:ss into the replay where it starts.
 inline std::string at(const Highlight& h) { return launcher::replay_stats::clock(h.start_frame); }
+// Slippi frame numbers (first frame is -123) for watching from the moment and exporting a clip.
+inline int watch_start_frame(const Highlight& h) {
+  return std::max(kSlippiFirstFrame, h.start_frame + kSlippiFirstFrame - kClipPreRoll);
+}
+inline int clip_start_frame(const Highlight& h) { return watch_start_frame(h); }
+inline int clip_end_frame(const Highlight& h) {
+  const int end = h.end_frame >= h.start_frame ? h.end_frame : h.start_frame + kClipFallbackLen;
+  return end + kSlippiFirstFrame + kClipPostRoll;
+}
+// Output file stem for an exported highlight clip: "<replay>_0m16s_kill".
+inline std::string clip_stem(const std::string& file_stem, const Highlight& h) {
+  const int sec = std::max(0, h.start_frame) / 60;
+  char stamp[32];
+  std::snprintf(stamp, sizeof stamp, "_%dm%02ds_%s", sec / 60, sec % 60, kind_slug(h.kind));
+  return file_stem + stamp;
+}
 
 }  // namespace launcher::highlights

@@ -187,47 +187,61 @@ void test_highlights(const fs::path& dir) {
   info.players.resize(2);
   info.players[0].code = "ABC#123";
   info.players[1].code = "XYZ#9";
-  auto conversion = [](int start, int end, float from, float to, int moves, bool killed, int last) {
+  auto conversion = [](int start, int end, float from, float to, int moves, bool killed, int last, bool edgeguard = false) {
     launcher::replay::Conversion c;
     c.start_frame = start; c.end_frame = end; c.start_percent = from; c.end_percent = to;
-    c.moves = moves; c.killed = killed; c.last_move = last;
+    c.moves = moves; c.killed = killed; c.edgeguard = edgeguard; c.last_move = last;
     return c;
   };
   info.players[0].conversions = {
-      conversion(1000, 1100, 0, 112, 9, true, 13),   // a zero-to-death ending in a forward smash
-      conversion(3000, 3060, 20, 48, 4, false, 17),  // a 4-hit combo
-      conversion(4000, 4010, 30, 33, 1, false, 2),   // one hit, no kill: not listed
+      conversion(1000, 1100, 0, 112, 9, true, 13),          // a zero-to-death ending in a forward smash
+      conversion(3000, 3060, 20, 48, 4, false, 17),         // a 4-hit combo
+      conversion(4000, 4010, 30, 33, 1, false, 2),          // one hit, no kill: not listed
+      conversion(5000, 5080, 42, 68, 3, true, 14, true),    // an edgeguard kill
   };
   info.players[1].conversions = {conversion(2000, 2040, 60, 75, 1, true, 21)};   // a single-hit kill
-  launcher::replay::Stock lost0, lost1;
+  launcher::replay::Stock lost0, lost1, lost2;
   lost0.end_frame = 2040; lost0.direction = 0;   // player 0 went off the bottom
   lost1.end_frame = 1100; lost1.direction = 3;   // player 1 off the top
+  lost2.end_frame = 5080; lost2.direction = 2;   // player 1 off the right
   info.players[0].stock_list = {lost0};
-  info.players[1].stock_list = {lost1};
+  info.players[1].stock_list = {lost1, lost2};
 
   const auto found = hl::find(info);
-  CHECK(found.size() == 3);
+  CHECK(found.size() == 4);
   CHECK(found[0].start_frame == 1000 && found[0].kind == hl::Kind::ZeroToDeath && found[0].direction == 3 && found[0].attacker == 0);
   CHECK(found[1].start_frame == 2000 && found[1].kind == hl::Kind::Kill && found[1].direction == 0 && found[1].attacker == 1);
   CHECK(found[2].start_frame == 3000 && found[2].kind == hl::Kind::Combo && found[2].direction == -1 && found[2].victim == 1);
+  CHECK(found[3].start_frame == 5000 && found[3].kind == hl::Kind::Edgeguard && found[3].direction == 2 && found[3].attacker == 0);
   CHECK(hl::describe(found[2]) == "Combo \xC2\xB7 4 hits \xC2\xB7 20% to 48%");
   CHECK(hl::describe(found[1]).find("1 hit \xC2\xB7 60% to KO") != std::string::npos);
   CHECK(hl::describe(found[0]).find("off the top") != std::string::npos);
+  CHECK(hl::describe(found[3]).find("Edgeguard \xC2\xB7 3 hits \xC2\xB7 42% to KO") != std::string::npos);
   CHECK(hl::at(found[0]) == "0:16");
-  CHECK(found[0].score > found[2].score && found[2].score > 0);
+  CHECK(hl::watch_start_frame(found[0]) == 1000 - 123 - hl::kClipPreRoll);
+  CHECK(hl::clip_end_frame(found[0]) == 1100 - 123 + hl::kClipPostRoll);
+  CHECK(hl::clip_stem("Game_1", found[3]) == "Game_1_1m23s_edgeguard");
+  {
+    hl::Highlight early;
+    early.start_frame = 10; early.end_frame = -1;
+    CHECK(hl::watch_start_frame(early) == hl::kSlippiFirstFrame);
+    CHECK(hl::clip_end_frame(early) == 10 + hl::kClipFallbackLen + hl::kSlippiFirstFrame + hl::kClipPostRoll);
+  }
+  CHECK(found[0].score > found[3].score && found[3].score > found[2].score && found[2].score > 0);
 
   hl::Filter f;   // the defaults: every kind, 3 hits or more
-  CHECK(hl::keep(found[0], info, f) && !hl::keep(found[1], info, f) && hl::keep(found[2], info, f));
+  CHECK(hl::keep(found[0], info, f) && !hl::keep(found[1], info, f) && hl::keep(found[2], info, f) && hl::keep(found[3], info, f));
   f.min_hits = 1;
   CHECK(hl::keep(found[1], info, f));
-  f.kills = false;   // a zero-to-death still shows while its own chip is on
-  CHECK(hl::keep(found[0], info, f) && !hl::keep(found[1], info, f));
+  f.kills = false;   // zero-to-deaths and edgeguards still show while their own chips are on
+  CHECK(hl::keep(found[0], info, f) && !hl::keep(found[1], info, f) && hl::keep(found[3], info, f));
   f.zero_to_deaths = false;
-  CHECK(!hl::keep(found[0], info, f) && hl::keep(found[2], info, f));
+  f.edgeguards = false;
+  CHECK(!hl::keep(found[0], info, f) && !hl::keep(found[3], info, f) && hl::keep(found[2], info, f));
   f = hl::Filter{};
   f.min_hits = 1;
   f.code = "abc#123";   // any case
-  CHECK(hl::keep(found[0], info, f) && !hl::keep(found[1], info, f));
+  CHECK(hl::keep(found[0], info, f) && !hl::keep(found[1], info, f) && hl::keep(found[3], info, f));
   CHECK(hl::before(found[0], found[2], hl::Sort::Hits) && hl::before(found[0], found[2], hl::Sort::Damage));
   CHECK(!hl::before(found[0], found[2], hl::Sort::Recent));
   info.players.resize(3);   // not two players: nothing
@@ -247,8 +261,10 @@ void test_highlights(const fs::path& dir) {
 
   // Choices: defaults write nothing; changes are kept in launcher.ini and read back.
   auto c = core::highlights::choices();
-  CHECK(c.filter.combos && c.filter.kills && c.filter.zero_to_deaths && c.filter.min_hits == 3 && c.sort == hl::Sort::Best && !c.mine);
+  CHECK(c.filter.combos && c.filter.kills && c.filter.zero_to_deaths && c.filter.edgeguards && c.filter.min_hits == 3 &&
+        c.sort == hl::Sort::Best && !c.mine);
   c.filter.combos = false;
+  c.filter.edgeguards = false;
   c.filter.min_hits = 5;
   c.sort = hl::Sort::Damage;
   c.mine = true;
@@ -256,7 +272,8 @@ void test_highlights(const fs::path& dir) {
   auto lines = read_lines(dir / "launcher.ini");
   CHECK(has_line(lines, "hlkinds=6") && has_line(lines, "hlminhits=5") && has_line(lines, "hlsort=3") && has_line(lines, "hlmine=1"));
   const auto back = core::highlights::choices();
-  CHECK(!back.filter.combos && back.filter.kills && back.filter.min_hits == 5 && back.sort == hl::Sort::Damage && back.mine);
+  CHECK(!back.filter.combos && back.filter.kills && back.filter.zero_to_deaths && !back.filter.edgeguards &&
+        back.filter.min_hits == 5 && back.sort == hl::Sort::Damage && back.mine);
   core::highlights::set_choices(core::highlights::Choices{});
   lines = read_lines(dir / "launcher.ini");
   CHECK(!has_line(lines, "hlkinds=6") && !has_line(lines, "hlminhits=5") && !has_line(lines, "hlmine=1"));
