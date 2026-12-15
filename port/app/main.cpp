@@ -1,4 +1,4 @@
-﻿// Native Melee port entry point.
+// Native Melee port entry point.
 // SPDX-License-Identifier: GPL-2.0-or-later
 #define NOMINMAX
 #include "controls.h"   // hidden test runs: the control options test switch
@@ -2335,6 +2335,8 @@ static int melee_main(int argc, char** argv) {
     // "<replay>.trace" beside the replay. Without a usable trace the replay plays normally.
     else if (a == "--trace") replay_control::set_trace_file(next());
     else if (a == "--as-experienced") replay_control::set_as_experienced(true);
+    else if (a == "--replay-start-frame") replay_control::set_start_frame((int32_t)std::strtol(next(), nullptr, 10));
+    else if (a == "--replay-end-frame") replay_control::set_end_frame((int32_t)std::strtol(next(), nullptr, 10));
 #ifdef MELEE_NO_SLIPPI
     // No matchmaking in this build: only the two launch settings a session of its own still reads.
     else if (a == "--lobby-status-file") slippi::online::config().lobby_status_file = next();

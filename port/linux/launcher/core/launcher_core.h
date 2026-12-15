@@ -11,12 +11,14 @@
 //  - Everything except the wake callback is called from the UI thread.
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
+#include <climits>
 #include <cstdint>
 #include <functional>
 #include <memory>
 #include "launcher_replay_data.h"   // plain: the replay summary and match stats (port/app)
 #include "launcher_trace_view.h"    // plain: the network and timing overview (port/app)
 #include "launcher_replay_stats.h"  // plain: search, sorts, clocks and the Overall stats rows (port/app)
+#include "launcher_highlights.h"    // plain: the combos, kills and zero-to-deaths of a game, and their filters (port/app)
 #include <optional>
 #include <string>
 #include <vector>
@@ -211,7 +213,7 @@ struct Stats {
 void load_stats(const std::string& path);
 Stats stats();
 enum class Start { Started, Skipped, Failed };
-Start start(const std::string& path);
+Start start(const std::string& path, int start_frame = INT_MIN);
 std::vector<std::string> queue();
 bool queued(const std::string& path);
 void toggle_queue(const std::string& path);
@@ -221,11 +223,48 @@ void live_toggle();
 // Export video: the replay plays once into a work folder, then is saved as an MP4 (H.264 + AAC) in video_folder()
 // (~/Videos/Melee Unlocked, else Videos beside the replays). Progress and the outcome go to the status line.
 void export_video(const std::string& path);
+// Export clip: renders only [start_frame, end_frame] (Slippi frame numbers) into <stem>.mp4.
+void export_clip(const std::string& path, const std::string& stem, int start_frame, int end_frame);
 bool exporting_video();
 bool rendering_video();        // the replay is still being played into the work folder (the game is running, hidden)
 void cancel_video_export();    // stop that game; the export ends as cancelled
 std::string video_folder();
 }  // namespace replays
+
+// Highlights (the Replays page's Highlights view): the combos, kills, zero-to-deaths and edgeguards of every listed
+// two-player game (launcher_highlights.h), read on a worker thread with the match stats and kept in a cache
+// (User/highlights-cache.json, by path, size and time) so a game is read once.
+namespace highlights {
+struct Item {
+  size_t replay_index = 0;           // replays::Row::index of its game
+  std::string path, file_name, date, stage;
+  int stage_id = 0;
+  replays::Side attacker, victim;
+  launcher::highlights::Highlight h;
+  std::string what, when;            // describe() ("Kill · 4 hits · 38% to KO · ...") and at() ("2:14")
+};
+struct Scan {
+  bool running = false;
+  int done = 0, total = 0;           // games read (or found in the cache) of the listed ones
+};
+// Read the listed games not read yet; again after the replay list changes. Does nothing while a scan runs, except
+// to run once more after it.
+void scan();
+Scan progress();
+size_t total();                      // highlights found so far, before the search and the filters
+// The list after the search text (as the Games view's: players, characters, stage, file) and the filter.
+std::vector<Item> snapshot(const std::string& search, const launcher::highlights::Filter& filter,
+                           launcher::highlights::Sort sort = launcher::highlights::Sort::Best);
+// The view's choices, kept in launcher.ini: hlkinds= (bits: 1 combos, 2 kills, 4 zero-to-deaths, 8 edgeguards),
+// hlminhits=, hlsort=, hlmine=1 (only the signed-in player's own).
+struct Choices {
+  launcher::highlights::Filter filter;
+  launcher::highlights::Sort sort = launcher::highlights::Sort::Best;
+  bool mine = false;
+};
+Choices choices();
+void set_choices(const Choices& c);
+}  // namespace highlights
 
 namespace crash {
 bool sending();

@@ -1,5 +1,6 @@
 // The Replays page (Windows launcher_replays.inl): the toolbar, the replay cards with their stock icons, the queue,
-// live watching, and the stats view with the network and timing graph. Painted in Windows' layout units, the content
+// live watching, the stats view with the network and timing graph, and the Highlights view (the fork's: the combos,
+// kills and zero-to-deaths of every two-player game, launcher_highlights.h). Painted in Windows' layout units, the content
 // column at window x 212 of a window whose first 190 px are the sidebar; the list and the stats grow with the window.
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
@@ -57,6 +58,39 @@ class ReplayList : public QAbstractScrollArea {
   int selected_ = -1, hot_row_ = -1, hot_zone_ = -1, armed_ = -1;
 };
 
+// The Highlights view's cards: who did it to whom, what happened, when and where, and Watch.
+class HighlightList : public QAbstractScrollArea {
+  Q_OBJECT
+ public:
+  explicit HighlightList(QWidget* parent = nullptr);
+  void set_items(std::vector<core::highlights::Item> items);
+  const std::vector<core::highlights::Item>& items() const { return items_; }
+  int selected() const { return selected_; }
+  void select(int row);
+  std::function<void(int row)> on_watch, on_changed;
+  std::function<void(int row, QPoint global)> on_menu;
+
+ protected:
+  void paintEvent(QPaintEvent*) override;
+  void mouseMoveEvent(QMouseEvent*) override;
+  void mousePressEvent(QMouseEvent*) override;
+  void mouseReleaseEvent(QMouseEvent*) override;
+  void mouseDoubleClickEvent(QMouseEvent*) override;
+  void leaveEvent(QEvent*) override;
+  void keyPressEvent(QKeyEvent*) override;
+  void resizeEvent(QResizeEvent*) override;
+
+ private:
+  enum Zone { Z_CARD = 0, Z_WATCH = 1 };
+  QRectF card(int row) const;
+  QRectF watch_zone(int row) const;
+  void at(const QPoint& pos, int* row, int* zone) const;
+  void update_range();
+  void ensure_visible(int row);
+  std::vector<core::highlights::Item> items_;
+  int selected_ = -1, hot_row_ = -1, hot_zone_ = -1;
+};
+
 // The stats view (draw_stats, draw_trace_overview).
 class StatsPanel : public QAbstractScrollArea {
   Q_OBJECT
@@ -87,6 +121,7 @@ class ReplaysPage : public QWidget {
   explicit ReplaysPage(QWidget* parent = nullptr);
   void refresh();   // from the window's tick: the list, the status line, the stats once they are read
   void shown();     // the page was opened: scan when nothing is listed yet
+  void set_view(bool highlights);   // Games (false) or Highlights (true), as the view switch at the top right
 
  protected:
   void paintEvent(QPaintEvent*) override;
@@ -98,7 +133,8 @@ class ReplaysPage : public QWidget {
 
  private:
   enum Act { R_FOLDER, R_SORT, R_HIDE_SHORT, R_BROWSE, R_REFRESH, R_SAVE, R_LIVE, R_WATCH, R_AS_PLAYED, R_CLEAR_QUEUE,
-             R_WATCH_QUEUE, R_BACK, R_PREV, R_NEXT };
+             R_WATCH_QUEUE, R_BACK, R_PREV, R_NEXT, R_VIEW_GAMES, R_VIEW_HIGHLIGHTS, R_HL_COMBOS, R_HL_KILLS, R_HL_ZTD,
+             R_HL_EDGEGUARDS, R_HL_MIN_HITS, R_HL_MINE };
   struct Hit { QRectF r; int act; bool enabled; };
   void rebuild(bool keep_selection = true);
   void count_status();
@@ -110,6 +146,14 @@ class ReplaysPage : public QWidget {
   void sort_menu();
   void context_menu(int row, QPoint global);
   void watch(int row);
+  // The Highlights view: its list after the search and the choices, the switch between the views, its menus.
+  void rebuild_highlights(bool keep_selection = true);
+  void watch_highlight(int row);
+  void highlight_menu(int row, QPoint global);
+  void min_hits_menu();
+  void highlights_status();
+  void chip(QPainter& p, const QRectF& r, const QString& label, bool on, int act);
+  launcher::highlights::Filter highlight_filter() const;
   void place_children();
   double right() const;    // window x of the content's right edge (Windows: 960)
   double bottom() const;   // window y of the page's bottom (Windows: 700)
@@ -121,6 +165,11 @@ class ReplaysPage : public QWidget {
   QLineEdit* search_ = nullptr;
   ReplayList* list_ = nullptr;
   StatsPanel* stats_ = nullptr;
+  HighlightList* hl_list_ = nullptr;
+  bool highlights_ = false;                 // the Highlights view is shown (else Games)
+  bool was_hl_running_ = false;
+  int hl_last_done_ = -1;
+  std::string my_code_;                     // the signed-in Slippi code, for "Only mine" (read when the list is)
   QVector<Hit> hits_;
   int hot_ = -1, pressed_ = -1;
   bool in_stats_ = false;

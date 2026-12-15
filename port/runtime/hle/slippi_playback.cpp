@@ -302,6 +302,12 @@ void prepare_frame_data(const uint8_t* payload, std::vector<uint8_t>& q) {
   q.clear();
   if (!g_game) return;
   int32_t frame = (int32_t)((uint32_t)payload[0] << 24 | (uint32_t)payload[1] << 16 | (uint32_t)payload[2] << 8 | payload[3]);
+  const int32_t end = replay_control::end_frame();
+  if (end != replay_control::kNoFrame && frame > end) {
+    host::log("playback: reached end frame %d; playback ends there", end);
+    q.push_back(FRAME_RESP_TERMINATE);
+    return;
+  }
   bool complete = g_game->IsProcessingComplete();
   bool found = g_game->DoesFrameExist(frame);
   bool fully = false;
