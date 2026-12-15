@@ -2414,7 +2414,7 @@ static int melee_main(int argc, char** argv) {
     else if (a == "--no-music") slippi::jukebox::set_user_volume(0);
     else if (a == "--widescreen") { gfx.widescreen = true; gfx.true_widescreen = false; }
     else if (a == "--pal-stock-icons") gecko::option_pal_stock_icons = true;
-    else if (a == "--language") {   // game | japanese | english: the Game tab's language choice
+    else if (a == "--language") {   // japanese | english: forces the game's language (otherwise the launcher's picker decides)
       const std::string value = next();
       host::g_game_language.store(value == "japanese" ? 1 : value == "english" ? 2 : 0);
     }

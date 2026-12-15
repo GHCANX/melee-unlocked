@@ -2763,7 +2763,7 @@ void load_pc_settings(RenderOptions& options, int& volume) {
       else if (key == "rumble") host::g_rumble_enabled.store(value != "0", std::memory_order_relaxed);
       else if (key == "backgroundinput") host::g_background_input = value != "0";
       else if (key == "match_to_front") host::g_match_to_front = value != "0";
-      else if (key == "gamelanguage") host::g_game_language.store(value == "1" ? 1 : value == "2" ? 2 : 0);
+      // gamelanguage: once the Game language setting; the launcher's language picker decides now, so a saved value is ignored
       else if (key == "cpu_20xx") options.cpu_20xx = value == "1";
       else if (key == "freeze_fd") options.freeze_fd = value == "1";
       else if (key.size() == 9 && key.compare(0, 8, "tag_bind") == 0 && key[8] >= '0' && key[8] <= '3')
@@ -5985,7 +5985,6 @@ static bool write_settings_file_impl(const SettingsState& state, const RenderOpt
        << "\nrumble " << (host::g_rumble_enabled.load(std::memory_order_relaxed) ? 1 : 0)
        << "\nbackgroundinput " << (host::g_background_input ? 1 : 0)
        << "\nmatch_to_front " << (host::g_match_to_front ? 1 : 0)
-       << "\ngamelanguage " << host::g_game_language.load()
        << "\ncpu_20xx " << (options.cpu_20xx ? 1 : 0)
        << "\nfreeze_fd " << (options.freeze_fd ? 1 : 0)
        << "\ntag_bind0 " << options.tag_bind[0] << "\ntag_bind1 " << options.tag_bind[1]
@@ -11728,24 +11727,8 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
                         "(a stream, Discord, a second monitor).\n"
                         "Off: the game ignores all input until you click back into its window."));
 
-    // The game's own language option (Options > Language) lives in its save. This offers the same
-    // choice here (Automatic: Japanese when the launcher is in Japanese, else the save's): the game is answered with it wherever it asks for its saved language, on both
-    // engines, and the save is left as it is.
-    settings_section("Language");
-    {
-      int language = host::g_game_language.load();
-      const char* languages[] = {"Automatic", "Japanese", "English"};
-      ImGui::SetNextItemWidth(220.0f);
-      if (settings_combo("Game language", &language, languages, 3)) {
-        host::g_game_language.store(language);
-        changed = true;
-      }
-      if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("%s", settings_lang::text("Japanese gives the Japanese menus, fighter names and announcer calls,\n"
-                          "as the game's own Options > Language does.\n"
-                          "Automatic: Japanese when the launcher is in Japanese, otherwise\n"
-                          "the game's own Options > Language. Applies as each screen loads."));
-    }
+    // The game's language (Japanese or English menus, names and announcer) is no setting here: it follows the
+    // launcher's language picker (host.cpp, game_language_choice).
 
     // "20XX CPUs": one plain option on both engines, not a 20XX TE feature (no TE save needed). The
     // Source Port plays its native version of the 20XX Hack Pack's AI (shim/mu_20xx_ai.c); the Static
