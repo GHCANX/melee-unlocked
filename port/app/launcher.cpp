@@ -15,6 +15,8 @@
 #endif
 #include <ctime>
 #include <windows.h>
+#include <objidl.h>
+#include <gdiplus.h>   // the settings page's smooth switches (launcher_hub.inl)
 #include <tlhelp32.h>
 #include <windowsx.h>
 #include <commdlg.h>
@@ -2375,7 +2377,8 @@ void select_tab(int idx) {
   const bool skin_full = launcher::skin::shown() && !launcher::skin::is_compact();
   if (previous != idx) log_line("page: %d -> %d%s", previous, idx, launcher::skin::shown() ? (skin_full ? " (Brawl Online look)" : " (beside its sidebar)") : "");   // what opened which page
   if (g_main && previous != idx) {
-    set_resizable(false);
+    // Beside the skin's sidebar the window keeps its frame too: a thinner one would change the page's size.
+    if (!(g_lobby_beta || launcher::skin::shown())) set_resizable(false);
     RECT size{0,0,S(idx==2?LOBBY_W:(idx==3?REPLAY_W:(idx==4?MODS_W:WIN_W))),S(idx==2?LOBBY_H:(idx==3?REPLAY_H:(idx==4?MODS_H:WIN_H)))};
     AdjustWindowRect(&size,WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX,FALSE);
     int width=size.right-size.left, height=size.bottom-size.top;
@@ -2390,8 +2393,10 @@ void select_tab(int idx) {
     // consistent"): beside the skin's sidebar every page keeps the window's size (never below what the page needs), so
     // the sidebar is laid out the same on every page.
     if (g_lobby_beta || launcher::skin::shown()) {   // the skin is hidden for a moment while pages change
-      width = std::max(width, int(current.right - current.left));
-      height = std::max(height, int(current.bottom - current.top));
+      // Owner 12-15 ("still scaling issues when pressing different categories"): the window the Play page has (its
+      // own size, or the one the player gave it) is kept exactly; the pages lay out inside it.
+      width = int(current.right - current.left);
+      height = int(current.bottom - current.top);
       if (work.right > work.left && work.bottom > work.top) { width = std::min(width, int(work.right - work.left)); height = std::min(height, int(work.bottom - work.top)); }
     }
     int x=current.left,y=current.top;
@@ -3223,7 +3228,15 @@ void refresh_updater() {
   }
   if (!g_fork_release.empty()) { refresh_fork(); return; }   // installed by the fork's exe: its own updates
   // One yes/no prompt per launch when a newer release exists. Nothing installs without a Yes.
-  if (st == State::UpdateAvailable && g_install_requested) {
+  // TOTM 12-14 ("it closes my game when there's an update"): the update's script ends a game from this folder that has
+  // not closed after 60 s. Nothing installs while a game runs, asked for or not: it waits, says so once, and installs
+  // the moment the game is closed.
+  const bool game_up = g_playing || running_game_window() || game_process_running();
+  static bool told_waiting = false;
+  if (st == State::UpdateAvailable && g_install_requested && game_up) {
+    if (!told_waiting) { told_waiting = true; log_line("update: waiting for the game to close before installing"); launcher::skin::toast_text(L"The update installs when you close the game."); }
+  } else if (st == State::UpdateAvailable && g_install_requested) {
+    told_waiting = false;
     g_install_requested = false;
     g_update_prompted = true;
     settings_standby_stop();
