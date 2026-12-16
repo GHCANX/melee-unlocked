@@ -477,8 +477,8 @@ void sidebar(HDC dc, const launcher::yglobby::Data& d, int H, double sw = 216) {
   }
   // Owner 12-13: the pages, then Leaderboard and Friends, then the lobby Beta and Opponent stages switches under them.
   const double after_pages = start + step * 6;
-  const double tools_y = after_pages + 10;
-  const double row = step * .9;
+  const double tools_y = after_pages;   // owner 12-15: one list with the pages, no gap that set them apart
+  const double row = step;   // owner 12-14: Leaderboard and Friends the same size and look as the pages above them
   // Match history moved to the Replays page (owner 12-12: one place for what you played).
   // Rulesets is hidden until it is finished (owner 12-12: it only opened Create room).
   const wchar_t* links[]={L"Leaderboard",L"Friends"};
@@ -486,8 +486,8 @@ void sidebar(HDC dc, const launcher::yglobby::Data& d, int H, double sw = 216) {
   for(int i=0;i<2;i++) {
     const double y=tools_y+row*i;
     if(is_hot(A_TOOL,acts[i])) fill_box(dc,12,y,191+o,row,7,P.raised);
-    icon(dc,art[i],24,y+row/2-9,17,P.text2);
-    mt(dc,links[i],56,y+row/2-8,18,P.text,140+o);
+    icon(dc,art[i],24,y+row/2-10,20,P.text2);
+    mt(dc,links[i],56,y+row/2-8.2,21,RGB(201,201,201),120+o);
     hit(R(12,y,191+o,row),A_TOOL,acts[i]);
     if (i == 1) {   // Owner 12-14: a red bubble with the friend requests and unread messages waiting (as Discord)
       int waiting = 0;
@@ -959,6 +959,79 @@ void spectate_page(HDC dc, const launcher::yglobby::Data& d, double bottom) {
 // ---------------------------------------------------------------- the rail (272 px)
 RECT g_tag_rect{};   // where an animated tag was drawn this paint (the list it is in), else empty
 constexpr UINT_PTR kTagTimer = 7;
+// Owner 12-15 ("the DEV tag freezes in chat and it looks laggier"): the chat's tags never moved (only the rail's were on
+// the timer), and the timer repainted the rail's whole column 20 times a second. Now each animated tag keeps the pixels
+// under it and what the paint left on top of it; the timer draws only the tags, each in its own box, without a paint.
+// A tag something was drawn over afterwards (a menu, a card, the toast) waits for the next paint.
+struct TagShot {
+  RECT r{}; launcher::yglobby::NameTag tag{}; HFONT font = nullptr; COLORREF bg = 0;
+  HBITMAP under = nullptr, after = nullptr; void* after_bits = nullptr; bool clear = false;
+};
+std::vector<TagShot> g_tag_shots;
+HBITMAP dib(int w, int h, void** bits) {
+  BITMAPINFO bi{}; bi.bmiHeader.biSize = sizeof bi.bmiHeader; bi.bmiHeader.biWidth = w; bi.bmiHeader.biHeight = -h;
+  bi.bmiHeader.biPlanes = 1; bi.bmiHeader.biBitCount = 32; bi.bmiHeader.biCompression = BI_RGB;
+  void* b = nullptr; HBITMAP h_ = CreateDIBSection(nullptr, &bi, DIB_RGB_COLORS, &b, nullptr, 0);
+  if (bits) *bits = b;
+  return h_;
+}
+void drop_shot(TagShot& t) { if (t.under) DeleteObject(t.under); if (t.after) DeleteObject(t.after); t.under = t.after = nullptr; }
+// A tag in rect r of the paint's dc: drawn, and kept for the timer when the dc shows all of it.
+void anim_tag(HDC dc, RECT r, const launcher::yglobby::NameTag& tag, HFONT font, COLORREF bg) {
+  RECT clip{}, both{};
+  const bool whole = GetClipBox(dc, &clip) != ERROR && IntersectRect(&both, &clip, &r) && EqualRect(&both, &r);
+  const int w = r.right - r.left, h = r.bottom - r.top;
+  TagShot t; t.r = r; t.tag = tag; t.font = font; t.bg = bg;
+  if (whole && w > 0 && h > 0 && g_tag_shots.size() < 32) {
+    t.under = dib(w, h, nullptr);
+    if (HDC m = CreateCompatibleDC(dc)) { HGDIOBJ o = SelectObject(m, t.under); BitBlt(m, 0, 0, w, h, dc, r.left, r.top, SRCCOPY); SelectObject(m, o); DeleteDC(m); }
+  }
+  launcher::yglobby::draw_tag(dc, r, tag, font, bg);
+  if (!t.under) return;
+  t.after = dib(w, h, &t.after_bits);
+  if (HDC m = CreateCompatibleDC(dc)) { HGDIOBJ o = SelectObject(m, t.after); BitBlt(m, 0, 0, w, h, dc, r.left, r.top, SRCCOPY); SelectObject(m, o); DeleteDC(m); }
+  for (auto it = g_tag_shots.begin(); it != g_tag_shots.end(); ++it)   // the same place drawn again: the newer one
+    if (EqualRect(&it->r, &r)) { drop_shot(*it); g_tag_shots.erase(it); break; }
+  g_tag_shots.push_back(t);
+}
+// The end of a paint: a kept tag whose box no longer shows what it drew was covered; it is left to the next paint.
+void check_tag_shots(HDC dc) {
+  for (auto& t : g_tag_shots) {
+    if (t.clear) continue;
+    const int w = t.r.right - t.r.left, h = t.r.bottom - t.r.top;
+    void* bits = nullptr; HBITMAP now = dib(w, h, &bits);
+    bool same = false;
+    if (now && bits && t.after_bits) {
+      if (HDC m = CreateCompatibleDC(dc)) { HGDIOBJ o = SelectObject(m, now); BitBlt(m, 0, 0, w, h, dc, t.r.left, t.r.top, SRCCOPY); SelectObject(m, o); DeleteDC(m); }
+      GdiFlush();
+      same = std::memcmp(bits, t.after_bits, (size_t)w * h * 4) == 0;
+    }
+    if (now) DeleteObject(now);
+    t.clear = true;
+    if (!same) { drop_shot(t); }
+  }
+  g_tag_shots.erase(std::remove_if(g_tag_shots.begin(), g_tag_shots.end(), [](const TagShot& t) { return !t.under; }), g_tag_shots.end());
+}
+// The timer: every kept tag drawn again over its own pixels, straight to the window.
+void move_tags(HWND w) {
+  HDC wdc = GetDCEx(w, nullptr, DCX_CACHE | DCX_CLIPCHILDREN | DCX_CLIPSIBLINGS);
+  if (!wdc) return;
+  for (const auto& t : g_tag_shots) {
+    const int tw = t.r.right - t.r.left, th = t.r.bottom - t.r.top;
+    HDC m = CreateCompatibleDC(wdc), u = CreateCompatibleDC(wdc);
+    HBITMAP frame = dib(tw, th, nullptr);
+    HGDIOBJ om = SelectObject(m, frame), ou = SelectObject(u, t.under);
+    BitBlt(m, 0, 0, tw, th, u, 0, 0, SRCCOPY);
+    launcher::yglobby::draw_tag(m, RECT{0, 0, tw, th}, t.tag, t.font, t.bg);
+    BitBlt(wdc, t.r.left, t.r.top, tw, th, m, 0, 0, SRCCOPY);
+    SelectObject(u, ou); SelectObject(m, om); DeleteObject(frame); DeleteDC(u); DeleteDC(m);
+  }
+  ReleaseDC(w, wdc);
+  if (std::getenv("MELEE_LAUNCHER_TEST")) {   // test runs: how often the timer moved the tags, and how many, without a paint
+    static int n = 0;
+    if (++n % 30 == 0) if (FILE* f = std::fopen("launcher-script.log", "ab")) { std::fprintf(f, "  tags: %d timer moves, %zu tags kept\n", n, g_tag_shots.size()); std::fclose(f); }
+  }
+}
 constexpr UINT_PTR kNativePartyTimer = 9;
 bool tag_should_move() {
   // Moving whenever the launcher is on screen, focused or not (owner 11-30: it stuck after tabbing out and was slow to
@@ -1039,11 +1112,11 @@ void rail(HDC dc, const launcher::yglobby::Data& d, int W, int H) {
       mt(dc, shown, nx, ty + (17 - ns) * 0.39, ns, tag && tag->name ? tag->name : RGB(240, 240, 240), room);
       if (by_badge) {   // beside the badge, on the row's centre like it (owner 11-29 option)
         const double ph = 14;
-        launcher::yglobby::draw_tag(dc, R(tag_right - 6 - tw, y + (h - ph) / 2, tw, ph), *tag, g_f11b, P.shell);
+        anim_tag(dc, R(tag_right - 6 - tw, y + (h - ph) / 2, tw, ph), *tag, g_f11b, P.shell);
         g_tag_rect = R(L0, 98, 272, bottom - 98);
       } else if (tag) {   // the tag after the name (owner 11-29), centred on the name's own cell (owner 11-29: it floated)
         const double px = nx + std::min(mw(dc, shown, ns) * 96.0 / dpi(), room) + 5, ph = 14, py = ty + (17 * 0.78 - ph) / 2;
-        launcher::yglobby::draw_tag(dc, R(px, py, tw, ph), *tag, g_f11b, P.shell);
+        anim_tag(dc, R(px, py, tw, ph), *tag, g_f11b, P.shell);
         g_tag_rect = R(L0, 98, 272, bottom - 98);
       }
     }
@@ -1164,7 +1237,7 @@ void paint_note() {
 void paint(HDC target) {
   g_tag_rect = RECT{};
   struct TagTimer { ~TagTimer() {   // an animated tag on screen: its list repaints (only in front, never behind a game)
-    if (!IsRectEmpty(&g_tag_rect) && launcher::yglobby::tag_animating() && tag_should_move()) SetTimer(g_window, kTagTimer, 50, nullptr);
+    if (!g_tag_shots.empty() && launcher::yglobby::tag_animating() && tag_should_move()) SetTimer(g_window, kTagTimer, 33, nullptr);
   } } tag_timer;
   RECT client{}; GetClientRect(g_window, &client); const int W = client.right, H = client.bottom;
   { const int real = GetDpiForWindow(g_window);
@@ -1176,6 +1249,9 @@ void paint(HDC target) {
   RECT dirty = whole;
   if (const int kind = GetClipBox(target, &dirty); kind == ERROR || kind == NULLREGION || !IntersectRect(&dirty, &dirty, &whole)) dirty = whole;
   IntersectClipRect(dc, dirty.left, dirty.top, dirty.right, dirty.bottom);
+  for (auto& t : g_tag_shots) { RECT hit{}; if (IntersectRect(&hit, &t.r, &dirty)) drop_shot(t); }   // drawn again below if still there
+  g_tag_shots.erase(std::remove_if(g_tag_shots.begin(), g_tag_shots.end(), [](const TagShot& t) { return !t.under; }), g_tag_shots.end());
+  for (auto& t : g_tag_shots) t.clear = true;   // kept from an earlier paint: already checked
   ctext::trim_cache(); g_chat_panel = RECT{};   // set again by beta_chat when the chat is drawn (else a chat-only repaint would hit stale pixels)
   fonts(); palette(); g_hits.clear(); g_party_codes.clear(); g_watch_codes.clear(); g_elo = launcher::yglobby::elo();
   LARGE_INTEGER t_data = now_qpc();
@@ -1222,7 +1298,8 @@ void paint(HDC target) {
   status_line_bar(dc, bottom);
   { LARGE_INTEGER t = now_qpc(); rail(dc, d, W, H); g_paint_ms[4] = ms_since(t); }
   if (g_beta) beta_dms(dc, d, W, H);          // the chat windows (owner 12-04), over the page, under the menu
-  if (g_beta && g_pmenu<0 && !beta_create_showing() && g_hot_act==A_PLAYER_MENU && g_hot_arg>=kChatHitBase) {
+  // Owner 12-15 ("the UI is bad, when mousing over it overlaps"): no card on hover; a click opens the player menu.
+  if (false && g_beta && g_pmenu<0 && !beta_create_showing() && g_hot_act==A_PLAYER_MENU && g_hot_arg>=kChatHitBase) {
     const size_t n=g_hot_arg-kChatHitBase;
     if(n<g_chat_hit_codes.size()) {
       const auto& code=g_chat_hit_codes[n];
@@ -1264,6 +1341,7 @@ void paint(HDC target) {
   }
   if (IsRectEmpty(&g_card_rect) && !IsRectEmpty(&g_card_prev)) InvalidateRect(g_window, nullptr, FALSE);   // the card went: one more paint brings the box back
   press_effect(dc);
+  check_tag_shots(dc);
   BitBlt(target, dirty.left, dirty.top, dirty.right - dirty.left, dirty.bottom - dirty.top, dc, dirty.left, dirty.top, SRCCOPY);
   SelectObject(dc, old); DeleteObject(bm); DeleteDC(dc);
 }
@@ -1373,7 +1451,7 @@ void act(int a, int arg) {
     case A_PLAYER_MENU: if (g_beta && ((arg >= kChatHitBase && arg - kChatHitBase < (int)g_chat_hit_codes.size()) ||
                                        (arg >= 0 && arg < (int)g_player_hit_codes.size()))) {   // PF2: pin the displayed identity, not a live list index
         const std::wstring code = arg >= kChatHitBase ? g_chat_hit_codes[arg - kChatHitBase] : g_player_hit_codes[arg];
-        if (arg >= kChatHitBase) { g_pmenu_stub = {}; g_pmenu_stub.code = code; g_pmenu_stub.name = g_chat_hit_names[arg - kChatHitBase]; }
+        if (arg >= kChatHitBase) { g_pmenu_stub = {}; g_pmenu_stub.code = code; g_pmenu_stub.name = g_chat_hit_names[arg - kChatHitBase]; g_pmenu_stub.main = launcher::yglobby::main_of_user(code); }
         if (code.empty()) return;
         g_pmenu_user = code;
         const POINT p = g_click;
@@ -1461,7 +1539,7 @@ LRESULT CALLBACK proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
         SendMessageW(e, WM_PRINT, wp, PRF_CLIENT | PRF_ERASEBKGND); RestoreDC((HDC)wp, s); }
       return 0;
     case WM_ACTIVATEAPP: case WM_SHOWWINDOW:   // back on screen: the tag moves again at once
-      if (!IsRectEmpty(&g_tag_rect) && launcher::yglobby::tag_animating() && tag_should_move()) { SetTimer(w, kTagTimer, 50, nullptr); InvalidateRect(w, &g_tag_rect, FALSE); }
+      if (!IsRectEmpty(&g_tag_rect) && launcher::yglobby::tag_animating() && tag_should_move()) { SetTimer(w, kTagTimer, 33, nullptr); InvalidateRect(w, &g_tag_rect, FALSE); }
       break;
     case WM_TIMER:
       if (wp == kGlowTimer) {
@@ -1479,7 +1557,7 @@ LRESULT CALLBACK proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
         else { InflateRect(&pr, X(4), X(4)); InvalidateRect(w, &pr, FALSE); }
         return 0;
       }
-      if (wp == kTagTimer) { if (tag_should_move()) InvalidateRect(w, &g_tag_rect, FALSE); else KillTimer(w, wp); return 0; }
+      if (wp == kTagTimer) { if (tag_should_move() && !g_tag_shots.empty()) move_tags(w); else KillTimer(w, wp); return 0; }
       if (wp == kNativePartyTimer) {
         static bool had_party = false;
         const bool active = g_beta && launcher::yglobby::dm_style() == 1 && launcher::yglobby::game_lobby().active;
@@ -1635,6 +1713,35 @@ void show() {
     SendMessageW(g_pub_edit, WM_SETFONT, (WPARAM)g_f13, FALSE); SendMessageW(g_pub_edit, EM_LIMITTEXT, 60000, 0);   // the chat's own limit is counted (chat_limit), so a paste is never cut
     SendMessageW(g_pub_edit, EM_SETCUEBANNER, TRUE, (LPARAM)L10(L"Message everyone").c_str());
     SetWindowSubclass(g_pub_edit, [](HWND e, UINT m, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR) -> LRESULT {
+      if (m == WM_PAINT) {   // owner 12-14: a finished @name in the box shows as the same pill as in the chat (as Discord)
+        const LRESULT done = DefSubclassProc(e, m, wp, lp);
+        std::wstring t(GetWindowTextLengthW(e) + 1, L'\0'); t.resize(GetWindowTextW(e, t.data(), (int)t.size()));
+        DWORD s0 = 0, s1 = 0; SendMessageW(e, EM_GETSEL, (WPARAM)&s0, (LPARAM)&s1);
+        HDC dc = GetDC(e); HideCaret(e);
+        HGDIOBJ of = SelectObject(dc, (HFONT)SendMessageW(e, WM_GETFONT, 0, 0));
+        RECT client{}; GetClientRect(e, &client);
+        TEXTMETRICW tm{}; GetTextMetricsW(dc, &tm);
+        for (size_t i = 0; i < t.size(); ++i) {
+          if (t[i] != L'@' || (i > 0 && !iswspace(t[i - 1]))) continue;
+          size_t j = i + 1; while (j < t.size() && !iswspace(t[j]) && t[j] != kLineMark) ++j;
+          if (j == i + 1 || j >= t.size()) { i = j; continue; }   // a name still being typed stays plain
+          if (s0 != s1 && s0 < j && s1 > i) { i = j; continue; }   // selected: Windows' own highlight shows
+          const LRESULT p0 = SendMessageW(e, EM_POSFROMCHAR, i, 0);
+          if (p0 == -1) { i = j; continue; }
+          const int x0 = (short)LOWORD(p0), y0 = (short)HIWORD(p0);
+          const std::wstring word = t.substr(i, j - i);
+          SIZE sz{}; GetTextExtentPoint32W(dc, word.c_str(), (int)word.size(), &sz);
+          if (x0 + sz.cx < 0 || x0 > client.right) { i = j; continue; }
+          HBRUSH brush = CreateSolidBrush(RGB(0x3D, 0x42, 0x7E)); HGDIOBJ ob = SelectObject(dc, brush), op = SelectObject(dc, GetStockObject(NULL_PEN));
+          RoundRect(dc, x0 - 2, y0, x0 + sz.cx + 3, y0 + tm.tmHeight + 1, tm.tmHeight / 2, tm.tmHeight / 2);
+          SelectObject(dc, ob); SelectObject(dc, op); DeleteObject(brush);
+          SetBkMode(dc, TRANSPARENT); SetTextColor(dc, RGB(0xC9, 0xCD, 0xFF));
+          TextOutW(dc, x0, y0, word.c_str(), (int)word.size());
+          i = j;
+        }
+        SelectObject(dc, of); ShowCaret(e); ReleaseDC(e, dc);
+        return done;
+      }
       if (m == WM_GETDLGCODE && lp && ((MSG*)lp)->message == WM_KEYDOWN && ((MSG*)lp)->wParam == VK_RETURN) return DLGC_WANTALLKEYS;
       // Tab: the next channel (All, Party, each friend's conversation; owner 12-08)
       if (m == WM_GETDLGCODE && lp && ((MSG*)lp)->message == WM_KEYDOWN && ((MSG*)lp)->wParam == VK_TAB) return DLGC_WANTALLKEYS;
@@ -1656,6 +1763,7 @@ void show() {
         }
       }
       if ((m == WM_KEYUP || m == WM_CHAR) && g_window) invalidate_chat(g_window);   // the @ suggestions follow the typing (inside the chat)
+      if (m == WM_KEYUP || m == WM_CHAR || m == WM_LBUTTONUP || m == WM_SETTEXT || m == EM_REPLACESEL) InvalidateRect(e, nullptr, FALSE);   // the @name pills drawn again
       if (m == WM_KEYDOWN && wp == VK_RETURN) {   // Enter sends to the channel shown: public chat (YouGame's #general), party, a friend
         if (mention_complete(g_mention_sel)) return 0;   // a name being typed after @: Enter finishes it first (as Discord)
         const std::wstring text = box_text(e);

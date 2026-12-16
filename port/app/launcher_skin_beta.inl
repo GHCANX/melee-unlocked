@@ -366,6 +366,15 @@ std::vector<ChatMention> chat_mentions(const std::wstring& body, double x, doubl
 namespace ctext { void batch_begin(RECT clip_dev); void batch_flush(HDC dc); void batch_end(HDC dc); }
 void toast(const std::wstring& s);
 // What the message bar and menu act on (the line as shown: edited, translated), by the same index as g_react_line_ids.
+namespace ctext { void draw_emote(HDC dc, int which, int x, int y, int px); }   // defined with the chat text below
+// Walter's YouGame account (owner 12-14: Walter in the lobby chat, BOT tag, his picture). Only this exact username gets
+// the tag, so a player named "walter" cannot pass as him. Empty until the account exists (bugwatch/walter/lobby_walter.py).
+const wchar_t* const kWalterUsernames[] = {L""};
+bool is_walter_account(const std::wstring& username) {
+  if (username.empty()) return false;
+  for (const wchar_t* w : kWalterUsernames) if (*w && _wcsicmp(w, username.c_str()) == 0) return true;
+  return false;
+}
 struct MsgLine { std::string id; std::wstring body, name, sender; bool mine; long long at; };
 std::vector<MsgLine> g_msg_lines;
 // Translate (owner 12-14, with the Perfect Pivot mod installed): the game's offline translator, Mods/Plugins/PerfectPivot.
@@ -688,7 +697,8 @@ void beta_chat(HDC dc, const launcher::yglobby::Data& d, double rt, double rb) {
       const bool me_named = !it->mine && names_me(it->body);
       if (!grouped && is_hot(A_PLAYER_MENU,kChatHitBase+(int)g_chat_hit_codes.size()) && !it->mine && !me_named) {
         fill_box(dc,x-6,y+3,right-x+12,h-5,7,P.raised);
-        line_box(dc,x-4,y+4+ry,std::min(right-x+4,content_x-x+text_w(dc,g_chat_name,it->name)*96./dpi()+10),27,6,P.accent);
+        // Owner 12-15: the hovered name underlined, as Discord does, never boxed
+        fill_box(dc,content_x,y+4+ry+21,std::min(right-content_x,text_w(dc,g_chat_name,it->name)*96./dpi()),1.5,0,P.text);
       }
       if (me_named) {   // someone named you: the message on gold, a bar at its left
         fill_box(dc, x - 6, y + (grouped ? 0 : 3), right - x + 12, h - (grouped ? 0 : 5), 6, RGB(0x3A, 0x30, 0x14));
@@ -710,19 +720,32 @@ void beta_chat(HDC dc, const launcher::yglobby::Data& d, double rt, double rb) {
             tx(dc, snip, content_x + 24 + pw, y + 3, g_f12, P.text2, std::max(0.0, content_w - pw - 26));
           } else tx(dc, L"Original message was not loaded", content_x, y + 3, g_f12, P.dim, content_w);
         }
-        avatar(dc, main, x, y + 7 + ry, 28, sender ? sender->avatar : std::string(), it->name);
+        // Owner 12-14: Walter in the lobby chat, with his own picture and a BOT tag (as Discord's APP).
+        const bool walter = is_walter_account(it->sender);
+        if (walter) ctext::draw_emote(dc, 0, (int)X(x), (int)X(y + 7 + ry), (int)X(28));
+        else avatar(dc, main, x, y + 7 + ry, 28, sender ? sender->avatar : std::string(), it->name);
         launcher::yglobby::Player who;
         if (sender) who = *sender; else if (it->mine) who = d.me; else { who.code = it->sender; who.name = it->name; }
         if (it->mine) who.you = true;
+        // Owner 12-14 ("colour of name as rank colour"): a sender who is not online takes their rating from the
+        // leaderboard, by username, so their name still shows their rank's colour.
+        if (who.rating < 0)
+          for (const auto& st : d.leaders)
+            if ((!st.user.empty() && _wcsicmp(st.user.c_str(), it->sender.c_str()) == 0) || _wcsicmp(st.name.c_str(), it->name.c_str()) == 0) { who.rating = st.rating; break; }
         const COLORREF nc = launcher::yglobby::chat_name_colour(who, it->mine ? kOk : name_col(it->name));
         const double nw = std::min(content_w - 70, text_w(dc, g_chat_name, it->name) * 96.0 / dpi());
         tx(dc, it->name, content_x, y + 6 + ry, g_chat_name, nc, nw + 2);
         // Owner 12-14 ("my DEV tag is not popping up in chat"): the same tag as the player list, after the name.
         double after = content_x + nw + 8;
-        {
+        if (walter) {
+          const double bw = text_w(dc, g_f11b, L"BOT") * 96.0 / dpi() + 10;
+          fill_box(dc, after - 2, y + 9 + ry, bw, 15, 4, RGB(0x58, 0x65, 0xF2));
+          tx(dc, L"BOT", after - 2, y + 10 + ry, g_f11b, RGB(255, 255, 255), bw, DT_CENTER);
+          after += bw + 4;
+        } else {
           if (const launcher::yglobby::NameTag* tag = launcher::yglobby::tag_of(who)) {
             const double tw = text_w(dc, g_f11b, tag->word) * 96.0 / dpi() + 10 + launcher::yglobby::tag_lead(*tag, 14);
-            launcher::yglobby::draw_tag(dc, R(after - 2, y + 9 + ry, tw, 14), *tag, g_f11b, P.shell);
+            anim_tag(dc, R(after - 2, y + 9 + ry, tw, 14), *tag, g_f11b, P.shell);   // moves with the timer too (owner 12-15)
             after += tw + 4;
           }
         }

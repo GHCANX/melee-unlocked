@@ -2760,7 +2760,10 @@ void load_pc_settings(RenderOptions& options, int& volume) {
       else if (key == "geckocode") gecko_on.push_back(value);
       else if (key == "geckochosen") gecko_chosen = value == "1";
       else if (key == "swpro_gc_picture") g_swpro_gc_picture = value == "1";
-      else if (key == "rumble") host::g_rumble_enabled.store(value != "0", std::memory_order_relaxed);
+      else if (key == "rumble" || key == "mouse_menus") {   // one branch: the chain is at the compiler's nesting limit
+        if (key == "rumble") host::g_rumble_enabled.store(value != "0", std::memory_order_relaxed);
+        else host::mouse_menu::set_enabled(value != "0");
+      }
       else if (key == "backgroundinput") host::g_background_input = value != "0";
       else if (key == "match_to_front") host::g_match_to_front = value != "0";
       // gamelanguage: once the Game language setting; the launcher's language picker decides now, so a saved value is ignored
@@ -5694,12 +5697,19 @@ static void draw_chat(RenderOptions& options) {
   // checked against the hand's box below: where it overlaps, the window's hand (the same picture) is the pointer.
   ImDrawList* const fg = ImGui::GetForegroundDrawList();
   const int fg_idx0 = fg->IdxBuffer.Size;
+  // Owner 12-14 ("the UI is not tracking when the camera is tilted"): what sits on the select's own board (door marks,
+  // Rules and Lobby, Invite bars, Ready, the room's status) turns with Melee's menu camera, as the picture does.
+  const int board_first = ImGui::GetForegroundDrawList()->VtxBuffer.Size;
   chat_overlay::door_voice_icons(f);   // owner 12-04: VM1 (VM2 an option) on the Friends lobby's doors
   chat_overlay::own_door_mark(f);     // owner's pick PZ2
   if (host::lobby_beta()) chat_overlay::select_top_buttons(f);   // Rules / Lobby (owner 12-08)
   chat_overlay::open_door_bars(f);    // owner's pick IV2
   chat_overlay::door_ready(f);         // owner 12-05: "Ready" on a locked-in player's card
   chat_overlay::room_select_status(f); // waiting and consent live in the select's right column, behind modal panels
+  if (f.css) {
+    walter_egg::Frame wf; wf.game_x0 = f.game_x0; wf.game_y0 = f.game_y0; wf.game_x1 = f.game_x1; wf.game_y1 = f.game_y1;
+    walter_egg::tilt_vertices(wf, ImGui::GetForegroundDrawList(), board_first);
+  }
   chat_overlay::frame(f);              // 12-06: the chat plate and the controller's keyboard over the door marks, never under them
   chat_overlay::door_menu(f);          // owner 12-04: KP2, the menu on another person's door
   chat_overlay::settings_panel(f);     // owner 12-04: LS2, the Lobby settings panel
@@ -5983,6 +5993,7 @@ static bool write_settings_file_impl(const SettingsState& state, const RenderOpt
        << "\nswpro_gc_picture " << (g_swpro_gc_picture ? 1 : 0)
        << family_options_text()
        << "\nrumble " << (host::g_rumble_enabled.load(std::memory_order_relaxed) ? 1 : 0)
+       << "\nmouse_menus " << (host::mouse_menu::enabled() ? 1 : 0)
        << "\nbackgroundinput " << (host::g_background_input ? 1 : 0)
        << "\nmatch_to_front " << (host::g_match_to_front ? 1 : 0)
        << "\ncpu_20xx " << (options.cpu_20xx ? 1 : 0)
@@ -6868,7 +6879,16 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
   // The PhobGCC menu reads the controller itself: the panel gets none of it.
   // A binding waiting for a press reads the controller itself: the menu gets none of it, so pressing up to bind a
   // direction never also scrolls the page (owner 12-11: a Frame1 owner's "stick up" scrolled the controls page).
-  if (have_pad && nav_active && state.practice_pad_armed && (phob_native_open() || state.rebind_action >= 0)) {
+  // ...and after it, until the controller is let go (ZETETIK 12-15: the B just bound was still held, read as a fresh
+  // press on the next frame, and closed the menu).
+  static bool hold_after_rebind = false;
+  if (state.rebind_action >= 0) hold_after_rebind = true;
+  else if (hold_after_rebind) {
+    const auto& np = navigation_pads[nav_port & 3];
+    if (!(np.button & 0x137F) && std::abs((int)np.stick_x) <= 40 && std::abs((int)np.stick_y) <= 40 && np.trig_l <= 170 && np.trig_r <= 170)
+      hold_after_rebind = false;
+  }
+  if (have_pad && nav_active && state.practice_pad_armed && (phob_native_open() || state.rebind_action >= 0 || hold_after_rebind)) {
     auto& io = ImGui::GetIO();
     for (ImGuiKey k : {ImGuiKey_GamepadStart, ImGuiKey_GamepadBack, ImGuiKey_GamepadFaceDown, ImGuiKey_GamepadFaceRight,
                        ImGuiKey_GamepadDpadUp, ImGuiKey_GamepadDpadDown, ImGuiKey_GamepadDpadLeft, ImGuiKey_GamepadDpadRight,
@@ -12793,6 +12813,12 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
     }
     if (ImGui::IsItemHovered())
       ImGui::SetTooltip("%s", settings_lang::text("Turn off vibration for GameCube adapters and Xbox controllers, including online play."));
+    if (host::lobby_beta()) {   // the mouse moves Melee's hand only in the lobby Beta
+      bool mouse_menus = host::mouse_menu::enabled();
+      if (settings_toggle("Mouse in menus", &mouse_menus)) { host::mouse_menu::set_enabled(mouse_menus); changed = true; }
+      if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", settings_lang::text("The mouse moves the hand in Melee's menus: left click is A, right click is B, the wheel is Up and Down.\nTurn it off to use only your controller."));
+    }
     ImGui::Spacing();
     changed |= draw_control_options();
     ImGui::Spacing();
