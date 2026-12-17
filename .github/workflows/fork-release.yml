@@ -5,12 +5,20 @@ name: Fork release build
 #          packaged as release/MeleeUnlocked-<version>-linux-x86_64.tar.gz and the AppImage.
 #   Windows: the game library, Source Port host and launcher for AVX2 and SSE2 (stagebuilder.yml's jobs). A full
 #          Windows zip (tools/package_release.py) also needs the static recomp build and signing, which CI lacks.
-# The person publishing attaches the artifacts to a release by hand.
+# The person publishing attaches the artifacts to a release by hand; "Fork auto release" calls this workflow for the
+# automatic release of each new upstream version.
 on:
   push:
     branches: ['claude/project-thread-mv9npn', 'release/**']
     paths-ignore: ['release-notes/**', '.github/workflows/fork-publish.yml', '.github/workflows/fork-windows-package.yml']
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        description: "Commit to build (empty: the one that triggered the run)"
+        type: string
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -29,6 +37,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.ref }}
           submodules: recursive
           fetch-depth: 0
 
@@ -99,6 +108,7 @@ jobs:
   windows:
     uses: ./.github/workflows/stagebuilder.yml
     with:
+      ref: ${{ inputs.ref }}
       artifact_prefix: release-
       # Only the Windows builds and the kit are used from it: the linux job above builds the Linux release itself.
       windows_only: true

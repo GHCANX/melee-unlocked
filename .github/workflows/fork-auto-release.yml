@@ -1,0 +1,193 @@
+name: Fork auto release
+
+# GHCANX/melee-unlocked: when Hero88go/melee-unlocked publishes a release vX.Y.Z, builds and publishes this fork's
+# release X.Y.Z from main, so it carries upstream's release plus every commit the fork has on top of it.
+#   1. Waits until upstream's release is newer than the fork's newest release, has its Windows zip attached, and
+#      main holds the release's commit ("Sync upstream Melee Unlocked" merges it; this runs when that finishes, and
+#      every hour).
+#   2. Builds it ("Fork release build"), makes the draft with the Linux tar.gz and AppImage ("Fork release
+#      publish"), adds the Windows zip and one-file exe ("Fork Windows package"), each checking every feature.
+#   3. Starts "Fork release make public", which checks the assets and their SHA-256s and makes it the latest
+#      release; that run's end starts the ssbm.win announcement. The in-game updater offers it from then on.
+#      Repository variable AUTO_RELEASE_KEEP_DRAFT = true stops at the draft instead.
+# A release that already exists for the version, published or draft, is left alone. If a step fails, an issue says
+# which; delete the draft and "Run workflow" (with the upstream tag) to try again.
+# GitHub sends release events only to the repository that made the release, so this polls.
+
+on:
+  schedule:
+    - cron: '47 * * * *'
+  workflow_run:
+    workflows: ["Sync upstream Melee Unlocked"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      upstream_tag:
+        description: 'Upstream release to build, e.g. v1.0.94 (empty: the newest)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+  actions: write
+  issues: write
+
+concurrency:
+  group: fork-auto-release
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: github.repository == 'GHCANX/melee-unlocked'
+    runs-on: ubuntu-24.04
+    outputs:
+      go: ${{ steps.find.outputs.go }}
+      version: ${{ steps.find.outputs.version }}
+      upstream_tag: ${{ steps.find.outputs.upstream_tag }}
+      sha: ${{ steps.find.outputs.sha }}
+      title: ${{ steps.find.outputs.title }}
+      notes: ${{ steps.notes.outputs.notes }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Find an upstream release the fork has not released
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WANT: ${{ inputs.upstream_tag }}
+        run: |
+          set -euo pipefail
+          R="$GITHUB_REPOSITORY"; UP=Hero88go/melee-unlocked
+          gh api "repos/$UP/releases?per_page=50" > up.json
+          if [ -n "$WANT" ]; then
+            tag="$WANT"
+          else
+            tag=$(jq -r '[.[] | select(.draft | not) | select(.prerelease | not) | .tag_name
+                          | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))] | .[]' up.json | sort -V | tail -1)
+          fi
+          [ -n "$tag" ] || { echo "No upstream release found."; echo "go=false" >> "$GITHUB_OUTPUT"; exit 0; }
+          v=${tag#v}
+          echo "Upstream release: $tag"
+          gh api "repos/$R/releases?per_page=100" --jq '.[].tag_name' > fork-tags.txt
+          if grep -qxF "$v" fork-tags.txt; then
+            echo "The fork already has a release $v (published or draft)."; echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          newest=$(grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' fork-tags.txt | sort -V | tail -1 || true)
+          if [ -z "$WANT" ] && [ -n "$newest" ] && [ "$(printf '%s\n%s\n' "$newest" "$v" | sort -V | tail -1)" != "$v" ]; then
+            echo "The fork's newest release $newest is not older than upstream's $v."; echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          zip="MeleeUnlocked-$v-win64.zip"
+          if ! jq -e --arg t "$tag" --arg z "$zip" '.[] | select(.tag_name == $t) | .assets[] | select(.name == $z)' up.json >/dev/null; then
+            echo "::notice::Upstream $tag has no $zip yet; the next run looks again."; echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          git fetch -q "https://github.com/$UP" "+refs/tags/$tag:refs/tags/$tag"
+          if ! git merge-base --is-ancestor "refs/tags/$tag^{commit}" origin/main; then
+            echo "::notice::main does not have upstream $tag yet (the Sync upstream Melee Unlocked pull request brings it); the next run looks again."
+            echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if [ "$(tr -d '[:space:]' < VERSION)" != "$v" ]; then
+            echo "::warning::VERSION on main is $(cat VERSION), not $v."
+          fi
+          {
+            echo "go=true"; echo "version=$v"; echo "upstream_tag=$tag"; echo "sha=$(git rev-parse origin/main)"
+            echo "title=Melee Unlocked $v (fork: upstream $v with the Stage Builder, Highlights and custom stages)"
+            echo "prev=$newest"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Release notes
+        id: notes
+        if: steps.find.outputs.go == 'true'
+        env:
+          V: ${{ steps.find.outputs.version }}
+          TAG: ${{ steps.find.outputs.upstream_tag }}
+          SHA: ${{ steps.find.outputs.sha }}
+          PREV: ${{ steps.find.outputs.prev }}
+        run: |
+          set -euo pipefail
+          R="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          {
+            echo "Melee Unlocked $V with this fork's additions, built automatically from [main]($R/tree/$SHA) when upstream released [$TAG](https://github.com/Hero88go/melee-unlocked/releases/tag/$TAG)."
+            echo
+            echo "**What's new upstream:** see [upstream's $TAG release notes](https://github.com/Hero88go/melee-unlocked/releases/tag/$TAG)."
+            echo
+            echo "**What the fork adds** (all of it, listed in [FORK.md]($R/blob/$SHA/FORK.md)): the Stage Builder in VS Mode with five base stages and custom stages online, the launchers' Highlights view with MP4 clip export, the Custom stages page with the physics stages included, custom stages in replays, and the Opponent stages switch."
+            if [ -n "$PREV" ] && git rev-parse -q --verify "refs/tags/$PREV" >/dev/null; then
+              log=$(git log --no-merges --format='- %s' "refs/tags/$PREV..$SHA" "^refs/tags/$TAG" -- | head -40)
+              if [ -n "$log" ]; then
+                echo; echo "**Fork changes since $PREV:**"; echo "$log"
+              fi
+            fi
+            echo
+            echo "**Downloads:** Windows: \`MeleeUnlocked-$V-win64.exe\` (one file; installs, updates and uninstalls) or \`MeleeUnlocked-$V-win64.zip\` (upstream's official $V package with the fork's programs). Linux: \`MeleeUnlocked-$V-x86_64.AppImage\` or \`MeleeUnlocked-$V-linux-x86_64.tar.gz\`. You supply your own Melee NTSC 1.02 ISO."
+            echo
+            echo "Built and published by CI without a test in the real game. The fork's programs are not code-signed."
+          } > notes.md
+          cat notes.md
+          { echo "notes<<NOTES_EOF_$GITHUB_RUN_ID"; cat notes.md; echo "NOTES_EOF_$GITHUB_RUN_ID"; } >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: check
+    if: needs.check.outputs.go == 'true'
+    uses: ./.github/workflows/fork-release.yml
+    with:
+      ref: ${{ needs.check.outputs.sha }}
+
+  draft:
+    needs: [check, build]
+    uses: ./.github/workflows/fork-publish.yml
+    with:
+      tag: ${{ needs.check.outputs.version }}
+      target: ${{ needs.check.outputs.sha }}
+      title: ${{ needs.check.outputs.title }}
+      notes_text: ${{ needs.check.outputs.notes }}
+
+  windows:
+    needs: [check, draft]
+    uses: ./.github/workflows/fork-windows-package.yml
+    with:
+      tag: ${{ needs.check.outputs.version }}
+      upstream_version: ${{ needs.check.outputs.version }}
+      upstream_tag: ${{ needs.check.outputs.upstream_tag }}
+      notes_text: ${{ needs.check.outputs.notes }}
+
+  public:
+    needs: [check, windows]
+    if: vars.AUTO_RELEASE_KEEP_DRAFT != 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Start "Fork release make public"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.check.outputs.version }}
+        run: |
+          # Started as its own run (not called from here) so its end starts the ssbm.win announcement.
+          gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/fork-release-public.yml/dispatches" \
+            -f ref=main -f "inputs[tag]=$TAG"
+          echo "Started; see $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/workflows/fork-release-public.yml"
+
+  report:
+    needs: [check, build, draft, windows, public]
+    if: always() && needs.check.outputs.go == 'true' && contains(needs.*.result, 'failure')
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Open an issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ needs.check.outputs.version }}
+          RESULTS: >-
+            build=${{ needs.build.result }} draft=${{ needs.draft.result }}
+            windows=${{ needs.windows.result }} public=${{ needs.public.result }}
+        run: |
+          R="$GITHUB_REPOSITORY"
+          title="Automatic release $V stopped"
+          open=$(gh api "repos/$R/issues?state=open&per_page=100" --jq "[.[] | select(.title == \"$title\")][0].number // empty")
+          if [ -n "$open" ]; then
+            gh api "repos/$R/issues/$open/comments" -f body="Stopped again: $RESULTS. [Run]($GITHUB_SERVER_URL/$R/actions/runs/$GITHUB_RUN_ID)" --jq .html_url
+            exit 0
+          fi
+          gh api "repos/$R/issues" -f title="$title" -f body="The automatic release of $V (upstream v$V) did not finish: $RESULTS.
+
+          [Run log]($GITHUB_SERVER_URL/$R/actions/runs/$GITHUB_RUN_ID). Hourly runs skip $V while a release or draft $V exists. Fix the cause, delete the draft $V if one was made, then run **Fork auto release** by hand (upstream_tag v$V) or wait for the next hourly run." --jq .html_url
