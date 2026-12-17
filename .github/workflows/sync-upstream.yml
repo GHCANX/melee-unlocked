@@ -1,0 +1,209 @@
+name: Sync upstream Melee Unlocked
+
+# GHCANX/melee-unlocked: every hour, brings Hero88go/melee-unlocked's main into this fork's main.
+#   1. If upstream's main has commits main lacks, merges them onto main as the branch sync/upstream and opens (or
+#      refreshes) one pull request "Sync upstream Melee Unlocked" into main.
+#   2. A clean merge is checked like any pull request: "Source checks" (upstream's source-checks.yml, started on the
+#      branch) and the full "Stage Builder build" (Linux and Windows, AVX2 and SSE2, the kit).
+#   3. When both pass, this merges the pull request by itself, at the commit it checked.
+#   4. When the merge conflicts, sync/upstream is upstream's main as it is, so the pull request shows the conflicts;
+#      it waits for a person (GitHub's "Resolve conflicts" button, or a merge pushed to sync/upstream). When the
+#      checks fail, the pull request stays open with a comment linking the run.
+# Hourly runs leave the branch alone while it already holds both upstream's main and main, and never replace a
+# branch someone pushed their own commits to. "Run workflow" by hand checks sync/upstream as it is and merges it when
+# it passes (after resolving conflicts, say). "Fork auto release" starts when this run finishes.
+#
+# Secret (recommended): SYNC_TOKEN, a fine-grained personal access token for GHCANX/melee-unlocked with
+# Contents: Read and write, Pull requests: Read and write and Workflows: Read and write. GitHub refuses pushes and
+# merges that change files under .github/workflows from the built-in token, so without it an upstream change to its
+# workflows stops at the push or the merge (the run says so) and the pull request waits for a person.
+
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+env:
+  UPSTREAM: https://github.com/Hero88go/melee-unlocked
+  BRANCH: sync/upstream
+  TITLE: Sync upstream Melee Unlocked
+
+jobs:
+  sync:
+    if: github.repository == 'GHCANX/melee-unlocked'
+    runs-on: ubuntu-24.04
+    outputs:
+      test: ${{ steps.prep.outputs.test }}
+      sha: ${{ steps.prep.outputs.sha }}
+      pr: ${{ steps.pr.outputs.pr }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          token: ${{ secrets.SYNC_TOKEN || github.token }}
+
+      - name: Merge upstream's main
+        id: prep
+        env:
+          MANUAL: ${{ github.event_name == 'workflow_dispatch' }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream "$UPSTREAM"
+          git fetch -q upstream main
+          up=$(git rev-parse upstream/main); main=$(git rev-parse origin/main)
+          echo "upstream main: $up ($(git describe --tags --always upstream/main)), fork main: $main"
+          echo "upstream=$up" >> "$GITHUB_OUTPUT"
+          if git merge-base --is-ancestor "$up" "$main"; then
+            echo "main already has upstream's main."; echo "test=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          br=""
+          if git fetch -q origin "refs/heads/$BRANCH:refs/remotes/origin/$BRANCH" 2>/dev/null; then
+            br=$(git rev-parse "origin/$BRANCH")
+          fi
+          if [ -n "$br" ]; then
+            # Commits on the branch that are neither main's nor upstream's and not this workflow's own merge.
+            mine=$(git log --format='%ae' "$br" ^"$main" ^"$up" | grep -vc '41898282+github-actions\[bot\]' || true)
+            both=false
+            if git merge-base --is-ancestor "$up" "$br" && git merge-base --is-ancestor "$main" "$br"; then both=true; fi
+            if [ "$MANUAL" = true ] && [ "$both" = true ]; then
+              echo "Run by hand: checking $BRANCH as it is ($br)."
+              echo "test=true" >> "$GITHUB_OUTPUT"; echo "sha=$br" >> "$GITHUB_OUTPUT"; echo "state=clean" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            if [ "$mine" != 0 ]; then
+              echo "::notice::$BRANCH has commits someone pushed; leaving it. Finish its pull request, or run this workflow by hand to check and merge it."
+              echo "test=false" >> "$GITHUB_OUTPUT"; exit 0
+            fi
+            if [ "$both" = true ] || [ "$br" = "$up" ]; then
+              echo "$BRANCH already holds this upstream main and main (its pull request is waiting or was checked)."
+              echo "test=false" >> "$GITHUB_OUTPUT"; exit 0
+            fi
+          fi
+          git checkout -q -B "$BRANCH" "$main"
+          if git merge --no-ff --no-edit -m "Merge upstream Melee Unlocked $(git describe --tags --always "$up")" "$up"; then
+            git push -f origin "HEAD:refs/heads/$BRANCH"
+            echo "test=true" >> "$GITHUB_OUTPUT"; echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+            echo "state=clean" >> "$GITHUB_OUTPUT"
+          else
+            git diff --name-only --diff-filter=U | tee "$RUNNER_TEMP/conflicts.txt"
+            git merge --abort
+            git push -f origin "$up:refs/heads/$BRANCH"
+            echo "test=false" >> "$GITHUB_OUTPUT"; echo "state=conflict" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Open or refresh the pull request
+        id: pr
+        if: steps.prep.outputs.state != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STATE: ${{ steps.prep.outputs.state }}
+          UP: ${{ steps.prep.outputs.upstream }}
+        run: |
+          set -euo pipefail
+          R="$GITHUB_REPOSITORY"
+          run="$GITHUB_SERVER_URL/$R/actions/runs/$GITHUB_RUN_ID"
+          if [ "$STATE" = conflict ]; then
+            body="Brings [Hero88go/melee-unlocked's main]($UPSTREAM/commit/$UP) into this fork. **Merging it conflicts**, in:
+          $(sed 's/^/- `/; s/$/`/' "$RUNNER_TEMP/conflicts.txt")
+
+          Resolve the conflicts (GitHub's Resolve conflicts button, or push a merge to \`$BRANCH\`), keeping upstream's changes and re-applying the fork's (FORK.md lists them). Then merge this by hand, or run **Sync upstream Melee Unlocked** by hand to check it and merge it when the checks pass. ([Sync run]($run))"
+          else
+            body="Brings [Hero88go/melee-unlocked's main]($UPSTREAM/commit/$UP) into this fork; the merge was clean. [The sync run]($run) runs Source checks and the full Stage Builder build on it and merges this pull request when both pass. If they fail, it stays open for a person."
+          fi
+          pr=$(gh api "repos/$R/pulls?head=${GITHUB_REPOSITORY_OWNER}:${BRANCH}&base=main&state=open" --jq '.[0].number // empty')
+          if [ -z "$pr" ]; then
+            pr=$(gh api "repos/$R/pulls" -f base=main -f head="$BRANCH" -f title="$TITLE" -f body="$body" --jq .number)
+          else
+            gh api -X PATCH "repos/$R/pulls/$pr" -f body="$body" --jq .html_url
+          fi
+          echo "pr=$pr" >> "$GITHUB_OUTPUT"
+          echo "Pull request: $GITHUB_SERVER_URL/$R/pull/$pr"
+
+  source-checks:
+    needs: sync
+    if: needs.sync.outputs.test == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Run "Source checks" on the branch and wait for it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.sync.outputs.sha }}
+        run: |
+          set -euo pipefail
+          R="$GITHUB_REPOSITORY"
+          # upstream's own workflow, started on the branch (a workflow_call would need a change to upstream's file)
+          gh api -X POST "repos/$R/actions/workflows/source-checks.yml/dispatches" -f ref="$BRANCH"
+          for i in $(seq 1 110); do
+            sleep 30
+            run=$(gh api "repos/$R/actions/workflows/source-checks.yml/runs?event=workflow_dispatch&head_sha=$SHA&per_page=1" \
+                    --jq '.workflow_runs[0] | select(.) | "\(.status) \(.conclusion) \(.html_url)"')
+            [ -n "$run" ] || continue
+            set -- $run
+            [ "$1" = completed ] || continue
+            echo "Source checks: $2 ($3)"
+            [ "$2" = success ] && exit 0 || exit 1
+          done
+          echo "Source checks did not finish in time."; exit 1
+
+  build:
+    needs: sync
+    if: needs.sync.outputs.test == 'true'
+    uses: ./.github/workflows/stagebuilder.yml
+    with:
+      ref: ${{ needs.sync.outputs.sha }}
+      artifact_prefix: sync-
+
+  merge:
+    needs: [sync, source-checks, build]
+    if: always() && needs.sync.outputs.test == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Merge the pull request, or say why not
+        env:
+          GH_TOKEN: ${{ secrets.SYNC_TOKEN || github.token }}
+          BOT_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.sync.outputs.sha }}
+          PR: ${{ needs.sync.outputs.pr }}
+          CHECKS: ${{ needs.source-checks.result }}
+          BUILD: ${{ needs.build.result }}
+        run: |
+          set -euo pipefail
+          R="$GITHUB_REPOSITORY"
+          run="$GITHUB_SERVER_URL/$R/actions/runs/$GITHUB_RUN_ID"
+          comment() { GH_TOKEN="$BOT_TOKEN" gh api "repos/$R/issues/$PR/comments" -f body="$1" --jq .html_url; }
+          if [ "$CHECKS" != success ] || [ "$BUILD" != success ]; then
+            comment "Not merged by itself: Source checks $CHECKS, Stage Builder build $BUILD at $SHA ([run]($run)). Fix \`$BRANCH\` and merge by hand, or run **Sync upstream Melee Unlocked** by hand to check it again."
+            exit 1
+          fi
+          head=$(gh api "repos/$R/pulls/$PR" --jq .head.sha)
+          if [ "$head" != "$SHA" ]; then
+            echo "The branch moved to $head after the checks ran on $SHA: the next run checks it."; exit 0
+          fi
+          # mergeable is computed in the background: wait for it
+          for i in 1 2 3 4 5 6; do
+            m=$(gh api "repos/$R/pulls/$PR" --jq '.mergeable // "unknown"')
+            [ "$m" != unknown ] && break; sleep 10
+          done
+          if [ "$m" != true ]; then
+            comment "Checks passed at $SHA but GitHub reports the pull request as not mergeable ($m); main changed meanwhile. The next hourly run merges again."
+            exit 1
+          fi
+          if ! gh api -X PUT "repos/$R/pulls/$PR/merge" -f merge_method=merge -f sha="$SHA" \
+                 -f commit_title="$TITLE (#$PR)" --jq .message; then
+            comment "Checks passed at $SHA but the merge was refused ([run]($run)). If upstream changed \`.github/workflows\`, the built-in token may not merge it: add the SYNC_TOKEN secret (see sync-upstream.yml) or merge by hand."
+            exit 1
+          fi
+          gh api -X DELETE "repos/$R/git/refs/heads/$BRANCH" || true

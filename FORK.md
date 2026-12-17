@@ -118,7 +118,21 @@ In the game:
 
 ## Keeping up with upstream
 
-Merge each new Melee Unlocked version into this branch as before. The Stage Builder module is updated by copying
+This is automatic now:
+
+- **Sync upstream Melee Unlocked** (`.github/workflows/sync-upstream.yml`, hourly) merges Hero88go/melee-unlocked's
+  main onto main as the branch `sync/upstream` and opens one pull request. A clean merge gets Source checks and the
+  full Stage Builder build, and the pull request merges itself when both pass. A merge that conflicts, or fails a
+  check, waits in that pull request for a person; after fixing the branch, "Run workflow" checks it and merges it.
+- **Fork auto release** (`.github/workflows/fork-auto-release.yml`, hourly and after each sync) builds and publishes
+  the fork's release `X.Y.Z` from main once upstream has published `vX.Y.Z` (with its Windows zip) and main holds it:
+  "Fork release build", then the draft ("Fork release publish"), the Windows zip and exe ("Fork Windows package") and
+  "Fork release make public" (repository variable `AUTO_RELEASE_KEEP_DRAFT` = `true` stops at the draft). A failed
+  step opens an issue "Automatic release X.Y.Z stopped".
+- Pushes and merges that change upstream's `.github/workflows` need the `SYNC_TOKEN` secret (fine-grained token for
+  this repository: Contents, Pull requests and Workflows, read and write); without it those syncs wait for a person.
+
+By hand, merge each new Melee Unlocked version into this branch as before. The Stage Builder module is updated by copying
 melee-stagebuilder's `native/stagebuilder/` to `sourceport/game/mexstages/stagebuilder/` and writing that commit to
 `UPSTREAM` (the kit is rebuilt from it). On every bump, check that upstream has not taken host command 0xCD (the
 stage transfer's, `port/runtime/hle/sb_stage_wire.h`) and that `stagebuilder-native.patch` still applies.

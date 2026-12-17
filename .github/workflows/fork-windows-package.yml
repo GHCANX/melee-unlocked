@@ -1,7 +1,8 @@
 name: Fork Windows package
 
 # GHCANX/melee-unlocked: builds the standalone Windows zip and one-file exe from upstream's official Windows
-# package + this fork's CI builds, checks every feature, and attaches them to the draft release.
+# package + this fork's CI builds, checks every feature, and attaches them to the draft release. "Fork auto release"
+# calls it in the same run as the build (run_id empty: the artifacts of this run).
 on:
   workflow_dispatch:
     inputs:
@@ -25,6 +26,32 @@ on:
         description: 'Path to release notes file, e.g. release-notes/fork-1.0.85.md'
         required: true
         type: string
+  workflow_call:
+    inputs:
+      run_id:
+        description: 'Finished "Fork release build" run ID (empty: this run, whose earlier jobs built it)'
+        required: false
+        default: ''
+        type: string
+      tag:
+        required: true
+        type: string
+      upstream_version:
+        required: true
+        type: string
+      upstream_tag:
+        required: true
+        type: string
+      notes:
+        description: 'Path to release notes file (or give notes_text)'
+        required: false
+        default: ''
+        type: string
+      notes_text:
+        description: 'The release notes themselves, used when notes is empty'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: write
@@ -36,6 +63,7 @@ env:
   UPSTREAM_TAG: ${{ inputs.upstream_tag }}
   TAG: ${{ inputs.tag }}
   NOTES: ${{ inputs.notes }}
+  NOTES_TEXT: ${{ inputs.notes_text }}
 
 jobs:
   package:
@@ -56,7 +84,21 @@ jobs:
             -p "MeleeUnlocked-$UPSTREAM_VERSION-compat-win64.zip" || echo "no upstream compat zip"
           ls -la up
 
+      - name: Release notes given as text
+        if: inputs.notes == ''
+        run: |
+          printf '%s\n' "$NOTES_TEXT" > "$RUNNER_TEMP/notes-in.md"
+          echo "NOTES_FILE=$RUNNER_TEMP/notes-in.md" >> "$GITHUB_ENV"
+
+      - name: The fork's Windows builds (this run)
+        if: inputs.run_id == ''
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-*win*
+          path: art
+
       - name: The fork's Windows builds
+        if: inputs.run_id != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -120,5 +162,5 @@ jobs:
           sha256sum MeleeUnlocked-* | tee SHA256SUMS.txt
           gh release upload "$TAG" -R "$R" --clobber SHA256SUMS.txt
           cd ..
-          { cat "$NOTES"; echo; echo '## SHA-256'; echo '```'; cat sums/SHA256SUMS.txt; echo '```'; } > notes.md
+          { cat "${NOTES_FILE:-$NOTES}"; echo; echo '## SHA-256'; echo '```'; cat sums/SHA256SUMS.txt; echo '```'; } > notes.md
           gh release edit "$TAG" -R "$R" --notes-file notes.md
