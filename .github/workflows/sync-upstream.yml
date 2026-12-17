@@ -56,12 +56,13 @@ jobs:
         id: prep
         env:
           MANUAL: ${{ github.event_name == 'workflow_dispatch' }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git remote add upstream "$UPSTREAM"
-          git fetch -q upstream main
+          git fetch -q upstream main '+refs/tags/v*:refs/tags/v*'
           up=$(git rev-parse upstream/main); main=$(git rev-parse origin/main)
           echo "upstream main: $up ($(git describe --tags --always upstream/main)), fork main: $main"
           echo "upstream=$up" >> "$GITHUB_OUTPUT"
@@ -77,8 +78,10 @@ jobs:
             mine=$(git log --format='%ae' "$br" ^"$main" ^"$up" | grep -vc '41898282+github-actions\[bot\]' || true)
             both=false
             if git merge-base --is-ancestor "$up" "$br" && git merge-base --is-ancestor "$main" "$br"; then both=true; fi
-            if [ "$MANUAL" = true ] && [ "$both" = true ]; then
-              echo "Run by hand: checking $BRANCH as it is ($br)."
+            pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls?head=${GITHUB_REPOSITORY_OWNER}:${BRANCH}&base=main&state=open" --jq '.[0].number // empty')
+            if [ "$both" = true ] && { [ "$MANUAL" = true ] || [ -z "$pr" ]; }; then
+              # By hand, or an earlier run stopped before its pull request: check the branch as it is.
+              echo "Checking $BRANCH as it is ($br)."
               echo "test=true" >> "$GITHUB_OUTPUT"; echo "sha=$br" >> "$GITHUB_OUTPUT"; echo "state=clean" >> "$GITHUB_OUTPUT"
               exit 0
             fi
@@ -86,13 +89,13 @@ jobs:
               echo "::notice::$BRANCH has commits someone pushed; leaving it. Finish its pull request, or run this workflow by hand to check and merge it."
               echo "test=false" >> "$GITHUB_OUTPUT"; exit 0
             fi
-            if [ "$both" = true ] || [ "$br" = "$up" ]; then
+            if [ -n "$pr" ] && { [ "$both" = true ] || [ "$br" = "$up" ]; }; then
               echo "$BRANCH already holds this upstream main and main (its pull request is waiting or was checked)."
               echo "test=false" >> "$GITHUB_OUTPUT"; exit 0
             fi
           fi
           git checkout -q -B "$BRANCH" "$main"
-          if git merge --no-ff --no-edit -m "Merge upstream Melee Unlocked $(git describe --tags --always "$up")" "$up"; then
+          if git merge --no-ff --no-edit -m "Merge upstream Melee Unlocked $(git describe --tags --match 'v*' --always "$up")" "$up"; then
             git push -f origin "HEAD:refs/heads/$BRANCH"
             echo "test=true" >> "$GITHUB_OUTPUT"; echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
             echo "state=clean" >> "$GITHUB_OUTPUT"
@@ -107,7 +110,8 @@ jobs:
         id: pr
         if: steps.prep.outputs.state != ''
         env:
-          GH_TOKEN: ${{ github.token }}
+          # The built-in token may not open pull requests (a repository setting), so SYNC_TOKEN opens it when set.
+          GH_TOKEN: ${{ secrets.SYNC_TOKEN || github.token }}
           STATE: ${{ steps.prep.outputs.state }}
           UP: ${{ steps.prep.outputs.upstream }}
         run: |
@@ -168,13 +172,12 @@ jobs:
 
   merge:
     needs: [sync, source-checks, build]
-    if: always() && needs.sync.outputs.test == 'true'
+    if: always() && needs.sync.result == 'success' && needs.sync.outputs.test == 'true'
     runs-on: ubuntu-24.04
     steps:
       - name: Merge the pull request, or say why not
         env:
           GH_TOKEN: ${{ secrets.SYNC_TOKEN || github.token }}
-          BOT_TOKEN: ${{ github.token }}
           SHA: ${{ needs.sync.outputs.sha }}
           PR: ${{ needs.sync.outputs.pr }}
           CHECKS: ${{ needs.source-checks.result }}
@@ -183,7 +186,7 @@ jobs:
           set -euo pipefail
           R="$GITHUB_REPOSITORY"
           run="$GITHUB_SERVER_URL/$R/actions/runs/$GITHUB_RUN_ID"
-          comment() { GH_TOKEN="$BOT_TOKEN" gh api "repos/$R/issues/$PR/comments" -f body="$1" --jq .html_url; }
+          comment() { gh api "repos/$R/issues/$PR/comments" -f body="$1" --jq .html_url; }
           if [ "$CHECKS" != success ] || [ "$BUILD" != success ]; then
             comment "Not merged by itself: Source checks $CHECKS, Stage Builder build $BUILD at $SHA ([run]($run)). Fix \`$BRANCH\` and merge by hand, or run **Sync upstream Melee Unlocked** by hand to check it again."
             exit 1
