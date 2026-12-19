@@ -125,11 +125,11 @@
       "id": "smash_pinball",
       "name": "Smash Pinball",
       "author": "GHCANX",
-      "host": "fountain",
+      "host": "battlefield",
       "description": "A pinball cabinet: bumpers knock you away, the plunger pad launches everyone out of the chute, and the flippers rise and sink over the drain.",
       "file": "stages/smash_pinball.sbstage",
-      "sha256": "6026fb7eb5ff94f99c5aad188b4e5de9966fa31275872847f79be7f6657f089c",
-      "size": 4856
+      "sha256": "a54e89dac7681cd53251d4a5e0eefafdb4f77c01487bb5c4c86123d660d3b46a",
+      "size": 4862
     },
     {
       "id": "gravity_flip",
