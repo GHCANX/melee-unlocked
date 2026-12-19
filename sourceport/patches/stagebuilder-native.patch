@@ -490,3 +490,101 @@ index 558d5a2..6f20347 100644
          }
  
          {
+diff --git a/libs/dolphin/src/dolphin/gx/GXGeometry.c b/libs/dolphin/src/dolphin/gx/GXGeometry.c
+--- a/libs/dolphin/src/dolphin/gx/GXGeometry.c
++++ b/libs/dolphin/src/dolphin/gx/GXGeometry.c
+@@ -108,11 +108,21 @@
+     gx->bpSent = 0;
+ }
+ 
++#ifdef MU_NATIVE
++/* Stage Builder's Gravity Flip: set while a camera drawn upside down is current (cobj.c), front and back swap. */
++int mu_gx_cull_swap = 0;
++#endif
++
+ void GXSetCullMode(GXCullMode mode)
+ {
+     GXCullMode hwMode;
+ 
+     CHECK_GXBEGIN(0x21D, "GXSetCullMode");
++#ifdef MU_NATIVE
++    if (mu_gx_cull_swap && (mode == GX_CULL_FRONT || mode == GX_CULL_BACK)) {
++        mode = mode == GX_CULL_FRONT ? GX_CULL_BACK : GX_CULL_FRONT;
++    }
++#endif
+     switch (mode) {
+     case GX_CULL_FRONT:
+         hwMode = GX_CULL_BACK;
+diff --git a/src/sysdolphin/baselib/cobj.c b/src/sysdolphin/baselib/cobj.c
+--- a/src/sysdolphin/baselib/cobj.c
++++ b/src/sysdolphin/baselib/cobj.c
+@@ -460,17 +460,44 @@
+     return true;
+ }
+ 
++#ifdef MU_NATIVE
++/* Stage Builder's Gravity Flip draws the match camera upside down: a camera with MU_COBJ_FLIP_Y set gets its view
++ * matrix's y row negated (MU_COBJ_FLIPPED: the matrix holds that), and front and back faces swap while it is the
++ * current camera (mu_gx_cull_swap, GXGeometry.c). */
++#include "state.h"
++#define MU_COBJ_FLIP_Y 0x00100000u
++#define MU_COBJ_FLIPPED 0x00200000u
++extern int mu_gx_cull_swap;
++#endif
++
+ void HSD_CObjSetupViewingMtx(HSD_CObj* cobj)
+ {
+     Vec3 eyepos;
+     Vec3 up_vec;
+     Vec3 interest;
++#ifdef MU_NATIVE
++    bool mu_flip = (cobj->flags & MU_COBJ_FLIP_Y) != 0;
++    bool mu_redo = mu_flip != ((cobj->flags & MU_COBJ_FLIPPED) != 0);
++#else
++    bool mu_redo = false;
++#endif
+ 
+-    if (!(cobj->flags & 2) && HSD_CObjMtxIsDirty(cobj)) {
++    if (!(cobj->flags & 2) && (HSD_CObjMtxIsDirty(cobj) || mu_redo)) {
+         HSD_CObjGetEyePosition(cobj, &eyepos);
+         HSD_CObjGetUpVector(cobj, &up_vec);
+         HSD_CObjGetInterest(cobj, &interest);
+         C_MTXLookAt(cobj->view_mtx, &eyepos, &up_vec, &interest);
++#ifdef MU_NATIVE
++        if (mu_flip) {
++            cobj->view_mtx[1][0] = -cobj->view_mtx[1][0];
++            cobj->view_mtx[1][1] = -cobj->view_mtx[1][1];
++            cobj->view_mtx[1][2] = -cobj->view_mtx[1][2];
++            cobj->view_mtx[1][3] = -cobj->view_mtx[1][3];
++            cobj->flags |= MU_COBJ_FLIPPED;
++        } else {
++            cobj->flags &= ~MU_COBJ_FLIPPED;
++        }
++#endif
+         HSD_WObjClearFlags(cobj->eyepos, 2);
+         HSD_WObjClearFlags(cobj->interest, 2);
+         HSD_CObjClearFlags(cobj, 0x40000000);
+@@ -579,6 +606,10 @@
+         HSD_CObjSetupViewingMtx(cobj);
+ #ifdef MU_NATIVE
+         HSD_CObjNativeEmitSemantics(cobj, render_pass);
++        if (mu_gx_cull_swap != ((cobj->flags & MU_COBJ_FLIP_Y) != 0)) {
++            mu_gx_cull_swap = (cobj->flags & MU_COBJ_FLIP_Y) != 0;
++            HSD_StateInvalidate(HSD_STATE_PRIMITIVE); /* the cached cull mode is set again, swapped or not */
++        }
+ #endif
+         return true;
+     }
+@@ -588,6 +619,12 @@
+ {
+     _HSD_ZListSort();
+     _HSD_ZListDisp();
++#ifdef MU_NATIVE
++    if (mu_gx_cull_swap) {
++        mu_gx_cull_swap = 0;
++        HSD_StateInvalidate(HSD_STATE_PRIMITIVE);
++    }
++#endif
+ }
+ 
+ HSD_WObj* HSD_CObjGetInterestWObj(HSD_CObj* cobj)
