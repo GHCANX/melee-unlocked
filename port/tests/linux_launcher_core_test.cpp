@@ -605,6 +605,38 @@ void test_custom_stages(const fs::path& dir) {
   std::printf("custom stages: ok\n");
 }
 
+// Lunar Melee auto-upload: on with no line, lunarupload=0 when turned off, kept by a save and a load.
+void test_lunar_setting(const fs::path& dir) {
+  core::settings::set_dir(dir.string());
+  core::settings::load_ini();
+  CHECK(core::lunar::auto_upload());
+  CHECK(!has_line(read_lines(dir / "launcher.ini"), "lunarupload=0"));
+  core::lunar::set_auto_upload(false);
+  CHECK(!core::lunar::auto_upload());
+  CHECK(has_line(read_lines(dir / "launcher.ini"), "lunarupload=0"));
+  core::settings::save_ini();
+  core::settings::load_ini();
+  CHECK(!core::lunar::auto_upload());
+  core::lunar::set_auto_upload(true);
+  CHECK(core::lunar::auto_upload());
+  CHECK(!has_line(read_lines(dir / "launcher.ini"), "lunarupload=0"));
+  // Before the uploader starts (no init in this test): nothing is known, nothing is sent.
+  CHECK(core::lunar::state((dir / "Replays/Game_1.slp").string()) == core::lunar::State::None);
+  CHECK(!core::lunar::upload((dir / "Replays/Game_1.slp").string()));
+  // The upload key: only lunar_up_ keys, in its own file (owner only), never in launcher.ini; empty removes it.
+  const fs::path key = dir / "User" / "lunar-upload-key.txt";
+  CHECK(!core::lunar::set_key("not a key"));
+  CHECK(!fs::exists(key));
+  CHECK(core::lunar::set_key("  lunar_up_testkey123\n"));
+  CHECK(read_lines(key).size() == 1 && read_lines(key)[0] == "lunar_up_testkey123");
+  CHECK((fs::status(key).permissions() & (fs::perms::group_all | fs::perms::others_all)) == fs::perms::none);
+  core::settings::save_ini();
+  for (const auto& line : read_lines(dir / "launcher.ini")) CHECK(line.find("lunar_up_") == std::string::npos);
+  CHECK(core::lunar::set_key(""));
+  CHECK(!fs::exists(key));
+  std::printf("lunar setting: ok\n");
+}
+
 int main() {
   const fs::path dir = fs::temp_directory_path() / ("mu_launcher_core_test_" + std::to_string(::getpid()));
   fs::remove_all(dir);
@@ -630,6 +662,7 @@ int main() {
   test_slippi_follow(dir);
   test_room_password();
   test_custom_stages(dir);
+  test_lunar_setting(dir);
   core::settings::set_dir(dir.string());
   const auto current = core::internal::launch_build((dir / "melee_source").string());
   CHECK(current.version == core::versions::list().front().version);

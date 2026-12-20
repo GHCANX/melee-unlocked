@@ -85,6 +85,7 @@
 #include "disc_rvz.h"
 #include "replay_slpz.h"
 #include "crash_relay_post.h"   // the relay POST, shared with the game's Send logs
+#include "lunar_upload_http.h"  // Lunar Melee replay uploads (launcher_lunar.inl)
 #include "launcher_crash_text.h"   // with launcher_crash_zip.h; launcher_crash.inl sits inside the namespace below
 #ifndef MELEE_NO_SLIPPI
 #include "slippi_account.h"
@@ -261,6 +262,7 @@ int g_replay_after_compat_place = 0, g_replay_after_compat_count = 0;
 // that has a session trace file beside it; see launcher_replays.inl.
 bool g_replay_as_played = false;
 bool g_save_replays = true;   // launcher.ini savereplays=0 turns it off
+bool g_lunar_upload = true;   // launcher.ini lunarupload=0: no auto-upload to Lunar Melee (launcher_lunar.inl)
 bool g_compress_replays = false;   // launcher.ini compressreplays=1: the game keeps earlier replays as .slpz
 std::string g_replay_folder;  // launcher.ini replaydir=: where replays are saved; empty = <g_dir>\Replays
 // Replay Viewer list: the sort order (launcher.ini replaysort=1..3; none or 0 is most recent first,
@@ -270,6 +272,7 @@ bool g_replay_hide_short = false;
 // Highlights view choices (launcher.ini hlkinds=, hlminhits=, hlsort=, hlmine=1).
 int g_hl_kinds = 15, g_hl_min_hits = 3, g_hl_sort = 0;
 bool g_hl_mine = false;
+bool g_replay_favs_only = false;   // launcher.ini replayfavsonly=1: the list shows favourite replays only (12-19)
 std::string g_slippi_line, g_version_line;
 COLORREF g_version_dot = C_FAINT;
 std::atomic<bool> g_building{false}, g_playing{false};
@@ -571,9 +574,11 @@ void load_ini() {
       else if (line == "dlss5asked=1") g_dlss5_asked = true;
       else if (line == "replayasplayed=1") g_replay_as_played = true;
       else if (line == "savereplays=0") g_save_replays = false;
+      else if (line == "lunarupload=0") g_lunar_upload = false;
       else if (line == "compressreplays=1") g_compress_replays = true;
       else if (line.rfind("replaydir=", 0) == 0) g_replay_folder = line.substr(10);
       else if (line == "replayhideshort=1") g_replay_hide_short = true;
+      else if (line == "replayfavsonly=1") g_replay_favs_only = true;
       else if (line.rfind("replaysort=", 0) == 0) g_replay_sort = std::clamp(std::atoi(line.c_str() + 11), 0, 3);
       else if (line.rfind("hlkinds=", 0) == 0) g_hl_kinds = std::atoi(line.c_str() + 8) & 15;
       else if (line.rfind("hlminhits=", 0) == 0) g_hl_min_hits = std::clamp(std::atoi(line.c_str() + 10), 1, 20);
@@ -646,6 +651,7 @@ void save_ini() {
     if (g_dlss5_asked) f << "dlss5asked=1\n";
     if (g_replay_as_played) f << "replayasplayed=1\n";
     if (!g_save_replays) f << "savereplays=0\n";
+    if (!g_lunar_upload) f << "lunarupload=0\n";
     if (g_compress_replays) f << "compressreplays=1\n";
     if (!g_replay_folder.empty()) f << "replaydir=" << g_replay_folder << "\n";
     if (g_replay_sort != 0) f << "replaysort=" << g_replay_sort << "\n";
@@ -654,6 +660,7 @@ void save_ini() {
     if (g_hl_min_hits != 3) f << "hlminhits=" << g_hl_min_hits << "\n";
     if (g_hl_sort != 0) f << "hlsort=" << g_hl_sort << "\n";
     if (g_hl_mine) f << "hlmine=1\n";
+    if (g_replay_favs_only) f << "replayfavsonly=1\n";
     if (launcher::yglobby::preview()) f << "lobbypreview=1\n";
     if (launcher::yglobby::elo()) f << "lobbyelo=1\n";
     if (launcher::yglobby::dm_style() == 1) f << "dmstyle=1\n";
@@ -792,6 +799,24 @@ std::string slippi_account_line() {
       std::lock_guard<std::mutex> lock(g_slippi_fresh_mutex);
       if (g_slippi_fresh_uid == uid && !g_slippi_fresh_name.empty()) name = g_slippi_fresh_name;
       if (g_slippi_fresh_uid == uid && !g_slippi_fresh_code.empty()) code = g_slippi_fresh_code;
+    }
+    // A nickname changed in the Slippi Launcher reached the game only after Slippi Dolphin was opened once, the one
+    // that rewrites user.json (12-17, a player: "you have to open Slippi, then Dolphin and Melee through Slippi for it
+    // to apply"). The server's name goes into this install's own copy, which the game reads first. Same account only.
+    if (name != "?" && !name.empty() && name != slippi::account::text(profile.data, "displayName") &&
+        code == slippi::account::text(profile.data, "connectCode")) {
+      nlohmann::json updated = profile.data;
+      updated["displayName"] = name;
+      const auto local = std::filesystem::path(g_dir) / "User" / "Slippi" / "user.json";
+      std::error_code ec;
+      std::filesystem::create_directories(local.parent_path(), ec);
+      std::ofstream out(local, std::ios::binary | std::ios::trunc);
+      out << updated.dump(2);
+      if (out) {
+        out.close();
+        slippi_account_keep(slippi::account::Profile{local, updated});
+        log_line("slippi: the nickname changed on Slippi's server: the game uses it now");
+      }
     }
     if (name.empty()) name = "?";
     launcher::lobby::set_account(name, code);
@@ -1820,6 +1845,7 @@ void paint_build(HDC dc) {
 namespace crash_report { void note_launch(); }   // launcher_crash.inl, below: the replay viewer counts as a launch too
 void settings_standby_stop();
 #include "launcher_replays.inl"
+#include "launcher_lunar.inl"
 #include "launcher_match_character.inl"
 #include "launcher_theme_picker.inl"
 void select_tab(int idx);
@@ -2869,6 +2895,9 @@ void launch_game_now() {
     if (g_mod_launch_engine == "source" && !saved_layers)
       args += " --mod-iso \"" + g_mod_launch_iso + "\"";
     args += " --threaded-renderer --settings-path \"" + settings_ini_path() + "\"";
+    // Play on Training Mode CE opens its own menu (ZETETIK 12-18: the game stayed on the main menu and the plain
+    // Training select, so the mod looked off).
+    if (g_mod_launch_kind == "tmce") args += " --open-mode tmce";
     // Explicit Source layers take precedence over automatic layers. Keep enabled TE alongside a disc.
     if (g_mod_launch_engine == "source" && !saved_layers)
       for (const auto& entry : mod_manager::view().installed)
@@ -3592,6 +3621,11 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         launcher::skin::invite_from_game(user, name);
         return true;
       });
+      launcher::yougame::set_party_join([](const std::string& code) {   // owner 12-17: the game's chat card Join
+        if (!g_lobby_beta) return false;
+        launcher::skin::join_from_game(code);
+        return true;
+      });
       launcher::yougame::set_public_send([](const std::string& text) {   // owner 12-06: the game's public lines
         if (!g_lobby_beta) return false;
         launcher::yglobby::public_chat_send(widen(text));
@@ -3779,6 +3813,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       if (!g_launcher_test) PostMessageW(hwnd, WM_APP + 77, 0, 0);   // offer DLSS 5 once the window is up
 #endif
       SetTimer(hwnd, ID_TIMER, 500, nullptr);
+      lunar_init();   // Lunar Melee uploads: this game's replay folders, launcher.ini read above
       if (!g_launcher_test) SetTimer(hwnd, ID_TIMER_STANDBY, 1500, nullptr);
       DragAcceptFiles(hwnd, TRUE);
       // A launcher running elevated (started by an elevated program, or as administrator) gets no drops from
@@ -4025,6 +4060,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case ID_REPLAY_QUEUE: watch_replay_queue(); break;
         case ID_REPLAY_QUEUE_CLEAR: replay_queue_clear(); break;
         case ID_REPLAY_LIVE: watch_live_toggle(); break;
+        case ID_REPLAY_LUNAR: lunar_toggle(); break;
         case ID_REPLAY_SAVE:
           g_save_replays = !g_save_replays;
           if (g_replays[13]) InvalidateRect(g_replays[13], nullptr, FALSE);
@@ -4254,6 +4290,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       // The lobby answers requests from here too (a banner), also before its page was opened, and
       // hears about a changed Game Build, setup or Mods folder within two seconds.
       launcher::lobby::tick_ui();
+      lunar_tick();
       // The player may sign in to the app after opening this launcher.
       static ULONGLONG app_account_checked = 0;
       if (!g_launcher_test && !vanilla_active() && !launcher::yougame::account().signed_in &&
@@ -4466,6 +4503,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       SetTextColor(dc, bo(C_TEXT)); SetBkColor(dc, bo(C_FIELD)); return (LRESULT)field_brush();
     }
     case WM_DESTROY:
+      lunar_shutdown();
       launcher::room::shutdown();
       launcher::lobby::shutdown();
       KillTimer(hwnd, ID_TIMER); settings_standby_stop(); host::updater::shutdown();
