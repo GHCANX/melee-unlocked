@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
+#include <set>
 
 namespace fs = std::filesystem;
 
@@ -37,13 +38,27 @@ static bool read_file(const std::string& path, std::vector<uint8_t>& out) {
   return true;
 }
 
-// The stand-in: answers each request with what `respond` says, and keeps what it was sent.
+// The stand-in for lunarmelee.com: the known check is answered from `have` (unless `known_status` says otherwise);
+// uploads are answered by `respond`. Every request is kept.
 struct FakeLunar {
-  struct Sent { std::string filename, client_id; std::vector<uint8_t> body; };
-  std::vector<Sent> sent;
+  struct Sent { std::string path, filename, key, content_type; std::vector<uint8_t> body; };
+  std::vector<Sent> sent;      // uploads
+  std::vector<Sent> checks;    // known checks
+  std::set<std::string> have;  // hashes Lunar already has
+  int known_status = 200;
   std::function<lunar::Reply(const lunar::Request&)> respond;
   lunar::Reply operator()(const lunar::Request& r) {
-    sent.push_back({r.filename, r.client_id, *r.body});
+    Sent one{r.path, r.filename, r.key, r.content_type, *r.body};
+    if (r.path == lunar::kKnownPath) {
+      checks.push_back(one);
+      if (known_status != 200) return lunar::Reply{known_status, R"({"error":"An upload key is needed.","code":"key_required"})", {}};
+      const auto j = nlohmann::json::parse(std::string(r.body->begin(), r.body->end()));
+      nlohmann::json known = nlohmann::json::array();
+      for (size_t i = 0; i < j["files"].size(); ++i)
+        if (have.count(j["files"][i]["h"].get<std::string>())) known.push_back(i);
+      return lunar::Reply{200, nlohmann::json{{"known", known}}.dump(), {}};
+    }
+    sent.push_back(one);
     return respond(r);
   }
 };
@@ -58,29 +73,23 @@ static std::vector<std::string> zip_names(const std::vector<uint8_t>& zip) {
   }
   return names;
 }
-// Answer every replay of a request with `status`/`reason`, as Lunar's 202 does.
-static lunar::Reply accept_all(const lunar::Request& r, const std::string& status, const std::string& reason, bool sandbox) {
-  nlohmann::json files = nlohmann::json::array();
+static std::vector<std::string> names_in(const lunar::Request& r) {
   const bool zip = r.filename.size() > 4 && r.filename.compare(r.filename.size() - 4, 4, ".zip") == 0;
-  auto one = [&](const std::string& name, const std::vector<uint8_t>& slp) {
-    files.push_back({{"name", name}, {"sha256", lunar::sha256_hex(slp)}, {"status", status},
-                     {"reason", reason.empty() ? nlohmann::json(nullptr) : nlohmann::json(reason)},
-                     {"existingReplayId", status == "duplicate" ? nlohmann::json("6abd2df68fe2062a80e9c4a5") : nlohmann::json(nullptr)}});
-  };
-  if (!zip) one(r.filename, *r.body);
-  else {
-    // Walk the local headers of the stored zip.
-    const auto& z = *r.body;
-    for (size_t i = 0; i + 30 <= z.size();) {
-      if (!(z[i] == 0x50 && z[i + 1] == 0x4b && z[i + 2] == 3 && z[i + 3] == 4)) break;
-      const size_t size = z[i + 18] | z[i + 19] << 8 | z[i + 20] << 16 | (size_t)z[i + 21] << 24;
-      const size_t n = z[i + 26] | z[i + 27] << 8;
-      const std::string name((const char*)&z[i + 30], n);
-      one(name, std::vector<uint8_t>(z.begin() + (long)(i + 30 + n), z.begin() + (long)(i + 30 + n + size)));
-      i += 30 + n + size;
-    }
+  return zip ? zip_names(*r.body) : std::vector<std::string>{r.filename};
+}
+// Lunar's answer: everything taken, apart from the names `skip` gives a reason for (202, or 422 when none was taken).
+static lunar::Reply take(const lunar::Request& r, std::function<std::string(const std::string&)> skip = {}) {
+  nlohmann::json skipped = nlohmann::json::array();
+  int taken = 0;
+  for (const std::string& name : names_in(r)) {
+    const std::string why = skip ? skip(name) : std::string();
+    if (why.empty()) ++taken;
+    else skipped.push_back(name + " (" + why + ")");
   }
-  nlohmann::json j{{"sandbox", sandbox}, {"batchId", "u-test"}, {"status", "received"}, {"files", files}};
+  if (!taken)
+    return lunar::Reply{422, nlohmann::json{{"error", "None of these replays were taken."}, {"skipped", skipped}, {"skippedCount", skipped.size()}}.dump(), {}};
+  nlohmann::json j{{"batch", "u-20261220T120000-test"}, {"files", taken}, {"skipped", skipped}, {"skippedCount", skipped.size()},
+                   {"status", "waiting for review"}, {"folder", nullptr}};
   return lunar::Reply{202, j.dump(), {}};
 }
 
@@ -89,14 +98,15 @@ struct Rig {
   int64_t now = 1000000;
   FakeLunar lunar;
   std::unique_ptr<lunar::Uploader> up;
-  explicit Rig(const std::string& name) {
+  explicit Rig(const std::string& name, bool with_key = true) {
     dir = fs::temp_directory_path() / ("lunar_upload_test_" + name + "_" + std::to_string(std::rand()));
     fs::remove_all(dir);
     fs::create_directories(dir / "Replays");
-    make();
+    lunar.respond = [](const lunar::Request& r) { return take(r); };
+    make(with_key);
   }
   ~Rig() { up.reset(); std::error_code ec; fs::remove_all(dir, ec); }
-  void make() {
+  void make(bool with_key = true) {
     up.reset();
     lunar::Uploader::Config c;
     c.ledger_path = lunar::utf8(dir / "User" / "lunar-uploads.json");
@@ -106,6 +116,7 @@ struct Rig {
     c.now_ms = [this] { return now; };
     up = std::make_unique<lunar::Uploader>(c);
     up->set_roots({dir / "Replays"});
+    if (with_key) up->set_key("lunar_up_testkey");
   }
   std::string path(const std::string& name) { return lunar::utf8(dir / "Replays" / name); }
 };
@@ -130,90 +141,146 @@ static void test_zip_and_names() {
   CHECK(lunar::slp_finished(fake_slp(1)));
   CHECK(!lunar::slp_finished(fake_slp(1, 64, false)));
   CHECK(!lunar::slp_finished(bytes("notareplay-notareplay")));
-  CHECK(lunar::make_uuid4().size() == 36 && lunar::make_uuid4()[14] == '4');
 }
 
+// The answers as the uploads guide gives them.
 static void test_parse() {
-  const auto a = lunar::parse_answer(202, R"({"sandbox":true,"batchId":"sbx-1","files":[
-      {"name":"Slippi/Game_1.slp","sha256":"9f2b","status":"accepted","reason":null},
-      {"name":"Slippi/Game_2.slpz","sha256":"1c3e","status":"duplicate","reason":"already_in_database","existingReplayId":"6abd"},
-      {"name":"Slippi/Game_3.slp","sha256":null,"status":"rejected","reason":"invalid_replay","detail":"truncated"}]})", "");
-  CHECK(a.http == 202 && a.sandbox && a.batch_id == "sbx-1" && a.files.size() == 3);
-  CHECK(a.files[1].reason == "already_in_database" && a.files[1].replay_id == "6abd");
-  CHECK(a.files[2].sha256.empty() && a.files[2].detail == "truncated");
-  const auto closed = lunar::parse_answer(503, R"({"error":"The upload sandbox is switched off.","code":"uploads_closed"})", "");
-  CHECK(closed.code == "uploads_closed" && closed.error == "The upload sandbox is switched off.");
+  const auto a = lunar::parse_answer(202, R"J({ "batch": "u-20261219T232328-4c1e9a07", "files": 9,
+      "skipped": ["Game_20261124T195531.slp (Gecko check: unknown Gecko code c2:80263258:1912)"],
+      "skippedCount": 1, "status": "waiting for review", "folder": null })J", "");
+  CHECK(a.http == 202 && a.batch == "u-20261219T232328-4c1e9a07" && a.taken == 9 && a.skipped_count == 1);
+  CHECK(a.status == "waiting for review" && a.skipped.size() == 1);
+  std::string why;
+  CHECK(lunar::skipped_reason(a.skipped, "Game_20261124T195531.slp", &why));
+  CHECK(why == "Gecko check: unknown Gecko code c2:80263258:1912");
+  CHECK(!lunar::skipped_reason(a.skipped, "Game_20261124T19553.slp", &why));   // a shorter name is another file
+  CHECK(!lunar::skipped_reason(a.skipped, "0261124T195531.slp", &why));
+  CHECK(lunar::skipped_reason({"folder/x_Game_1.slp (damaged)"}, "x_Game_1.slp", &why) && why == "damaged");
+  const auto bad = lunar::parse_answer(401, R"({"error":"This upload key is not valid, or it was deleted.","code":"bad_key"})", "");
+  CHECK(bad.code == "bad_key" && bad.error.find("not valid") != std::string::npos);
   CHECK(lunar::parse_answer(429, R"({"code":"rate_limited"})", "12").retry_after == 12);
-  CHECK(lunar::parse_answer(0, "", "").files.empty());
+  CHECK(lunar::parse_answer(0, "", "").skipped.empty());
   CHECK(lunar::parse_answer(502, "<html>bad gateway</html>", "").code.empty());
+  CHECK((lunar::parse_known(R"({"known":[0,2]})") == std::vector<size_t>{0, 2}));
+  CHECK(lunar::parse_known(R"({"known":[-1,"x"]})").empty());
+  CHECK(lunar::parse_known("nope").empty());
 }
 
-// Earlier replays go in one zip; the record keeps them, so a new launcher sends nothing again.
+// The key: cleaned when pasted, kept in its own file, removed when cleared.
+static void test_key_file() {
+  CHECK(lunar::clean_key("  lunar_up_abc123\r\n") == "lunar_up_abc123");
+  CHECK(lunar::clean_key("Bearer lunar_up_abc123") == "lunar_up_abc123");
+  CHECK(lunar::key_looks_right("lunar_up_abc123") && !lunar::key_looks_right("abc") && !lunar::key_looks_right("lunar_up_"));
+  const fs::path dir = fs::temp_directory_path() / ("lunar_key_test_" + std::to_string(std::rand()));
+  const std::string file = lunar::utf8(dir / "User" / "lunar-upload-key.txt");
+  CHECK(lunar::load_key(file).empty());
+  CHECK(lunar::save_key(file, "lunar_up_abc123"));
+  CHECK(lunar::load_key(file) == "lunar_up_abc123");
+#ifndef _WIN32
+  CHECK((fs::status(fs::u8path(file)).permissions() & (fs::perms::group_all | fs::perms::others_all)) == fs::perms::none);
+#endif
+  CHECK(lunar::save_key(file, ""));
+  CHECK(!fs::exists(fs::u8path(file)));
+  std::error_code ec;
+  fs::remove_all(dir, ec);
+}
+
+// Earlier replays go in one zip, after the known check; the record keeps them, so a new launcher sends nothing again.
 static void test_backfill_zip_and_record() {
   Rig rig("backfill");
   for (int i = 0; i < 3; ++i) write_file(rig.path("Game_" + std::to_string(i) + ".slp"), fake_slp((uint8_t)(10 + i)));
-  rig.lunar.respond = [](const lunar::Request& r) { return accept_all(r, "accepted", "", false); };
   rig.up->set_enabled(true);
   rig.up->scan();
   CHECK(rig.up->queue_snapshot().size() == 3);
   for (const auto& q : rig.up->queue_snapshot()) CHECK(q.second == lunar::Priority::Backfill);
   CHECK(rig.up->step());
+  CHECK(rig.lunar.checks.size() == 1 && rig.lunar.checks[0].content_type == "application/json");
+  CHECK(rig.lunar.checks[0].key == "lunar_up_testkey");
   CHECK(rig.lunar.sent.size() == 1);
   CHECK(rig.lunar.sent[0].filename == "melee-unlocked-replays.zip");
+  CHECK(rig.lunar.sent[0].path == lunar::kUploadPath && rig.lunar.sent[0].key == "lunar_up_testkey");
   CHECK(zip_names(rig.lunar.sent[0].body).size() == 3);
-  CHECK(rig.lunar.sent[0].client_id.size() == 36);
   CHECK(rig.up->state(rig.path("Game_1.slp")) == lunar::State::Sent);
+  CHECK(rig.up->next_at() == rig.now + lunar::kRequestGapMs);
   CHECK(!rig.up->busy());
   CHECK(fs::exists(rig.dir / "User" / "lunar-uploads.json"));
-  const std::string id = rig.up->client_id();
   rig.make();   // the next launch
-  CHECK(rig.up->client_id() == id);
   rig.up->set_enabled(true);
   rig.up->scan();
   CHECK(rig.up->queue_snapshot().empty());
   CHECK(rig.up->state(rig.path("Game_2.slp")) == lunar::State::Sent);
 }
 
-// A replay Lunar already has is marked in Lunar; a copy of it under another name is not sent again.
-static void test_duplicate_and_copy() {
-  Rig rig("dup");
+// Replays Lunar already has are marked from the known check without uploading; a copy under another name too.
+static void test_known_and_copy() {
+  Rig rig("known");
   write_file(rig.path("Game_a.slp"), fake_slp(7));
-  rig.lunar.respond = [](const lunar::Request& r) { return accept_all(r, "duplicate", "already_in_database", false); };
+  write_file(rig.path("Game_b.slp"), fake_slp(8));
+  rig.lunar.have.insert(lunar::sha256_hex(fake_slp(7)));
   rig.up->set_enabled(true);
   rig.up->scan();
   CHECK(rig.up->step());
-  CHECK(rig.lunar.sent.size() == 1 && rig.lunar.sent[0].filename == "Game_a.slp");
   CHECK(rig.up->state(rig.path("Game_a.slp")) == lunar::State::InLunar);
+  CHECK(rig.lunar.sent.size() == 1 && rig.lunar.sent[0].filename == "Game_b.slp");   // only the one Lunar lacks
+  CHECK(rig.up->state(rig.path("Game_b.slp")) == lunar::State::Sent);
+  // All of them known: nothing is uploaded, and the next check is soon.
+  write_file(rig.path("Game_c.slp"), fake_slp(9));
+  rig.lunar.have.insert(lunar::sha256_hex(fake_slp(9)));
+  rig.up->scan();
+  rig.now = rig.up->next_at();
+  CHECK(rig.up->step());
+  CHECK(rig.lunar.sent.size() == 1 && rig.up->state(rig.path("Game_c.slp")) == lunar::State::InLunar);
+  CHECK(rig.up->next_at() == rig.now + lunar::kKnownGapMs);
+  // A copy of a replay already done: read, known by its hash, not even checked.
+  const size_t checks = rig.lunar.checks.size();
   write_file(rig.path("sub/Copy of a.slp"), fake_slp(7));
   rig.up->scan();
   CHECK(rig.up->queue_snapshot().size() == 1);
   rig.now += 60000;
   rig.up->step();
-  CHECK(rig.lunar.sent.size() == 1);   // read, known by its hash, not sent
+  CHECK(rig.lunar.sent.size() == 1 && rig.lunar.checks.size() == checks);
   CHECK(rig.up->state(rig.path("sub/Copy of a.slp")) == lunar::State::InLunar);
+  // The check failing (rate limit, network) does not stop the upload.
+  write_file(rig.path("Game_d.slp"), fake_slp(10));
+  rig.lunar.known_status = 429;
+  rig.up->scan();
+  rig.now += 60000;
+  CHECK(rig.up->step());
+  CHECK(rig.lunar.sent.size() == 2 && rig.up->state(rig.path("Game_d.slp")) == lunar::State::Sent);
 }
 
-// uploads_closed: everything stays queued, the next try is 15 minutes away; Upload to Lunar Melee asks again now.
-static void test_closed() {
-  Rig rig("closed");
+// No key: nothing is sent and the page asks for one; a key that Lunar refuses stops sending until a new one.
+static void test_key_needed_and_refused() {
+  Rig rig("key", false);
   write_file(rig.path("Game_1.slp"), fake_slp(1));
-  write_file(rig.path("Game_2.slp"), fake_slp(2));
-  rig.lunar.respond = [](const lunar::Request&) {
-    return lunar::Reply{503, R"({"error":"The upload sandbox is switched off while uploads are being made safer.","code":"uploads_closed"})", {}};
-  };
   rig.up->set_enabled(true);
   rig.up->scan();
+  CHECK(!rig.up->step());
+  CHECK(rig.lunar.checks.empty() && rig.lunar.sent.empty());
+  CHECK(rig.up->status().needs_key && !rig.up->has_key());
+  CHECK(rig.up->status().text.find("upload key") != std::string::npos);
+  rig.up->set_key("lunar_up_wrong");
+  rig.lunar.known_status = 401;
   CHECK(rig.up->step());
-  const auto s = rig.up->status();
-  CHECK(s.closed && s.queued == 2);
-  CHECK(rig.up->next_at() == rig.now + lunar::kClosedRetryMs);
-  CHECK(s.text.find("closed") != std::string::npos);
-  CHECK(!rig.up->step());   // not yet
-  CHECK(rig.lunar.sent.size() == 1);
-  rig.now += lunar::kClosedRetryMs;
-  rig.lunar.respond = [](const lunar::Request& r) { return accept_all(r, "accepted", "", false); };
+  CHECK(rig.up->status().key_bad && !rig.up->has_key() && rig.up->status().queued == 1);
+  CHECK(rig.lunar.sent.empty());
+  rig.now += 3600000;
+  CHECK(!rig.up->step());   // waits for a new key, however long
+  // The check passes but the upload itself is refused (the key was deleted meanwhile).
+  rig.lunar.known_status = 200;
+  rig.lunar.respond = [](const lunar::Request&) {
+    return lunar::Reply{401, R"({"error":"This upload key is not valid, or it was deleted.","code":"bad_key"})", {}};
+  };
+  rig.up->set_key("lunar_up_other");
+  CHECK(rig.up->has_key());
   CHECK(rig.up->step());
-  CHECK(rig.up->state(rig.path("Game_2.slp")) == lunar::State::Sent && !rig.up->status().closed);
+  CHECK(rig.up->status().key_bad && rig.up->status().last_error.find("not valid") != std::string::npos);
+  rig.lunar.respond = [](const lunar::Request& r) { return take(r); };
+  rig.up->set_key("lunar_up_right");
+  CHECK(rig.up->status().last_error.empty());
+  CHECK(rig.up->step());
+  CHECK(rig.lunar.sent.back().key == "lunar_up_right");
+  CHECK(rig.up->state(rig.path("Game_1.slp")) == lunar::State::Sent);
 }
 
 // A zip refused as too large is halved until it goes; busy and network errors wait and keep the queue.
@@ -226,16 +293,16 @@ static void test_split_and_backoff() {
     if (calls == 1) return lunar::Reply{413, R"({"error":"too big","code":"too_large","maxBytes":1})", {}};
     if (calls == 2) return lunar::Reply{429, R"({"error":"Too many uploads.","code":"rate_limited"})", "20"};
     if (calls == 3) return lunar::Reply{0, {}, {}};
-    return accept_all(r, "accepted", "", false);
+    return take(r);
   };
   rig.up->set_enabled(true);
   rig.up->scan();
   CHECK(rig.up->step());
   CHECK(zip_names(rig.lunar.sent[0].body).size() == 4);
   rig.now = rig.up->next_at();
-  CHECK(rig.up->step());   // 429: two in this zip
+  CHECK(rig.up->step());   // 429: two in this zip; Retry-After 20 s, but never sooner than the 30 s gap
   CHECK(zip_names(rig.lunar.sent[1].body).size() == 2);
-  CHECK(rig.up->next_at() == rig.now + 20000);
+  CHECK(rig.up->next_at() == rig.now + lunar::kRequestGapMs);
   CHECK(rig.up->status().queued == 4);
   rig.now = rig.up->next_at();
   CHECK(rig.up->step());   // no answer: 30 s
@@ -249,28 +316,53 @@ static void test_split_and_backoff() {
   for (int i = 0; i < 4; ++i) CHECK(rig.up->state(rig.path("Game_" + std::to_string(i) + ".slp")) == lunar::State::Sent);
 }
 
-// The sandbox stores nothing: those replays go again once Lunar answers for real.
-static void test_sandbox_then_real() {
-  Rig rig("sandbox");
-  write_file(rig.path("Game_1.slp"), fake_slp(1));
-  rig.lunar.respond = [](const lunar::Request& r) { return accept_all(r, "accepted", "", true); };
+// Zips stop at 40 MB; a replay over Lunar's 50 MB request limit is not sent at all.
+static void test_zip_size_cap() {
+  Rig rig("cap");
+  const auto t = fs::file_time_type::clock::now() - std::chrono::hours(3);
+  write_file(rig.path("Game_1.slp"), fake_slp(1, 25u << 20));
+  write_file(rig.path("Game_2.slp"), fake_slp(2, 25u << 20));
+  write_file(rig.path("Game_huge.slp"), fake_slp(3, lunar::kMaxReplayBytes));
+  fs::last_write_time(rig.path("Game_1.slp"), t);
+  fs::last_write_time(rig.path("Game_2.slp"), t + std::chrono::minutes(1));
+  fs::last_write_time(rig.path("Game_huge.slp"), t + std::chrono::minutes(2));
   rig.up->set_enabled(true);
   rig.up->scan();
+  CHECK(rig.up->step());
+  CHECK(rig.lunar.sent.size() == 1 && rig.lunar.sent[0].filename == "Game_1.slp");   // Game_2 would pass 40 MB
+  rig.now = rig.up->next_at();
+  CHECK(rig.up->step());
+  CHECK(rig.lunar.sent.size() == 2 && rig.lunar.sent[1].filename == "Game_2.slp");
+  rig.now = rig.up->next_at();
   rig.up->step();
-  CHECK(rig.up->state(rig.path("Game_1.slp")) == lunar::State::Sandbox);
-  rig.up->scan();
-  CHECK(rig.up->queue_snapshot().empty());
+  CHECK(rig.lunar.sent.size() == 2);
+  CHECK(rig.up->state(rig.path("Game_huge.slp")) == lunar::State::Rejected);
+  CHECK(rig.up->reason(rig.path("Game_huge.slp")) == "too_large");
+  CHECK(!rig.up->busy());
+}
+
+// uploads_closed (the old test endpoint's answer): everything stays queued for 15 minutes; Upload to Lunar Melee asks
+// again now.
+static void test_closed() {
+  Rig rig("closed");
+  write_file(rig.path("Game_1.slp"), fake_slp(1));
   write_file(rig.path("Game_2.slp"), fake_slp(2));
-  rig.lunar.respond = [](const lunar::Request& r) { return accept_all(r, "accepted", "", false); };
+  rig.lunar.respond = [](const lunar::Request&) {
+    return lunar::Reply{503, R"({"error":"This test endpoint is switched off.","code":"uploads_closed"})", {}};
+  };
+  rig.up->set_enabled(true);
   rig.up->scan();
-  rig.now += 60000;
-  rig.up->step();
-  CHECK(rig.up->production_seen());
-  rig.up->scan();
-  CHECK(rig.up->queue_snapshot().size() == 1);   // Game_1 again
-  rig.now += 60000;
-  rig.up->step();
-  CHECK(rig.up->state(rig.path("Game_1.slp")) == lunar::State::Sent);
+  CHECK(rig.up->step());
+  const auto s = rig.up->status();
+  CHECK(s.closed && s.queued == 2);
+  CHECK(rig.up->next_at() == rig.now + lunar::kClosedRetryMs);
+  CHECK(s.text.find("closed") != std::string::npos);
+  CHECK(!rig.up->step());   // not yet
+  rig.lunar.respond = [](const lunar::Request& r) { return take(r); };
+  CHECK(rig.up->upload_now(rig.path("Game_2.slp")) == false);   // already queued: waits with the rest
+  rig.now += lunar::kClosedRetryMs;
+  CHECK(rig.up->step());
+  CHECK(rig.up->state(rig.path("Game_2.slp")) == lunar::State::Sent && !rig.up->status().closed);
 }
 
 // Off: nothing is queued by the scans, and turning it off drops what they queued; Upload to Lunar Melee still works.
@@ -278,7 +370,6 @@ static void test_off_and_manual() {
   Rig rig("off");
   write_file(rig.path("Game_1.slp"), fake_slp(1));
   write_file(rig.path("Game_2.slp"), fake_slp(2));
-  rig.lunar.respond = [](const lunar::Request& r) { return accept_all(r, "accepted", "", false); };
   rig.up->scan();
   CHECK(rig.up->queue_snapshot().empty());
   rig.up->set_enabled(true);
@@ -309,28 +400,41 @@ static void test_new_match_first_and_unfinished() {
   const auto q = rig.up->queue_snapshot();
   CHECK(q.size() == 3);
   CHECK(q[0].second == lunar::Priority::NewMatch && q[1].second == lunar::Priority::NewMatch && q[2].second == lunar::Priority::Backfill);
-  rig.lunar.respond = [](const lunar::Request& r) { return accept_all(r, "accepted", "", false); };
   CHECK(rig.up->step());
   CHECK(rig.lunar.sent.size() == 1);
   CHECK((zip_names(rig.lunar.sent[0].body).size() == 2));   // Game_new and Game_old; Game_live waits
   CHECK(rig.up->state(rig.path("Game_live.slp")) == lunar::State::Queued);
 }
 
-// A replay Lunar refuses keeps its reason and is not sent again; a file that cannot be read is not sent.
-static void test_rejected_and_unreadable() {
-  Rig rig("rejected");
+// Skipped replays keep Lunar's reason and are not sent again; the rest of the zip counts as sent. A file that cannot
+// be read is not sent.
+static void test_skipped_and_unreadable() {
+  Rig rig("skipped");
   write_file(rig.path("Game_bad.slp"), fake_slp(9));
+  write_file(rig.path("Game_good.slp"), fake_slp(5));
   write_file(rig.path("Game_junk.slp"), bytes("this is not a replay at all"));
-  rig.lunar.respond = [](const lunar::Request& r) { return accept_all(r, "rejected", "unplayable", false); };
+  rig.lunar.respond = [](const lunar::Request& r) {
+    return take(r, [](const std::string& name) {
+      return name.find("Game_bad") != std::string::npos ? std::string("Gecko check: unknown Gecko code c2:80263258:1912") : std::string();
+    });
+  };
   rig.up->set_enabled(true);
   rig.up->scan();
   CHECK(rig.up->step());
-  CHECK(rig.lunar.sent.size() == 1 && rig.lunar.sent[0].filename == "Game_bad.slp");
+  CHECK(rig.lunar.sent.size() == 1 && zip_names(rig.lunar.sent[0].body).size() == 2);
   CHECK(rig.up->state(rig.path("Game_bad.slp")) == lunar::State::Rejected);
-  CHECK(rig.up->reason(rig.path("Game_bad.slp")) == "unplayable");
+  CHECK(rig.up->reason(rig.path("Game_bad.slp")) == "Gecko check: unknown Gecko code c2:80263258:1912");
+  CHECK(rig.up->state(rig.path("Game_good.slp")) == lunar::State::Sent);
   CHECK(rig.up->state(rig.path("Game_junk.slp")) == lunar::State::Failed);
   rig.up->scan();
   CHECK(rig.up->queue_snapshot().empty());
+  // 422, one replay alone: none taken.
+  write_file(rig.path("Game_bad2.slp"), fake_slp(11));
+  rig.lunar.respond = [](const lunar::Request& r) { return take(r, [](const std::string&) { return std::string("damaged"); }); };
+  rig.up->scan();
+  rig.now = rig.up->next_at();
+  CHECK(rig.up->step());
+  CHECK(rig.up->state(rig.path("Game_bad2.slp")) == lunar::State::Rejected && rig.up->reason(rig.path("Game_bad2.slp")) == "damaged");
 }
 
 // The status bar's lines go through the launcher's translator as templates.
@@ -359,6 +463,13 @@ static void test_bar_line() {
   s.in_lunar_session = 2;
   CHECK(lunar::bar_line(s, en) == "Lunar Melee: 1 replays uploaded, 2 already there.");
   CHECK(lunar::bar_line(s, de) == "Lunar Melee: 1 hochgeladen, 2 schon da.");
+  s = S{};
+  s.needs_key = true;
+  CHECK(lunar::bar_line(s, en).empty());   // auto-upload off and nothing asked for: no need to nag
+  s.enabled = true;
+  CHECK(lunar::bar_line(s, en) == "Add your Lunar Melee upload key to upload replays.");
+  s.needs_key = false; s.key_bad = true;
+  CHECK(lunar::bar_line(s, en) == "Lunar Melee did not take your upload key. Add a new one to upload replays.");
 }
 
 int main() {
@@ -366,14 +477,16 @@ int main() {
   test_sha256();
   test_zip_and_names();
   test_parse();
+  test_key_file();
   test_backfill_zip_and_record();
-  test_duplicate_and_copy();
-  test_closed();
+  test_known_and_copy();
+  test_key_needed_and_refused();
   test_split_and_backoff();
-  test_sandbox_then_real();
+  test_zip_size_cap();
+  test_closed();
   test_off_and_manual();
   test_new_match_first_and_unfinished();
-  test_rejected_and_unreadable();
+  test_skipped_and_unreadable();
   test_bar_line();
   if (g_failed) { std::fprintf(stderr, "%d check(s) failed\n", g_failed); return 1; }
   std::puts("lunar_upload_test: all passed");

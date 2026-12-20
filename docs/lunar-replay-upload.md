@@ -4,9 +4,10 @@ Status: **built** on both launchers (Windows, Linux Qt, Linux ImGui). Branch `cl
 from upstream `Hero88go/melee-unlocked` `main` at 7058e23 (1.0.99). The branch adds new files and makes small,
 additive edits to existing ones, so it merges into upstream cleanly.
 
-Lunar's public upload API answered `503 uploads_closed` while this was built (see
-`HANDOFF-LUNAR-UPLOAD-API.md`). The launchers handle that: they keep the queue, say "Lunar Melee uploads are
-closed for now" on the Replays page, and try again every 15 minutes. Nothing needs to change when the API opens.
+Lunar opened real uploads on 2026-12-20 at `https://lunarmelee.com/api/uploads`
+(https://lunarmelee.com/developers#guide-uploads). The launchers use that endpoint. The earlier test endpoint at
+`api.lunarmelee.com` stays switched off; `HANDOFF-LUNAR-UPLOAD-API.md` has the probes from when it was the only way
+in.
 
 ## Goal
 
@@ -15,39 +16,26 @@ closed for now" on the Replays page, and try again every 15 minutes. Nothing nee
 3. With the switch off, any replay can still be uploaded from its right-click menu.
 4. With the switch on, earlier replays that are not in LunarDB yet are queued and uploaded.
 
-## What Lunar offers today (checked 2026-12-19)
+## Lunar's upload API (guide v1.2.0, checked 2026-12-20)
 
-| Way in | State | Auth | Usable by the launcher? |
-|---|---|---|---|
-| Public API `POST https://api.lunarmelee.com/api/uploads` (OpenAPI 1.2.0) | **Switched off.** Answers `503 {"code":"uploads_closed"}`: "The upload sandbox is switched off while uploads are being made safer. Public uploads are not open yet." Even when it was on, it was a **sandbox: nothing is stored.** | `X-Client-Id` (a UUID the client makes) | Yes, once it opens. It is built for tools. |
-| Website `POST https://lunarmelee.com/api/upload` (what the `/upload` page uses) | **On.** `GET /api/upload-info` answers `{"enabled":true,"open":true,...}`. | A signed-in website session (NextAuth cookie), an account Lunar has `allowed`, and a CAPTCHA check (`/api/upload-human`). Without them the answer is `403`. `/api/upload-known`, the hash check, also needs the session. | **No.** It is not a published API. Using it would mean copying a browser session and getting around the CAPTCHA, which breaks Lunar's purpose for that check and would break whenever the site changes. |
-
-So "uploads are enabled on the site" is true, but only for people signed in in a browser. The API the launcher
-could use is closed.
-
-**Decision needed before the network part is built.** I recommend building against the public API (its request
-and answer formats are documented and stable) and asking Lunar's operators, through their Discord, for production
-upload access or a token for Melee Unlocked. Until it opens, the launcher still queues replays and shows
-"Lunar Melee uploads are closed for now" rather than failing over and over.
-
-### Public API contract the launcher uses
-
-- `POST /api/uploads`: the raw file bytes as the body (not multipart), `Content-Type: application/octet-stream`,
-  `X-Filename: <name>` (URI-encoded), `X-Client-Id: <uuid>`,
-  `User-Agent: MeleeUnlocked/<VERSION> (+https://github.com/Hero88go/melee-unlocked)`.
-- `202`: `batchId`, `totals` and one result per replay: `status` (`accepted` | `duplicate` | `rejected`),
-  `reason` (`already_in_database`, `invalid_replay`, `too_large`, `no_game_settings`, `unplayable`, ...),
-  `sha256`, `existingReplayId`, `warnings`.
-- `GET /api/uploads/{batchId}` (60/min): `final`, and batch status `queued_for_review` → `accepted`/`rejected`.
-- Limits: 50 MB for each `.slp`. 10 uploads/min per client id, 20/min per address, 100 requests/min overall.
-  `429` and `503 storage_busy`/`maintenance` come with `Retry-After`. `503 uploads_closed` means the service is
-  closed, not busy.
-- Several replays in one request: only as a `.zip` (a multipart form is refused with `415 unsupported_file`).
-  A zip may hold up to 100 replays, in any folders, with a 200 MB request body and 512 MB unpacked. It counts as
-  **one** upload against the 10/min limit and gets back one result per replay. Server-wide, only 2 uploads are
-  checked at once (`Retry-After: 5`).
-- A duplicate is decided by SHA-256 of the `.slp` bytes. There is no hash-lookup endpoint. A `duplicate` +
-  `already_in_database` answer counts as "already in LunarDB".
+- **Key.** Every request carries `Authorization: Bearer lunar_up_...`. Each player makes their own key on their
+  Lunar Melee Account page (https://lunarmelee.com/account, Uploads) and pastes it into the launcher. Lunar asks apps
+  not to ship a key of their own, so **nothing is uploaded until the player adds a key.** Without one the answer is
+  `401 key_required`; a wrong or deleted key gets `401 bad_key`.
+- `POST /api/uploads/known`: `{"files":[{"h":"<sha256>"}]}`, up to 1,000 hashes, answers `{"known":[0,...]}` (the
+  positions Lunar already has). 2,000 checks an hour.
+- `POST /api/uploads`: the raw `.slp`, or a `.zip` of them, as the body (not multipart; `.slpz` is not taken),
+  `Content-Type: application/octet-stream`, `X-Filename`. At most 50 MB a request; Lunar suggests zips of about
+  40 MB.
+  - `202`: `{"batch", "files": <taken>, "skipped": ["<name> (<reason>)"], "skippedCount", "status"}`.
+  - `422`: none taken, with the same `skipped` list.
+  - `413` too large, `415` not a replay or zip, `400 invalid_replay`.
+  - `429` (with `Retry-After`): one upload at a time and 120 an hour per account, 240 an hour per network, 600
+    uploads and 10,000 replays a day.
+  - `502`/`503`: try again in a few minutes.
+- Lunar asks clients not to resend refused files and to show players the reasons.
+- `GET /api/uploads` lists the account's latest 60 uploads and their states (`waiting`, `filing`, `done`,
+  `duplicate`, `rejected`, ...). The launcher does not read it yet.
 
 ## Design
 
@@ -64,16 +52,18 @@ Windows and Linux. That keeps the game offline-clean and away from upstream's bu
     `storage_busy`, network error...).
   - `class Uploader`: one worker thread, the ledger and the queue. The transport (`Request` → `Reply`) and the
     file reader are injected, so the tests run it against a fake Lunar with a fake clock.
-  - `bar_line(status, tx)`: the two lines the Replays page shows (Lunar closed; a run of uploads finished), as
-    English templates passed through the launcher's translator.
+  - `bar_line(status, tx)`: the lines the Replays page shows (a key is needed or was refused, Lunar is closed, a
+    run of uploads finished), as English templates passed through the launcher's translator.
+  - `clean_key`, `key_looks_right`, `load_key`, `save_key`: the player's upload key in `User/lunar-upload-key.txt`
+    (owner-only permissions on Linux). It is never logged, and goes only to lunarmelee.com over HTTPS.
 - `port/app/lunar_upload_http.h`: `lunar::http_send`, the request over WinHTTP in the style of
   `crash_relay_post.h`. On Linux it compiles unchanged through the WinHTTP-over-libcurl layer the Linux core is
   built with.
 
 ### The uploader
 
-- **Ledger** `User/lunar-uploads.json`: `clientId` (a UUID v4 made on first run and sent as `X-Client-Id`),
-  `replays: sha256 → {state, reason, id, time}` and `paths: path → {sha256, size, mtime}`, so a replay is hashed
+- **Ledger** `User/lunar-uploads.json` (version 2): `replays: sha256 → {state, reason, id, time}` (id: Lunar's
+  batch) and `paths: path → {sha256, size, mtime}`, so a replay is hashed
   once and a renamed or copied file is still recognised. It is written whole (temp file, then rename).
 - **Finding replays.** The worker scans the launcher's replay folders: every 4 s while the game runs, every
   60 s otherwise, and at once when the game closes, the folder changes or the switch is turned on. Files younger
@@ -82,18 +72,29 @@ Windows and Linux. That keeps the game offline-clean and away from upstream's bu
 - **Which folders.** This game's replays only: `replay_folder()` / `replay_dir()`, plus `Replays` beside the
   launcher when the folder was changed. Never `Documents\Slippi` or the unsaved-replays scratch folder.
 - **Order.** Manual uploads first, then new matches, then the backlog (oldest first).
+- **Known first.** Before each upload the batch's hashes go to `/api/uploads/known`; replays Lunar has are
+  marked "in Lunar" without being sent. If the check fails (rate limit, network), the upload goes anyway.
 - **Batches.** One replay goes as a single `.slp`. Two or more go as one stored zip of up to 100 replays or
-  180 MB (under the 200 MB request limit). Entries are named `<sha256 prefix>_<file name>.slp`, so each answer
-  is matched back to its file and checked against its `sha256`. One request is in flight at a time, at most one
-  every 7.5 s (8 a minute, under Lunar's 10).
-- **Answers.** `accepted` → sent; `duplicate` → in Lunar; `rejected` → refused, with its reason, not resent.
-  A refused whole zip (`413`, `400 invalid_replay`) is split in half and retried down to single files.
-  `Retry-After` is followed on `429` and `503 storage_busy/maintenance`; without one, the wait doubles from 30 s
-  to 10 min. `503 uploads_closed` pauses for 15 minutes with the queue kept.
-- **Sandbox.** While Lunar answers `"sandbox": true`, nothing is stored there, so those replays are marked
-  "checked" and are sent again once a real (non-sandbox) answer is seen.
+  40 MB. A replay over 50 MB is marked refused (`too_large`) and not sent. Entries are named
+  `<sha256 prefix>_<file name>.slp`, so Lunar's `skipped` lines are matched back to their files. One request is in
+  flight at a time, at most one upload every 30 s (120 an hour).
+- **Answers.** `202`: the files in `skipped` are refused with Lunar's reason and never resent; the rest are sent.
+  `422`: all refused. A refused whole zip (`413`, `415`, `422` without a list, `400 invalid_replay`) is split in
+  half and retried down to single files. `401`: nothing more is sent until the player gives a new key.
+  `Retry-After` is followed on `429`; without one, the wait doubles from 30 s to 10 min. `503 uploads_closed` (the
+  old test endpoint) pauses for 15 minutes with the queue kept.
 - **Exit.** The launcher does not wait for an upload in flight; the ledger is only written after an answer, so a
   cut-off request is sent again next time.
+
+### The upload key
+
+- Windows: right-click a replay, **Lunar Melee upload key...**: a small box with the steps, a masked field,
+  **Get a key** (opens the account page), **Save** and **Cancel**. Saving it empty removes the key.
+- Linux Qt: the same menu item opens the same box (the account page is a link in it).
+- Linux ImGui: a masked field with **Save key** under the switch.
+- The box also opens when auto-upload is turned on without a key, and when **Upload to Lunar Melee** is picked
+  without one. Until a key is added the page says "Add your Lunar Melee upload key to upload replays."
+- The key is checked to start with `lunar_up_` before it is saved.
 
 ### Settings (`launcher.ini`)
 
@@ -108,43 +109,58 @@ Windows (`port/app/launcher_lunar.inl`, `launcher_replays.inl`, `launcher.cpp`):
 
 - **Upload to Lunar Melee** tick box on the top row (`ID_REPLAY_LUNAR`, `g_replays[17]`).
 - Right-click: **Upload to Lunar Melee** when the switch is off, or when an earlier try was refused or failed;
-  **In Lunar Melee ✓** or **Uploading to Lunar Melee...** (greyed); **Lunar refused it: reason**; and a checkable
-  **Upload to Lunar Melee after each match**.
-- A mark after the file name on each card: "Lunar: waiting", "↑ Lunar", "✓ Lunar", "Lunar: checked", "✗ Lunar".
+  **In Lunar Melee ✓** or **Uploading to Lunar Melee...** (greyed); **Lunar refused it: reason**; a checkable
+  **Upload to Lunar Melee after each match**; and **Lunar Melee upload key...**.
+- A mark after the file name on each card: "Lunar: waiting", "↑ Lunar", "✓ Lunar", "✗ Lunar".
 - `lunar_tick()` runs from the window's 500 ms timer: it passes the folders and whether the game runs, repaints
   the list when the worker changed something, and puts `bar_line` on the page's status line.
 
 Linux Qt (`port/linux/launcher/qt/pages/ReplaysPage.*`, `core/lunar_core.cpp`, `launcher_core.*`): the same tick
 box (bottom row, right of "Show it as it was played"), menu items and card marks, over a `core::lunar` API
-(`auto_upload`, `set_auto_upload`, `upload`, `state`, `reason`, `status`, `busy`).
+(`auto_upload`, `set_auto_upload`, `upload`, `state`, `reason`, `status`, `busy`, `has_key`, `key_refused`,
+`set_key`, `key_page`).
 
-Linux ImGui fallback (`launcher_imgui.cpp`): a checkbox, a status line, and per row "In Lunar", "Uploading" or an
-**Upload** button. It is English-only, like the rest of that fallback.
+Linux ImGui fallback (`launcher_imgui.cpp`): a checkbox, a status line, the key field, and per row "In Lunar",
+"Uploading" or an **Upload** button. It is English-only, like the rest of that fallback.
 
 ### Translations
 
 The new strings have `@English = translation` lines at the end of each `lang/*.txt` (de, es, fr, ja, ko, pt-BR,
 ru, zh-Hans).
 
-### Privacy and consent (open)
+### Privacy and consent
 
-A replay holds both players' connect codes and names. Lunar says the terms for uploading games with other
-players are "still being decided". The switch starts on, as asked. A one-time notice before the first upload
-("Melee Unlocked uploads your replays to Lunar Melee. Turn this off on the Replays tab.") is **not built**; it
-is worth adding before this reaches players.
+A replay holds both players' connect codes and names, and Lunar's guide says "Games are public records: players
+are not hidden or removed on request." Nothing is uploaded until a player makes an upload key on their own
+lunarmelee.com account and pastes it into the launcher, so adding the key is the opt-in; the switch still starts
+on, as asked. A short line in the key box saying that uploaded games are public on Lunar Melee would make that
+plainer; it is not built.
 
 ## Tests
 
-- `port/tests/lunar_upload_test.cpp` (`port_lunar_upload` on Windows, `linux_lunar_upload` on Linux): SHA-256
-  vectors, the zip (checked with Python's `zipfile` too), names, answer parsing, backlog zips and ledger reload,
-  duplicates and renamed copies, `uploads_closed`, split and backoff, sandbox then real, switch off plus a manual
-  upload, new match first, an unfinished recording waiting, refused and unreadable files, and the status lines.
-  Run with ASan/UBSan and TSan, as C++17 and C++20.
-- `linux_launcher_core_test`: the `lunarupload` setting is saved and read back.
-- Tried against the live API: `http_send` gets `503 uploads_closed`, parsed as closed; the Linux launcher with
-  two replays queued them, sent one zip, paused, and showed "Lunar Melee uploads are closed for now: 2 replays
-  waiting."
-- Once the API opens: check `accepted` and `duplicate` end to end with a real replay.
+- `port/tests/lunar_upload_test.cpp` (`port_lunar_upload` on Windows, `linux_lunar_upload` on Linux), against a
+  stand-in for lunarmelee.com with a fake clock:
+  - SHA-256 vectors, the zip (checked with Python's `zipfile` too), names, and the guide's `202`, `401` and
+    known answers;
+  - the key file (cleaning, owner-only permissions, removal);
+  - backlog zips after the known check, and the ledger surviving a restart;
+  - known replays and renamed copies marked without sending, and a failed check not blocking the upload;
+  - no key (nothing sent) and a refused key (nothing sent until a new one);
+  - split and backoff, the 40 MB zip cap and the 50 MB limit;
+  - `uploads_closed`;
+  - switch off plus a manual upload;
+  - a new match first, and an unfinished recording waiting;
+  - skipped replays keeping Lunar's reason, and unreadable files;
+  - the status lines.
+
+  Run with ASan/UBSan and TSan, as C++17 and C++20, and built with MinGW.
+- `linux_launcher_core_test`: the `lunarupload` setting round-trips; the key is only saved when it starts with
+  `lunar_up_`, lands in its own owner-only file, never in `launcher.ini`, and saving it empty removes it.
+- Against the live site (2026-12-20), with the real `http_send` over the Linux WinHTTP layer: the known check and
+  the upload both get `401 bad_key` for a wrong key, parsed as such. The Qt launcher with two replays and no key
+  sent nothing and said "Add your Lunar Melee upload key to upload replays."; with a wrong key it said "Lunar
+  Melee did not take your upload key." and stopped. The key never appeared in a log.
+- **Not tried yet:** an upload with a real key (`202`, `skipped`, `known`), which needs a player's key.
 
 ## Keeping the merge into upstream clean
 
