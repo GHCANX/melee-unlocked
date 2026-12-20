@@ -1,8 +1,12 @@
-# Plan: upload replays to Lunar Melee
+# Upload replays to Lunar Melee
 
-Status: **plan, not built yet.** Branch `claude/festive-cerf-8i2yeh`, cut from upstream
-`Hero88go/melee-unlocked` `main` at 7058e23 (1.0.99). The branch adds new files and makes small,
+Status: **built** on both launchers (Windows, Linux Qt, Linux ImGui). Branch `claude/festive-cerf-8i2yeh`, cut
+from upstream `Hero88go/melee-unlocked` `main` at 7058e23 (1.0.99). The branch adds new files and makes small,
 additive edits to existing ones, so it merges into upstream cleanly.
+
+Lunar's public upload API answered `503 uploads_closed` while this was built (see
+`HANDOFF-LUNAR-UPLOAD-API.md`). The launchers handle that: they keep the queue, say "Lunar Melee uploads are
+closed for now" on the Replays page, and try again every 15 minutes. Nothing needs to change when the API opens.
 
 ## Goal
 
@@ -50,139 +54,106 @@ upload access or a token for Melee Unlocked. Until it opens, the launcher still 
 The game is not changed. All the work is in the launchers, which stay open (minimized) during play on both
 Windows and Linux. That keeps the game offline-clean and away from upstream's busiest files.
 
-### New files, shared by both launchers (header-only, so neither CMake source list changes)
+### Shared code (header-only)
 
-- `port/app/lunar_upload.h`: one HTTPS request.
-  `lunar::UploadResult lunar::upload(const std::vector<uint8_t>& slp, const std::string& name, const std::string& client_id, const std::string& version)`.
-  It is WinHTTP, written in the style of `crash_relay_post.h`. On Linux it compiles through the WinHTTP-over-libcurl
-  compatibility layer (`port/linux/compat/winhttp.h`) that the Linux core already builds with `-include`.
-  Parsing the answer is a separate, pure `lunar::parse_upload_answer(int http, const std::string& body, const std::string& retry_after)` so it can be tested without a network.
-- `port/app/lunar_upload_queue.h`: the queue and the record of what was sent.
-  - A ledger in `User/lunar-uploads.json`: `sha256 → {state, replayId, batchId, reason, time}`, with states
-    `queued | sent | in_lunar | rejected | failed`. A file that is renamed or moved is still recognised, because
-    the key is the hash.
-  - One worker thread. It reads each replay with `replay_slpz.h` `read_replay`, so a `.slpz` is sent as plain
-    `.slp`: then the hash is the one Lunar uses, and the server does not have to unpack anything. It skips files
-    over 50 MB and paces itself at 8 uploads/min, under Lunar's 10/min.
-  - **Batches.** A single queued replay, which is the usual case after a match, goes as one `.slp`. When two or
-    more are waiting (backfill, or several matches that ended during one pause), the worker packs them into one
-    zip in memory. It closes a zip at whichever comes first: 100 replays, or 180 MB, safely under the 200 MB
-    request limit. The zip is stored, not compressed, by a writer in the style of `launcher_crash_zip.h`
-    (header-only, no new library). That keeps the body size equal to the replay sizes, so the 512 MB unpacked limit
-    is never reached before the 200 MB one. Entries are named `<sha256-prefix>_<file name>.slp`, so each answer
-    in `results` can be matched to its file by name and checked against its `sha256`.
-  - Only one zip is in flight at a time, so the launcher never takes both of the server's checking slots.
-  - If a whole zip is refused (`413 too_large`, `400 invalid_replay`), it is split in half and each half is
-    tried again, down to single files, so one bad file cannot block the rest. A file `rejected` inside a zip is
-    marked on its own and is not resent.
-  - It follows `Retry-After` on `429` and `503 storage_busy/maintenance`, and backs off from 30 s up to 10 min on
-    network errors and `500`. On `503 uploads_closed` it stops and tries again after an hour (or at the next
-    launch). The queue is kept.
-  - Each launcher gives it callbacks: `wake()` to tell the UI something changed, and `status(text)`.
-  - `lunar::Queue::enqueue(path, Priority)`: `manual` and `new_match` go ahead of `backfill`.
-- `port/tests/lunar_upload_test.cpp`: tests for the answer parser, the zip packing (100-file and 180 MB cuts,
-  names matched back to files, splitting a refused zip) and the ledger: duplicate counts as in LunarDB,
-  `uploads_closed` pauses, `Retry-After` is followed, the queue order is right, the JSON survives a save and load,
-  and nothing is sent twice.
+- `port/app/lunar_upload.h`, namespace `lunar`, no platform code:
+  - `sha256_hex`, `crc32`, `store_zip` (a stored, uncompressed zip writer), `slp_finished` (the `.slp` raw
+    length is set, so the game has finished writing it), `safe_name`.
+  - `parse_answer(http, body, retry_after)`: Lunar's answer as per-file results (`accepted`, `duplicate`,
+    `rejected` with reason), or a whole-request outcome (`uploads_closed`, `rate_limited`, `too_large`,
+    `storage_busy`, network error...).
+  - `class Uploader`: one worker thread, the ledger and the queue. The transport (`Request` → `Reply`) and the
+    file reader are injected, so the tests run it against a fake Lunar with a fake clock.
+  - `bar_line(status, tx)`: the two lines the Replays page shows (Lunar closed; a run of uploads finished), as
+    English templates passed through the launcher's translator.
+- `port/app/lunar_upload_http.h`: `lunar::http_send`, the request over WinHTTP in the style of
+  `crash_relay_post.h`. On Linux it compiles unchanged through the WinHTTP-over-libcurl layer the Linux core is
+  built with.
+
+### The uploader
+
+- **Ledger** `User/lunar-uploads.json`: `clientId` (a UUID v4 made on first run and sent as `X-Client-Id`),
+  `replays: sha256 → {state, reason, id, time}` and `paths: path → {sha256, size, mtime}`, so a replay is hashed
+  once and a renamed or copied file is still recognised. It is written whole (temp file, then rename).
+- **Finding replays.** The worker scans the launcher's replay folders: every 4 s while the game runs, every
+  60 s otherwise, and at once when the game closes, the folder changes or the switch is turned on. Files younger
+  than 3 s are left for the next scan; a `.slp` whose raw length is still 0 (the game is writing it) waits up to
+  2 minutes. `.slpz` files are read with `replay_slpz.h` and sent as plain `.slp`, so the hash is Lunar's.
+- **Which folders.** This game's replays only: `replay_folder()` / `replay_dir()`, plus `Replays` beside the
+  launcher when the folder was changed. Never `Documents\Slippi` or the unsaved-replays scratch folder.
+- **Order.** Manual uploads first, then new matches, then the backlog (oldest first).
+- **Batches.** One replay goes as a single `.slp`. Two or more go as one stored zip of up to 100 replays or
+  180 MB (under the 200 MB request limit). Entries are named `<sha256 prefix>_<file name>.slp`, so each answer
+  is matched back to its file and checked against its `sha256`. One request is in flight at a time, at most one
+  every 7.5 s (8 a minute, under Lunar's 10).
+- **Answers.** `accepted` → sent; `duplicate` → in Lunar; `rejected` → refused, with its reason, not resent.
+  A refused whole zip (`413`, `400 invalid_replay`) is split in half and retried down to single files.
+  `Retry-After` is followed on `429` and `503 storage_busy/maintenance`; without one, the wait doubles from 30 s
+  to 10 min. `503 uploads_closed` pauses for 15 minutes with the queue kept.
+- **Sandbox.** While Lunar answers `"sandbox": true`, nothing is stored there, so those replays are marked
+  "checked" and are sent again once a real (non-sandbox) answer is seen.
+- **Exit.** The launcher does not wait for an upload in flight; the ledger is only written after an answer, so a
+  cut-off request is sent again next time.
 
 ### Settings (`launcher.ini`)
 
-- `lunarupload=0`: the switch is **on by default**, so only "off" is written. This is the same pattern as
-  `savereplays=0`.
-- `lunarclient=<uuid v4>`: made the first time an upload is sent, then kept.
-- Windows: `load_ini()`/`save_ini()` in `port/app/launcher.cpp`. That `save_ini` drops lines it does not know, so
-  both keys go in both functions.
-- Linux: `known_ini_line()`, `load_ini()`, `save_ini()` in `port/linux/launcher/core/launcher_core.cpp`, and a new
-  field `bool lunar_upload = true;` in `core::settings::Options` (`launcher_core.h`).
-
-### "At the end of a match"
-
-The game writes each `.slp` all at once when the match ends (`write_replay_recording`, `source_host.cpp`), and the
-launchers already look for new replays every second while the game runs:
-
-- Windows: `replay_live_tick()` in `launcher_replays.inl`.
-- Linux: `live_tick` / `g_live_seen` in `launcher_core.cpp`.
-
-Each new `.slp` there is queued as `new_match`. It waits until the file has kept the same size for 2 s and opens
-for reading, then goes. When the game exits (`WM_APP_GAME_DONE`, or `TickResult::game_ended` on Linux), the
-replay folder is swept once more, in case the game closed before the 1 s tick saw the last match.
-
-Replays are never queued from the "unsaved replays" temp folder (Save replays off), from a replay being watched,
-or from `Documents\Slippi`. Only replays this game recorded are uploaded: the launcher's replay folder
-(`replay_folder()` / `replay_dir()`).
-
-(An alternative is a `Mods/Plugins` plugin on `MuPlugin::replay_saved`, which fires the moment the file closes.
-It is not used, because it would put the network code in the game.)
-
-### Earlier replays (backfill)
-
-When the launcher starts with the switch on, and whenever the switch is turned on, the result of the Replays
-scan (`refresh_replays`) is checked against the ledger. Every replay of ours with no `in_lunar`, `sent` or
-`rejected` entry is queued as `backfill`, oldest first, and sent in zips of up to 100. With replays of about
-2–5 MB each, a zip holds roughly 40–100 of them, so 1,000 replays need 10–25 requests. That is a few minutes
-of requests, and the time really depends on the upload speed: 1,000 replays are about 3 GB. The queue continues
-from where it stopped at the next launch. A `duplicate` answer marks the
-replay `in_lunar`, so replays Lunar already has cost one request each and are never sent again. (The public
-`GET /api/replays` search returns `fileHash`, but it needs a connect code and a date range, so it is not a good
-way to check first.)
+- `lunarupload=0`: the switch is **on by default**, so only "off" is written, like `savereplays=0`.
+- Windows: `g_lunar_upload` in `load_ini()`/`save_ini()` (`port/app/launcher.cpp`).
+- Linux: `ini_extra("lunarupload")` / `set_ini_extra`, the core's store for lines it keeps on save, so
+  `core::settings::Options` is unchanged.
 
 ### Replays tab
 
-Windows (`port/app/launcher_replays.inl`, `launcher.cpp`):
+Windows (`port/app/launcher_lunar.inl`, `launcher_replays.inl`, `launcher.cpp`):
 
-- A third tick box, **Upload to Lunar Melee**, beside **Save replays** (`paint_replay_tick`, `ID_REPLAY_LUNAR`).
-  It takes a new slot in `g_replays[]` and a place in `replay_layout()`. The click is handled in WM_COMMAND:
-  flip, `save_ini()`, start or pause the queue.
-- In `replay_context_menu()`, **Upload to Lunar Melee** appears when the switch is off. If the replay is already
-  in Lunar it reads **In Lunar Melee ✓** and is greyed. The new menu text goes through `launcher::lang::txw`.
-- `draw_replay_card` shows a small mark next to the favourite star: queued, uploading, in Lunar, or failed. Its
-  tooltip gives the reason.
-- A new `WM_APP_LUNAR` message, on a WM_APP offset that is free, carries queue changes to the window.
+- **Upload to Lunar Melee** tick box on the top row (`ID_REPLAY_LUNAR`, `g_replays[17]`).
+- Right-click: **Upload to Lunar Melee** when the switch is off, or when an earlier try was refused or failed;
+  **In Lunar Melee ✓** or **Uploading to Lunar Melee...** (greyed); **Lunar refused it: reason**; and a checkable
+  **Upload to Lunar Melee after each match**.
+- A mark after the file name on each card: "Lunar: waiting", "↑ Lunar", "✓ Lunar", "Lunar: checked", "✗ Lunar".
+- `lunar_tick()` runs from the window's 500 ms timer: it passes the folders and whether the game runs, repaints
+  the list when the worker changed something, and puts `bar_line` on the page's status line.
 
-Linux Qt (`port/linux/launcher/qt/pages/ReplaysPage.cpp/.h`, `core/launcher_core.*`):
+Linux Qt (`port/linux/launcher/qt/pages/ReplaysPage.*`, `core/lunar_core.cpp`, `launcher_core.*`): the same tick
+box (bottom row, right of "Show it as it was played"), menu items and card marks, over a `core::lunar` API
+(`auto_upload`, `set_auto_upload`, `upload`, `state`, `reason`, `status`, `busy`).
 
-- `R_LUNAR` in `enum Act` and a `tick_box(...)` next to Save replays. `act()` sets `o.lunar_upload` and calls
-  `core::settings::set_options(o)`.
-- `context_menu()` gets the same action, using `L10(...)`.
-- `core::replays::Row` gets `lunar_state`. A new `core::lunar` namespace has `upload(path)`, `status()` and
-  `pending()`. `busy()` stays true while uploads are running.
-
-Linux ImGui fallback (`port/linux/launcher/imgui/launcher_imgui.cpp`): a checkbox, and an **Upload** button on
-each row when the switch is off.
+Linux ImGui fallback (`launcher_imgui.cpp`): a checkbox, a status line, and per row "In Lunar", "Uploading" or an
+**Upload** button. It is English-only, like the rest of that fallback.
 
 ### Translations
 
-The new English strings get `@English = translation` lines at the end of each `lang/*.txt`. These are added at
-the end of the file, which is what keeps the merge free of conflicts.
+The new strings have `@English = translation` lines at the end of each `lang/*.txt` (de, es, fr, ja, ko, pt-BR,
+ru, zh-Hans).
 
-### Privacy and consent
+### Privacy and consent (open)
 
 A replay holds both players' connect codes and names. Lunar says the terms for uploading games with other
-players are "still being decided". You asked for the switch to start on. I suggest that the first time the
-launcher would upload, it shows a one-time notice: "Melee Unlocked uploads your replays to Lunar Melee
-(lunarmelee.com). Turn this off on the Replays tab." It has **Keep on** and **Turn off** buttons and is
-remembered as `lunarnotice=1`. The switch still starts on. Nothing is sent before the notice has been seen once.
+players are "still being decided". The switch starts on, as asked. A one-time notice before the first upload
+("Melee Unlocked uploads your replays to Lunar Melee. Turn this off on the Replays tab.") is **not built**; it
+is worth adding before this reaches players.
+
+## Tests
+
+- `port/tests/lunar_upload_test.cpp` (`port_lunar_upload` on Windows, `linux_lunar_upload` on Linux): SHA-256
+  vectors, the zip (checked with Python's `zipfile` too), names, answer parsing, backlog zips and ledger reload,
+  duplicates and renamed copies, `uploads_closed`, split and backoff, sandbox then real, switch off plus a manual
+  upload, new match first, an unfinished recording waiting, refused and unreadable files, and the status lines.
+  Run with ASan/UBSan and TSan, as C++17 and C++20.
+- `linux_launcher_core_test`: the `lunarupload` setting is saved and read back.
+- Tried against the live API: `http_send` gets `503 uploads_closed`, parsed as closed; the Linux launcher with
+  two replays queued them, sent one zip, paused, and showed "Lunar Melee uploads are closed for now: 2 replays
+  waiting."
+- Once the API opens: check `accepted` and `duplicate` end to end with a real replay.
 
 ## Keeping the merge into upstream clean
 
 - The base is `upstream/main` (Hero88go/melee-unlocked 7058e23), not this fork's `main`. That leaves out the
   fork's Stage Builder changes.
-- The new code is in new files (`lunar_upload.h`, `lunar_upload_queue.h`, the test, this document).
-- Edits to upstream files are small, separate additions: `launcher.cpp` (ini, WM_COMMAND, game done),
-  `launcher_replays.inl`, `launcher_core.cpp/.h`, `ReplaysPage.cpp/.h`, `launcher_imgui.cpp`, both
-  `CMakeLists.txt` (one test target each), and `lang/*.txt` (lines at the end).
-- `VERSION`, `FORK.md` (fork-only) and the game sources are not touched.
-- Before the PR: `git fetch upstream && git merge-tree --write-tree upstream/main HEAD` must report no conflicts.
-  Then rebase onto the latest upstream `main` if it has moved.
-
-## Build order
-
-1. `lunar_upload.h`, the answer parser and its tests (network-free).
-2. `lunar_upload_queue.h`, the ledger and its tests.
-3. Linux core: settings, queue wiring, live tick, sweep after the game, backfill. Tests go in
-   `linux_launcher_core_test.cpp`.
-4. Qt page: tick box, menu, marks on the cards. ImGui fallback.
-5. Windows launcher: the same steps.
-6. Translations, the consent notice, a `*_wiring_test.py`.
-7. Try against Lunar: today it should answer `uploads_closed` and the launcher should pause. Once access is
-   granted, check `accepted`/`duplicate` end to end with a real replay.
+- The new code is in new files. Edits to upstream files are small additions: `launcher.cpp` (ini, timer,
+  WM_COMMAND, WM_DESTROY), `launcher_replays.inl`, `launcher_core.cpp/.h`, `core_internal.h`,
+  `ReplaysPage.cpp/.h`, `launcher_imgui.cpp`, `linux_launcher_core_test.cpp`, both `CMakeLists.txt` (one test
+  target each, and `lunar_core.cpp` in the Linux core) and `lang/*.txt` (lines at the end).
+- `VERSION`, `FORK.md` and the game sources are not touched.
+- `git merge-tree --write-tree upstream/main HEAD` reports no conflicts. Rebase onto the latest upstream `main`
+  if it has moved.
