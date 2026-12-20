@@ -6,8 +6,7 @@ additive edits to existing ones, so it merges into upstream cleanly.
 
 Lunar opened real uploads on 2026-12-20 at `https://lunarmelee.com/api/uploads`
 (https://lunarmelee.com/developers#guide-uploads). The launchers use that endpoint. The earlier test endpoint at
-`api.lunarmelee.com` stays switched off; `HANDOFF-LUNAR-UPLOAD-API.md` has the probes from when it was the only way
-in.
+`api.lunarmelee.com` stays switched off (it answers `503 uploads_closed`).
 
 ## Goal
 
