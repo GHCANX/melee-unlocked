@@ -957,7 +957,7 @@ void ReplaysPage::context_menu(int row, QPoint global) {
       m.addAction(L10(QStringLiteral("Upload to Lunar Melee")), this, [r] { core::lunar::upload(r.path); });
     if (ls == core::lunar::State::Rejected) {
       const std::string why = core::lunar::reason(r.path);
-      if (!why.empty()) m.addAction(L10(QStringLiteral("Lunar refused it: ")) + q(why))->setEnabled(false);
+      if (!why.empty()) m.addAction(L10(QStringLiteral("Lunar refused it: {reason}")).replace(QStringLiteral("{reason}"), q(why)))->setEnabled(false);
     }
   }
   m.addSeparator();

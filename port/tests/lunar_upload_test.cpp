@@ -333,6 +333,34 @@ static void test_rejected_and_unreadable() {
   CHECK(rig.up->queue_snapshot().empty());
 }
 
+// The status bar's lines go through the launcher's translator as templates.
+static void test_bar_line() {
+  using S = lunar::Uploader::Status;
+  auto en = [](const char* t) { return std::string(t); };
+  auto de = [](const char* t) {
+    return std::string(t) == "Lunar Melee: {count} replays uploaded, {already} already there."
+               ? std::string("Lunar Melee: {count} hochgeladen, {already} schon da.") : std::string(t);
+  };
+  S s;
+  CHECK(lunar::bar_line(s, en).empty());
+  s.closed = true;
+  CHECK(lunar::bar_line(s, en) == "Lunar Melee uploads are closed for now.");
+  s.queued = 1;
+  CHECK(lunar::bar_line(s, en) == "Lunar Melee uploads are closed for now: 1 replay waiting.");
+  s.sending = 2;
+  CHECK(lunar::bar_line(s, en) == "Lunar Melee uploads are closed for now: 3 replays waiting.");
+  s = S{};
+  s.sent_session = 4; s.queued = 1;
+  CHECK(lunar::bar_line(s, en).empty());   // still going: nothing until the run ends
+  s.queued = 0;
+  CHECK(lunar::bar_line(s, en) == "Lunar Melee: 4 replays uploaded.");
+  s.sent_session = 1;
+  CHECK(lunar::bar_line(s, en) == "Lunar Melee: 1 replay uploaded.");
+  s.in_lunar_session = 2;
+  CHECK(lunar::bar_line(s, en) == "Lunar Melee: 1 replays uploaded, 2 already there.");
+  CHECK(lunar::bar_line(s, de) == "Lunar Melee: 1 hochgeladen, 2 schon da.");
+}
+
 int main() {
   std::srand((unsigned)std::time(nullptr));
   test_sha256();
@@ -346,6 +374,7 @@ int main() {
   test_off_and_manual();
   test_new_match_first_and_unfinished();
   test_rejected_and_unreadable();
+  test_bar_line();
   if (g_failed) { std::fprintf(stderr, "%d check(s) failed\n", g_failed); return 1; }
   std::puts("lunar_upload_test: all passed");
   return 0;

@@ -39,16 +39,13 @@ void lunar_tick() {
   if (!g_lunar) return;
   std::string joined;
   const auto roots = lunar_roots();
-  for (const auto& r : roots) joined += r.u8string() + '\n';
+  for (const auto& r : roots) joined += lunar::utf8(r) + '\n';
   if (joined != g_lunar_roots) { g_lunar_roots = joined; g_lunar->set_roots(roots); g_lunar->request_scan(); }
   // While the game runs, finished matches are looked for every few seconds; once more when it closes.
   if (g_playing != g_lunar_game) { g_lunar_game = g_playing; g_lunar->set_game_running(g_lunar_game); }
   if (g_lunar_changed.exchange(false) && g_replays[0]) InvalidateRect(g_replays[0], nullptr, FALSE);
   // The page's status line hears when Lunar is closed and when a run of uploads ends, not every step.
-  const auto s = g_lunar->status();
-  std::string say;
-  if (s.closed) say = s.text.substr(0, s.text.find(". Trying")) + ".";
-  else if (!s.queued && !s.sending && (s.sent_session || s.in_lunar_session)) say = s.text;
+  const std::string say = lunar::bar_line(g_lunar->status(), [](const char* english) { return launcher::lang::tx(english); });
   if (!say.empty() && say != g_lunar_said) { g_lunar_said = say; log_line("lunar: %s", say.c_str()); replay_status(say); }
 }
 void lunar_shutdown() {
@@ -61,24 +58,26 @@ void lunar_toggle() {
   if (g_lunar) g_lunar->set_enabled(g_lunar_upload);
   if (g_replays[17]) InvalidateRect(g_replays[17], nullptr, FALSE);
   if (g_replays[0]) InvalidateRect(g_replays[0], nullptr, FALSE);
-  replay_status(g_lunar_upload ? "Replays upload to Lunar Melee after each match, and earlier ones are queued."
-                               : "Auto-upload to Lunar Melee is off. Right-click a replay to upload it.");
+  replay_status(launcher::lang::tx(g_lunar_upload ? "Replays upload to Lunar Melee after each match, and earlier ones are queued."
+                                                 : "Auto-upload to Lunar Melee is off. Right-click a replay to upload it."));
   save_ini();
 }
 lunar::State lunar_state(const std::filesystem::path& file) {
-  return g_lunar ? g_lunar->state(file.u8string()) : lunar::State::None;
+  return g_lunar ? g_lunar->state(lunar::utf8(file)) : lunar::State::None;
 }
 void lunar_upload_one(const std::filesystem::path& file) {
   if (!g_lunar) return;
-  replay_status(g_lunar->upload_now(file.u8string()) ? "Uploading to Lunar Melee: " + file.filename().u8string()
-                                                     : std::string("That replay is already in Lunar Melee or waiting to upload."));
+  replay_status(g_lunar->upload_now(lunar::utf8(file))
+                    ? launcher::lang::fill(launcher::lang::tx("Uploading to Lunar Melee: {file}"),
+                                           launcher::lang::Args{{"file", lunar::utf8(file.filename())}})
+                    : launcher::lang::tx("That replay is already in Lunar Melee or waiting to upload."));
   if (g_replays[0]) InvalidateRect(g_replays[0], nullptr, FALSE);
 }
 // The right-click menu's Lunar item: 0 "Upload to Lunar Melee", 1 in Lunar already (greyed), 2 waiting or uploading
 // (greyed), -1 none (auto-upload sends it). `refused` gets Lunar's reason when it turned this replay down.
 int lunar_menu_state(const std::filesystem::path& file, std::wstring* refused) {
   const lunar::State s = lunar_state(file);
-  if (s == lunar::State::Rejected && g_lunar) *refused = widen(g_lunar->reason(file.u8string()));
+  if (s == lunar::State::Rejected && g_lunar) *refused = widen(g_lunar->reason(lunar::utf8(file)));
   if (s == lunar::State::Sent || s == lunar::State::InLunar) return 1;
   if (s == lunar::State::Queued || s == lunar::State::Uploading) return 2;
   if (!g_lunar_upload || s == lunar::State::Rejected || s == lunar::State::Failed) return 0;
