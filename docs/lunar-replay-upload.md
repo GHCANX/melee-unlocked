@@ -38,6 +38,10 @@ upload access or a token for Melee Unlocked. Until it opens, the launcher still 
 - Limits: 50 MB for each `.slp`. 10 uploads/min per client id, 20/min per address, 100 requests/min overall.
   `429` and `503 storage_busy`/`maintenance` come with `Retry-After`. `503 uploads_closed` means the service is
   closed, not busy.
+- Several replays in one request: only as a `.zip` (a multipart form is refused with `415 unsupported_file`).
+  A zip may hold up to 100 replays, in any folders, with a 200 MB request body and 512 MB unpacked. It counts as
+  **one** upload against the 10/min limit and gets back one result per replay. Server-wide, only 2 uploads are
+  checked at once (`Retry-After: 5`).
 - A duplicate is decided by SHA-256 of the `.slp` bytes. There is no hash-lookup endpoint. A `duplicate` +
   `already_in_database` answer counts as "already in LunarDB".
 
@@ -60,12 +64,24 @@ Windows and Linux. That keeps the game offline-clean and away from upstream's bu
   - One worker thread. It reads each replay with `replay_slpz.h` `read_replay`, so a `.slpz` is sent as plain
     `.slp`: then the hash is the one Lunar uses, and the server does not have to unpack anything. It skips files
     over 50 MB and paces itself at 8 uploads/min, under Lunar's 10/min.
+  - **Batches.** A single queued replay, which is the usual case after a match, goes as one `.slp`. When two or
+    more are waiting (backfill, or several matches that ended during one pause), the worker packs them into one
+    zip in memory. It closes a zip at whichever comes first: 100 replays, or 180 MB, safely under the 200 MB
+    request limit. The zip is stored, not compressed, by a writer in the style of `launcher_crash_zip.h`
+    (header-only, no new library). That keeps the body size equal to the replay sizes, so the 512 MB unpacked limit
+    is never reached before the 200 MB one. Entries are named `<sha256-prefix>_<file name>.slp`, so each answer
+    in `results` can be matched to its file by name and checked against its `sha256`.
+  - Only one zip is in flight at a time, so the launcher never takes both of the server's checking slots.
+  - If a whole zip is refused (`413 too_large`, `400 invalid_replay`), it is split in half and each half is
+    tried again, down to single files, so one bad file cannot block the rest. A file `rejected` inside a zip is
+    marked on its own and is not resent.
   - It follows `Retry-After` on `429` and `503 storage_busy/maintenance`, and backs off from 30 s up to 10 min on
     network errors and `500`. On `503 uploads_closed` it stops and tries again after an hour (or at the next
     launch). The queue is kept.
   - Each launcher gives it callbacks: `wake()` to tell the UI something changed, and `status(text)`.
   - `lunar::Queue::enqueue(path, Priority)`: `manual` and `new_match` go ahead of `backfill`.
-- `port/tests/lunar_upload_test.cpp`: tests for the answer parser and the ledger: duplicate counts as in LunarDB,
+- `port/tests/lunar_upload_test.cpp`: tests for the answer parser, the zip packing (100-file and 180 MB cuts,
+  names matched back to files, splitting a refused zip) and the ledger: duplicate counts as in LunarDB,
   `uploads_closed` pauses, `Retry-After` is followed, the queue order is right, the JSON survives a save and load,
   and nothing is sent twice.
 
@@ -102,8 +118,10 @@ It is not used, because it would put the network code in the game.)
 
 When the launcher starts with the switch on, and whenever the switch is turned on, the result of the Replays
 scan (`refresh_replays`) is checked against the ledger. Every replay of ours with no `in_lunar`, `sent` or
-`rejected` entry is queued as `backfill`, oldest first. At 8/min, 1,000 replays take about two hours, in the
-background, and the queue continues from where it stopped at the next launch. A `duplicate` answer marks the
+`rejected` entry is queued as `backfill`, oldest first, and sent in zips of up to 100. With replays of about
+2–5 MB each, a zip holds roughly 40–100 of them, so 1,000 replays need 10–25 requests. That is a few minutes
+of requests, and the time really depends on the upload speed: 1,000 replays are about 3 GB. The queue continues
+from where it stopped at the next launch. A `duplicate` answer marks the
 replay `in_lunar`, so replays Lunar already has cost one request each and are never sent again. (The public
 `GET /api/replays` search returns `fileHash`, but it needs a connect code and a date range, so it is not a good
 way to check first.)
