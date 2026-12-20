@@ -354,6 +354,38 @@ struct ChatMention { std::wstring name; double x, y, w, h; };
 std::vector<std::string> g_react_line_ids;                            // A_REACT_LINE / A_REACT_ADD arg -> message id
 std::vector<std::pair<std::string, std::string>> g_react_chip_hits;   // A_REACT_CHIP arg -> (message id, emoji)
 std::string g_pick_react_id;
+// Owner 12-18 ("I can't highlight text in the chat in the launcher, need to be able to highlight and copy paste"): a drag
+// over the public chat's messages selects them (whole messages), Ctrl+C copies them oldest first, a click clears it.
+std::string g_sel_a, g_sel_b;                 // the messages the drag started and ended on (ids)
+bool g_sel_drag = false, g_sel_moved = false;
+POINT g_sel_from{};
+struct SelRow { std::string id; double y0, y1; };
+std::vector<SelRow> g_sel_rows;               // the messages drawn this paint (DIP), for the drag
+std::wstring g_sel_copy;                      // the selection's text, made each paint
+std::string sel_row_at(double y) {
+  for (const auto& r : g_sel_rows) if (y >= r.y0 && y < r.y1) return r.id;
+  if (!g_sel_rows.empty()) {   // past the first or last message drawn: the nearest one
+    const auto lo = std::min_element(g_sel_rows.begin(), g_sel_rows.end(), [](auto& a, auto& b) { return a.y0 < b.y0; });
+    const auto hi = std::max_element(g_sel_rows.begin(), g_sel_rows.end(), [](auto& a, auto& b) { return a.y1 < b.y1; });
+    if (y < lo->y0) return lo->id;
+    if (y >= hi->y1) return hi->id;
+  }
+  return {};
+}
+void sel_clear() { g_sel_a.clear(); g_sel_b.clear(); g_sel_copy.clear(); }
+bool sel_copy_to_clipboard(HWND w) {
+  if (g_sel_copy.empty() || !OpenClipboard(w)) return false;
+  EmptyClipboard();
+  const size_t bytes = (g_sel_copy.size() + 1) * sizeof(wchar_t);
+  bool ok = false;
+  if (HGLOBAL h = GlobalAlloc(GMEM_MOVEABLE, bytes)) {
+    std::memcpy(GlobalLock(h), g_sel_copy.c_str(), bytes); GlobalUnlock(h);
+    ok = SetClipboardData(CF_UNICODETEXT, h) != nullptr;
+    if (!ok) GlobalFree(h);
+  }
+  CloseClipboard();
+  return ok;
+}
 bool g_pick_open = false;
 double g_pick_x = 0, g_pick_y = 0;   // the button the panel opens over (mockup units)                                          // the picker adds a reaction to this message
 void beta_react_action(int a, int arg);
@@ -687,6 +719,22 @@ void beta_chat(HDC dc, const launcher::yglobby::Data& d, double rt, double rb) {
   };
   const double x = kChatL + 14, right = kChatL + kChatW - 16, content_x = x + 36, content_w = right - content_x;
   { RECT clip = R(x - 6, top, right - x + 14, msg_bottom - top); POINT org{}; GetViewportOrgEx(dc, &org); OffsetRect(&clip, org.x, org.y); ctext::batch_begin(clip); }
+  // The selection (g_sel_a..g_sel_b): its range in the lines and its text, oldest first, names when it spans messages.
+  g_sel_rows.clear(); g_sel_copy.clear();
+  long long sel_lo = -1, sel_hi = -1;
+  if (!g_sel_a.empty()) {
+    long long ia = -1, ib = -1;
+    for (size_t k = 0; k < pc.lines.size(); ++k) { if (pc.lines[k].id == g_sel_a) ia = (long long)k; if (pc.lines[k].id == g_sel_b) ib = (long long)k; }
+    if (ia >= 0 && ib >= 0) {
+      sel_lo = std::min(ia, ib); sel_hi = std::max(ia, ib);
+      for (long long k = sel_lo; k <= sel_hi; ++k) {
+        const auto& l = pc.lines[(size_t)k];
+        if (sel_hi > sel_lo) g_sel_copy += l.name + L": ";
+        g_sel_copy += l.body;
+        if (k < sel_hi) g_sel_copy += L"\r\n";
+      }
+    }
+  }
   for (auto it = pc.lines.rbegin(); it != pc.lines.rend(); ++it) {
     const int64_t line_ms = ms_of(*it);
     if (g_pub_scroll <= 0 && !draw_newer_rooms(line_ms)) break;   // the join cards ride with the newest lines only
@@ -708,6 +756,11 @@ void beta_chat(HDC dc, const launcher::yglobby::Data& d, double rt, double rb) {
     if (y < msg_bottom) {
       const int saved = SaveDC(dc);
       IntersectClipRect(dc, X(x - 6), X(top), X(right + 8), X(msg_bottom));
+      {   // the selection's highlight under the message, and where it is for the drag
+        const long long k_ix = (long long)(pc.lines.rend() - it) - 1;
+        if (sel_lo >= 0 && k_ix >= sel_lo && k_ix <= sel_hi) fill_box(dc, x - 6, y + 1, right - x + 12, h - 2, 4, RGB(0x2D, 0x45, 0x78));
+        g_sel_rows.push_back({it->id, y, y + h});
+      }
       const bool me_named = !it->mine && names_me(it->body);
       if (!grouped && is_hot(A_PLAYER_MENU,kChatHitBase+(int)g_chat_hit_codes.size()) && !it->mine && !me_named) {
         fill_box(dc,x-6,y+3,right-x+12,h-5,7,P.raised);
@@ -906,6 +959,8 @@ std::wstring bare_name(const std::wstring& n) { const size_t h = n.find(L'#'); r
 struct PendingInvite { std::wstring name; std::string user; ULONGLONG at = 0; };
 std::vector<PendingInvite> g_invites;
 std::pair<std::string, std::string> g_party_error_shown;
+std::set<std::string> g_game_room_codes;   // invites that named a game's Friends lobby room (invite_code_in)
+std::string g_game_route_tried;            // the one code a refused launcher join retried through the game
 std::string g_pass_retry_code;              // a room that asked for its password: asked of the player, then joined again
 constexpr UINT kPassRetryMsg = WM_APP + 141;   // posted from the paint (no dialog while painting)
 launcher::yglobby::GameLobby party_lobby() {
@@ -928,7 +983,12 @@ std::wstring invite_text(const std::string& code) {
   // A room with a password says so (12-11): the friend's launcher asks for it before their game starts.
   const auto lobby = launcher::yglobby::game_lobby();
   const bool locked = lobby.active && lobby.hosting && lobby.locked && lobby.code == code;
-  return L"Join my party in Melee Unlocked (party code " + std::wstring(code.begin(), code.end()) + L")" + (locked ? L" (password)" : L"");
+  // A room the game holds (its Friends lobby) says so: a launcher joining it as a launcher room was refused by YouGame
+  // (12-17, Ian: "every time I accept an invite it says YouGame refused the room connection"). The friend's launcher
+  // joins it through the game instead (party_join).
+  const bool game_room = lobby.active && lobby.code == code;
+  return L"Join my party in Melee Unlocked (party code " + std::wstring(code.begin(), code.end()) + L")" + (locked ? L" (password)" : L"") +
+         (game_room ? L" (game room)" : L"");
 }
 std::string invite_code_in(const std::string& text) {
   const std::string key = "(party code ";
@@ -939,6 +999,7 @@ std::string invite_code_in(const std::string& text) {
   const std::string code = text.substr(at + key.size(), end - at - key.size());
   if (!launcher::room::valid_code(code)) return {};
   if (text.find("(password)", end) != std::string::npos) launcher::yglobby::note_room_locked(code);   // its Join asks first
+  if (text.find("(game room)", end) != std::string::npos) g_game_room_codes.insert(code);   // joined through the game
   return code;
 }
 void invite_to_party(const std::string& user, const std::wstring& name) {
@@ -1059,6 +1120,10 @@ bool party_join(const std::string& code) {
     launcher::yglobby::set_party_pass(code, pass);
   }
   g_party_error_shown = {};
+  if (g_game_room_codes.count(code)) {   // the inviter's game holds this room: the game joins it (its own Join route)
+    launcher::yglobby::join_text(std::wstring(code.begin(), code.end()), toast);
+    return true;
+  }
   launcher::room::open(code, 0, false, launcher::room::kPublic, launcher::yglobby::party_pass(code));   // its password, if asked
   return true;
 }
@@ -1112,6 +1177,11 @@ double beta_party(HDC dc, const launcher::yglobby::Data& d, double x0, double y)
       if (room.error == "This room needs a password." || room.error == "Wrong password.") {
         g_pass_retry_code = room.code;
         PostMessageW(g_window, kPassRetryMsg, 0, 0);
+      } else if (room.error == "YouGame refused the room connection." && !room.code.empty() && g_game_route_tried != room.code) {
+        // An invite from an older version names a game's room without saying so: YouGame refuses it as a launcher
+        // room. Once per code, the game's own Join route is tried instead (12-17, Ian).
+        g_game_route_tried = room.code;
+        launcher::yglobby::join_text(w(room.code), toast);
       } else toast(w(room.error));
     }
   } else g_party_error_shown = {};
@@ -1205,7 +1275,7 @@ double beta_party(HDC dc, const launcher::yglobby::Data& d, double x0, double y)
 // (4 doors, 6 when seats 5-6 fill), so it is not a choice here.
 // Owner 12-08: privacy Public / Friends / Private (YouGame's public: true / its default / public: false), the room's
 // size (2 to 6 players; the rest of the seats are closed) and an optional password (YouGame's lobby code).
-struct CreateDialog { bool open = false; int privacy = 1, size = 4, mode = 0, stocks = 4, items = 0; } g_create;   // items: 0 off, 1-5
+struct CreateDialog { bool open = false; int privacy = 1, size = 6, mode = 0, stocks = 4, items = 0; } g_create;   // items: 0 off, 1-5
 HWND g_cr_pass = nullptr;   // the Password row's box
 const wchar_t* const kCrItems[6] = {L"Off", L"Very low", L"Low", L"Medium", L"High", L"Very high"};
 void beta_create_open() {

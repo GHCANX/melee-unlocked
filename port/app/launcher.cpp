@@ -272,6 +272,7 @@ bool g_replay_hide_short = false;
 // Highlights view choices (launcher.ini hlkinds=, hlminhits=, hlsort=, hlmine=1).
 int g_hl_kinds = 15, g_hl_min_hits = 3, g_hl_sort = 0;
 bool g_hl_mine = false;
+bool g_replay_favs_only = false;   // launcher.ini replayfavsonly=1: the list shows favourite replays only (12-19)
 std::string g_slippi_line, g_version_line;
 COLORREF g_version_dot = C_FAINT;
 std::atomic<bool> g_building{false}, g_playing{false};
@@ -577,6 +578,7 @@ void load_ini() {
       else if (line == "compressreplays=1") g_compress_replays = true;
       else if (line.rfind("replaydir=", 0) == 0) g_replay_folder = line.substr(10);
       else if (line == "replayhideshort=1") g_replay_hide_short = true;
+      else if (line == "replayfavsonly=1") g_replay_favs_only = true;
       else if (line.rfind("replaysort=", 0) == 0) g_replay_sort = std::clamp(std::atoi(line.c_str() + 11), 0, 3);
       else if (line.rfind("hlkinds=", 0) == 0) g_hl_kinds = std::atoi(line.c_str() + 8) & 15;
       else if (line.rfind("hlminhits=", 0) == 0) g_hl_min_hits = std::clamp(std::atoi(line.c_str() + 10), 1, 20);
@@ -658,6 +660,7 @@ void save_ini() {
     if (g_hl_min_hits != 3) f << "hlminhits=" << g_hl_min_hits << "\n";
     if (g_hl_sort != 0) f << "hlsort=" << g_hl_sort << "\n";
     if (g_hl_mine) f << "hlmine=1\n";
+    if (g_replay_favs_only) f << "replayfavsonly=1\n";
     if (launcher::yglobby::preview()) f << "lobbypreview=1\n";
     if (launcher::yglobby::elo()) f << "lobbyelo=1\n";
     if (launcher::yglobby::dm_style() == 1) f << "dmstyle=1\n";
@@ -796,6 +799,24 @@ std::string slippi_account_line() {
       std::lock_guard<std::mutex> lock(g_slippi_fresh_mutex);
       if (g_slippi_fresh_uid == uid && !g_slippi_fresh_name.empty()) name = g_slippi_fresh_name;
       if (g_slippi_fresh_uid == uid && !g_slippi_fresh_code.empty()) code = g_slippi_fresh_code;
+    }
+    // A nickname changed in the Slippi Launcher reached the game only after Slippi Dolphin was opened once, the one
+    // that rewrites user.json (12-17, a player: "you have to open Slippi, then Dolphin and Melee through Slippi for it
+    // to apply"). The server's name goes into this install's own copy, which the game reads first. Same account only.
+    if (name != "?" && !name.empty() && name != slippi::account::text(profile.data, "displayName") &&
+        code == slippi::account::text(profile.data, "connectCode")) {
+      nlohmann::json updated = profile.data;
+      updated["displayName"] = name;
+      const auto local = std::filesystem::path(g_dir) / "User" / "Slippi" / "user.json";
+      std::error_code ec;
+      std::filesystem::create_directories(local.parent_path(), ec);
+      std::ofstream out(local, std::ios::binary | std::ios::trunc);
+      out << updated.dump(2);
+      if (out) {
+        out.close();
+        slippi_account_keep(slippi::account::Profile{local, updated});
+        log_line("slippi: the nickname changed on Slippi's server: the game uses it now");
+      }
     }
     if (name.empty()) name = "?";
     launcher::lobby::set_account(name, code);
@@ -2874,6 +2895,9 @@ void launch_game_now() {
     if (g_mod_launch_engine == "source" && !saved_layers)
       args += " --mod-iso \"" + g_mod_launch_iso + "\"";
     args += " --threaded-renderer --settings-path \"" + settings_ini_path() + "\"";
+    // Play on Training Mode CE opens its own menu (ZETETIK 12-18: the game stayed on the main menu and the plain
+    // Training select, so the mod looked off).
+    if (g_mod_launch_kind == "tmce") args += " --open-mode tmce";
     // Explicit Source layers take precedence over automatic layers. Keep enabled TE alongside a disc.
     if (g_mod_launch_engine == "source" && !saved_layers)
       for (const auto& entry : mod_manager::view().installed)
@@ -3595,6 +3619,11 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       launcher::yougame::set_party_invite([](const std::string& user, const std::string& name) {
         if (!g_lobby_beta) return false;
         launcher::skin::invite_from_game(user, name);
+        return true;
+      });
+      launcher::yougame::set_party_join([](const std::string& code) {   // owner 12-17: the game's chat card Join
+        if (!g_lobby_beta) return false;
+        launcher::skin::join_from_game(code);
         return true;
       });
       launcher::yougame::set_public_send([](const std::string& text) {   // owner 12-06: the game's public lines

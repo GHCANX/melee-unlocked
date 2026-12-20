@@ -2064,12 +2064,16 @@ static int melee_main(int argc, char** argv) {
     argv = test_argv.data();
   }
 #endif
+  // Tests (12-18, 3v3 "lobby full after 4"): Create room's settings as the launcher's --room-settings passes them;
+  // read here, before a YouGame session turns test settings off.
+  if (const char* rs = host::test_env::getenv("MELEE_TEST_ROOM_SETTINGS"); rs && *rs)
+    if (!slippi::native_practice::set_launch_room_settings(rs)) return 2;
   for (int i = 1; i < argc; ++i) {
     std::string a = argv[i];
     auto next = [&]() -> const char* { if (i + 1 >= argc) { usage(); std::exit(2); } return argv[++i]; };
     if (a == "--open-mode") {
       host::options.open_mode = next();
-      static const char* const known[] = {"ranked", "unranked", "doubles", "ranked-doubles", "friends"};
+      static const char* const known[] = {"ranked", "unranked", "doubles", "ranked-doubles", "friends", "tmce"};
       bool ok = false;
       for (const char* k : known) ok |= host::options.open_mode == k;
       if (!ok) host::options.open_mode.clear();
@@ -2776,6 +2780,9 @@ static int melee_main(int argc, char** argv) {
     gfx.capture_path = (std::filesystem::u8path(render_dump_dir) / "fd").u8string();
     gfx.capture_every = 1;
     gfx.fps_cap = 60;
+    // MicrowavedFurby 12-18 ("the rendered picture (framedump0.avi) is missing"): with HDR10 output on, the back buffer is
+    // 10-bit and frame capture skips every frame. The video is an 8-bit file anyway: this run draws in SDR.
+    gfx.hdr_output = false;
     o.audio_dump = (std::filesystem::u8path(render_dump_dir) / "dspdump.wav").u8string();
     render_dump::start(render_dump_dir);
     std::atexit([] { render_dump::finish(); });

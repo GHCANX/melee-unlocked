@@ -3090,7 +3090,12 @@ void prepare_online_match_state(std::vector<uint8_t>& q) {
   if (lobby_plan) for (int port = 0; port < lobby_plan->ports && port < SLIPPI_PLAYER_MAX; ++port) identities[port].uid = lobby_plan->ids[port];
   for (const auto& player : identities) { std::string c = convert_connect_code_for_game(player.connect_code); q.insert(q.end(), c.begin(), c.end()); }
   for (const auto& player : identities) { std::string uid = player.uid; uid.resize(29); q.insert(q.end(), uid.begin(), uid.end()); }
-  std::string err = convert_string_for_game(!g_forced_error.empty() ? g_forced_error : g_matchmaking->GetErrorMessage(), 120);
+  std::string err_text = !g_forced_error.empty() ? g_forced_error : g_matchmaking->GetErrorMessage();
+  // ibarazaki 12-17 ("This platform cannot meet Squad Strike memory budgets", fixed by turning Training Mode CE off):
+  // that refusal says what to change. A mod that takes the game's memory is the usual cause.
+  if (err_text.find("memory budget") != std::string::npos && err_text.find("Mods") == std::string::npos)
+    err_text = "Not enough game memory for Squad Strike. Turn off Training Mode CE (and other big mods) in Mods, then restart.";
+  std::string err = convert_string_for_game(err_text, 120);
   q.insert(q.end(), err.begin(), err.end());
   q.insert(q.end(), block.begin(), block.end());
   std::string match_id = g_recent_mm_result.id;
@@ -3255,8 +3260,17 @@ void handle_get_player_settings(std::vector<uint8_t>& q) {
   auto mine = g_user->GetUserChatMessages();
   if (mine.size() == 16) by_player[0] = mine;
   for (auto& p : g_matchmaking->GetPlayerInfo()) if (p.port >= 1 && p.port <= 4) by_player[p.port - 1] = p.chat_messages;
+  const auto defaults = User::GetDefaultChatMessages();
   for (int i = 0; i < 4; ++i) {
-    if (by_player[i].size() != 16) by_player[i] = User::GetDefaultChatMessages();
+    if (by_player[i].size() != 16) by_player[i] = defaults;
+    // Whose quick chat each port shows (a player's own list or the defaults); hidden test runs name the first message.
+    if (i < (int)g_matchmaking->GetPlayerInfo().size()) {
+      const bool own = by_player[i] != defaults;
+      if (std::getenv("MELEE_NO_GC_ADAPTER"))   // tests only: players never set it
+        host::log("quick chat: port %d uses %s (first '%s')", i + 1, own ? "its own messages" : "the defaults", by_player[i][0].c_str());
+      else
+        host::log("quick chat: port %d uses %s", i + 1, own ? "its own messages" : "the defaults");
+    }
     for (int j = 0; j < 16; ++j) {
       std::string s = convert_string_for_game(by_player[i][j], 25);
       s.resize(51);
@@ -3828,6 +3842,10 @@ int session_mode() {
   const bool session = g_in_online_match || g_play_session_active || (g_matchmaking && g_matchmaking->IsSearching());
   if (!session) return host::netplay::session_mode();   // a peer-to-peer session, or -1
   return (int)g_last_search.mode;
+}
+bool searching_only() {
+  return g_matchmaking && g_matchmaking->IsSearching() && g_matchmaking->GetMatchmakeState() != Matchmaking::CONNECTION_SUCCESS &&
+         !g_in_online_match && !g_play_session_active && !g_warmup_parked && !g_search_away;
 }
 int session_mode_or_parked() { return g_warmup_parked || g_search_away ? (int)g_last_search.mode : session_mode(); }
 
