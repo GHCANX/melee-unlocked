@@ -304,6 +304,12 @@ class Uploader {
     cv_.notify_all();
     if (worker_.joinable()) worker_.join();
   }
+  // The launcher is closing: the worker ends at its next turn, without waiting for a request that is on its way
+  // (a zip of 100 replays can take minutes). The caller then leaves this object alive until the process exits.
+  void request_stop() {
+    { std::lock_guard<std::mutex> lock(m_); stop_ = true; }
+    cv_.notify_all();
+  }
   // Auto-upload on: the scans queue new and earlier replays. Off: what the scans queued is dropped, uploads the
   // player asked for (Upload to Lunar Melee) stay.
   void set_enabled(bool on) {

@@ -284,6 +284,10 @@ void page_play() {
   ImGui::SameLine();
   // .slpz: the same replay 8 to 12 times smaller; the game compresses earlier sessions' replays as it starts.
   if (ImGui::Checkbox("Keep replays compressed (.slpz)", &o.compress_replays)) core::settings::set_options(o);
+  ImGui::SameLine();
+  // Lunar Melee: each finished match's replay, and earlier ones Lunar lacks (core::lunar).
+  if (bool lunar = core::lunar::auto_upload(); ImGui::Checkbox("Upload to Lunar Melee", &lunar)) core::lunar::set_auto_upload(lunar);
+  if (const std::string ls = core::lunar::status(); !ls.empty()) ImGui::TextDisabled("%s", ls.c_str());
   {
     static char folder[1024] = "";
     static bool filled = false;
@@ -359,7 +363,7 @@ void page_replays() {
     ImGui::TableSetupColumn("Players");
     ImGui::TableSetupColumn("Stage", ImGuiTableColumnFlags_WidthFixed, 170);
     ImGui::TableSetupColumn("Length", ImGuiTableColumnFlags_WidthFixed, 70);
-    ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, 150);
+    ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, 220);
     ImGui::TableHeadersRow();
     for (const auto& row : rows) {
       ImGui::TableNextRow();
@@ -375,6 +379,13 @@ void page_replays() {
       if (ImGui::SmallButton("Watch")) core::replays::start(row.path);
       ImGui::SameLine();
       if (ImGui::SmallButton(core::replays::queued(row.path) ? "Unqueue" : "Queue")) core::replays::toggle_queue(row.path);
+      ImGui::SameLine();
+      switch (core::lunar::state(row.path)) {
+        case core::lunar::State::Sent: case core::lunar::State::InLunar: ImGui::TextDisabled("In Lunar"); break;
+        case core::lunar::State::Queued: case core::lunar::State::Uploading: ImGui::TextDisabled("Uploading"); break;
+        default:
+          if (!core::lunar::auto_upload() && ImGui::SmallButton("Upload")) core::lunar::upload(row.path);
+      }
       ImGui::PopID();
     }
     ImGui::EndTable();

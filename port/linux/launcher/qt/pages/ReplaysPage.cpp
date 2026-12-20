@@ -301,7 +301,22 @@ void ReplayList::paintEvent(QPaintEvent*) {
     if (!row.stage.empty()) detail += QStringLiteral("     ") + QChar(0x25B2) + QLatin1Char(' ') + q(row.stage);
     const QRectF dl(z.card.left() + 16, z.card.top() + 48, z.card.width() - 216, z.card.height() - 56);
     text(p, detail, dl, 12, QFont::Normal, kDetail);
-    text(p, q(row.file_name), QRectF(z.card.right() - 260, dl.y(), 244, dl.height()), 11, QFont::Normal, P.text2,
+    // Lunar Melee: a mark right of the file name while it waits, once Lunar has it, or when Lunar refused it.
+    QString lunar_mark;
+    QColor lunar_color = P.text2;
+    switch (core::lunar::state(row.path)) {
+      case core::lunar::State::Queued: lunar_mark = L10(QStringLiteral("Lunar: waiting")); break;
+      case core::lunar::State::Uploading: lunar_mark = QString(QChar(0x2191)) + QLatin1Char(' ') + L10(QStringLiteral("Lunar")); lunar_color = P.accent; break;
+      case core::lunar::State::Sent:
+      case core::lunar::State::InLunar: lunar_mark = QString(QChar(0x2713)) + QLatin1Char(' ') + L10(QStringLiteral("Lunar")); lunar_color = kOk; break;
+      case core::lunar::State::Sandbox: lunar_mark = L10(QStringLiteral("Lunar: checked")); break;
+      case core::lunar::State::Rejected: lunar_mark = QString(QChar(0x2717)) + QLatin1Char(' ') + L10(QStringLiteral("Lunar")); lunar_color = kRed; break;
+      default: break;
+    }
+    const double mark_w = lunar_mark.isEmpty() ? 0 : text_w(lunar_mark, 11, QFont::DemiBold) + 12;
+    if (mark_w > 0)
+      text(p, lunar_mark, QRectF(z.card.right() - 16 - mark_w, dl.y(), mark_w, dl.height()), 11, QFont::DemiBold, lunar_color, Qt::AlignRight);
+    text(p, q(row.file_name), QRectF(z.card.right() - 260, dl.y(), 244 - mark_w, dl.height()), 11, QFont::Normal, P.text2,
          Qt::AlignRight);
 
     // Delete (armed: "Sure?"), the queue badge, Stats, Watch.
@@ -1158,6 +1173,11 @@ void ReplaysPage::refresh() {
     status_is_count_ = false;
   }
   was_batch_ = batch.running;
+  // Lunar Melee marks on the cards change as uploads go: repaint them while any run, and once after.
+  static bool lunar_was_busy = false;
+  const bool lunar_busy = core::lunar::busy();
+  if (lunar_busy || lunar_was_busy) list_->viewport()->update();
+  lunar_was_busy = lunar_busy;
   if (in_stats_) {
     const auto st = core::replays::stats();
     if (st.path == stats_path_ && (was_stats_loading_ != st.loading)) stats_->set_stats(st);
@@ -1273,6 +1293,20 @@ void ReplaysPage::context_menu(int row, QPoint global) {
     std::string why;
     if (!core::replays::remove(r.path, &why)) core::status::set(r.file_name + " could not be moved to the trash: " + why + ".");
   });
+  // Lunar Melee: with auto-upload off, one replay at a time; greyed once Lunar has it.
+  {
+    const auto ls = core::lunar::state(r.path);
+    const bool have = ls == core::lunar::State::Sent || ls == core::lunar::State::InLunar;
+    const bool waiting = ls == core::lunar::State::Queued || ls == core::lunar::State::Uploading;
+    if (have) m.addAction(L10(QStringLiteral("In Lunar Melee")) + QStringLiteral(" ") + QChar(0x2713))->setEnabled(false);
+    else if (waiting) m.addAction(L10(QStringLiteral("Uploading to Lunar Melee...")))->setEnabled(false);
+    else if (!core::lunar::auto_upload() || ls == core::lunar::State::Rejected || ls == core::lunar::State::Failed)
+      m.addAction(L10(QStringLiteral("Upload to Lunar Melee")), this, [r] { core::lunar::upload(r.path); });
+    if (ls == core::lunar::State::Rejected) {
+      const std::string why = core::lunar::reason(r.path);
+      if (!why.empty()) m.addAction(L10(QStringLiteral("Lunar refused it: ")) + q(why))->setEnabled(false);
+    }
+  }
   m.addSeparator();
   QAction* keep = m.addAction(L10(QStringLiteral("Keep replays compressed (.slpz)")), this, [] {
     auto o2 = core::settings::options();
@@ -1308,6 +1342,7 @@ void ReplaysPage::act(int a) {
       o.save_replays = !o.save_replays;
       core::settings::set_options(o);
       break;
+    case R_LUNAR: core::lunar::set_auto_upload(!core::lunar::auto_upload()); list_->viewport()->update(); break;
     case R_AS_PLAYED:
       o.replay_as_played = !o.replay_as_played;
       core::settings::set_options(o);
@@ -1486,6 +1521,12 @@ void ReplaysPage::paintEvent(QPaintEvent*) {
     push(p, QRectF(212, B - 78, 120, 34), L10(QStringLiteral("Browse...")), true, R_BROWSE);
     push(p, QRectF(340, B - 78, 100, 34), L10(QStringLiteral("Refresh")), true, R_REFRESH);
     tick_box(p, QRectF(456, B - 73, 200, 24), L10(QStringLiteral("Save replays")), o.save_replays, true, R_SAVE);
+    {
+      // Lunar Melee auto-upload: on the bottom row, right of "Show it as it was played" (drawn below, its label's width).
+      const double x = 212 + 24 + text_w(L10(QStringLiteral("Show it as it was played (uses the .trace file)")), 12, QFont::Normal) + 28;
+      const QString label = L10(QStringLiteral("Upload to Lunar Melee"));
+      tick_box(p, QRectF(x, B - 32, 24 + text_w(label, 12, QFont::Normal) + 8, 24), label, core::lunar::auto_upload(), true, R_LUNAR);
+    }
     push(p, QRectF(R - 296, B - 78, 136, 34), live ? L10(QStringLiteral("Stop watching live")) : L10(QStringLiteral("Watch live")), true, R_LIVE);
     push(p, QRectF(R - 152, B - 78, 150, 34), L10(QStringLiteral("Watch Replay")),
          idle && (highlights_ ? hl_list_->selected() >= 0 : cur != nullptr), R_WATCH);

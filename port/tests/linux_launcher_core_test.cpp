@@ -605,6 +605,27 @@ void test_custom_stages(const fs::path& dir) {
   std::printf("custom stages: ok\n");
 }
 
+// Lunar Melee auto-upload: on with no line, lunarupload=0 when turned off, kept by a save and a load.
+void test_lunar_setting(const fs::path& dir) {
+  core::settings::set_dir(dir.string());
+  core::settings::load_ini();
+  CHECK(core::lunar::auto_upload());
+  CHECK(!has_line(read_lines(dir / "launcher.ini"), "lunarupload=0"));
+  core::lunar::set_auto_upload(false);
+  CHECK(!core::lunar::auto_upload());
+  CHECK(has_line(read_lines(dir / "launcher.ini"), "lunarupload=0"));
+  core::settings::save_ini();
+  core::settings::load_ini();
+  CHECK(!core::lunar::auto_upload());
+  core::lunar::set_auto_upload(true);
+  CHECK(core::lunar::auto_upload());
+  CHECK(!has_line(read_lines(dir / "launcher.ini"), "lunarupload=0"));
+  // Before the uploader starts (no init in this test): nothing is known, nothing is sent.
+  CHECK(core::lunar::state((dir / "Replays/Game_1.slp").string()) == core::lunar::State::None);
+  CHECK(!core::lunar::upload((dir / "Replays/Game_1.slp").string()));
+  std::printf("lunar setting: ok\n");
+}
+
 int main() {
   const fs::path dir = fs::temp_directory_path() / ("mu_launcher_core_test_" + std::to_string(::getpid()));
   fs::remove_all(dir);
@@ -630,6 +651,7 @@ int main() {
   test_slippi_follow(dir);
   test_room_password();
   test_custom_stages(dir);
+  test_lunar_setting(dir);
   core::settings::set_dir(dir.string());
   const auto current = core::internal::launch_build((dir / "melee_source").string());
   CHECK(current.version == core::versions::list().front().version);

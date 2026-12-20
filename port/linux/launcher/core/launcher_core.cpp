@@ -1500,6 +1500,7 @@ void init(int, char**) {
   }).detach();
 #endif   // MELEE_YOUGAME_COMING_SOON: none of YouGame starts until it opens
   in::refresh_replays();
+  in::lunar_init();
   in::refresh_mods();
   in::mods_init();
   in::yglobby_init();
@@ -1535,6 +1536,7 @@ TickResult tick() {
     result.game_ended = true;
   }
   in::live_tick();
+  in::lunar_tick();
   in::video_export_tick();
   in::lobby_tick();
   in::poll_unpack();
@@ -1559,6 +1561,7 @@ void shutdown() {
   core::pad::set_active(false);   // the adapter reader's threads end before anything else goes
   launcher::room::shutdown();
   in::lobby_shutdown();
+  in::lunar_shutdown();
   host::updater::shutdown();
 }
 bool exit_requested() { return host::g_exit_requested.load(); }
