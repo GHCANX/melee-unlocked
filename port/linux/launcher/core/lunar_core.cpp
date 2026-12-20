@@ -105,6 +105,7 @@ std::string status() { return in::g_lunar ? in::g_lunar->status().text : std::st
 bool busy() { return in::g_lunar && in::g_lunar->busy(); }
 bool has_key() { return in::g_lunar && in::g_lunar->has_key(); }
 bool key_refused() { return in::g_lunar && in::g_lunar->status().key_bad; }
+bool paused() { return in::g_lunar && in::g_lunar->status().paused; }
 bool set_key(const std::string& text) {
   const std::string key = ::lunar::clean_key(text);
   if (!key.empty() && !::lunar::key_looks_right(key)) return false;

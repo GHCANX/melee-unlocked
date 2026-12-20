@@ -638,3 +638,4 @@ lobby.alone = Procurando jogadores. Os outros aparecem quando também ficam onli
 @Lunar Melee upload key saved. = Chave de envio do Lunar Melee salva.
 @Add your Lunar Melee upload key to upload replays. = Adicione sua chave de envio do Lunar Melee para enviar replays.
 @Lunar Melee did not take your upload key. Add a new one to upload replays. = O Lunar Melee não aceitou sua chave de envio. Adicione uma nova para enviar replays.
+@Lunar Melee stopped taking uploads: {reason} = O Lunar Melee parou de aceitar envios: {reason}

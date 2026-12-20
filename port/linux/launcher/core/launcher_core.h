@@ -281,6 +281,7 @@ std::string status();                     // one line for the Replays page
 bool busy();
 bool has_key();                           // a key is set and Lunar has not refused it
 bool key_refused();                       // Lunar answered 401 to the key
+bool paused();                            // Lunar refused the uploads (403, 404, ...): waiting, or an upload by hand
 bool set_key(const std::string& text);    // pasted text; empty removes the key. False: it is not an upload key
 const char* key_page();                   // where the player makes a key
 }  // namespace lunar
