@@ -48,15 +48,12 @@ void lunar_tick() {
   if (!g_lunar) return;
   std::string joined;
   const auto roots = lunar_roots();
-  for (const auto& r : roots) joined += r.u8string() + '\n';
+  for (const auto& r : roots) joined += ::lunar::utf8(r) + '\n';
   if (joined != g_lunar_roots) { g_lunar_roots = joined; g_lunar->set_roots(roots); g_lunar->request_scan(); }
   // While the game runs, finished matches are looked for every few seconds; once more when it closes.
   if (playing() != g_lunar_game) { g_lunar_game = playing(); g_lunar->set_game_running(g_lunar_game); }
   // The status bar hears when Lunar is closed and when a run of uploads ends, not every step.
-  const auto s = g_lunar->status();
-  std::string say;
-  if (s.closed) say = s.text.substr(0, s.text.find(". Trying")) + ".";
-  else if (!s.queued && !s.sending && (s.sent_session || s.in_lunar_session)) say = s.text;
+  const std::string say = ::lunar::bar_line(g_lunar->status(), [](const char* english) { return lang::tx(english); });
   if (!say.empty() && say != g_lunar_said) { g_lunar_said = say; status(say); }
 }
 void lunar_shutdown() {
@@ -85,14 +82,19 @@ bool auto_upload() { return in::lunar_setting(); }
 void set_auto_upload(bool on) {
   in::set_ini_extra("lunarupload", on ? "" : "0");   // on is the default: no line
   if (in::g_lunar) in::g_lunar->set_enabled(on);
-  in::status(on ? "Replays upload to Lunar Melee after each match, and earlier ones are queued."
-                : "Auto-upload to Lunar Melee is off. Right-click a replay to upload it.");
+  in::status(lang::tx(on ? "Replays upload to Lunar Melee after each match, and earlier ones are queued."
+                          : "Auto-upload to Lunar Melee is off. Right-click a replay to upload it."));
 }
 bool upload(const std::string& path) {
   if (!in::g_lunar) return false;
   const bool queued = in::g_lunar->upload_now(path);
-  in::status(queued ? "Uploading to Lunar Melee: " + std::filesystem::u8path(path).filename().u8string()
-                    : "That replay is already in Lunar Melee or waiting to upload.");
+  if (!queued) in::status(lang::tx("That replay is already in Lunar Melee or waiting to upload."));
+  else {
+    std::string line = lang::tx("Uploading to Lunar Melee: {file}");
+    const auto at = line.find("{file}");
+    if (at != std::string::npos) line.replace(at, 6, ::lunar::utf8(std::filesystem::u8path(path).filename()));
+    in::status(line);
+  }
   return queued;
 }
 State state(const std::string& path) { return in::g_lunar ? convert(in::g_lunar->state(path)) : State::None; }

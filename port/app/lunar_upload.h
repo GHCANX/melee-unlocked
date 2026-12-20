@@ -802,4 +802,28 @@ class Uploader {
   size_t sent_session_ = 0, in_lunar_session_ = 0, rejected_session_ = 0;
 };
 
+// The launchers' status bar hears two things: Lunar is closed, and a run of uploads has ended. The lines are English
+// templates ({count}, {already}) handed to `tx`, the launcher's translator, so lang/<code>.txt can carry them.
+// Empty when there is nothing to say.
+template <class Tx>
+std::string bar_line(const Uploader::Status& s, Tx&& tx) {
+  auto put = [](std::string text, const char* name, size_t n) {
+    const std::string key = std::string("{") + name + "}";
+    for (size_t at; (at = text.find(key)) != std::string::npos;) text.replace(at, key.size(), std::to_string(n));
+    return text;
+  };
+  const size_t waiting = s.queued + s.sending;
+  if (s.closed) {
+    if (!waiting) return tx("Lunar Melee uploads are closed for now.");
+    return put(tx(waiting == 1 ? "Lunar Melee uploads are closed for now: 1 replay waiting."
+                               : "Lunar Melee uploads are closed for now: {count} replays waiting."), "count", waiting);
+  }
+  if (waiting || (!s.sent_session && !s.in_lunar_session)) return std::string();
+  if (!s.in_lunar_session)
+    return put(tx(s.sent_session == 1 ? "Lunar Melee: 1 replay uploaded." : "Lunar Melee: {count} replays uploaded."), "count",
+               s.sent_session);
+  return put(put(tx("Lunar Melee: {count} replays uploaded, {already} already there."), "count", s.sent_session), "already",
+             s.in_lunar_session);
+}
+
 }  // namespace lunar

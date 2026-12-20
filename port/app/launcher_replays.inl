@@ -289,7 +289,7 @@ void replay_context_menu(int x, int y) {
     if(lunar==0) AppendMenuW(menu,MF_STRING,11,launcher::lang::txw(L"Upload to Lunar Melee").c_str());
     else if(lunar==1) AppendMenuW(menu,MF_STRING|MF_GRAYED,0,(launcher::lang::txw(L"In Lunar Melee")+L" \x2713").c_str());
     else if(lunar==2) AppendMenuW(menu,MF_STRING|MF_GRAYED,0,launcher::lang::txw(L"Uploading to Lunar Melee...").c_str());
-    if(!refused.empty()) AppendMenuW(menu,MF_STRING|MF_GRAYED,0,(launcher::lang::txw(L"Lunar refused it: ")+refused).c_str());
+    if(!refused.empty()) AppendMenuW(menu,MF_STRING|MF_GRAYED,0,launcher::lang::wide(launcher::lang::fill(launcher::lang::tx("Lunar refused it: {reason}"),launcher::lang::Args{{"reason",launcher::lang::utf8(refused)}})).c_str());
     AppendMenuW(menu,MF_STRING|(g_lunar_upload?MF_CHECKED:MF_UNCHECKED),12,launcher::lang::txw(L"Upload to Lunar Melee after each match").c_str());
   }
   // .slpz (replay_slpz.h): the same replay 8 to 12 times smaller; this library and the game play both.
