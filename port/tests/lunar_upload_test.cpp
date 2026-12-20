@@ -99,7 +99,7 @@ struct Rig {
   void make() {
     up.reset();
     lunar::Uploader::Config c;
-    c.ledger_path = (dir / "User" / "lunar-uploads.json").u8string();
+    c.ledger_path = lunar::utf8(dir / "User" / "lunar-uploads.json");
     c.user_agent = "MeleeUnlocked/test";
     c.transport = [this](const lunar::Request& r) { return lunar(r); };
     c.reader = read_file;
@@ -107,7 +107,7 @@ struct Rig {
     up = std::make_unique<lunar::Uploader>(c);
     up->set_roots({dir / "Replays"});
   }
-  std::string path(const std::string& name) { return (dir / "Replays" / name).u8string(); }
+  std::string path(const std::string& name) { return lunar::utf8(dir / "Replays" / name); }
 };
 
 static void test_sha256() {

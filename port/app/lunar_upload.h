@@ -20,6 +20,7 @@
 #pragma once
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
@@ -140,6 +141,12 @@ inline std::vector<uint8_t> store_zip(const std::vector<ZipEntry>& entries) {
   u32(out, 0x06054b50); u16(out, 0); u16(out, 0); u16(out, (uint32_t)entries.size()); u16(out, (uint32_t)entries.size());
   u32(out, (uint32_t)central.size()); u32(out, central_at); u16(out, 0);
   return out;
+}
+
+// A path as UTF-8, the same in C++17 and C++20 (where u8string() is std::u8string).
+inline std::string utf8(const std::filesystem::path& p) {
+  const auto s = p.u8string();
+  return std::string(s.begin(), s.end());
 }
 
 // ---------------------------------------------------------------------------- replay checks
@@ -406,7 +413,7 @@ class Uploader {
         if (!it->is_regular_file(fe)) continue;
         const auto ext = it->path().extension();
         if (ext != ".slp" && ext != ".slpz") continue;
-        const std::string p = it->path().u8string();
+        const std::string p = utf8(it->path());
         if (!seen.insert(p).second) continue;
         const auto t = it->last_write_time(fe);
         const uint64_t size = it->file_size(fe);
@@ -541,13 +548,13 @@ class Uploader {
     req.client_id = client_id;
     req.user_agent = cfg_.user_agent;
     if (ready.size() == 1) {
-      ready[0].name = safe_name(std::filesystem::u8path(ready[0].item.path).filename().u8string());
+      ready[0].name = safe_name(utf8(std::filesystem::u8path(ready[0].item.path).filename()));
       req.filename = ready[0].name;
       req.body = &ready[0].slp;
     } else {
       std::vector<ZipEntry> entries;
       for (Ready& r : ready) {
-        r.name = r.sha.substr(0, 16) + "_" + safe_name(std::filesystem::u8path(r.item.path).filename().u8string());
+        r.name = r.sha.substr(0, 16) + "_" + safe_name(utf8(std::filesystem::u8path(r.item.path).filename()));
         entries.push_back(ZipEntry{r.name, &r.slp});
       }
       zip = store_zip(entries);
