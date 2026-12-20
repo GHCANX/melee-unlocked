@@ -396,7 +396,11 @@ void page_replays() {
       ImGui::SameLine();
       switch (core::lunar::state(row.path)) {
         case core::lunar::State::Sent: case core::lunar::State::InLunar: ImGui::TextDisabled("In Lunar"); break;
-        case core::lunar::State::Queued: case core::lunar::State::Uploading: ImGui::TextDisabled("Uploading"); break;
+        case core::lunar::State::Uploading: ImGui::TextDisabled("Uploading"); break;
+        case core::lunar::State::Queued:   // paused by Lunar (403, 404, ...): sending one by hand asks again now
+          if (!core::lunar::paused()) { ImGui::TextDisabled("Uploading"); break; }
+          if (ImGui::SmallButton("Upload")) core::lunar::upload(row.path);
+          break;
         default:
           if (!core::lunar::auto_upload() && ImGui::SmallButton("Upload")) core::lunar::upload(row.path);
       }

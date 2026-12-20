@@ -981,10 +981,12 @@ void ReplaysPage::context_menu(int row, QPoint global) {
   {
     const auto ls = core::lunar::state(r.path);
     const bool have = ls == core::lunar::State::Sent || ls == core::lunar::State::InLunar;
-    const bool waiting = ls == core::lunar::State::Queued || ls == core::lunar::State::Uploading;
+    // While Lunar has paused the uploads (403, 404, ...), a waiting replay can be sent by hand: that asks again now.
+    const bool retry = ls == core::lunar::State::Queued && core::lunar::paused();
+    const bool waiting = (ls == core::lunar::State::Queued && !retry) || ls == core::lunar::State::Uploading;
     if (have) m.addAction(L10(QStringLiteral("In Lunar Melee")) + QStringLiteral(" ") + QChar(0x2713))->setEnabled(false);
     else if (waiting) m.addAction(L10(QStringLiteral("Uploading to Lunar Melee...")))->setEnabled(false);
-    else if (!core::lunar::auto_upload() || ls == core::lunar::State::Rejected || ls == core::lunar::State::Failed)
+    else if (!core::lunar::auto_upload() || retry || ls == core::lunar::State::Rejected || ls == core::lunar::State::Failed)
       m.addAction(L10(QStringLiteral("Upload to Lunar Melee")), this, [this, r] {
         if (core::lunar::has_key() || ask_lunar_key(this)) core::lunar::upload(r.path);
       });

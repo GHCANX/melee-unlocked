@@ -607,3 +607,4 @@ lobby.alone = Поиск игроков. Другие появятся, когд
 @Lunar Melee upload key saved. = Ключ загрузки Lunar Melee сохранён.
 @Add your Lunar Melee upload key to upload replays. = Добавьте ключ загрузки Lunar Melee, чтобы загружать повторы.
 @Lunar Melee did not take your upload key. Add a new one to upload replays. = Lunar Melee не принял ваш ключ загрузки. Добавьте новый, чтобы загружать повторы.
+@Lunar Melee stopped taking uploads: {reason} = Lunar Melee перестал принимать загрузки: {reason}

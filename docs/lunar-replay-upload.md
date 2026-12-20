@@ -54,8 +54,11 @@ Windows and Linux. That keeps the game offline-clean and away from upstream's bu
     file reader are injected, so the tests run it against a fake Lunar with a fake clock.
   - `bar_line(status, tx)`: the lines the Replays page shows (a key is needed or was refused, Lunar is closed, a
     run of uploads finished), as English templates passed through the launcher's translator.
-  - `clean_key`, `key_looks_right`, `load_key`, `save_key`: the player's upload key in `User/lunar-upload-key.txt`
-    (owner-only permissions on Linux). It is never logged, and goes only to lunarmelee.com over HTTPS.
+  - `clean_key`, `key_looks_right`, `load_key`, `save_key`: the player's upload key in `User/lunar-upload-key.txt`.
+    On Linux the file is created owner-only (`0600`) before the key is written, then renamed into place. On Windows
+    the key is sealed with DPAPI (`CryptProtectData`, this Windows user only), so another account that can read the
+    game folder cannot use it; a plain-text key file from an earlier build is still read. It is never logged, and
+    goes only to lunarmelee.com over HTTPS.
 - `port/app/lunar_upload_http.h`: `lunar::http_send`, the request over WinHTTP in the style of
   `crash_relay_post.h`. On Linux it compiles unchanged through the WinHTTP-over-libcurl layer the Linux core is
   built with.
@@ -78,13 +81,22 @@ Windows and Linux. That keeps the game offline-clean and away from upstream's bu
   40 MB. A replay over 50 MB is marked refused (`too_large`) and not sent. Entries are named
   `<sha256 prefix>_<file name>.slp`, so Lunar's `skipped` lines are matched back to their files. One request is in
   flight at a time, at most one upload every 30 s (120 an hour).
-- **Answers.** `202`: the files in `skipped` are refused with Lunar's reason and never resent; the rest are sent.
+- **Answers.** `202`: the files in `skipped` are refused with Lunar's reason and never resent, except a `duplicate`
+  skip, which means Lunar already has it (marked in Lunar); the rest are sent.
   `422`: all refused. A refused whole zip (`413`, `415`, `422` without a list, `400 invalid_replay`) is split in
   half and retried down to single files. `401`: nothing more is sent until the player gives a new key.
   `Retry-After` is followed on `429`; without one, the wait doubles from 30 s to 10 min. `503 uploads_closed` (the
-  old test endpoint) pauses for 15 minutes with the queue kept.
-- **Exit.** The launcher does not wait for an upload in flight; the ledger is only written after an answer, so a
-  cut-off request is sent again next time.
+  old test endpoint) pauses for 15 minutes with the queue kept. Any other `4xx` (except `408` and `429`), such as
+  `403` or `404`, is one a retry will not soon fix: uploads pause for 6 hours with the queue kept, and the page says
+  "Lunar Melee stopped taking uploads: <Lunar's reason>". A new key, auto-upload off and on, or **Upload to Lunar
+  Melee** on a replay asks again at once.
+- **Speed with big folders.** The queue keeps a set of its paths, so a scan of thousands of replays checks each one
+  without walking the queue. The ledger is copied under the lock and written without it, at most every 5 s (and
+  when the uploader stops), so the page never waits on the disk.
+- **Damaged ledger.** A field of the wrong type in `User/lunar-uploads.json` is skipped, not fatal: the replay is
+  checked with Lunar again.
+- **Exit.** The launcher does not wait for an upload in flight. What is settled is written when it closes; a cut-off
+  request is sent again next time (and then found by the known check).
 
 ### The upload key
 
@@ -150,7 +162,10 @@ plainer; it is not built.
   - `uploads_closed`;
   - switch off plus a manual upload;
   - a new match first, and an unfinished recording waiting;
-  - skipped replays keeping Lunar's reason, and unreadable files;
+  - skipped replays keeping Lunar's reason, and unreadable files; a `duplicate` skip counted as in Lunar;
+  - a `403`/`404` pausing the uploads (no resending), and the three ways to resume;
+  - a damaged ledger with wrong field types;
+  - 3,000 queued replays scanned quickly, and the ledger written at most every 5 s;
   - the status lines.
 
   Run with ASan/UBSan and TSan, as C++17 and C++20, and built with MinGW.
