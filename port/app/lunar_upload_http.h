@@ -1,5 +1,5 @@
-// The one HTTPS request of Lunar Melee uploads (lunar_upload.h): POST https://api.lunarmelee.com/api/uploads with
-// the raw .slp or .zip as the body. WinHTTP, as crash_relay_post.h; Linux builds get it from their WinHTTP layer
+// The HTTPS requests of Lunar Melee uploads (lunar_upload.h): POST https://lunarmelee.com/api/uploads with the raw
+// .slp or .zip as the body, and /api/uploads/known with the hashes, both with the player's upload key. WinHTTP, as crash_relay_post.h; Linux builds get it from their WinHTTP layer
 // (port/linux/compat), which does not keep Retry-After, so the uploader's own backoff is used there.
 // Header-only.
 // SPDX-License-Identifier: GPL-2.0-or-later
@@ -36,13 +36,15 @@ inline Reply http_send(const Request& req) {
   HINTERNET session = WinHttpOpen(agent.c_str(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, nullptr, nullptr, 0);
   if (!session) session = WinHttpOpen(agent.c_str(), WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, nullptr, nullptr, 0);
   if (!session) return reply;
-  // Resolve, connect, send, receive. Lunar checks a zip of 100 replays before it answers: a long receive.
+  // Resolve, connect, send, receive. Lunar checks a 40 MB zip before it answers: a long receive.
   WinHttpSetTimeouts(session, 15000, 15000, 120000, 180000);
-  const std::wstring host = http_widen(kHost), path = http_widen(kUploadPath);
+  const std::wstring host = http_widen(kHost), path = http_widen(req.path.empty() ? std::string(kUploadPath) : req.path);
   if (HINTERNET connect = WinHttpConnect(session, host.c_str(), INTERNET_DEFAULT_HTTPS_PORT, 0)) {
     if (HINTERNET request = WinHttpOpenRequest(connect, L"POST", path.c_str(), nullptr, nullptr, nullptr, WINHTTP_FLAG_SECURE)) {
-      const std::wstring headers = L"Content-Type: application/octet-stream\r\nX-Client-Id: " + http_widen(req.client_id) +
-                                   L"\r\nX-Filename: " + http_widen(http_uri_encode(req.filename)) + L"\r\nAccept: application/json\r\n";
+      // The key goes only to Lunar over HTTPS, in this header; it is never logged.
+      std::wstring headers = L"Content-Type: " + http_widen(req.content_type) + L"\r\nAuthorization: Bearer " + http_widen(req.key) +
+                             L"\r\nAccept: application/json\r\n";
+      if (!req.filename.empty()) headers += L"X-Filename: " + http_widen(http_uri_encode(req.filename)) + L"\r\n";
       const DWORD size = (DWORD)req.body->size();
       if (WinHttpSendRequest(request, headers.c_str(), (DWORD)-1, (LPVOID)req.body->data(), size, size, 0) &&
           WinHttpReceiveResponse(request, nullptr)) {
@@ -52,7 +54,7 @@ inline Reply http_send(const Request& req) {
         DWORD retry = 0; len = sizeof retry;
         if (WinHttpQueryHeaders(request, WINHTTP_QUERY_RETRY_AFTER | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &retry, &len, nullptr))
           reply.retry_after = std::to_string(retry);
-        // The answer: a batch of up to 100 results, well under a megabyte.
+        // The answer: a short JSON (at most 500 skipped lines), well under a megabyte.
         for (;;) {
           DWORD avail = 0;
           if (!WinHttpQueryDataAvailable(request, &avail) || avail == 0) break;

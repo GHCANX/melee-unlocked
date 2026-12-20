@@ -7,6 +7,10 @@
 
 #include <QAction>
 #include <QDesktopServices>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QLabel>
+#include <QVBoxLayout>
 #include <QUrl>
 #include <QFile>
 #include <QFileDialog>
@@ -109,6 +113,34 @@ void icon_at(QPainter& p, int character, int costume, double x, double y, double
 }
 QString player_name(const launcher::replay::Player& pl) {
   return q(!pl.name.empty() ? pl.name : !pl.code.empty() ? pl.code : launcher::replay::character_name(pl.character));
+}
+// Lunar Melee's upload key: the player's own, made on their lunarmelee.com Account page (Uploads) and pasted here.
+// True when a key was saved (or removed on purpose).
+bool ask_lunar_key(QWidget* parent) {
+  QDialog d(parent);
+  d.setWindowTitle(L10(QStringLiteral("Lunar Melee upload key")));
+  auto* box = new QVBoxLayout(&d);
+  const QString page = QString::fromLatin1(core::lunar::key_page());
+  auto* text = new QLabel(L10(QStringLiteral("Make an upload key on your Lunar Melee account page (Uploads), then paste it here. Leave it empty to remove it.")) +
+                              QStringLiteral("<br><a href=\"%1\">%1</a>").arg(page), &d);
+  text->setWordWrap(true);
+  text->setTextFormat(Qt::RichText);
+  text->setOpenExternalLinks(true);
+  box->addWidget(text);
+  auto* edit = new QLineEdit(&d);
+  edit->setEchoMode(QLineEdit::Password);
+  edit->setPlaceholderText(QStringLiteral("lunar_up_..."));
+  box->addWidget(edit);
+  auto* buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel, &d);
+  QObject::connect(buttons, &QDialogButtonBox::accepted, &d, [&] {
+    if (core::lunar::set_key(edit->text().toStdString())) d.accept();
+    else text->setText(L10(QStringLiteral("That is not a Lunar Melee upload key: it starts with lunar_up_.")) +
+                       QStringLiteral("<br><a href=\"%1\">%1</a>").arg(page));
+  });
+  QObject::connect(buttons, &QDialogButtonBox::rejected, &d, &QDialog::reject);
+  box->addWidget(buttons);
+  d.resize(460, d.sizeHint().height());
+  return d.exec() == QDialog::Accepted;
 }
 }  // namespace
 
@@ -308,7 +340,6 @@ void ReplayList::paintEvent(QPaintEvent*) {
       case core::lunar::State::Uploading: lunar_mark = QString(QChar(0x2191)) + QLatin1Char(' ') + L10(QStringLiteral("Lunar")); lunar_color = P.accent; break;
       case core::lunar::State::Sent:
       case core::lunar::State::InLunar: lunar_mark = QString(QChar(0x2713)) + QLatin1Char(' ') + L10(QStringLiteral("Lunar")); lunar_color = kOk; break;
-      case core::lunar::State::Sandbox: lunar_mark = L10(QStringLiteral("Lunar: checked")); break;
       case core::lunar::State::Rejected: lunar_mark = QString(QChar(0x2717)) + QLatin1Char(' ') + L10(QStringLiteral("Lunar")); lunar_color = kRed; break;
       default: break;
     }
@@ -954,11 +985,14 @@ void ReplaysPage::context_menu(int row, QPoint global) {
     if (have) m.addAction(L10(QStringLiteral("In Lunar Melee")) + QStringLiteral(" ") + QChar(0x2713))->setEnabled(false);
     else if (waiting) m.addAction(L10(QStringLiteral("Uploading to Lunar Melee...")))->setEnabled(false);
     else if (!core::lunar::auto_upload() || ls == core::lunar::State::Rejected || ls == core::lunar::State::Failed)
-      m.addAction(L10(QStringLiteral("Upload to Lunar Melee")), this, [r] { core::lunar::upload(r.path); });
+      m.addAction(L10(QStringLiteral("Upload to Lunar Melee")), this, [this, r] {
+        if (core::lunar::has_key() || ask_lunar_key(this)) core::lunar::upload(r.path);
+      });
     if (ls == core::lunar::State::Rejected) {
       const std::string why = core::lunar::reason(r.path);
       if (!why.empty()) m.addAction(L10(QStringLiteral("Lunar refused it: {reason}")).replace(QStringLiteral("{reason}"), q(why)))->setEnabled(false);
     }
+    m.addAction(L10(QStringLiteral("Lunar Melee upload key...")), this, [this] { ask_lunar_key(this); });
   }
   m.addSeparator();
   QAction* keep = m.addAction(L10(QStringLiteral("Keep replays compressed (.slpz)")), this, [] {
@@ -995,7 +1029,12 @@ void ReplaysPage::act(int a) {
       o.save_replays = !o.save_replays;
       core::settings::set_options(o);
       break;
-    case R_LUNAR: core::lunar::set_auto_upload(!core::lunar::auto_upload()); list_->viewport()->update(); break;
+    case R_LUNAR:
+      core::lunar::set_auto_upload(!core::lunar::auto_upload());
+      // Turned on without a key: ask for it now (Cancel keeps it on; the page says a key is needed).
+      if (core::lunar::auto_upload() && !core::lunar::has_key()) ask_lunar_key(this);
+      list_->viewport()->update();
+      break;
     case R_AS_PLAYED:
       o.replay_as_played = !o.replay_as_played;
       core::settings::set_options(o);

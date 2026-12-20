@@ -289,6 +289,20 @@ void page_play() {
   if (bool lunar = core::lunar::auto_upload(); ImGui::Checkbox("Upload to Lunar Melee", &lunar)) core::lunar::set_auto_upload(lunar);
   if (const std::string ls = core::lunar::status(); !ls.empty()) ImGui::TextDisabled("%s", ls.c_str());
   {
+    // The player's own upload key, from their lunarmelee.com Account page (Uploads). Empty + Save removes it.
+    static char key[260];
+    ImGui::SetNextItemWidth(260);
+    const bool enter = ImGui::InputTextWithHint("##lunar-key", core::lunar::has_key() ? "Upload key saved" : "Lunar upload key (lunar_up_...)",
+                                                key, sizeof key, ImGuiInputTextFlags_Password | ImGuiInputTextFlags_EnterReturnsTrue);
+    ImGui::SameLine();
+    if (ImGui::Button("Save key") || enter) {
+      if (core::lunar::set_key(key)) key[0] = 0;
+      else core::status::set("That is not a Lunar Melee upload key: it starts with lunar_up_.");
+    }
+    ImGui::SameLine();
+    ImGui::TextDisabled("%s", core::lunar::key_page());
+  }
+  {
     static char folder[1024] = "";
     static bool filled = false;
     if (!filled) { std::snprintf(folder, sizeof folder, "%s", core::replays::replay_dir().c_str()); filled = true; }

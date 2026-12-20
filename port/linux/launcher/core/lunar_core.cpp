@@ -1,6 +1,7 @@
 // Lunar Melee uploads for the Linux launcher (core::lunar in launcher_core.h): the shared uploader of
 // port/app/lunar_upload.h on this launcher's replay folders, its switch in launcher.ini (lunarupload=0 turns
-// auto-upload off; it starts on), and the request through the WinHTTP layer (lunar_upload_http.h).
+// auto-upload off; it starts on), the player's upload key (User/lunar-upload-key.txt, only this user can read it)
+// and the requests through the WinHTTP layer (lunar_upload_http.h).
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "launcher_core.h"
 #include "core_internal.h"
@@ -18,6 +19,7 @@ std::unique_ptr<::lunar::Uploader> g_lunar;
 std::string g_lunar_roots;      // the folders last given to the uploader, joined
 bool g_lunar_game = false;      // the game was running at the last tick
 std::string g_lunar_said;       // the last line put on the status bar
+std::string key_path() { return g_dir + "/User/lunar-upload-key.txt"; }
 
 bool lunar_setting() { return ini_extra("lunarupload") != "0"; }
 std::vector<std::filesystem::path> lunar_roots() {
@@ -42,6 +44,7 @@ void lunar_init() {
   g_lunar = std::make_unique<::lunar::Uploader>(c);
   g_lunar->set_roots(lunar_roots());
   g_lunar->set_enabled(lunar_setting());
+  g_lunar->set_key(::lunar::load_key(key_path()));
   g_lunar->start();
 }
 void lunar_tick() {
@@ -74,7 +77,6 @@ static State convert(::lunar::State s) {
     case ::lunar::State::InLunar: return State::InLunar;
     case ::lunar::State::Rejected: return State::Rejected;
     case ::lunar::State::Failed: return State::Failed;
-    case ::lunar::State::Sandbox: return State::Sandbox;
     default: return State::None;
   }
 }
@@ -101,4 +103,15 @@ State state(const std::string& path) { return in::g_lunar ? convert(in::g_lunar-
 std::string reason(const std::string& path) { return in::g_lunar ? in::g_lunar->reason(path) : std::string(); }
 std::string status() { return in::g_lunar ? in::g_lunar->status().text : std::string(); }
 bool busy() { return in::g_lunar && in::g_lunar->busy(); }
+bool has_key() { return in::g_lunar && in::g_lunar->has_key(); }
+bool key_refused() { return in::g_lunar && in::g_lunar->status().key_bad; }
+bool set_key(const std::string& text) {
+  const std::string key = ::lunar::clean_key(text);
+  if (!key.empty() && !::lunar::key_looks_right(key)) return false;
+  ::lunar::save_key(in::key_path(), key);
+  if (in::g_lunar) in::g_lunar->set_key(key);
+  in::status(lang::tx(key.empty() ? "The Lunar Melee upload key was removed." : "Lunar Melee upload key saved."));
+  return true;
+}
+const char* key_page() { return ::lunar::kKeyPage; }
 }  // namespace core::lunar

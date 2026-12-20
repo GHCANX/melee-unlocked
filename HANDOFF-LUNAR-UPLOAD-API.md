@@ -7,6 +7,15 @@ on the server. It turns every upload away before it reads any authentication or 
 upload works, but only for a signed-in account that Lunar has approved and that passes a CAPTCHA. That is not
 an API a launcher can use.
 
+> **Update, 2026-12-20 later the same day: real uploads are open**, at a different address, with a per-player key.
+> `POST https://lunarmelee.com/api/uploads` and `POST https://lunarmelee.com/api/uploads/known` need
+> `Authorization: Bearer lunar_up_...`, a key each player makes on their lunarmelee.com Account page (Uploads); see
+> https://lunarmelee.com/developers#guide-uploads. Probed without a key: `401 {"code":"key_required"}`; with a wrong
+> one: `401 {"code":"bad_key","error":"This upload key is not valid, or it was deleted. ..."}`. The old address now
+> answers `503 {"code":"uploads_closed","error":"This test endpoint is switched off. Real uploads are open at
+> https://lunarmelee.com/api/uploads with an upload key: ..."}`. The launchers use the new address; the rest of this
+> file is the record of the earlier test endpoint.
+
 Related: the feature plan is in `docs/lunar-replay-upload.md` on branch `claude/festive-cerf-8i2yeh`, which is
 cut from upstream `Hero88go/melee-unlocked` `main` at 7058e23 (1.0.99).
 
