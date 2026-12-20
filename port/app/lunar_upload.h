@@ -43,6 +43,20 @@
 #include <utility>
 #include <vector>
 #include <nlohmann/json.hpp>
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <wincrypt.h>
+#ifdef _MSC_VER
+#pragma comment(lib, "crypt32.lib")
+#endif
+#else
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 namespace lunar {
 
@@ -58,6 +72,8 @@ constexpr int64_t kRequestGapMs = 30000;           // 120 uploads an hour per ac
 constexpr int64_t kKnownGapMs = 2000;              // after a check that left nothing to send (2,000 an hour)
 constexpr int64_t kClosedRetryMs = 15 * 60 * 1000; // uploads_closed: try again in 15 minutes
 constexpr int64_t kIncompleteGraceMs = 2 * 60 * 1000;   // a recording with no length yet, younger than this, waits
+constexpr int64_t kPausedRetryMs = 6 * 3600 * 1000;   // a lasting refusal (403, 404, ...): ask again in 6 hours
+constexpr int64_t kSaveGapMs = 5000;               // the record is written at most this often (and when stopping)
 
 // ---------------------------------------------------------------------------- SHA-256
 inline std::string sha256_hex(const uint8_t* data, size_t size) {
@@ -246,8 +262,9 @@ inline std::vector<size_t> parse_known(const std::string& body) {
 
 // ---------------------------------------------------------------------------- the upload key
 // The player's own key (lunar_up_...), made on their lunarmelee.com Account page and pasted into the launcher. Lunar
-// asks apps not to ship one of their own. Kept in User/lunar-upload-key.txt (only this user can read it on Linux),
-// never logged.
+// asks apps not to ship one of their own. Kept in User/lunar-upload-key.txt, never logged: on Linux the file is made
+// owner-only before the key is written; on Windows the key is sealed with DPAPI for this Windows user, so another
+// account that can read the game folder cannot use it. A plain-text key file (an earlier build) is still read.
 inline std::string clean_key(const std::string& text) {
   std::string k;
   for (unsigned char c : text)
@@ -256,25 +273,69 @@ inline std::string clean_key(const std::string& text) {
   return k.size() <= 256 ? k : std::string();
 }
 inline bool key_looks_right(const std::string& key) { return key.size() > 9 && key.rfind("lunar_up_", 0) == 0; }
+#ifdef _WIN32
+constexpr const char kSealedKeyMagic[] = "LUNARKEY-DPAPI1\n";
+inline std::string seal_key(const std::string& key) {
+  DATA_BLOB in{(DWORD)key.size(), (BYTE*)key.data()}, out{};
+  if (!CryptProtectData(&in, L"Lunar Melee upload key", nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &out)) return {};
+  std::string sealed = kSealedKeyMagic;
+  sealed.append((const char*)out.pbData, out.cbData);
+  LocalFree(out.pbData);
+  return sealed;
+}
+inline std::string unseal_key(const std::string& text) {
+  const size_t magic = sizeof kSealedKeyMagic - 1;
+  if (text.compare(0, magic, kSealedKeyMagic) != 0) return text;   // a plain-text key from an earlier build
+  DATA_BLOB in{(DWORD)(text.size() - magic), (BYTE*)text.data() + magic}, out{};
+  if (!CryptUnprotectData(&in, nullptr, nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &out)) return {};
+  std::string key((const char*)out.pbData, out.cbData);
+  SecureZeroMemory(out.pbData, out.cbData);
+  LocalFree(out.pbData);
+  return key;
+}
+#endif
 inline std::string load_key(const std::string& utf8_path) {
   std::ifstream f(std::filesystem::u8path(utf8_path), std::ios::binary);
   std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+#ifdef _WIN32
+  text = unseal_key(text);
+#endif
   return clean_key(text);
 }
-// An empty key removes the file.
+// An empty key removes the file. The key is written to a new file beside it (owner-only from the start on Linux, sealed
+// on Windows), which then replaces the old one.
 inline bool save_key(const std::string& utf8_path, const std::string& key) {
   const std::filesystem::path p = std::filesystem::u8path(utf8_path);
   std::error_code ec;
   if (key.empty()) { std::filesystem::remove(p, ec); return !ec; }
   std::filesystem::create_directories(p.parent_path(), ec);
+  const std::filesystem::path tmp = p.string() + ".tmp";
+  std::filesystem::remove(tmp, ec);
+#ifdef _WIN32
+  const std::string data = seal_key(key);
+  if (data.empty()) return false;
   {
-    std::ofstream out(p, std::ios::binary | std::ios::trunc);
+    std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
     if (!out) return false;
-    out << key << "\n";
-    if (!out) return false;
+    out.write(data.data(), (std::streamsize)data.size());
+    if (!out) { out.close(); std::filesystem::remove(tmp, ec); return false; }
   }
-  std::filesystem::permissions(p, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write,
-                               std::filesystem::perm_options::replace, ec);
+#else
+  const std::string data = key + "\n";
+  const int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+  if (fd < 0) return false;
+  bool ok = ::fchmod(fd, 0600) == 0;   // whatever the umask
+  for (size_t done = 0; ok && done < data.size();) {
+    const ssize_t n = ::write(fd, data.data() + done, data.size() - done);
+    if (n <= 0) ok = false;
+    else done += (size_t)n;
+  }
+  if (::close(fd) != 0) ok = false;
+  if (!ok) { std::filesystem::remove(tmp, ec); return false; }
+#endif
+  std::filesystem::rename(tmp, p, ec);
+  if (ec) { std::filesystem::remove(p, ec); std::filesystem::rename(tmp, p, ec); }
+  if (ec) { std::error_code ec2; std::filesystem::remove(tmp, ec2); return false; }
   return true;
 }
 
@@ -342,6 +403,7 @@ class Uploader {
     bool closed = false;         // Lunar answered uploads_closed; waiting
     bool needs_key = false;      // no upload key yet: nothing is sent
     bool key_bad = false;        // Lunar refused the key (401): nothing is sent until a new one
+    bool paused = false;         // Lunar refused the uploads in a way a retry soon will not fix (403, 404, ...): last_error
     int64_t retry_in_ms = 0;     // when the next try is, while waiting
     std::string last_error;
     std::string text;            // one line for the status bar
@@ -352,7 +414,7 @@ class Uploader {
       cfg_.now_ms = [] { return (int64_t)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); };
     load_ledger();
   }
-  ~Uploader() { stop(); }
+  ~Uploader() { stop(); save_ledger(true); }
   Uploader(const Uploader&) = delete;
   Uploader& operator=(const Uploader&) = delete;
 
@@ -367,12 +429,14 @@ class Uploader {
     { std::lock_guard<std::mutex> lock(m_); stop_ = true; }
     cv_.notify_all();
     if (worker_.joinable()) worker_.join();
+    save_ledger(true);
   }
   // The launcher is closing: the worker ends at its next turn, without waiting for a request that is on its way
   // (a zip of 100 replays can take minutes). The caller then leaves this object alive until the process exits.
   void request_stop() {
     { std::lock_guard<std::mutex> lock(m_); stop_ = true; }
     cv_.notify_all();
+    save_ledger(true);   // what is settled so far; a request still on its way writes its own result when it ends
   }
   // Auto-upload on: the scans queue new and earlier replays. Off: what the scans queued is dropped, uploads the
   // player asked for (Upload to Lunar Melee) stay.
@@ -381,7 +445,8 @@ class Uploader {
       std::lock_guard<std::mutex> lock(m_);
       if (enabled_ == on) return;
       enabled_ = on;
-      if (!on) queue_.erase(std::remove_if(queue_.begin(), queue_.end(), [](const Item& i) { return i.priority != Priority::Manual; }), queue_.end());
+      if (!on) queue_erase_if_locked([](const Item& i) { return i.priority != Priority::Manual; });
+      else if (paused_) { paused_ = false; last_error_.clear(); next_at_ = 0; }   // turned off and on again: try again
       scan_due_ = on;
     }
     cv_.notify_all();
@@ -395,7 +460,8 @@ class Uploader {
       if (key == key_ && !key_bad_) return;
       key_ = key;
       key_bad_ = false;
-      if (last_error_kind_key_) { last_error_.clear(); last_error_kind_key_ = false; }
+      if (last_error_kind_key_ || paused_) { last_error_.clear(); last_error_kind_key_ = false; }
+      paused_ = false;
       next_at_ = 0;
     }
     cv_.notify_all();
@@ -421,16 +487,25 @@ class Uploader {
     { std::lock_guard<std::mutex> lock(m_); scan_due_ = true; }
     cv_.notify_all();
   }
-  // Upload to Lunar Melee on one replay: goes first. False when it is already in Lunar (or queued).
+  // Upload to Lunar Melee on one replay: goes first. False when it is already in Lunar (or queued, unless the uploads
+  // are paused: then they are tried again now).
   bool upload_now(const std::string& path) {
     {
       std::lock_guard<std::mutex> lock(m_);
       const State s = state_locked(path);
-      if (s == State::Sent || s == State::InLunar || s == State::Queued || s == State::Uploading) return false;
-      queue_.erase(std::remove_if(queue_.begin(), queue_.end(), [&](const Item& i) { return i.path == path; }), queue_.end());
-      queue_.push_front(Item{path, Priority::Manual, 0});
-      // The player asked: a wait for a busy server stays, but a closed service is asked again now.
-      if (closed_) { closed_ = false; next_at_ = 0; }
+      // Waiting because Lunar refused the uploads (paused): the player asking for one asks Lunar again now.
+      if (s == State::Queued && paused_) {
+        queue_erase_if_locked([&](const Item& i) { return i.path == path; });
+        queue_push_front_locked(Item{path, Priority::Manual, 0});
+        paused_ = false; last_error_.clear(); next_at_ = 0;
+      } else if (s == State::Sent || s == State::InLunar || s == State::Queued || s == State::Uploading) {
+        return false;
+      } else {
+        queue_erase_if_locked([&](const Item& i) { return i.path == path; });
+        queue_push_front_locked(Item{path, Priority::Manual, 0});
+        // The player asked: a wait for a busy server stays, but a closed or paused service is asked again now.
+        if (closed_ || paused_) { closed_ = false; paused_ = false; last_error_.clear(); next_at_ = 0; }
+      }
     }
     cv_.notify_all();
     notify();
@@ -454,6 +529,7 @@ class Uploader {
     s.closed = closed_;
     s.needs_key = key_.empty();
     s.key_bad = key_bad_;
+    s.paused = paused_;
     const int64_t now = cfg_.now_ms();
     s.retry_in_ms = next_at_ > now && (closed_ || !last_error_.empty()) ? next_at_ - now : 0;
     s.last_error = last_error_;
@@ -512,7 +588,7 @@ class Uploader {
         if (const auto bad = failed_paths_.find(f.path); bad != failed_paths_.end() && bad->second == f.mtime) continue;
         // Replays made since the launcher started are this session's matches: they go before the backlog.
         const bool fresh = first_scan_done_ && !known_at_start_.count(f.path);
-        queue_.push_back(Item{f.path, fresh ? Priority::NewMatch : Priority::Backfill, f.mtime});
+        queue_push_back_locked(Item{f.path, fresh ? Priority::NewMatch : Priority::Backfill, f.mtime});
         added = true;
       }
       if (!first_scan_done_) {
@@ -535,10 +611,7 @@ class Uploader {
       // A replay the player asked for, or a new match, goes alone when it is the only one waiting at its level;
       // the backlog goes in zips.
       size_t cap = std::min(batch_cap_, kZipMaxFiles);
-      while (!queue_.empty() && take.size() < cap) {
-        take.push_back(queue_.front());
-        queue_.pop_front();
-      }
+      while (!queue_.empty() && take.size() < cap) take.push_back(queue_pop_front_locked());
       for (const Item& i : take) sending_.insert(i.path);
       key = key_;
     }
@@ -609,12 +682,12 @@ class Uploader {
     }
     {
       std::lock_guard<std::mutex> lock(m_);
-      for (auto it = later.rbegin(); it != later.rend(); ++it) { sending_.erase(it->path); queue_.push_front(*it); }
-      for (const Item& i : waiting) { sending_.erase(i.path); queue_.push_back(i); }
+      for (auto it = later.rbegin(); it != later.rend(); ++it) { sending_.erase(it->path); queue_push_front_locked(*it); }
+      for (const Item& i : waiting) { sending_.erase(i.path); queue_push_back_locked(i); }
       // Only recordings still being written were left: look again in a few seconds, not in a tight loop.
       if (ready.empty() && !waiting.empty()) next_at_ = cfg_.now_ms() + 3000;
     }
-    if (ready.empty()) { save_ledger_if_dirty(); notify(); return !take.empty(); }
+    if (ready.empty()) { save_ledger(false); notify(); return !take.empty(); }
 
     // First ask which of them Lunar already has: those are marked without sending them.
     {
@@ -631,10 +704,12 @@ class Uploader {
       const Reply reply = cfg_.transport ? cfg_.transport(check) : Reply{};
       if (reply.status == 401) {
         const Answer a = parse_answer(reply.status, reply.body, reply.retry_after);
-        std::lock_guard<std::mutex> lock(m_);
-        for (auto it = ready.rbegin(); it != ready.rend(); ++it) { sending_.erase(it->item.path); queue_.push_front(it->item); }
-        key_refused_locked(a);
-        save_ledger_locked();
+        {
+          std::lock_guard<std::mutex> lock(m_);
+          for (auto it = ready.rbegin(); it != ready.rend(); ++it) { sending_.erase(it->item.path); queue_push_front_locked(it->item); }
+          key_refused_locked(a);
+        }
+        save_ledger(false);
         notify();
         return true;
       }
@@ -642,17 +717,23 @@ class Uploader {
         std::vector<bool> have(ready.size(), false);
         for (size_t i : parse_known(reply.body))
           if (i < have.size()) have[i] = true;
-        std::lock_guard<std::mutex> lock(m_);
-        std::vector<Ready> rest;
-        for (size_t i = 0; i < ready.size(); ++i) {
-          if (!have[i]) { rest.push_back(std::move(ready[i])); continue; }
-          sending_.erase(ready[i].item.path);
-          settle_locked(ready[i].item.path, ready[i].sha, State::InLunar, {}, {});
+        bool none_left = false;
+        {
+          std::lock_guard<std::mutex> lock(m_);
+          std::vector<Ready> rest;
+          for (size_t i = 0; i < ready.size(); ++i) {
+            if (!have[i]) { rest.push_back(std::move(ready[i])); continue; }
+            sending_.erase(ready[i].item.path);
+            settle_locked(ready[i].item.path, ready[i].sha, State::InLunar, {}, {});
+          }
+          ready = std::move(rest);
+          if (ready.empty()) {
+            next_at_ = std::max(next_at_, cfg_.now_ms() + kKnownGapMs);
+            none_left = true;
+          }
         }
-        ready = std::move(rest);
-        if (ready.empty()) {
-          next_at_ = std::max(next_at_, cfg_.now_ms() + kKnownGapMs);
-          save_ledger_locked();
+        if (none_left) {
+          save_ledger(false);
           notify();
           return true;
         }
@@ -682,21 +763,24 @@ class Uploader {
     const Reply reply = cfg_.transport ? cfg_.transport(req) : Reply{};
     const Answer a = parse_answer(reply.status, reply.body, reply.retry_after);
 
+    {
     std::lock_guard<std::mutex> lock(m_);
     const int64_t now = cfg_.now_ms();
     for (const Ready& r : ready) sending_.erase(r.item.path);
     auto requeue_all = [&] {
-      for (auto it = ready.rbegin(); it != ready.rend(); ++it) queue_.push_front(it->item);
+      for (auto it = ready.rbegin(); it != ready.rend(); ++it) queue_push_front_locked(it->item);
     };
     if (a.http == 202 || (a.http == 422 && !a.skipped.empty())) {
       // Taken, apart from the ones Lunar lists as skipped, with their reasons (422: none were taken).
       closed_ = false;
+      paused_ = false;
       last_error_.clear();
       backoff_ms_ = 0;
       batch_cap_ = kZipMaxFiles;
       for (const Ready& r : ready) {
         std::string why;
-        if (skipped_reason(a.skipped, r.name, &why)) settle_locked(r.item.path, r.sha, State::Rejected, why, {});
+        // Lunar skips a replay it already has as a duplicate: that one is in Lunar, not refused.
+        if (skipped_reason(a.skipped, r.name, &why)) settle_locked(r.item.path, r.sha, is_duplicate(why) ? State::InLunar : State::Rejected, why, {});
         else if (a.http == 202) settle_locked(r.item.path, r.sha, State::Sent, {}, a.batch);
         else settle_locked(r.item.path, r.sha, State::Rejected, a.error.empty() ? "refused" : a.error, {});
       }
@@ -718,6 +802,13 @@ class Uploader {
       last_error_ = a.error.empty() ? "Lunar Melee uploads are closed for now." : a.error;
       requeue_all();
       next_at_ = now + kClosedRetryMs;
+    } else if (a.http >= 400 && a.http < 500 && a.http != 408 && a.http != 429) {
+      // An answer a retry will not soon change (403 not allowed, 404, another 400, ...): not sent again for 6 hours,
+      // or until the player uploads a replay by hand, changes the key or turns auto-upload off and on.
+      paused_ = true;
+      last_error_ = !a.error.empty() ? a.error : "Lunar Melee answered " + std::to_string(a.http) + (a.code.empty() ? std::string() : " (" + a.code + ")") + ".";
+      requeue_all();
+      next_at_ = now + kPausedRetryMs;
     } else {
       // 429, 502/503, 5xx, no answer: wait (Retry-After when given), longer each time.
       // Lunar's Retry-After is followed as given; without one, each wait is twice the last (30 s up to 10 min).
@@ -728,8 +819,9 @@ class Uploader {
       next_at_ = now + std::max<int64_t>(wait, kRequestGapMs);
     }
     std::stable_sort(queue_.begin(), queue_.end(), [](const Item& x, const Item& y) { return (int)x.priority < (int)y.priority; });
-    save_ledger_locked();
-    if (cfg_.wake) cfg_.wake();
+    }
+    save_ledger(false);
+    notify();
     return true;
   }
 
@@ -741,6 +833,8 @@ class Uploader {
     return out;
   }
   int64_t next_at() const { std::lock_guard<std::mutex> lock(m_); return next_at_; }
+  // Writes the record now if anything changed (tests, and before the launcher closes).
+  void flush() { save_ledger(true); }
 
  private:
   struct Item { std::string path; Priority priority; int64_t mtime; };
@@ -749,15 +843,35 @@ class Uploader {
 
   void notify() { if (cfg_.wake) cfg_.wake(); }
   bool can_send_locked() const { return !key_.empty() && !key_bad_; }
+  static bool is_duplicate(const std::string& reason) {
+    std::string r;
+    for (unsigned char c : reason) r += (char)std::tolower(c);
+    return r.find("duplicate") != std::string::npos;
+  }
+  // The queue and the set of the paths in it change together: the scans and the page ask "is it queued?" for every
+  // replay, which must not walk a queue of thousands each time.
+  void queue_push_front_locked(Item i) { queued_.insert(i.path); queue_.push_front(std::move(i)); }
+  void queue_push_back_locked(Item i) { queued_.insert(i.path); queue_.push_back(std::move(i)); }
+  Item queue_pop_front_locked() {
+    Item i = std::move(queue_.front());
+    queue_.pop_front();
+    queued_.erase(i.path);
+    return i;
+  }
+  template <class Pred>
+  void queue_erase_if_locked(Pred pred) {
+    for (auto it = queue_.begin(); it != queue_.end();) {
+      if (pred(*it)) { queued_.erase(it->path); it = queue_.erase(it); }
+      else ++it;
+    }
+  }
   // 401: the key is missing or Lunar does not know it. Nothing more goes until the player gives a new one.
   void key_refused_locked(const Answer& a) {
     key_bad_ = true;
     last_error_kind_key_ = true;
     last_error_ = !a.error.empty() ? a.error : "Lunar Melee did not take the upload key.";
   }
-  bool in_queue_locked(const std::string& path) const {
-    return std::any_of(queue_.begin(), queue_.end(), [&](const Item& i) { return i.path == path; });
-  }
+  bool in_queue_locked(const std::string& path) const { return queued_.count(path) != 0; }
   State state_locked(const std::string& path) const {
     if (sending_.count(path)) return State::Uploading;
     if (in_queue_locked(path)) return State::Queued;
@@ -790,6 +904,7 @@ class Uploader {
     auto plural = [](size_t n, const char* one) { return std::to_string(n) + " " + one + (n == 1 ? "" : "s"); };
     const size_t waiting = s.queued + s.sending;
     if (s.key_bad) return "Lunar Melee did not take your upload key. Add a new one to upload replays.";
+    if (s.paused) return "Lunar Melee stopped taking uploads: " + s.last_error;
     if (s.needs_key && (s.enabled || waiting)) return "Add your Lunar Melee upload key to upload replays.";
     if (s.closed)
       return "Lunar Melee uploads are closed for now" + (waiting ? ": " + plural(waiting, "replay") + " waiting" : std::string()) +
@@ -823,68 +938,104 @@ class Uploader {
         lock.lock();
         continue;
       }
+      if (dirty_ && now - last_save_ >= kSaveGapMs) {
+        lock.unlock();
+        save_ledger(false);
+        lock.lock();
+        continue;
+      }
       int64_t wait = enabled_ ? std::max<int64_t>(50, last_scan + scan_every - now) : 60000;
       if (!queue_.empty() && can_send_locked()) wait = std::min(wait, std::max<int64_t>(50, next_at_ - now));
+      if (dirty_) wait = std::min(wait, std::max<int64_t>(50, last_save_ + kSaveGapMs - now));
       cv_.wait_for(lock, std::chrono::milliseconds(wait));
     }
   }
 
   // ------------------------------------------------------------ the record (User/lunar-uploads.json)
+  // A field of the record, or `fallback` when it is missing or of another type (a hand-edited or damaged record
+  // must not stop the launcher: what cannot be read is only checked with Lunar again).
+  static std::string field_str(const nlohmann::json& o, const char* key) {
+    const auto it = o.find(key);
+    return it != o.end() && it->is_string() ? it->get<std::string>() : std::string();
+  }
+  static int64_t field_int(const nlohmann::json& o, const char* key) {
+    const auto it = o.find(key);
+    return it != o.end() && it->is_number_integer() ? it->get<int64_t>() : 0;
+  }
   void load_ledger() {
     std::ifstream f(std::filesystem::u8path(cfg_.ledger_path), std::ios::binary);
-    if (f) {
-      const auto j = nlohmann::json::parse(f, nullptr, false);
-      if (j.is_object()) {
-        if (const auto it = j.find("replays"); it != j.end() && it->is_object())
-          for (auto r = it->begin(); r != it->end(); ++r) {
-            if (!r.value().is_object()) continue;
-            ReplayEntry e;
-            e.state = state_from(r.value().value("state", std::string()));
-            if (e.state == State::None) continue;
-            e.reason = r.value().value("reason", std::string());
-            e.id = r.value().value("id", std::string());
-            e.time = r.value().value("time", (int64_t)0);
-            replays_[r.key()] = e;
-          }
-        if (const auto it = j.find("paths"); it != j.end() && it->is_object())
-          for (auto p = it->begin(); p != it->end(); ++p) {
-            if (!p.value().is_object()) continue;
-            paths_[p.key()] = PathEntry{p.value().value("sha256", std::string()), p.value().value("size", (uint64_t)0), p.value().value("mtime", (int64_t)0)};
-          }
+    if (!f) return;
+    const auto j = nlohmann::json::parse(f, nullptr, false);
+    if (!j.is_object()) return;
+    if (const auto it = j.find("replays"); it != j.end() && it->is_object())
+      for (auto r = it->begin(); r != it->end(); ++r) {
+        if (!r.value().is_object()) continue;
+        ReplayEntry e;
+        e.state = state_from(field_str(r.value(), "state"));
+        if (e.state == State::None) continue;
+        e.reason = field_str(r.value(), "reason");
+        e.id = field_str(r.value(), "id");
+        e.time = field_int(r.value(), "time");
+        replays_[r.key()] = e;
       }
+    if (const auto it = j.find("paths"); it != j.end() && it->is_object())
+      for (auto p = it->begin(); p != it->end(); ++p) {
+        if (!p.value().is_object()) continue;
+        PathEntry e{field_str(p.value(), "sha256"), (uint64_t)field_int(p.value(), "size"), field_int(p.value(), "mtime")};
+        if (!e.sha.empty()) paths_[p.key()] = e;
+      }
+  }
+  // The record is copied under the lock, then turned into JSON and written without it, so the page never waits on the
+  // disk; at most every kSaveGapMs unless `force`. io_m_ keeps two writes in order (taken before m_, never inside it).
+  void save_ledger(bool force) {
+    std::lock_guard<std::mutex> io(io_m_);
+    std::map<std::string, ReplayEntry> replays;
+    std::map<std::string, PathEntry> paths;
+    {
+      std::lock_guard<std::mutex> lock(m_);
+      if (!dirty_ || cfg_.ledger_path.empty()) return;
+      const int64_t now = cfg_.now_ms();
+      if (!force && !stop_ && now - last_save_ < kSaveGapMs) return;
+      last_save_ = now;
+      dirty_ = false;
+      replays = replays_;
+      paths = paths_;
+    }
+    if (!write_ledger(replays, paths)) {
+      std::lock_guard<std::mutex> lock(m_);
+      dirty_ = true;   // tried again at the next save
     }
   }
-  void save_ledger_if_dirty() { std::lock_guard<std::mutex> lock(m_); save_ledger_locked(); }
-  void save_ledger_locked() {
-    if (!dirty_ || cfg_.ledger_path.empty()) return;
+  bool write_ledger(const std::map<std::string, ReplayEntry>& replays, const std::map<std::string, PathEntry>& paths) const {
     nlohmann::json j;
     j["version"] = 2;
     nlohmann::json& reps = j["replays"] = nlohmann::json::object();
-    for (const auto& [sha, e] : replays_) {
+    for (const auto& [sha, e] : replays) {
       nlohmann::json o{{"state", state_name(e.state)}, {"time", e.time}};
       if (!e.reason.empty()) o["reason"] = e.reason;
       if (!e.id.empty()) o["id"] = e.id;
       reps[sha] = o;
     }
     nlohmann::json& ps = j["paths"] = nlohmann::json::object();
-    for (const auto& [path, e] : paths_) ps[path] = {{"sha256", e.sha}, {"size", e.size}, {"mtime", e.mtime}};
+    for (const auto& [path, e] : paths) ps[path] = {{"sha256", e.sha}, {"size", e.size}, {"mtime", e.mtime}};
     const std::filesystem::path target = std::filesystem::u8path(cfg_.ledger_path);
     std::error_code ec;
     std::filesystem::create_directories(target.parent_path(), ec);
     const std::filesystem::path tmp = target.string() + ".tmp";
     {
       std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-      if (!out) return;
-      out << j.dump(1);
-      if (!out) return;
+      if (!out) return false;
+      out << j.dump(1, ' ', false, nlohmann::json::error_handler_t::replace);
+      if (!out) return false;
     }
     std::filesystem::rename(tmp, target, ec);
     if (ec) { std::filesystem::remove(target, ec); std::filesystem::rename(tmp, target, ec); }
-    if (!ec) dirty_ = false;
+    return !ec;
   }
 
   Config cfg_;
   mutable std::mutex m_;
+  std::mutex io_m_;                // the record's writes, one at a time (before m_)
   std::condition_variable cv_;
   std::thread worker_;
   bool stop_ = false;
@@ -895,6 +1046,7 @@ class Uploader {
   std::set<std::string> known_at_start_;
   std::vector<std::filesystem::path> roots_;
   std::deque<Item> queue_;
+  std::set<std::string> queued_;   // the paths in queue_
   std::set<std::string> sending_;
   std::map<std::string, int64_t> failed_paths_;   // could not be read, at this file time
   std::map<std::string, ReplayEntry> replays_;   // by SHA-256 of the .slp bytes
@@ -903,6 +1055,8 @@ class Uploader {
   bool key_bad_ = false;           // Lunar answered 401 to it
   bool last_error_kind_key_ = false;
   bool dirty_ = false;
+  int64_t last_save_ = INT64_MIN / 2;
+  bool paused_ = false;            // a lasting refusal (403, 404, ...): asked again in 6 h, or when the player acts
   bool closed_ = false;
   std::string last_error_;
   int64_t next_at_ = 0;
@@ -923,6 +1077,12 @@ std::string bar_line(const Uploader::Status& s, Tx&& tx) {
   };
   const size_t waiting = s.queued + s.sending;
   if (s.key_bad) return tx("Lunar Melee did not take your upload key. Add a new one to upload replays.");
+  if (s.paused) {
+    std::string line = tx("Lunar Melee stopped taking uploads: {reason}");
+    const size_t at = line.find("{reason}");
+    if (at != std::string::npos) line.replace(at, 8, s.last_error);
+    return line;
+  }
   if (s.needs_key && (s.enabled || waiting)) return tx("Add your Lunar Melee upload key to upload replays.");
   if (s.closed) {
     if (!waiting) return tx("Lunar Melee uploads are closed for now.");

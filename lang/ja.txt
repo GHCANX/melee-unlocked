@@ -638,3 +638,4 @@ lobby.alone = プレイヤーを検索中です。相手もオンラインにす
 @Lunar Melee upload key saved. = Lunar Melee アップロードキーを保存しました。
 @Add your Lunar Melee upload key to upload replays. = リプレイをアップロードするには、Lunar Melee アップロードキーを追加してください。
 @Lunar Melee did not take your upload key. Add a new one to upload replays. = Lunar Meleeがアップロードキーを受け付けませんでした。新しいキーを追加してください。
+@Lunar Melee stopped taking uploads: {reason} = Lunar Melee がアップロードを受け付けなくなりました: {reason}

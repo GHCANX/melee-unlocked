@@ -178,6 +178,21 @@ static void test_key_file() {
   CHECK(lunar::load_key(file) == "lunar_up_abc123");
 #ifndef _WIN32
   CHECK((fs::status(fs::u8path(file)).permissions() & (fs::perms::group_all | fs::perms::others_all)) == fs::perms::none);
+  // A new key over an old file that others could read: the new file is owner-only from the start.
+  fs::permissions(fs::u8path(file), fs::perms::owner_read | fs::perms::owner_write | fs::perms::group_read | fs::perms::others_read);
+  CHECK(lunar::save_key(file, "lunar_up_def456"));
+  CHECK((fs::status(fs::u8path(file)).permissions() & (fs::perms::group_all | fs::perms::others_all)) == fs::perms::none);
+  CHECK(lunar::load_key(file) == "lunar_up_def456");
+  CHECK(!fs::exists(fs::u8path(file + ".tmp")));
+#else
+  // Sealed for this Windows user: the key is not in the file as text; a plain-text file from an earlier build still loads.
+  {
+    std::ifstream f(fs::u8path(file), std::ios::binary);
+    const std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    CHECK(text.find("lunar_up_") == std::string::npos);
+  }
+  std::ofstream(fs::u8path(file), std::ios::binary | std::ios::trunc) << "lunar_up_plain\n";
+  CHECK(lunar::load_key(file) == "lunar_up_plain");
 #endif
   CHECK(lunar::save_key(file, ""));
   CHECK(!fs::exists(fs::u8path(file)));
@@ -437,6 +452,129 @@ static void test_skipped_and_unreadable() {
   CHECK(rig.up->state(rig.path("Game_bad2.slp")) == lunar::State::Rejected && rig.up->reason(rig.path("Game_bad2.slp")) == "damaged");
 }
 
+// Lunar's "duplicate" skip means Lunar has the replay: in Lunar, not refused.
+static void test_duplicate_is_in_lunar() {
+  Rig rig("duplicate");
+  write_file(rig.path("Game_dup.slp"), fake_slp(31));
+  write_file(rig.path("Game_new.slp"), fake_slp(32));
+  rig.lunar.respond = [](const lunar::Request& r) {
+    return take(r, [](const std::string& name) { return name.find("Game_dup") != std::string::npos ? std::string("duplicate") : std::string(); });
+  };
+  rig.up->set_enabled(true);
+  rig.up->scan();
+  CHECK(rig.up->step());
+  CHECK(rig.up->state(rig.path("Game_dup.slp")) == lunar::State::InLunar);
+  CHECK(rig.up->state(rig.path("Game_new.slp")) == lunar::State::Sent);
+  CHECK(!rig.up->upload_now(rig.path("Game_dup.slp")));   // not offered again
+}
+
+// An answer a retry will not soon change (403, 404, another 400) pauses the uploads for 6 hours instead of sending the
+// zip again every few minutes; uploading a replay by hand, a new key, or auto-upload off and on tries again at once.
+static void test_lasting_refusal_pauses() {
+  Rig rig("paused");
+  for (int i = 0; i < 3; ++i) write_file(rig.path("Game_" + std::to_string(i) + ".slp"), fake_slp((uint8_t)(40 + i)));
+  rig.lunar.respond = [](const lunar::Request&) {
+    return lunar::Reply{403, R"({"error":"Uploads are not allowed for this account.","code":"forbidden"})", {}};
+  };
+  rig.up->set_enabled(true);
+  rig.up->scan();
+  CHECK(rig.up->step());
+  CHECK(rig.lunar.sent.size() == 1);
+  CHECK(rig.up->status().paused && rig.up->status().queued == 3);
+  CHECK(rig.up->status().text.find("not allowed") != std::string::npos);
+  CHECK(lunar::bar_line(rig.up->status(), [](const char* t) { return std::string(t); }) ==
+        "Lunar Melee stopped taking uploads: Uploads are not allowed for this account.");
+  rig.now += 3600000;
+  CHECK(!rig.up->step());   // an hour later: nothing sent again
+  CHECK(rig.lunar.sent.size() == 1);
+  CHECK(rig.up->next_at() == rig.now - 3600000 + lunar::kPausedRetryMs);
+  // The player turns auto-upload off and on: tried again.
+  rig.lunar.respond = [](const lunar::Request& r) { return take(r); };
+  rig.up->set_enabled(false);
+  rig.up->set_enabled(true);
+  CHECK(!rig.up->status().paused);
+  rig.up->scan();
+  CHECK(rig.up->step());
+  CHECK(rig.up->state(rig.path("Game_1.slp")) == lunar::State::Sent);
+  // A 404 with one replay; a manual upload asks again.
+  write_file(rig.path("Game_x.slp"), fake_slp(50));
+  rig.lunar.respond = [](const lunar::Request&) { return lunar::Reply{404, R"({"error":"Not found."})", {}}; };
+  rig.up->scan();
+  rig.now = rig.up->next_at();
+  CHECK(rig.up->step());
+  CHECK(rig.up->status().paused);
+  rig.lunar.respond = [](const lunar::Request& r) { return take(r); };
+  CHECK(rig.up->upload_now(rig.path("Game_x.slp")));   // queued while paused: asks again now
+  CHECK(!rig.up->status().paused && rig.up->next_at() == 0);
+  rig.now = rig.up->next_at();
+  CHECK(rig.up->step());
+  CHECK(rig.up->state(rig.path("Game_x.slp")) == lunar::State::Sent);
+}
+
+// A damaged or hand-edited record does not stop the launcher: what cannot be read is checked with Lunar again.
+static void test_damaged_record() {
+  Rig rig("damaged");
+  write_file(rig.path("Game_1.slp"), fake_slp(60));
+  const std::string sha = lunar::sha256_hex(fake_slp(60));
+  const fs::path ledger = rig.dir / "User" / "lunar-uploads.json";
+  fs::create_directories(ledger.parent_path());
+  nlohmann::json bad;
+  bad["version"] = 2;
+  bad["replays"][sha] = {{"state", "sent"}, {"time", "yesterday"}, {"reason", 7}};
+  bad["replays"]["x"] = {{"state", 5}};
+  bad["replays"]["y"] = nlohmann::json::array({1});
+  bad["paths"][rig.path("Game_1.slp")] = {{"sha256", 5}, {"size", "big"}, {"mtime", nullptr}};
+  bad["paths"]["z"] = {{"sha256", sha}, {"size", -1}};
+  std::ofstream(ledger) << bad.dump();
+  rig.make();
+  CHECK(rig.up->state(rig.path("Game_1.slp")) == lunar::State::None);   // its path entry was unreadable
+  rig.up->set_enabled(true);
+  rig.up->scan();
+  CHECK(rig.up->step());
+  CHECK(rig.lunar.sent.empty());   // its hash is in the record as sent
+  CHECK(rig.up->state(rig.path("Game_1.slp")) == lunar::State::Sent);
+  std::ofstream(ledger, std::ios::trunc) << "{\"replays\": 5, \"paths\": \"no\"}";
+  rig.make();
+  CHECK(rig.up->state(rig.path("Game_1.slp")) == lunar::State::None);
+}
+
+// Many replays: the queue answers "is it queued?" without walking itself, and the record is written at most every
+// few seconds (and when the uploader stops), not after every known check.
+static void test_big_backlog_and_record_writes() {
+  Rig rig("backlog");
+  const int n = 3000;
+  for (int i = 0; i < n; ++i) {
+    std::vector<uint8_t> slp = fake_slp((uint8_t)i, 32);
+    slp.push_back((uint8_t)(i >> 8));
+    slp.push_back((uint8_t)(i & 255));
+    write_file(rig.path("sub" + std::to_string(i % 10) + "/Game_" + std::to_string(i) + ".slp"), slp);
+    rig.lunar.have.insert(lunar::sha256_hex(slp));
+  }
+  rig.up->set_enabled(true);
+  const auto t0 = std::chrono::steady_clock::now();
+  rig.up->scan();
+  rig.up->scan();   // a second scan with all of them queued
+  const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+  CHECK(rig.up->queue_snapshot().size() == (size_t)n);
+  CHECK(ms < 30000);   // generous for slow machines; the old queue walk was quadratic
+  const fs::path ledger = rig.dir / "User" / "lunar-uploads.json";
+  CHECK(rig.up->step());   // the first known check: written at once
+  CHECK(fs::exists(ledger));
+  const auto first = fs::last_write_time(ledger);
+  fs::last_write_time(ledger, first - std::chrono::hours(1));
+  rig.now += lunar::kKnownGapMs;
+  CHECK(rig.up->step());   // 2 s later: not written yet
+  CHECK(fs::last_write_time(ledger) == first - std::chrono::hours(1));
+  rig.now += lunar::kSaveGapMs;
+  CHECK(rig.up->step());
+  CHECK(fs::last_write_time(ledger) != first - std::chrono::hours(1));
+  rig.now += lunar::kKnownGapMs;
+  CHECK(rig.up->step());
+  rig.up->flush();
+  rig.make();   // the next launch reads all that was settled
+  for (int i = 0; i < 400; ++i) CHECK(rig.up->state(rig.path("sub" + std::to_string(i % 10) + "/Game_" + std::to_string(i) + ".slp")) == lunar::State::InLunar);
+}
+
 // The status bar's lines go through the launcher's translator as templates.
 static void test_bar_line() {
   using S = lunar::Uploader::Status;
@@ -487,6 +625,10 @@ int main() {
   test_off_and_manual();
   test_new_match_first_and_unfinished();
   test_skipped_and_unreadable();
+  test_duplicate_is_in_lunar();
+  test_lasting_refusal_pauses();
+  test_damaged_record();
+  test_big_backlog_and_record_writes();
   test_bar_line();
   if (g_failed) { std::fprintf(stderr, "%d check(s) failed\n", g_failed); return 1; }
   std::puts("lunar_upload_test: all passed");

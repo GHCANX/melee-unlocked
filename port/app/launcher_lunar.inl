@@ -147,11 +147,13 @@ void lunar_upload_one(const std::filesystem::path& file) {
   if (g_replays[0]) InvalidateRect(g_replays[0], nullptr, FALSE);
 }
 // The right-click menu's Lunar item: 0 "Upload to Lunar Melee", 1 in Lunar already (greyed), 2 waiting or uploading
-// (greyed), -1 none (auto-upload sends it). `refused` gets Lunar's reason when it turned this replay down.
+// (greyed; a waiting one while Lunar paused the uploads is 0), -1 none (auto-upload sends it). `refused` gets Lunar's reason when it turned this replay down.
 int lunar_menu_state(const std::filesystem::path& file, std::wstring* refused) {
   const lunar::State s = lunar_state(file);
   if (s == lunar::State::Rejected && g_lunar) *refused = widen(g_lunar->reason(lunar::utf8(file)));
   if (s == lunar::State::Sent || s == lunar::State::InLunar) return 1;
+  // Lunar paused the uploads (403, 404, ...): a waiting replay can be sent by hand, which asks Lunar again now.
+  if (s == lunar::State::Queued && g_lunar && g_lunar->status().paused) return 0;
   if (s == lunar::State::Queued || s == lunar::State::Uploading) return 2;
   if (!g_lunar_upload || s == lunar::State::Rejected || s == lunar::State::Failed) return 0;
   return -1;
