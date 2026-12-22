@@ -27,6 +27,7 @@
 #include <QScrollBar>
 
 #include <algorithm>
+#include <filesystem>
 #include <cmath>
 
 namespace pages {
@@ -468,6 +469,201 @@ void ReplayList::keyPressEvent(QKeyEvent* e) {
   if (!rows_.empty()) select(std::clamp(to, 0, int(rows_.size()) - 1));
 }
 
+// ------------------------------------------------------------------------------------------------ the highlights
+namespace {
+constexpr double kHlRowH = 76;
+}
+HighlightList::HighlightList(QWidget* parent) : QAbstractScrollArea(parent) {
+  setFrameShape(QFrame::NoFrame);
+  setMouseTracking(true);
+  viewport()->setMouseTracking(true);
+  viewport()->setAutoFillBackground(false);
+  setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+  setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+  setFocusPolicy(Qt::StrongFocus);
+  verticalScrollBar()->setSingleStep(28);
+  viewport()->setCursor(Qt::PointingHandCursor);
+}
+
+void HighlightList::set_items(std::vector<core::highlights::Item> items) {
+  // The same moment stays selected when the list is read again (a scan in progress adds games around it).
+  const bool had = selected_ >= 0 && selected_ < int(items_.size());
+  const std::string path = had ? items_[size_t(selected_)].path : std::string();
+  const int frame = had ? items_[size_t(selected_)].h.start_frame : 0;
+  const int attacker = had ? items_[size_t(selected_)].h.attacker : 0;
+  items_ = std::move(items);
+  selected_ = items_.empty() ? -1 : 0;
+  if (had)
+    for (size_t i = 0; i < items_.size(); ++i)
+      if (items_[i].path == path && items_[i].h.start_frame == frame && items_[i].h.attacker == attacker) { selected_ = int(i); break; }
+  if (hot_row_ >= int(items_.size())) hot_row_ = -1;
+  update_range();
+  viewport()->update();
+}
+void HighlightList::select(int row) {
+  if (row < 0 || row >= int(items_.size())) return;
+  selected_ = row;
+  ensure_visible(row);
+  viewport()->update();
+  if (on_changed) on_changed(row);
+}
+void HighlightList::update_range() {
+  const int total = int(items_.size() * kHlRowH);
+  verticalScrollBar()->setPageStep(viewport()->height());
+  verticalScrollBar()->setRange(0, std::max(0, total - viewport()->height()));
+}
+void HighlightList::resizeEvent(QResizeEvent* e) {
+  QAbstractScrollArea::resizeEvent(e);
+  update_range();
+}
+void HighlightList::ensure_visible(int row) {
+  const int top = int(row * kHlRowH), y = verticalScrollBar()->value();
+  if (top < y) verticalScrollBar()->setValue(top);
+  else if (top + kHlRowH > y + viewport()->height()) verticalScrollBar()->setValue(int(top + kHlRowH - viewport()->height()));
+}
+QRectF HighlightList::card(int row) const {
+  const double y = row * kHlRowH - verticalScrollBar()->value();
+  return QRectF(4, y + 4, viewport()->width() - 12, kHlRowH - 8);
+}
+QRectF HighlightList::watch_zone(int row) const {
+  const QRectF c = card(row);
+  return QRectF(c.right() - 46, c.center().y() - 15, 30, 30);
+}
+void HighlightList::at(const QPoint& pos, int* row, int* zone) const {
+  *row = -1;
+  *zone = -1;
+  const int r = int((pos.y() + verticalScrollBar()->value()) / kHlRowH);
+  if (pos.y() < 0 || r < 0 || r >= int(items_.size())) return;
+  *row = r;
+  *zone = watch_zone(r).contains(pos) ? Z_WATCH : Z_CARD;
+}
+
+void HighlightList::paintEvent(QPaintEvent*) {
+  QPainter p(viewport());
+  p.setRenderHint(QPainter::TextAntialiasing);
+  const auto& P = pal();
+  const int first = verticalScrollBar()->value() / int(kHlRowH);
+  for (int i = first; i < int(items_.size()); ++i) {
+    const QRectF c = card(i);
+    if (c.top() > viewport()->height()) break;
+    const auto& it = items_[size_t(i)];
+    fill(p, QRectF(0, c.top() - 4, viewport()->width(), kHlRowH), P.page);   // C_CONTENT_BOT
+    const bool hot = i == hot_row_, sel = i == selected_;
+    // The card as the Games view's: navy into the stage's tint, radius 8.
+    const QColor tint = rgb(rs::stage_tint(it.stage_id));
+    QLinearGradient g(c.topLeft(), c.topRight());
+    g.setColorAt(0, hot ? kCardHot : kCard);
+    g.setColorAt(1, mix(kCard, tint, hot ? 0.75 : 0.60));
+    QPainterPath path;
+    path.addRoundedRect(c.adjusted(0.5, 0.5, -0.5, -0.5), 8, 8);
+    p.save();
+    p.setRenderHint(QPainter::Antialiasing);
+    p.fillPath(path, g);
+    p.restore();
+    line_box(p, c.x(), c.y(), c.width(), c.height(), 8, sel ? P.accent : hot ? border() : kCardRim);
+
+    // Who did it to whom: the attacker's stock icon and tag, an arrow, the victim's icon; then what happened.
+    const QRectF wz = watch_zone(i);
+    const double cy = c.top() + 24;
+    double x = c.left() + 16;
+    p.save();
+    p.setClipRect(QRectF(0, c.top(), wz.left() - 8, c.height()));
+    icon_at(p, it.attacker.character, it.attacker.costume, x, cy - 12, 24);
+    x += 28;
+    const QString tag = q(!it.attacker.code.empty() ? it.attacker.code : !it.attacker.name.empty() ? it.attacker.name
+                                                                        : launcher::replay::character_name(it.attacker.character));
+    const double tw = text_w(tag, 12, QFont::Bold) + 22;
+    const QColor pc = rgb(rs::port_color(it.attacker.port));
+    const QRectF pill(x, cy - 11, tw, 22);
+    round_rect(p, pill, 11, mix(kCard, pc, 0.45), pc);
+    text(p, tag, pill, 12, QFont::Bold, P.text, Qt::AlignCenter);
+    x += tw + 6;
+    text(p, QString(QChar(0x2192)), QRectF(x, cy - 10, 20, 20), 14, QFont::Normal, P.text2, Qt::AlignCenter);
+    x += 24;
+    icon_at(p, it.victim.character, it.victim.costume, x, cy - 12, 24);
+    x += 34;
+    const bool big = it.h.kind != launcher::highlights::Kind::Combo;
+    text(p, q(it.what), QRectF(x, cy - 11, wz.left() - 8 - x, 22), 13, QFont::DemiBold, big ? kGold : P.text);
+    p.restore();
+
+    // When and where: the moment's clock, the stage, the date, the file.
+    QString detail = QChar(0x23F1) + QLatin1Char(' ') + L10a(QStringLiteral("at %1")).arg(q(it.when));
+    if (!it.stage.empty()) detail += QStringLiteral("     ") + QChar(0x25B2) + QLatin1Char(' ') + q(it.stage);
+    if (!it.date.empty()) detail += QStringLiteral("     ") + q(it.date);
+    const QRectF dl(c.left() + 16, c.top() + 44, c.width() - 300, 22);
+    text(p, detail, dl, 12, QFont::Normal, kDetail);
+    text(p, q(it.file_name), QRectF(wz.left() - 268, dl.y(), 256, dl.height()), 11, QFont::Normal, P.text2, Qt::AlignRight);
+
+    // Watch, as on a game's card.
+    const bool w_hot = hot && hot_zone_ == Z_WATCH;
+    p.save();
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setBrush(w_hot ? kOk : kChip);
+    p.setPen(QPen(kOk, 1));
+    p.drawEllipse(wz.adjusted(0.5, 0.5, -0.5, -0.5));
+    p.restore();
+    play_glyph(p, wz.center() + QPointF(1.5, 0), 11, w_hot ? kWatchInk : kOk);
+  }
+}
+
+void HighlightList::mouseMoveEvent(QMouseEvent* e) {
+  int row, zone;
+  at(e->position().toPoint(), &row, &zone);
+  if (row != hot_row_ || zone != hot_zone_) {
+    hot_row_ = row;
+    hot_zone_ = zone;
+    viewport()->update();
+  }
+}
+void HighlightList::leaveEvent(QEvent*) {
+  hot_row_ = hot_zone_ = -1;
+  viewport()->update();
+}
+void HighlightList::mousePressEvent(QMouseEvent* e) {
+  setFocus();
+  if (e->button() != Qt::RightButton) return;
+  int row, zone;
+  at(e->position().toPoint(), &row, &zone);
+  if (row < 0) return;
+  select(row);
+  if (on_menu) on_menu(row, e->globalPosition().toPoint());
+}
+void HighlightList::mouseReleaseEvent(QMouseEvent* e) {
+  if (e->button() != Qt::LeftButton) return;
+  int row, zone;
+  at(e->position().toPoint(), &row, &zone);
+  if (row < 0) return;
+  select(row);
+  if (zone == Z_WATCH && on_watch) on_watch(row);
+}
+void HighlightList::mouseDoubleClickEvent(QMouseEvent* e) {
+  if (e->button() != Qt::LeftButton) return;
+  int row, zone;
+  at(e->position().toPoint(), &row, &zone);
+  if (row >= 0 && zone == Z_CARD && on_watch) on_watch(row);
+}
+void HighlightList::keyPressEvent(QKeyEvent* e) {
+  const int page = std::max(1, int(viewport()->height() / kHlRowH));
+  int to = selected_;
+  switch (e->key()) {
+    case Qt::Key_Up: to = selected_ - 1; break;
+    case Qt::Key_Down: to = selected_ + 1; break;
+    case Qt::Key_PageUp: to = selected_ - page; break;
+    case Qt::Key_PageDown: to = selected_ + page; break;
+    case Qt::Key_Home: to = 0; break;
+    case Qt::Key_End: to = int(items_.size()) - 1; break;
+    case Qt::Key_Return:
+    case Qt::Key_Enter:
+      if (selected_ >= 0 && on_watch) on_watch(selected_);
+      return;
+    case Qt::Key_Menu:
+      if (selected_ >= 0 && on_menu) on_menu(selected_, mapToGlobal(QPoint(20, 20)));
+      return;
+    default: QAbstractScrollArea::keyPressEvent(e); return;
+  }
+  if (!items_.empty()) select(std::clamp(to, 0, int(items_.size()) - 1));
+}
+
 // ------------------------------------------------------------------------------------------------ the stats view
 StatsPanel::StatsPanel(QWidget* parent) : QAbstractScrollArea(parent) {
   setFrameShape(QFrame::NoFrame);
@@ -791,7 +987,10 @@ ReplaysPage::ReplaysPage(QWidget* parent) : QWidget(parent) {
   sp.setColor(QPalette::Text, pal().text);
   sp.setColor(QPalette::PlaceholderText, pal().dim);
   search_->setPalette(sp);
-  connect(search_, &QLineEdit::textChanged, this, [this] { rebuild(false); });
+  connect(search_, &QLineEdit::textChanged, this, [this] {
+    if (highlights_) rebuild_highlights(false);
+    else rebuild(false);
+  });
 
   list_ = new ReplayList(this);
   list_->on_watch = [this](int row) { watch(row); };
@@ -804,6 +1003,12 @@ ReplaysPage::ReplaysPage(QWidget* parent) : QWidget(parent) {
   stats_->on_back = [this] { close_stats(); };
   stats_->on_prev = [this] { step(-1); };
   stats_->on_next = [this] { step(1); };
+
+  hl_list_ = new HighlightList(this);
+  hl_list_->hide();
+  hl_list_->on_watch = [this](int row) { watch_highlight(row); };
+  hl_list_->on_changed = [this](int) { update(); };
+  hl_list_->on_menu = [this](int row, QPoint g) { highlight_menu(row, g); };
 }
 
 double ReplaysPage::right() const { return kLeft + width() - 20; }
@@ -813,6 +1018,7 @@ void ReplaysPage::place_children() {
   const double R = right(), B = bottom();
   search_->setGeometry(int(222 - kLeft), 96, 300, 18);
   list_->setGeometry(int(CX - kLeft), 128, int(R - CX), std::max(84, int(B - 90 - 128)));
+  hl_list_->setGeometry(int(CX - kLeft), 164, int(R - CX), std::max(76, int(B - 90 - 164)));
   stats_->setGeometry(int(CX - kLeft), 112, int(R + 8 - CX), std::max(84, int(B - 38 - 112)));
 }
 void ReplaysPage::resizeEvent(QResizeEvent*) { place_children(); }
@@ -820,6 +1026,10 @@ void ReplaysPage::resizeEvent(QResizeEvent*) { place_children(); }
 void ReplaysPage::shown() {
   if (core::replays::total() == 0 && !core::replays::scanning()) core::replays::refresh();
   rebuild();
+  if (highlights_) {
+    core::highlights::scan();
+    rebuild_highlights();
+  }
 }
 
 const core::replays::Row* ReplaysPage::current() const {
@@ -840,12 +1050,123 @@ void ReplaysPage::rebuild(bool keep_selection) {
 }
 
 void ReplaysPage::count_status() {
+  if (highlights_) { highlights_status(); return; }
   const size_t all = core::replays::total(), shown = list_->rows().size();
   if (core::replays::scanning() && all == 0) status_ = L10(QStringLiteral("Loading replays..."));
   else if (all == 0) status_ = L10(QStringLiteral("Choose a Slippi replay to get started."));
   else if (shown == all) status_ = L10a(QStringLiteral("%1 replays")).arg(all);
   else status_ = L10a(QStringLiteral("%1 of %2 replays")).arg(shown).arg(all);
   status_is_count_ = true;
+}
+
+// ---- the Highlights view
+launcher::highlights::Filter ReplaysPage::highlight_filter() const {
+  const auto c = core::highlights::choices();
+  auto f = c.filter;
+  f.code = c.mine ? my_code_ : std::string();
+  return f;
+}
+
+void ReplaysPage::rebuild_highlights(bool keep_selection) {
+  my_code_ = core::slippi::account().code;
+  const auto c = core::highlights::choices();
+  hl_list_->set_items(core::highlights::snapshot(search_->text().toStdString(), highlight_filter(), c.sort));
+  if (!keep_selection) {
+    hl_list_->verticalScrollBar()->setValue(0);
+    if (!hl_list_->items().empty()) hl_list_->select(0);
+  }
+  if (status_is_count_) highlights_status();
+  update();
+}
+
+void ReplaysPage::highlights_status() {
+  const auto hl = core::highlights::progress();
+  const size_t shown = hl_list_->items().size();
+  QString s = shown == 1 ? L10(QStringLiteral("1 highlight")) : L10a(QStringLiteral("%1 highlights")).arg(shown);
+  if (hl.running && hl.total > 0)
+    s += QStringLiteral("  ") + QChar(0xB7) + QStringLiteral("  ") +
+         L10a(QStringLiteral("reading games: %1 of %2")).arg(hl.done).arg(hl.total);
+  status_ = s;
+  status_is_count_ = true;
+}
+
+void ReplaysPage::set_view(bool highlights) {
+  if (highlights == highlights_) return;
+  if (in_stats_) close_stats();
+  highlights_ = highlights;
+  if (highlights_) {
+    list_->hide();
+    hl_list_->show();
+    core::highlights::scan();
+    was_hl_running_ = true;
+    status_is_count_ = true;
+    rebuild_highlights(false);
+    hl_list_->setFocus();
+  } else {
+    hl_list_->hide();
+    list_->show();
+    status_is_count_ = true;
+    rebuild();
+    list_->setFocus();
+  }
+  place_children();
+  update();
+}
+
+void ReplaysPage::watch_highlight(int row) {
+  if (row < 0 || row >= int(hl_list_->items().size())) return;
+  const auto it = hl_list_->items()[size_t(row)];
+  const int start = launcher::highlights::watch_start_frame(it.h);
+  if (core::replays::start(it.path, start) == core::replays::Start::Started) {
+    status_ = L10a(QStringLiteral("Watching %1 from %2.")).arg(q(it.file_name), q(it.when));
+    status_is_count_ = false;
+    window()->showMinimized();
+  }
+}
+
+void ReplaysPage::highlight_menu(int row, QPoint global) {
+  if (row < 0 || row >= int(hl_list_->items().size())) return;
+  const auto it = hl_list_->items()[size_t(row)];
+  QMenu m(this);
+  m.addAction(L10(QStringLiteral("Watch highlight")), this, [this, row] { watch_highlight(row); })->setEnabled(!core::game::playing());
+  m.addAction(L10(QStringLiteral("Export clip (MP4)")), this, [it] {
+    namespace hl = launcher::highlights;
+    const std::string stem = hl::clip_stem(std::filesystem::path(it.path).stem().string(), it.h);
+    core::replays::export_clip(it.path, stem, hl::clip_start_frame(it.h), hl::clip_end_frame(it.h));
+  })->setEnabled(!core::replays::exporting_video() && !core::game::playing());
+  m.addAction(L10(QStringLiteral("Export game video (MP4)")), this, [it] { core::replays::export_video(it.path); })
+      ->setEnabled(!core::replays::exporting_video() && !core::game::playing());
+  if (core::replays::rendering_video())
+    m.addAction(L10(QStringLiteral("Cancel video export")), this, [] { core::replays::cancel_video_export(); });
+  m.addSeparator();
+  m.addAction(L10(QStringLiteral("Show in folder")), this, [it] { core::replays::show_in_folder(it.path); });
+  m.exec(global);
+}
+
+void ReplaysPage::min_hits_menu() {
+  QMenu m(this);
+  const auto cur = core::highlights::choices();
+  for (int n : {1, 2, 3, 4, 5, 6, 8, 10}) {
+    QAction* a = m.addAction(n == 1 ? L10(QStringLiteral("Any number of hits")) : L10a(QStringLiteral("%1 hits or more")).arg(n), this, [this, n] {
+      auto c = core::highlights::choices();
+      c.filter.min_hits = n;
+      core::highlights::set_choices(c);
+      rebuild_highlights(false);
+    });
+    a->setCheckable(true);
+    a->setChecked(cur.filter.min_hits == n);
+  }
+  for (const Hit& h : hits_)
+    if (h.act == R_HL_MIN_HITS) { m.exec(mapToGlobal(QPoint(int(h.r.left() - kLeft), int(h.r.bottom())))); return; }
+}
+
+// A filter chip: a toggle drawn as the replay cards' Stats chip, filled with the accent when on.
+void ReplaysPage::chip(QPainter& p, const QRectF& r, const QString& label, bool on, int act) {
+  const auto& P = pal();
+  const bool hot = hot_ == act;
+  round_rect(p, r, r.height() / 2, on ? mix(kChip, P.accent, 0.35) : hot ? P.raised : kChip, on || hot ? P.accent : border());
+  text(p, label, r, 12, QFont::DemiBold, on ? P.text : P.text2, Qt::AlignCenter);
+  hits_.push_back({r, act, true});
 }
 
 void ReplaysPage::refresh() {
@@ -863,8 +1184,18 @@ void ReplaysPage::refresh() {
     last_total_ = total;
     if (!scanning) status_is_count_ = status_is_count_ || status_.startsWith(L10(QStringLiteral("Loading")));
     rebuild();
+    if (highlights_ && !scanning) core::highlights::scan();
   } else if (scanning && status_is_count_) count_status();
   was_scanning_ = scanning;
+  if (highlights_) {
+    // The highlights scan adds games as it reads them: the list follows every few games, and once more at the end.
+    const auto hl = core::highlights::progress();
+    if ((was_hl_running_ && !hl.running) || (hl.running && hl.done != hl_last_done_)) {
+      hl_last_done_ = hl.done;
+      rebuild_highlights();
+    }
+    was_hl_running_ = hl.running;
+  }
   if (batch.running) {
     status_ = L10a(QStringLiteral("%1 replays: %2 of %3"))
                   .arg(batch.compress ? L10(QStringLiteral("Compressing")) : L10(QStringLiteral("Uncompressing")))
@@ -945,6 +1276,22 @@ void ReplaysPage::folder_menu() {
 
 void ReplaysPage::sort_menu() {
   QMenu m(this);
+  if (highlights_) {
+    const int cur = int(core::highlights::choices().sort);
+    for (int i = 0; i < 4; ++i) {
+      QAction* a = m.addAction(L10(QString::fromLatin1(launcher::highlights::kSorts[i])), this, [this, i] {
+        auto c = core::highlights::choices();
+        c.sort = launcher::highlights::Sort(i);
+        core::highlights::set_choices(c);
+        rebuild_highlights(false);
+      });
+      a->setCheckable(true);
+      a->setChecked(i == cur);
+    }
+    for (const Hit& h : hits_)
+      if (h.act == R_SORT) { m.exec(mapToGlobal(QPoint(int(h.r.left() - kLeft), int(h.r.bottom())))); return; }
+    return;
+  }
   const int cur = std::clamp(core::settings::options().replay_sort, 0, 3);
   for (int i = 0; i < 4; ++i) {
     QAction* a = m.addAction(QString::fromLatin1(rs::kSorts[i]), this, [this, i] {
@@ -1056,7 +1403,26 @@ void ReplaysPage::act(int a) {
       status_is_count_ = true;
       break;
     case R_LIVE: core::replays::live_toggle(); break;
+    case R_VIEW_GAMES: set_view(false); break;
+    case R_VIEW_HIGHLIGHTS: set_view(true); break;
+    case R_HL_COMBOS:
+    case R_HL_KILLS:
+    case R_HL_ZTD:
+    case R_HL_EDGEGUARDS:
+    case R_HL_MINE: {
+      auto c = core::highlights::choices();
+      if (a == R_HL_COMBOS) c.filter.combos = !c.filter.combos;
+      else if (a == R_HL_KILLS) c.filter.kills = !c.filter.kills;
+      else if (a == R_HL_ZTD) c.filter.zero_to_deaths = !c.filter.zero_to_deaths;
+      else if (a == R_HL_EDGEGUARDS) c.filter.edgeguards = !c.filter.edgeguards;
+      else c.mine = !c.mine;
+      core::highlights::set_choices(c);
+      rebuild_highlights(false);
+      break;
+    }
+    case R_HL_MIN_HITS: min_hits_menu(); break;
     case R_WATCH:
+      if (highlights_) { watch_highlight(hl_list_->selected()); break; }
       if (in_stats_) {
         if (stats_row_ >= 0 && core::replays::start(stats_path_) == core::replays::Start::Started) window()->showMinimized();
       } else watch(list_->selected());
@@ -1114,14 +1480,65 @@ void ReplaysPage::paintEvent(QPaintEvent*) {
     const QString status = status_.isEmpty() ? L10(QStringLiteral("Relive your matches and see the details that matter.")) : status_;
     text(p, status, QRectF(214, 58, R - 214 - 6, 22), 13, QFont::Normal, live ? P.text : P.text2);
     push(p, QRectF(R - 152, 26, 150, 30), L10(QStringLiteral("Replay folder...")), true, R_FOLDER);
+    // Games | Highlights: the view switch, the shown one in the accent.
+    const double vw_h = std::max(96.0, text_w(L10(QStringLiteral("Highlights")), 13, QFont::DemiBold) + 28);
+    const double vw_g = std::max(80.0, text_w(L10(QStringLiteral("Games")), 13, QFont::DemiBold) + 28);
+    const QRectF view_h(R - 152 - 10 - vw_h, 26, vw_h, 30), view_g(view_h.left() - 4 - vw_g, 26, vw_g, 30);
+    skin::button(p, view_g, L10(QStringLiteral("Games")), !highlights_, pressed_ == R_VIEW_GAMES && hot_ == R_VIEW_GAMES, false);
+    hits_.push_back({view_g, R_VIEW_GAMES, true});
+    skin::button(p, view_h, L10(QStringLiteral("Highlights")), highlights_, pressed_ == R_VIEW_HIGHLIGHTS && hot_ == R_VIEW_HIGHLIGHTS, false);
+    hits_.push_back({view_h, R_VIEW_HIGHLIGHTS, true});
     round_rect(p, QRectF(CX, 90, 320, 30), 7, field(), border());
-    push(p, QRectF(542, 90, 200, 30),
-         L10(QStringLiteral("Sort: ")) + QString::fromLatin1(rs::kSorts[std::clamp(o.replay_sort, 0, 3)]) + QStringLiteral("  ") + QChar(0x25BE),
-         true, R_SORT);
-    tick_box(p, QRectF(754, 93, 206, 24), L10(QStringLiteral("Hide short games")), o.replay_hide_short, true, R_HIDE_SHORT);
+    const auto hc = core::highlights::choices();
+    const QString sort_name = highlights_ ? L10(QString::fromLatin1(launcher::highlights::kSorts[int(hc.sort)]))
+                                          : QString::fromLatin1(rs::kSorts[std::clamp(o.replay_sort, 0, 3)]);
+    push(p, QRectF(542, 90, 200, 30), L10(QStringLiteral("Sort: ")) + sort_name + QStringLiteral("  ") + QChar(0x25BE), true, R_SORT);
+    if (!highlights_) {
+      tick_box(p, QRectF(754, 93, 206, 24), L10(QStringLiteral("Hide short games")), o.replay_hide_short, true, R_HIDE_SHORT);
+    } else {
+      // Only the signed-in player's own highlights (by connect code); off without a Slippi sign-in.
+      tick_box(p, QRectF(754, 93, 206, 24),
+               my_code_.empty() ? L10(QStringLiteral("Only mine (sign in first)")) : L10a(QStringLiteral("Only mine (%1)")).arg(q(my_code_)),
+               hc.mine && !my_code_.empty(), !my_code_.empty(), R_HL_MINE);
+      // The kinds, then how many hits at least.
+      double x = CX;
+      auto kind_chip = [&](const QString& label, bool on, int act) {
+        const double w = text_w(label, 12, QFont::DemiBold) + 26;
+        chip(p, QRectF(x, 128, w, 26), label, on, act);
+        x += w + 6;
+      };
+      kind_chip(L10(QStringLiteral("Combos")), hc.filter.combos, R_HL_COMBOS);
+      kind_chip(L10(QStringLiteral("Kills")), hc.filter.kills, R_HL_KILLS);
+      kind_chip(L10(QStringLiteral("Zero-to-deaths")), hc.filter.zero_to_deaths, R_HL_ZTD);
+      kind_chip(L10(QStringLiteral("Edgeguards")), hc.filter.edgeguards, R_HL_EDGEGUARDS);
+      const QString hits = hc.filter.min_hits <= 1 ? L10(QStringLiteral("Any number of hits"))
+                                                   : L10a(QStringLiteral("%1 hits or more")).arg(hc.filter.min_hits);
+      const double hw = std::max(150.0, text_w(hits, 13, QFont::Normal) + 36);
+      push(p, QRectF(x + 6, 126, hw, 30), hits + QStringLiteral("  ") + QChar(0x25BE), true, R_HL_MIN_HITS);
+    }
 
     // The empty state, while nothing is listed.
-    if (list_->rows().empty()) {
+    if (highlights_) {
+      if (hl_list_->items().empty()) {
+        hl_list_->hide();
+        const QRectF frame(CX, 164, R - CX, B - 90 - 164);
+        round_rect(p, frame, 12, field(), border());
+        const auto hl = core::highlights::progress();
+        const bool reading = hl.running || core::replays::scanning();
+        const bool any = core::highlights::total() > 0;
+        const QString head = any ? L10(QStringLiteral("No highlights match"))
+                           : reading ? L10(QStringLiteral("Reading your games..."))
+                                     : L10(QStringLiteral("No highlights yet"));
+        const QString sub = any ? L10(QStringLiteral("Try another search, tick more kinds, or allow fewer hits."))
+                          : reading ? L10(QStringLiteral("Combos, kills, zero-to-deaths and edgeguards appear here as each game is read."))
+                                    : L10(QStringLiteral("Highlights come from two-player games in your replay folders."));
+        const double mid = frame.center().y();
+        text(p, head, QRectF(CX, mid - 53, frame.width(), 34), 20, QFont::DemiBold, P.text, Qt::AlignCenter);
+        text(p, sub, QRectF(CX, mid - 15, frame.width(), 28), 13, QFont::Normal, P.text2, Qt::AlignCenter);
+      } else if (hl_list_->isHidden()) {
+        hl_list_->show();
+      }
+    } else if (list_->rows().empty()) {
       list_->hide();
       const QRectF frame(CX, 128, R - CX, B - 90 - 128);
       round_rect(p, frame, 12, field(), border());
@@ -1152,9 +1569,10 @@ void ReplaysPage::paintEvent(QPaintEvent*) {
       tick_box(p, QRectF(x, B - 32, 24 + text_w(label, 12, QFont::Normal) + 8, 24), label, core::lunar::auto_upload(), true, R_LUNAR);
     }
     push(p, QRectF(R - 296, B - 78, 136, 34), live ? L10(QStringLiteral("Stop watching live")) : L10(QStringLiteral("Watch live")), true, R_LIVE);
-    push(p, QRectF(R - 152, B - 78, 150, 34), L10(QStringLiteral("Watch Replay")), idle && cur, R_WATCH);
+    push(p, QRectF(R - 152, B - 78, 150, 34), L10(QStringLiteral("Watch Replay")),
+         idle && (highlights_ ? hl_list_->selected() >= 0 : cur != nullptr), R_WATCH);
     const auto queue = core::replays::queue();
-    if (!queue.empty()) {
+    if (!queue.empty() && !highlights_) {
       push(p, QRectF(R - 262, B - 38, 102, 30), L10(QStringLiteral("Clear queue")), true, R_CLEAR_QUEUE);
       push(p, QRectF(R - 152, B - 38, 150, 30), L10a(QStringLiteral("Watch queue (%1)")).arg(queue.size()), idle, R_WATCH_QUEUE);
     }
@@ -1209,7 +1627,9 @@ void ReplaysPage::paintEvent(QPaintEvent*) {
     }
   }
   // Both views: "Show it as it was played", only for a replay with a .trace beside it.
-  const bool trace = cur && core::replays::has_trace(cur->path);
+  const auto* hl_cur = highlights_ && !in_stats_ && hl_list_->selected() >= 0 ? &hl_list_->items()[size_t(hl_list_->selected())] : nullptr;
+  const bool trace = highlights_ && !in_stats_ ? hl_cur && core::replays::has_trace(hl_cur->path)
+                                                : cur && core::replays::has_trace(cur->path);
   tick_box(p, QRectF(212, B - 32, 470, 24), L10(QStringLiteral("Show it as it was played (uses the .trace file)")),
            o.replay_as_played, trace, R_AS_PLAYED);
 }

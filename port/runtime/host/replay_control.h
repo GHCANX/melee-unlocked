@@ -45,6 +45,11 @@ enum class Gate {
 void set_trace_file(const std::string& path);
 void set_as_experienced(bool on);
 void set_replay_path(const std::string& path);
+// Optional playback window (Slippi frame numbers, first frame is -123): start jumps straight to
+// `frame` unseen and muted; end stops playback cleanly once `frame` has been played.
+void set_start_frame(int32_t frame);
+void set_end_frame(int32_t frame);
+int32_t end_frame();
 
 // The match starts (or starts again after a restart): replay frames first_frame..last_frame.
 void begin(int32_t first_frame, int32_t last_frame, const Engine& engine);

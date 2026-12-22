@@ -1,0 +1,166 @@
+name: Fork Windows package
+
+# GHCANX/melee-unlocked: builds the standalone Windows zip and one-file exe from upstream's official Windows
+# package + this fork's CI builds, checks every feature, and attaches them to the draft release. "Fork auto release"
+# calls it in the same run as the build (run_id empty: the artifacts of this run).
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Finished "Fork release build" workflow run ID'
+        required: true
+        type: string
+      tag:
+        description: 'Fork release tag, e.g. 1.0.85'
+        required: true
+        type: string
+      upstream_version:
+        description: 'Upstream version whose Windows zip is the base, e.g. 1.0.85'
+        required: true
+        type: string
+      upstream_tag:
+        description: 'Upstream release tag, e.g. v1.0.85'
+        required: true
+        type: string
+      notes:
+        description: 'Path to release notes file, e.g. release-notes/fork-1.0.85.md'
+        required: true
+        type: string
+  workflow_call:
+    inputs:
+      run_id:
+        description: 'Finished "Fork release build" run ID (empty: this run, whose earlier jobs built it)'
+        required: false
+        default: ''
+        type: string
+      tag:
+        required: true
+        type: string
+      upstream_version:
+        required: true
+        type: string
+      upstream_tag:
+        required: true
+        type: string
+      notes:
+        description: 'Path to release notes file (or give notes_text)'
+        required: false
+        default: ''
+        type: string
+      notes_text:
+        description: 'The release notes themselves, used when notes is empty'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: write
+  actions: read
+
+env:
+  RUN_ID: ${{ inputs.run_id }}
+  UPSTREAM_VERSION: ${{ inputs.upstream_version }}
+  UPSTREAM_TAG: ${{ inputs.upstream_tag }}
+  TAG: ${{ inputs.tag }}
+  NOTES: ${{ inputs.notes }}
+  NOTES_TEXT: ${{ inputs.notes_text }}
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Upstream's official Windows zip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release view "$UPSTREAM_TAG" -R Hero88go/melee-unlocked --json assets --jq '.assets[].name'
+          mkdir up
+          gh release download "$UPSTREAM_TAG" -R Hero88go/melee-unlocked -D up -p "MeleeUnlocked-$UPSTREAM_VERSION-win64.zip"
+          # The legacy engine's build for processors without AVX2 is in upstream's parts release.
+          gh release download "parts-$UPSTREAM_VERSION" -R Hero88go/melee-unlocked -D up \
+            -p "MeleeUnlocked-$UPSTREAM_VERSION-compat-win64.zip" || echo "no upstream compat zip"
+          ls -la up
+
+      - name: Release notes given as text
+        if: inputs.notes == ''
+        run: |
+          printf '%s\n' "$NOTES_TEXT" > "$RUNNER_TEMP/notes-in.md"
+          echo "NOTES_FILE=$RUNNER_TEMP/notes-in.md" >> "$GITHUB_ENV"
+
+      - name: The fork's Windows builds (this run)
+        if: inputs.run_id == ''
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-*win*
+          path: art
+
+      - name: The fork's Windows builds
+        if: inputs.run_id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh api repos/${{ github.repository }}/actions/runs/$RUN_ID --jq .conclusion)" = success
+          for n in release-melee_game-win64-AVX2 release-melee_game-win64-SSE2 release-stagebuilder-kit-win-x64; do
+            gh run download "$RUN_ID" -R "${{ github.repository }}" -n "$n" -D "art/$n"
+          done
+          find art | sort
+
+      - name: Put the fork's builds into the official package
+        run: |
+          set -euo pipefail
+          mkdir pkg && cd pkg && unzip -q "../up/MeleeUnlocked-$UPSTREAM_VERSION-win64.zip" && cd ..
+          root=$(dirname "$(find pkg -name MeleeUnlockedLauncher.exe | head -1)")
+          echo "package root: $root"; ls "$root"
+          a=art/release-melee_game-win64-AVX2; s=art/release-melee_game-win64-SSE2
+          for f in melee_source.exe melee_game.dll melee_game.snapexcl MeleeUnlockedLauncher.exe; do
+            test -f "$root/$f" || echo "note: upstream package had no $f"
+            cp "$a/$f" "$root/$f"
+          done
+          rm -f "$root/melee_game.dbg"   # crash symbols are not in upstream's zip either
+          # The SSE2 builds go in the zip itself: with compat.sha256 the launcher would fetch upstream's.
+          cp "$s/melee_source_compat.exe" "$root/"
+          cp "$s/melee_game.dll" "$root/melee_game_compat.dll"
+          cp "$s/melee_game.snapexcl" "$root/melee_game_compat.snapexcl"
+          if [ -f "up/MeleeUnlocked-$UPSTREAM_VERSION-compat-win64.zip" ]; then
+            unzip -q -o -j "up/MeleeUnlocked-$UPSTREAM_VERSION-compat-win64.zip" melee_port_compat.exe -d "$root" \
+              || echo "note: no melee_port_compat.exe in upstream's compat zip"
+          fi
+          rm -f "$root/compat.sha256"
+          cp -r lang/. "$root/lang/"
+          rm -rf "$root/StageBuilder" && cp -r art/release-stagebuilder-kit-win-x64/StageBuilder "$root/StageBuilder"
+          for sub in exports imports downloads; do mkdir -p "$root/Mods/StageBuilder/$sub"; done
+          python3 tools/check_stages_catalog.py --install "$root"   # the curated custom stages, installed already
+          printf '%s\r\n' "Melee Unlocked $TAG (GHCANX fork), Windows." \
+            "Upstream's official $UPSTREAM_VERSION package with the fork's Source Port, launcher, translations," \
+            "Highlights and Stage Builder. The game reports $UPSTREAM_VERSION. Untested in the real game; the fork's" \
+            "programs are not code-signed. Release notes: https://github.com/${{ github.repository }}/releases/tag/$TAG" \
+            > "$root/README-FORK.txt"
+          ls -la "$root"
+          python3 .github/release-check/check_release_folder.py "$root" windows art   # every feature, before it ships
+          mkdir out
+          (cd pkg && zip -q -r -9 "../out/MeleeUnlocked-$TAG-win64.zip" .)
+          ls -la out
+
+      - name: The same release as one exe
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq nsis
+          tools/package_windows_exe.sh "out/MeleeUnlocked-$TAG-win64.zip" "$TAG" out
+
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          R="${{ github.repository }}"
+          gh release upload "$TAG" -R "$R" --clobber "out/MeleeUnlocked-$TAG-win64.zip" "out/MeleeUnlocked-$TAG-win64.exe"
+          gh release delete-asset "$TAG" "MeleeUnlocked-$TAG-windows-x64-gamefiles.zip" -R "$R" -y || true
+          mkdir sums && cd sums
+          gh release download "$TAG" -R "$R" -p 'MeleeUnlocked-*'
+          sha256sum MeleeUnlocked-* | tee SHA256SUMS.txt
+          gh release upload "$TAG" -R "$R" --clobber SHA256SUMS.txt
+          cd ..
+          { cat "${NOTES_FILE:-$NOTES}"; echo; echo '## SHA-256'; echo '```'; cat sums/SHA256SUMS.txt; echo '```'; } > notes.md
+          gh release edit "$TAG" -R "$R" --notes-file notes.md

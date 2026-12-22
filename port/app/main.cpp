@@ -1,8 +1,9 @@
-﻿// Native Melee port entry point.
+// Native Melee port entry point.
 // SPDX-License-Identifier: GPL-2.0-or-later
 #define NOMINMAX
 #include "controls.h"   // hidden test runs: the control options test switch
 #include "test_env.h"
+#include "../runtime/gx/pc_settings_lang.h"   // the launcher's language, for the settings and Game language
 #include <functional>
 #include <windows.h>
 #include <dbghelp.h>
@@ -1919,7 +1920,8 @@ static int melee_main(int argc, char** argv) {
   // The log and YouGame startup both precede the full parser. The lobby reads its switch once.
   for (int i = 1; i < argc; ++i)
     if (std::strcmp(argv[i], "--lobby-beta") == 0) _putenv_s("MELEE_LOBBY_BETA", "1");
-    else if (std::strcmp(argv[i], "--sb-downloads") == 0) _putenv_s("MELEE_SB_DOWNLOADS", "1");   // Stage Builder: opponent stages
+    else if (std::strcmp(argv[i], "--sb-downloads") == 0) _putenv_s("MELEE_SB_DOWNLOADS", "1");   // custom stages in online matches
+    else if (std::strcmp(argv[i], "--sb-replays") == 0) _putenv_s("MELEE_SB_REPLAYS", "1");   // and from replays
   // --prewarm-only must run from the same working directory as a normal launch.
   if (app::prewarm_only::requested(argc, argv)) {
     const int result = run_prewarm_only(argc, argv);
@@ -2057,7 +2059,10 @@ static int melee_main(int argc, char** argv) {
   for (int i = 1; i < argc; ++i) {
     std::string arg = argv[i];
     if (arg == "--hidden" || arg == "--headless") { automated = true; controls::set_test_run(true); }
-    if (arg == "--settings-path" && i+1 < argc) gfx.settings_path = argv[++i];
+    if (arg == "--settings-path" && i+1 < argc) {
+      gfx.settings_path = argv[++i];
+      settings_lang::set_launcher_folder(gfx.settings_path);   // launcher.ini (the language) is beside it
+    }
     // Loading the settings logs, and the log file opens on its first line: without this the lines
     // before the full parse went to melee_port.log and so did the rest of the run.
     else if (arg == "--log-file" && i+1 < argc) host::options.log_file = argv[++i];
@@ -2435,7 +2440,7 @@ static int melee_main(int argc, char** argv) {
     else if (a == "--capture-sim-frame") gfx.capture_sim_frame = std::strtoull(next(), nullptr, 0);
     else if (a == "--script") { if (!host::input_load_script(next())) { std::fprintf(stderr, "cannot load input script\n"); return 1; } scripted = true; }
     else if (a == "--lobby-beta") continue; // applied before startup
-    else if (a == "--sb-downloads") continue; // applied before startup (Stage Builder: opponent stages)
+    else if (a == "--sb-downloads" || a == "--sb-replays") continue; // applied before startup (custom stages)
     else if (a == "--allow-matchmaking") allow_matchmaking = true;
     // The launcher restarted this game in the release YouGame is on: open that YouGame mode at once.
     else if (a == "--online-mode") { const std::string m = next(); yougame::set_online_mode_arg(m == "direct" ? 2 : m == "ranked" ? 1 : 0); }
@@ -2480,6 +2485,8 @@ static int melee_main(int argc, char** argv) {
     // "<replay>.trace" beside the replay. Without a usable trace the replay plays normally.
     else if (a == "--trace") replay_control::set_trace_file(next());
     else if (a == "--as-experienced") replay_control::set_as_experienced(true);
+    else if (a == "--replay-start-frame") replay_control::set_start_frame((int32_t)std::strtol(next(), nullptr, 10));
+    else if (a == "--replay-end-frame") replay_control::set_end_frame((int32_t)std::strtol(next(), nullptr, 10));
 #ifdef MELEE_NO_SLIPPI
     // No matchmaking in this build: only the two launch settings a session of its own still reads.
     else if (a == "--lobby-status-file") slippi::online::config().lobby_status_file = next();
@@ -2559,7 +2566,7 @@ static int melee_main(int argc, char** argv) {
     else if (a == "--no-music") slippi::jukebox::set_user_volume(0);
     else if (a == "--widescreen") { gfx.widescreen = true; gfx.true_widescreen = false; }
     else if (a == "--pal-stock-icons") gecko::option_pal_stock_icons = true;
-    else if (a == "--language") {   // game | japanese | english: the Game tab's language choice
+    else if (a == "--language") {   // japanese | english: forces the game's language (otherwise the launcher's picker decides)
       const std::string value = next();
       host::g_game_language.store(value == "japanese" ? 1 : value == "english" ? 2 : 0);
     }
