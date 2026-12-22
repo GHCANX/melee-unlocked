@@ -911,6 +911,10 @@ target_compile_options(port_gc_adapter_reset_test PRIVATE /EHsc)
 target_compile_definitions(port_gc_adapter_reset_test PRIVATE NOMINMAX _CRT_SECURE_NO_WARNINGS)
 target_link_libraries(port_gc_adapter_reset_test PRIVATE port_libusb setupapi hid winmm)
 add_test(NAME port_gc_adapter_reset COMMAND port_gc_adapter_reset_test)
+add_executable(port_libusb_closed_device_test tests/libusb_closed_device_test.c)
+target_include_directories(port_libusb_closed_device_test PRIVATE third_party/libusb/libusb third_party/libusb/libusb/os third_party/libusb/msvc)
+target_link_libraries(port_libusb_closed_device_test PRIVATE port_libusb setupapi)
+add_test(NAME port_libusb_closed_device COMMAND port_libusb_closed_device_test)
 add_executable(port_gc_adapter_origin_test tests/gc_adapter_origin_test.cpp runtime/host/phob.cpp)
 target_include_directories(port_gc_adapter_origin_test PRIVATE runtime/host runtime/ppc runtime/hle third_party/libusb/libusb)
 target_compile_features(port_gc_adapter_origin_test PRIVATE cxx_std_17)
@@ -1332,8 +1336,13 @@ foreach(rtx_exe melee_port melee_source)
             "$<TARGET_FILE_DIR:${rtx_exe}>/dxr_pathtrace.dxil"
     VERBATIM)
 endforeach()
+# Both games: the check and the hand-off to the compatibility build were in melee_port alone, so melee_source (the one
+# RecompLauncher and a shortcut start) still ended with 0xC000001D on a processor without AVX2 (GitHub 178 to 183).
 if(MELEE_CPU_BASELINE STREQUAL "AVX2")
   target_compile_definitions(melee_port PRIVATE MELEE_NEEDS_AVX2)
+  if(TARGET melee_source)
+    target_compile_definitions(melee_source PRIVATE MELEE_NEEDS_AVX2)
+  endif()
 endif()
 
 # Melee Unlocked client: Win32 launcher (Play page, Build tab, self-update). No runtime dependency.
