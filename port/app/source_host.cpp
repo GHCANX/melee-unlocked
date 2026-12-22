@@ -6906,7 +6906,11 @@ bool set_replay(const char* path) {
       if (stage.add(part.data(), part.size()))
         g_replay_stream.append(sb_replay_stage::kEvent, part.data(), (uint32_t)part.size());   // a takeover's copy keeps it
     g_replay_custom_stage = stage.json();
-    host::log("replay: custom stage in the recording: %zu bytes", g_replay_custom_stage.size());
+    // Only with "Enable Custom Stages" on Matches + Replays; the player's own copy of the stage is used either way.
+    const bool on = sb_stage::downloads_on(std::getenv("MELEE_SB_REPLAYS"));
+    host::log("replay: custom stage in the recording: %zu bytes%s", g_replay_custom_stage.size(),
+              on ? "" : ", not loaded (Enable Custom Stages is not on Matches + Replays)");
+    if (!on) g_replay_custom_stage.clear();
   }
   g_replay_written = false;
   g_replay_stream.set_mod_profile(g_replay_mod_profile);
