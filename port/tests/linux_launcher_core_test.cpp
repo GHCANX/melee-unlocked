@@ -605,21 +605,21 @@ void test_custom_stages(const fs::path& dir) {
   std::printf("custom stages: ok\n");
 }
 
-// Lunar Melee auto-upload: on with no line, lunarupload=0 when turned off, kept by a save and a load.
+// Lunar Melee auto-upload: off with no line (the player turns it on), lunarupload=1 when on, kept by a save and a load.
 void test_lunar_setting(const fs::path& dir) {
   core::settings::set_dir(dir.string());
   core::settings::load_ini();
-  CHECK(core::lunar::auto_upload());
-  CHECK(!has_line(read_lines(dir / "launcher.ini"), "lunarupload=0"));
-  core::lunar::set_auto_upload(false);
   CHECK(!core::lunar::auto_upload());
-  CHECK(has_line(read_lines(dir / "launcher.ini"), "lunarupload=0"));
-  core::settings::save_ini();
-  core::settings::load_ini();
-  CHECK(!core::lunar::auto_upload());
+  CHECK(!has_line(read_lines(dir / "launcher.ini"), "lunarupload=1"));
   core::lunar::set_auto_upload(true);
   CHECK(core::lunar::auto_upload());
-  CHECK(!has_line(read_lines(dir / "launcher.ini"), "lunarupload=0"));
+  CHECK(has_line(read_lines(dir / "launcher.ini"), "lunarupload=1"));
+  core::settings::save_ini();
+  core::settings::load_ini();
+  CHECK(core::lunar::auto_upload());
+  core::lunar::set_auto_upload(false);
+  CHECK(!core::lunar::auto_upload());
+  CHECK(!has_line(read_lines(dir / "launcher.ini"), "lunarupload=1"));
   // Before the uploader starts (no init in this test): nothing is known, nothing is sent.
   CHECK(core::lunar::state((dir / "Replays/Game_1.slp").string()) == core::lunar::State::None);
   CHECK(!core::lunar::upload((dir / "Replays/Game_1.slp").string()));

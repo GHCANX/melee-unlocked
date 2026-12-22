@@ -38,6 +38,9 @@ inline Reply http_send(const Request& req) {
   if (!session) return reply;
   // Resolve, connect, send, receive. Lunar checks a 40 MB zip before it answers: a long receive.
   WinHttpSetTimeouts(session, 15000, 15000, 120000, 180000);
+  // Never follow a redirect: the replays and the key go to lunarmelee.com and nowhere else.
+  DWORD no_redirect = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
+  WinHttpSetOption(session, WINHTTP_OPTION_REDIRECT_POLICY, &no_redirect, sizeof no_redirect);
   const std::wstring host = http_widen(kHost), path = http_widen(req.path.empty() ? std::string(kUploadPath) : req.path);
   if (HINTERNET connect = WinHttpConnect(session, host.c_str(), INTERNET_DEFAULT_HTTPS_PORT, 0)) {
     if (HINTERNET request = WinHttpOpenRequest(connect, L"POST", path.c_str(), nullptr, nullptr, nullptr, WINHTTP_FLAG_SECURE)) {
@@ -51,6 +54,7 @@ inline Reply http_send(const Request& req) {
         DWORD code = 0, len = sizeof code;
         WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &code, &len, nullptr);
         reply.status = (int)code;
+        if (code >= 300 && code < 400) reply.status = 0;   // a redirect is not an answer: retried later, sent nowhere else
         DWORD retry = 0; len = sizeof retry;
         if (WinHttpQueryHeaders(request, WINHTTP_QUERY_RETRY_AFTER | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &retry, &len, nullptr))
           reply.retry_after = std::to_string(retry);

@@ -1,6 +1,6 @@
 // Lunar Melee (lunarmelee.com) uploads for the Windows launcher: the shared uploader (lunar_upload.h) on this
-// game's replay folders. Auto-upload starts on (launcher.ini lunarupload=0 turns it off, g_lunar_upload): each
-// finished match goes up after it ends, and earlier replays Lunar does not have are queued. The Replays page has its
+// game's replays. Auto-upload starts off (the player turns it on: launcher.ini lunarupload=1, g_lunar_upload); then
+// each match finished from then on goes up after it ends. Earlier replays go up only when the player picks one. The Replays page has its
 // tick box (ID_REPLAY_LUNAR), the right-click item and a mark on each card (launcher_replays.inl).
 // Included by launcher.cpp after launcher_replays.inl, inside its anonymous namespace: lunar_upload_http.h is
 // included at the top of launcher.cpp.
@@ -31,6 +31,7 @@ void lunar_init() {
   else c.transport = lunar::http_send;
   c.reader = [](const std::string& path, std::vector<uint8_t>& slp) { return slpz::read_replay(path, slp); };
   c.wake = [] { g_lunar_changed = true; };
+  c.backfill = false;   // earlier replays: only the ones the player picks
   g_lunar = std::make_unique<lunar::Uploader>(c);
   g_lunar->set_roots(lunar_roots());
   g_lunar->set_enabled(g_lunar_upload);
@@ -96,7 +97,7 @@ INT_PTR CALLBACK lunar_key_proc(HWND dlg, UINT m, WPARAM wp, LPARAM lp) {
 bool lunar_ask_key() {
   if (g_launcher_test) return false;
   const std::wstring title = launcher::lang::txw(L"Lunar Melee upload key");
-  const std::wstring help = launcher::lang::txw(L"Make an upload key on your Lunar Melee account page (Uploads), then paste it here. Leave it empty to remove it.");
+  const std::wstring help = launcher::lang::txw(L"Make an upload key on your Lunar Melee account page (Uploads), then paste it here. Uploaded replays include both players' names and codes. Leave it empty to remove it.");
   const std::wstring get = launcher::lang::txw(L"Get a key"), save = launcher::lang::txw(L"Save"), cancel = launcher::lang::txw(L"Cancel");
   // An in-memory dialog (dialog units), as the room password box.
   std::vector<WORD> t(4096, 0);
@@ -128,7 +129,7 @@ void lunar_toggle() {
   if (g_lunar) g_lunar->set_enabled(g_lunar_upload);
   if (g_replays[17]) InvalidateRect(g_replays[17], nullptr, FALSE);
   if (g_replays[0]) InvalidateRect(g_replays[0], nullptr, FALSE);
-  replay_status(launcher::lang::tx(g_lunar_upload ? "Replays upload to Lunar Melee after each match, and earlier ones are queued."
+  replay_status(launcher::lang::tx(g_lunar_upload ? "Replays upload to Lunar Melee after each match from now on. They include both players' names and codes."
                                                  : "Auto-upload to Lunar Melee is off. Right-click a replay to upload it."));
   save_ini();
   // Turned on without a key: ask for it now (Cancel keeps it on; the page says a key is needed).
