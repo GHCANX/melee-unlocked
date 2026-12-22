@@ -3758,11 +3758,11 @@ static void settings_dashboard_home(SettingsState& state) {
 // F1 in Russian, Japanese, Chinese or Korean (pc_settings_lang.h): a system font with that script is merged under each
 // face that draws settings text, so letters the face lacks (Barlow has no Cyrillic, none here has CJK) come from it.
 // ImGui loads glyphs as they are first drawn, so a big CJK font costs only the characters on screen.
+// A face that already has a second source has had its merge.
 static void settings_merge_script_font(ImFont* target, float px) {
   const std::string& code = settings_lang::code();
-  if (!target || code == "en") return;
+  if (!target || code == "en" || target->Sources.Size > 1) return;
   ImGuiIO& io = ImGui::GetIO();
-  if (io.Fonts->Fonts.empty() || io.Fonts->Fonts.back() != target) return;   // merging goes into the last font added
   struct Candidate { const char* path; int index; };
   std::vector<Candidate> c;
 #ifdef _WIN32
@@ -3787,6 +3787,7 @@ static void settings_merge_script_font(ImFont* target, float px) {
     if (!std::filesystem::exists(candidate.path, ec)) continue;
     ImFontConfig cfg;
     cfg.MergeMode = true;
+    cfg.DstFont = target;
     cfg.FontNo = (ImU32)candidate.index;
     io.Fonts->AddFontFromFileTTF(candidate.path, px, &cfg);
     return;
@@ -4062,6 +4063,9 @@ void settings_context_create(void* window, bool open_at_startup) {
     if (!rui_body) rui_body = g_settings_body_font ? g_settings_body_font : rui_head;
     gx::redesigned_ui::set_fonts(rui_disp, rui_head, rui_body, rui_body);
   }
+  // Every other face the overlays and the Redesigned UI draw with (Barlow, JetBrains Mono, the arena's and
+  // the Lab view's faces) gets the script font too, so their translated text shows.
+  for (ImFont* font : io.Fonts->Fonts) settings_merge_script_font(font, font->LegacySize);
   // ImGui's outline version of the old font, for scaled frames (see settings_old_font). Added last,
   // so the fonts above keep their places, and nothing is rasterised from it until it is used.
   g_settings_old_vector_font = io.Fonts->AddFontDefaultVector();
