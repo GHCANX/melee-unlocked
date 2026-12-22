@@ -1,8 +1,8 @@
 # What this fork adds to Melee Unlocked
 
 GHCANX/melee-unlocked is [Hero88go/melee-unlocked](https://github.com/Hero88go/melee-unlocked) plus the features below.
-Upstream has since merged the Stage Builder, MP4 export, the F1 settings translations and the AppImage, so those are no
-longer fork changes. To see the exact difference, compare `main` with the upstream commit it last merged:
+Upstream has since merged the Stage Builder, MP4 export, the F1 settings translations, the AppImage and Lunar Melee
+uploads, so those are no longer fork changes: `main` carries upstream's version of them. To see the exact difference, compare `main` with the upstream commit it last merged:
 `git diff --stat $(git merge-base upstream/main main) main`.
 
 Update this list in the same pull request that adds, upstreams or drops a feature. Keep edits to upstream's files small
@@ -12,8 +12,7 @@ and put new code in new files, so syncs stay clean.
 
 | Feature | Main files | More |
 |---|---|---|
-| **Highlights** on the Replays page (both launchers): combos, kills, zero-to-deaths and edgeguards of every two-player game, with filters. Watch starts at the moment, Export clip renders only the highlight | `port/app/launcher_highlights.h`, `launcher_replays.inl`, `port/runtime/host/replay_control.*`, `port/linux/launcher/qt/pages/ReplaysPage.*` | Cache: `User/highlights-cache.json`. Flags: `--replay-start-frame`, `--replay-end-frame`. Settings: `hl*=` in `launcher.ini` |
-| **Lunar Melee uploads** (both launchers): replays go to lunarmelee.com with the player's own key | `port/app/lunar_upload.h`, `lunar_upload_http.h`, `launcher_lunar.inl`, `port/linux/launcher/core/lunar_core.cpp`, `port/tests/lunar_upload_test.cpp` | [docs/lunar-replay-upload.md](docs/lunar-replay-upload.md) |
+| **Highlights** on the Replays page (both launchers): combos, kills, zero-to-deaths and edgeguards of every two-player game, with filters. Watch starts at the moment, Export clip renders only the highlight | `port/app/launcher_highlights.h`, `launcher_replays.inl`, `port/runtime/host/replay_control.*`, `port/linux/launcher/qt/pages/ReplaysPage.*` | Cache: `User/highlights-cache.json`. Flags: `--replay-start-frame`, `--replay-end-frame`. Settings: `hl*=` in `launcher.ini`. Upstream's Lunar Melee tick box sits in this view's top row |
 | **Custom stages view** on the Mods page (both launchers): get, update and remove the curated stages | `stages-catalog.json`, `stages/`, `port/app/launcher_stage_catalog.h`, `launcher_mods.inl`, `port/linux/launcher/core/mods_core.cpp`, `qt/pages/ModsPage.*`, `tools/check_stages_catalog.py` | The launcher downloads from this repository's `main`; the packagers install every listed stage |
 | **Physics stages**: 14 default custom stages, and the module behaviours they need | `stages/*.sbstage`, `sourceport/game/mexstages/stagebuilder/`, `sourceport/patches/stagebuilder-native.patch` | Sources are melee-stagebuilder's `examples/`. Gravity Flip also hooks the match camera (`cobj.c`, `GXGeometry.c` in the patch) |
 | **More base stages**: Dream Land, Yoshi's Story and Fountain of Dreams, as backdrop and hazards without their platforms. Offline only | `stagebuilder_fork/sb_base.c`, `sb_base_merge.c`, `sb_play.c`, `sb_online.c`, the patch (`grizumi.c`, `groldpupupu.c`, `grstory.c`), `tools/build_stagebuilder_kit.py` | [docs/stage-builder.md](docs/stage-builder.md) |

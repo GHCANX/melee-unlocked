@@ -98,6 +98,7 @@ struct Rig {
   int64_t now = 1000000;
   FakeLunar lunar;
   std::unique_ptr<lunar::Uploader> up;
+  bool backfill = true;
   explicit Rig(const std::string& name, bool with_key = true) {
     dir = fs::temp_directory_path() / ("lunar_upload_test_" + name + "_" + std::to_string(std::rand()));
     fs::remove_all(dir);
@@ -114,6 +115,7 @@ struct Rig {
     c.transport = [this](const lunar::Request& r) { return lunar(r); };
     c.reader = read_file;
     c.now_ms = [this] { return now; };
+    c.backfill = backfill;
     up = std::make_unique<lunar::Uploader>(c);
     up->set_roots({dir / "Replays"});
     if (with_key) up->set_key("lunar_up_testkey");
@@ -421,6 +423,35 @@ static void test_new_match_first_and_unfinished() {
   CHECK(rig.up->state(rig.path("Game_live.slp")) == lunar::State::Queued);
 }
 
+// The launchers' way (owner 12-20): replays already there when uploading is turned on stay put; a match finished
+// afterwards goes up by itself, and an earlier one only when the player picks it.
+static void test_no_backfill() {
+  Rig rig("nobackfill");
+  rig.backfill = false;
+  rig.make();
+  write_file(rig.path("Game_old1.slp"), fake_slp(1));
+  write_file(rig.path("Game_old2.slp"), fake_slp(2));
+  rig.up->set_enabled(true);
+  rig.up->scan();
+  CHECK(rig.up->queue_snapshot().empty());
+  CHECK(!rig.up->step());
+  CHECK(rig.lunar.sent.empty());
+  write_file(rig.path("Game_new.slp"), fake_slp(3));
+  rig.up->scan();
+  const auto q = rig.up->queue_snapshot();
+  CHECK(q.size() == 1 && q[0].second == lunar::Priority::NewMatch);
+  CHECK(rig.up->step());
+  CHECK(rig.lunar.sent.size() == 1 && zip_names(rig.lunar.sent[0].body).size() <= 1);
+  CHECK(rig.up->state(rig.path("Game_old1.slp")) == lunar::State::None);
+  rig.up->scan();
+  CHECK(rig.up->queue_snapshot().empty());   // a later scan leaves the earlier ones alone too
+  CHECK(rig.up->upload_now(rig.path("Game_old1.slp")));
+  rig.now += 60000;   // uploads are spaced out
+  CHECK(rig.up->step());
+  CHECK(rig.up->state(rig.path("Game_old1.slp")) == lunar::State::Sent);
+  CHECK(rig.up->state(rig.path("Game_old2.slp")) == lunar::State::None);
+}
+
 // Skipped replays keep Lunar's reason and are not sent again; the rest of the zip counts as sent. A file that cannot
 // be read is not sent.
 static void test_skipped_and_unreadable() {
@@ -572,7 +603,12 @@ static void test_big_backlog_and_record_writes() {
   CHECK(rig.up->step());
   rig.up->flush();
   rig.make();   // the next launch reads all that was settled
-  for (int i = 0; i < 400; ++i) CHECK(rig.up->state(rig.path("sub" + std::to_string(i % 10) + "/Game_" + std::to_string(i) + ".slp")) == lunar::State::InLunar);
+  // Four known checks of 100 settled 400 replays. Which 400 depends on the files' times, and a burst of writes gives
+  // many the same time on Windows: count them rather than name them.
+  int settled = 0;
+  for (int i = 0; i < n; ++i)
+    settled += rig.up->state(rig.path("sub" + std::to_string(i % 10) + "/Game_" + std::to_string(i) + ".slp")) == lunar::State::InLunar;
+  CHECK(settled == 400);
 }
 
 // The status bar's lines go through the launcher's translator as templates.
@@ -624,6 +660,7 @@ int main() {
   test_closed();
   test_off_and_manual();
   test_new_match_first_and_unfinished();
+  test_no_backfill();
   test_skipped_and_unreadable();
   test_duplicate_is_in_lunar();
   test_lasting_refusal_pauses();
