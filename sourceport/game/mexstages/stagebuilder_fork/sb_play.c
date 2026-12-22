@@ -72,6 +72,7 @@ static int s_ctx = -1;
 static HSD_JObj* s_icon; /* the tile's stage icon, NULL where the tile is not offered */
 void sb_online_pick(const char* path, int host_stage); /* sb_online.c */
 void sb_online_clear(void);
+void sb_replay_note(const char* path); /* sb_replay.c */
 const char* sb_online_notice(void);
 void sb_online_notice_clear(void);
 int sb_online_offered(void);
@@ -386,6 +387,7 @@ int sb_sss_input(unsigned int pressed)
                 if (online) {
                     sb_online_pick(s_paths[s_row], host_stage); /* played only if the opponent has it too */
                 } else {
+                    sb_replay_note(s_paths[s_row]); /* recorded replays name it (sb_replay.c) */
                     sb_play_begin(s_paths[s_row]);
                 }
                 s_open = 0;

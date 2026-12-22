@@ -5,6 +5,7 @@
 #include "SkinPaint.h"
 #include "LobbyPaint.h"
 #include "Theme.h"
+#include "launcher_custom_stages.h"
 
 #include <QPainter>
 
@@ -64,7 +65,7 @@ void paint_sidebar(Paint& c, const State& s, double sw, bool compact, const QIma
   p.fillRect(QRectF(sw - 1, 0, 1, c.H), P.soft_shell);
   melee_text::draw(p, QStringLiteral("Melee Unlocked"), 22, 17, 25, QColor(242, 242, 242));
 
-  // Windows sidebar(): the pages, then Leaderboard and Friends, then the lobby Beta and Opponent stages under
+  // Windows sidebar(): the pages, then Leaderboard and Friends, then the lobby Beta and Enable Custom Stages under
   // them. A short window packs the rows closer (the account card and the tools keep their room at the bottom).
   const double start = c.H < 530 ? 43 : 52.5;
   const double switches_h = (s.beta_switch ? 42 : 0) + 56;
@@ -107,10 +108,11 @@ void paint_sidebar(Paint& c, const State& s, double sw, bool compact, const QIma
     frame_button(c, 12, switches_y, 191 + o, 34, s.beta ? QStringLiteral("Leave the lobby Beta") : QStringLiteral("Try the lobby Beta"), 16, A_BETA);
     beta_h = 34 + 8;
   }
-  // Stage Builder: "Opponent stages", right under the Beta button and drawn the same way (Windows: launcher_skin.cpp).
-  frame_button(c, 12, switches_y + beta_h, 191 + o, 34,
-               s.sb_downloads ? QStringLiteral("Opponent stages: On") : QStringLiteral("Opponent stages: Off"), 16, A_SB_DOWNLOADS);
-  beta_h += 34 + 8;
+  // "Enable Custom Stages", under the Beta button: its name, then a button with the choice (Windows: launcher_skin.cpp).
+  tx(p, QString::fromLatin1(launcher::custom_stages::kTitle), 12, switches_y + beta_h - 3, font(Face::F12), P.dim, 191 + o, Qt::AlignHCenter);
+  frame_button(c, 12, switches_y + beta_h + 14, 191 + o, 34,
+               QString::fromLatin1(launcher::custom_stages::value(s.custom_stages)), 16, A_SB_DOWNLOADS);
+  beta_h += 14 + 34 + 8;
 
   const double my = c.H - 88.5;   // your card
   // Bailey (or the player's picture) above the card, centred, never past her own pixels.

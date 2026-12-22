@@ -41,7 +41,7 @@ struct State {
   int nav = 0;               // 0 Play, 1 Spectate, 2 Game, 3 Replays, 4 Mods, 5 Build, 6 Leaderboard
   bool beta_switch = false;  // launcher::beta::kShips: the sidebar's Beta button
   bool beta = false;         // lobbybeta
-  bool sb_downloads = false; // sbdownloads: Stage Builder's "Opponent stages" button, under the Beta's
+  int custom_stages = 1;     // launcher_custom_stages.h: the "Enable Custom Stages" button, under the Beta's
   bool busy = false;         // the game is running: the Play buttons are dark
   Me me;
   Status status;
