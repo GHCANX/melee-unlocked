@@ -31,7 +31,8 @@ The archive's `StageBuilder/` folder (the base stage overlays, data only) stays 
 
 - **VS Mode > Stage Builder**: pick fighters, and the match starts straight away on the Stage Builder stage with
   the in-game editor open (no stage select, a time match with no clock; one player is enough). The stage is the host the editor saved
-  (Battlefield or Final Destination: change it with the stage menu's Host row, then restart the session), or a stage
+  (Battlefield, Final Destination, Dream Land, Yoshi's Story or Fountain of Dreams: change it with the stage menu's Host row,
+  then restart the session), or a stage
   installed in another slot when `Mods/StageBuilder/session_stage.txt` names one (`mu_export.py --install --slot`).
   Battlefield if neither. The baked stage's shapes can be edited there.
   Leaving to the menus ends the session.
@@ -42,8 +43,8 @@ The archive's `StageBuilder/` folder (the base stage overlays, data only) stays 
 - **Custom stage online** (Slippi Direct, 1v1): the same tile on the online stage select. The match is played on the
   custom stage only if both players have the very same `.sbstage` (exports, imports or `Mods/StageBuilder/downloads`)
   and the same Stage Builder release; otherwise both play the plain host stage, and the tile's hint on the next stage
-  select says why (`they lack it`, `you lack theirs`, `no answer`). When the match scene starts on Battlefield or Final
-  Destination, the games compare a 64-bit SHA-256 of the file over quick chat, as Melee Maker exchanges builds (quick
+  select says why (`they lack it`, `you lack theirs`, `no answer`). When the match scene starts on a Stage Builder host (Battlefield, Final
+  Destination, Dream Land, Yoshi's Story or Fountain of Dreams), the games compare a 64-bit SHA-256 of the file over quick chat, as Melee Maker exchanges builds (quick
   chat must be on); a match there with nobody's custom stage starts up to 1.5 s later
   (`mexstages/stagebuilder_fork/sb_online.c`, called from `maker/platform/hooks.c`).
 - **Custom stage in YouGame Friends rooms of 3 to 6** (Team Battle included): the room's host has the same tile on
@@ -55,14 +56,14 @@ The archive's `StageBuilder/` folder (the base stage overlays, data only) stays 
   other game has it. Each game plays the custom stage only on that PLAY, so a single player without the stage, or
   a game whose host lacks the channel (a stock host, or a Stage Builder release older than v0.7.14), means the plain
   host stage for everyone. The tile's hint then says `someone lacks it`. A match with nobody's custom stage on
-  Battlefield or Final Destination starts up to 1.5 s later. A two-player room uses the quick chat check above.
+  a Stage Builder host starts up to 1.5 s later. A two-player room uses the quick chat check above.
 - **Custom stage in matchmade YouGame Doubles**: the queue has no stage select (Rooms draws the stage), so the home's
   owner picks a stage on the Doubles panel's grey row with D-Pad Left/Right while the home is idle (`D-Pad: custom
   stage`, then `Stage: <name>`). When the match is set up, `mu_slippi_splash_init` calls `sb_online_splash` before
   the splash preloads the stage: the host's `kOpPeers` reply says it is a Doubles match (4th byte 2), and the same
   agreement as above runs among all four games. The owner whose game has the lowest port proposes, if both homes
   picked one; each answerer checks it can join the stage onto its own disc stage before saying HAVE. On PLAY every
-  game swaps the drawn stage for the custom stage's Battlefield or Final Destination; otherwise the drawn stage
+  game swaps the drawn stage for the custom stage's host; otherwise the drawn stage
   stays and the panel row shows why (`someone lacks it`, `no answer`). A Doubles match with nobody's pick reaches
   its splash up to 1.5 s later; the replay and the match report still name the drawn stage.
 - **Replays of custom stage matches**: a match played on a custom stage (the Custom stage tile offline, or an agreed

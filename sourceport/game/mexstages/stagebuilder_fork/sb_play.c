@@ -1,7 +1,7 @@
 /* Custom stage on stage select (this fork only). A "Custom stage" tile in the top-left corner of VS stage select
  * opens a list of the .sbstage files in Mods/StageBuilder/exports (then imports, then downloads); D-Pad Up/Down picks one, A plays
  * it, B closes the list. The match then runs on the stage's host (Battlefield, Final Destination, Dream Land, Yoshi's
- * Story or Fountain of Dreams; online Battlefield and Final Destination only) with the VS
+ * Story or Fountain of Dreams) with the VS
  * rules the players chose: the editor's base stage is served for the host's file (sb_base.c, sb_dvd_override) and
  * the module draws the stage's shapes with its live pool, with the editor shut (mu_gr_stagebuilder.c, sb_play_*).
  *
@@ -75,7 +75,6 @@ void sb_online_clear(void);
 void sb_replay_note(const char* path); /* sb_replay.c */
 const char* sb_online_notice(void);
 void sb_online_notice_clear(void);
-void sb_online_notice_set(const char* text);
 int sb_online_offered(void);
 void mnStageSel_SbTileArt(HSD_JObj* jobj, int frame); /* mnstagesel.c: an icon's picture */
 static char s_shown[SB_SSS_ROWS + 3][64];
@@ -334,8 +333,9 @@ void sb_sss_enter(void* camera_gobj)
     s_top = 0;
     /* The editor's base stages, made now (a few milliseconds, once a run) so a pick, online too, never waits on it
      * and an online opponent who downloads our stage can answer at once (sb_online.c). */
-    sb_base_prepare(31);
-    sb_base_prepare(32);
+    for (unsigned h = 0; h < SB_HOST_COUNT; h++) {
+        sb_base_prepare(sb_editor_host_stage(h));
+    }
 }
 
 /* The cursor think, with the cursor's position: whether it is on the tile. */
@@ -382,12 +382,7 @@ int sb_sss_input(unsigned int pressed)
                 sb_p_free(probe);
             }
             const int online = mu_slippi_on_online_sss();
-            if (host_stage != 0 && online && host_stage != 31 && host_stage != 32) {
-                /* Online play agrees on Battlefield and Final Destination stages only (sb_online.c). */
-                OSReport("sb_play: %s is on stage %d: not online\n", s_paths[s_row], host_stage);
-                sb_online_notice_set("BF and FD only online");
-                s_open = 0;
-            } else if (host_stage != 0) {
+            if (host_stage != 0) {
                 sb_base_prepare(host_stage);
                 if (online) {
                     sb_online_pick(s_paths[s_row], host_stage); /* played only if the opponent has it too */
