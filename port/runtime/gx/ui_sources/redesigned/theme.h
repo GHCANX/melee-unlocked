@@ -20,6 +20,14 @@
 
 #include "../../user_texture.h"
 #include "../../pc_settings_lang.h"
+// pc_settings_lang.h brings windows.h on Windows, whose empty `near` and `far` macros would break the
+// Redesigned UI's own names (pause.inl's `near`).
+#ifdef near
+#undef near
+#endif
+#ifdef far
+#undef far
+#endif
 
 namespace gx::redesigned::theme {
 
