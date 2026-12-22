@@ -171,6 +171,13 @@ inline std::string utf8(const std::filesystem::path& p) {
   const auto s = p.u8string();
   return std::string(s.begin(), s.end());
 }
+// One spelling per file, whichever way a caller wrote it (C:/a/b.slp and C:\a\b.slp on Windows): the key for every
+// record of a replay's path.
+inline std::string path_key(const std::string& path) {
+  auto p = std::filesystem::u8path(path);
+  p.make_preferred();
+  return utf8(p.lexically_normal());
+}
 
 // ---------------------------------------------------------------------------- replay checks
 // A .slp's first 15 bytes are {U\x03raw[$U#l and the raw length; a recording still being written has length 0.
@@ -396,6 +403,9 @@ class Uploader {
     Reader reader;
     std::function<void()> wake;  // something a front end shows changed (any thread)
     std::function<int64_t()> now_ms;   // tests; default: steady clock
+    // Replays already there when uploading is turned on: queued too (tests), or left for the player to send one by
+    // one (the launchers: only matches played from then on go up by themselves, owner 12-20).
+    bool backfill = true;
   };
   struct Status {
     bool enabled = false;
@@ -489,7 +499,8 @@ class Uploader {
   }
   // Upload to Lunar Melee on one replay: goes first. False when it is already in Lunar (or queued, unless the uploads
   // are paused: then they are tried again now).
-  bool upload_now(const std::string& path) {
+  bool upload_now(const std::string& given) {
+    const std::string path = path_key(given);
     {
       std::lock_guard<std::mutex> lock(m_);
       const State s = state_locked(path);
@@ -511,10 +522,10 @@ class Uploader {
     notify();
     return true;
   }
-  State state(const std::string& path) const { std::lock_guard<std::mutex> lock(m_); return state_locked(path); }
+  State state(const std::string& path) const { std::lock_guard<std::mutex> lock(m_); return state_locked(path_key(path)); }
   std::string reason(const std::string& path) const {
     std::lock_guard<std::mutex> lock(m_);
-    const auto p = paths_.find(path);
+    const auto p = paths_.find(path_key(path));
     if (p == paths_.end()) return {};
     const auto r = replays_.find(p->second.sha);
     return r == replays_.end() ? std::string() : r->second.reason;
@@ -562,7 +573,7 @@ class Uploader {
         if (!it->is_regular_file(fe)) continue;
         const auto ext = it->path().extension();
         if (ext != ".slp" && ext != ".slpz") continue;
-        const std::string p = utf8(it->path());
+        const std::string p = path_key(utf8(it->path()));
         if (!seen.insert(p).second) continue;
         const auto t = it->last_write_time(fe);
         const uint64_t size = it->file_size(fe);
@@ -588,6 +599,7 @@ class Uploader {
         if (const auto bad = failed_paths_.find(f.path); bad != failed_paths_.end() && bad->second == f.mtime) continue;
         // Replays made since the launcher started are this session's matches: they go before the backlog.
         const bool fresh = first_scan_done_ && !known_at_start_.count(f.path);
+        if (!fresh && !cfg_.backfill) continue;   // an earlier replay: only by the player's own pick
         queue_push_back_locked(Item{f.path, fresh ? Priority::NewMatch : Priority::Backfill, f.mtime});
         added = true;
       }

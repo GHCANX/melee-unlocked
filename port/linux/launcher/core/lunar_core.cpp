@@ -1,6 +1,6 @@
 // Lunar Melee uploads for the Linux launcher (core::lunar in launcher_core.h): the shared uploader of
-// port/app/lunar_upload.h on this launcher's replay folders, its switch in launcher.ini (lunarupload=0 turns
-// auto-upload off; it starts on), the player's upload key (User/lunar-upload-key.txt, only this user can read it)
+// port/app/lunar_upload.h on this launcher's replay folders, its switch in launcher.ini (lunarupload=1 turns
+// auto-upload on; it starts off), the player's upload key (User/lunar-upload-key.txt, only this user can read it)
 // and the requests through the WinHTTP layer (lunar_upload_http.h).
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "launcher_core.h"
@@ -21,7 +21,7 @@ bool g_lunar_game = false;      // the game was running at the last tick
 std::string g_lunar_said;       // the last line put on the status bar
 std::string key_path() { return g_dir + "/User/lunar-upload-key.txt"; }
 
-bool lunar_setting() { return ini_extra("lunarupload") != "0"; }
+bool lunar_setting() { return ini_extra("lunarupload") == "1"; }   // off until the player turns it on
 std::vector<std::filesystem::path> lunar_roots() {
   // This game's replays only: the replay folder, and Replays beside the launcher when the folder was changed
   // (replays saved before). Never the Slippi Launcher's folders, nor the unsaved-replays scratch folder.
@@ -41,6 +41,7 @@ void lunar_init() {
   else c.transport = ::lunar::http_send;
   c.reader = [](const std::string& path, std::vector<uint8_t>& slp) { return slpz::read_replay(path, slp); };
   c.wake = [] { core::wake(); };
+  c.backfill = false;   // earlier replays: only the ones the player picks
   g_lunar = std::make_unique<::lunar::Uploader>(c);
   g_lunar->set_roots(lunar_roots());
   g_lunar->set_enabled(lunar_setting());
@@ -82,9 +83,9 @@ static State convert(::lunar::State s) {
 }
 bool auto_upload() { return in::lunar_setting(); }
 void set_auto_upload(bool on) {
-  in::set_ini_extra("lunarupload", on ? "" : "0");   // on is the default: no line
+  in::set_ini_extra("lunarupload", on ? "1" : "");   // off is the default: no line
   if (in::g_lunar) in::g_lunar->set_enabled(on);
-  in::status(lang::tx(on ? "Replays upload to Lunar Melee after each match, and earlier ones are queued."
+  in::status(lang::tx(on ? "Replays upload to Lunar Melee after each match from now on. They include both players' names and codes."
                           : "Auto-upload to Lunar Melee is off. Right-click a replay to upload it."));
 }
 bool upload(const std::string& path) {

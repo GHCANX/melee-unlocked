@@ -6,8 +6,7 @@ additive edits to existing ones, so it merges into upstream cleanly.
 
 Lunar opened real uploads on 2026-12-20 at `https://lunarmelee.com/api/uploads`
 (https://lunarmelee.com/developers#guide-uploads). The launchers use that endpoint. The earlier test endpoint at
-`api.lunarmelee.com` stays switched off; `HANDOFF-LUNAR-UPLOAD-API.md` has the probes from when it was the only way
-in.
+`api.lunarmelee.com` stays switched off (it answers `503 uploads_closed`).
 
 ## Goal
 
@@ -110,7 +109,8 @@ Windows and Linux. That keeps the game offline-clean and away from upstream's bu
 
 ### Settings (`launcher.ini`)
 
-- `lunarupload=0`: the switch is **on by default**, so only "off" is written, like `savereplays=0`.
+- `lunarupload=1`: the switch is **off by default**, so only "on" is written. Turned on, only matches finished from then
+  on go up by themselves; earlier replays go up one at a time from the right-click menu. Redirects are never followed.
 - Windows: `g_lunar_upload` in `load_ini()`/`save_ini()` (`port/app/launcher.cpp`).
 - Linux: `ini_extra("lunarupload")` / `set_ini_extra`, the core's store for lines it keeps on save, so
   `core::settings::Options` is unchanged.
