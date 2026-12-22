@@ -1,6 +1,11 @@
 # In-game text in the launcher's language: plan
 
-Status: plan only, nothing implemented. Written against `main` at d687f08.
+Status: **partly built.** Written against `main` at d687f08, before any of it existed. Since then:
+
+- Done: the Esc menu (phase 0), the game's own language following the launcher's picker (phase 1), and the Practice
+  menu, chat and lobby text (part of phase 2).
+- Left: the rest of phase 1 and of phase 2 (section 6 lists the overlays), and phases 3 to 6. Check the code before
+  relying on sections 1 to 4, which describe the starting point.
 
 The launcher already speaks eight languages besides English (`es`, `pt-BR`, `fr`, `de`, `ru`, `ja`, `zh-Hans`, `ko`)
 and the F1 settings follow it (`lang/pc-settings/<code>.txt`, `port/runtime/gx/pc_settings_lang.h`). Everything else
