@@ -374,7 +374,8 @@ def main():
         if marker not in binary.read_bytes():
             raise SystemExit(f'{binary} has no Stage Builder support ({marker.decode()!r} missing)')
     kit = args.stagebuilder_kit
-    for need in ('base_battlefield.overlay.dat', 'base_finaldestination.overlay.dat', 'VERSION', 'LICENSE.md'):
+    hosts = ('battlefield', 'finaldestination', 'dreamland', 'yoshistory', 'fountain')
+    for need in tuple(f'base_{h}.overlay.dat' for h in hosts) + ('VERSION', 'LICENSE.md'):
         if not (kit / need).is_file():
             raise SystemExit(f'missing {kit / need} (run tools/build_stagebuilder_kit.py first)')
     module = (ROOT / 'sourceport/game/mexstages/stagebuilder/UPSTREAM').read_text().strip()
@@ -603,6 +604,9 @@ def main():
     shutil.copytree(args.stagebuilder_kit, folder / 'StageBuilder')
     for sub in ('exports', 'imports', 'downloads'):
         (folder / 'Mods/StageBuilder' / sub).mkdir(parents=True, exist_ok=True)
+    # The curated custom stages (stages-catalog.json): installed already, and the list the launcher's Custom stages shows.
+    import check_stages_catalog
+    check_stages_catalog.install(folder)
     shutil.copy2(UDEV, folder / UDEV.name)
     staging = 'STAGING AGENT-TEST BUILD — NOT FOR PRODUCTION\n\n' if agent_hook else ''
     (folder / 'README.txt').write_text(staging + README.format(
