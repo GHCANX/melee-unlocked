@@ -327,7 +327,10 @@ jobs:
             /p:UseMultiToolTask=true /p:EnforceProcessCountAcrossBuilds=true
           if ($LASTEXITCODE) { exit 1 }
           Copy-Item build-host/port/Release/MeleeUnlockedLauncher.exe build-game/MeleeUnlockedLauncher.exe
-          $lb = [IO.File]::ReadAllText((Resolve-Path build-game/MeleeUnlockedLauncher.exe), [Text.Encoding]::Unicode)
+          # The variable's name is a narrow string since the Custom Stages setting (launcher_custom_stages.h kMatchEnv,
+          # widened when it is set), a wide one before: look for either.
+          $lp = (Resolve-Path build-game/MeleeUnlockedLauncher.exe)
+          $lb = [IO.File]::ReadAllText($lp, [Text.Encoding]::Unicode) + [IO.File]::ReadAllText($lp, [Text.Encoding]::ASCII)
           if (-not $lb.Contains('MELEE_SB_DOWNLOADS')) { Write-Host "::error::no Enable Custom Stages in the launcher"; exit 1 }
           $name = if ('${{ matrix.cpu }}' -eq 'AVX2') { 'melee_source.exe' } else { 'melee_source_compat.exe' }
           Copy-Item build-host/port/Release/melee_source.exe "build-game/$name"
