@@ -146,4 +146,5 @@ static void emit_game_start(const StartMeleeData* data, const u8* msrb)
     }
 #endif
     mu_replay_abi_event(0x36, b + 1, sizeof b - 1);
+    sb_replay_stamped(b + 5);   /* Stage Builder (fork): the custom stage itself follows */
 }

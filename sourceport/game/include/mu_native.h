@@ -590,6 +590,7 @@ int sb_play_active(void);
  * the Game Info block's callback slots (0x40..0x5B); playback plays a stamped replay on that stage when the player
  * has it. */
 void sb_replay_stamp(unsigned char* info, int stage);
+void sb_replay_stamped(const unsigned char* info);
 void sb_replay_load(const unsigned char* info);
 void sb_sss_enter(void* camera_gobj); /* stage select's camera, made just before: the list's text draws with it */
 void sb_sss_cursor(float x, float y);

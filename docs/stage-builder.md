@@ -70,9 +70,18 @@ The archive's `StageBuilder/` folder (the base stage overlays, data only) stays 
   online match) records which stage it was in its replay: its 64-bit key (as online play agrees on it), its host and
   its name, in the Game Info block's callback slots, which this game always records as zero and Slippi Dolphin zeroes
   on playback. The launcher's replay card shows `<name> (Battlefield)`, and Watch and Export video play the replay on
-  that stage when a copy with the same key is in `Mods/StageBuilder` (exports, imports or downloads); without one the
-  replay plays on the plain host stage as before and `melee_port.log` names the missing stage. Stage Builder sessions
+  that stage: from a copy with the same key in `Mods/StageBuilder` (exports, imports or downloads), else from the
+  recording itself (next point). With neither, the replay plays on the plain host stage and `melee_port.log` names the
+  missing stage. Stage Builder sessions
   (the editor) are not stamped, and replays recorded before this change name no stage.
+- **The stage travels in the recording** (`port/runtime/hle/sb_replay_stage.h`): right after Game Start and the code
+  list, the stage's `stage.json` goes out in 1 KB events, command `0x70`, declared in the recording's command table.
+  Slippi's readers step over events they do not know, so the file still opens in them. The live copies carry the same
+  events: the spectator server (Slippi Launcher broadcasts, then **Watch live**) and the Friends and Arena feeds. A
+  viewer therefore needs this fork, but not the stage file, and **Opponent stages** does not apply. The game writes the
+  stage to `Mods/StageBuilder/replays/` (at most 24, in no stage list) and plays it only if it parses. A viewer
+  on another Stage Builder version plays it too, and `melee_port.log` says the match may not play back exactly.
+  Recordings without a custom stage are unchanged, byte for byte.
 - **Stage download online**: when both games' hosts carry the Stage Builder transfer (`NP_MSG_MU_SB_STAGE` 0xEF, caps5
   bit 0x80, game command 0xCD; `port/runtime/hle/sb_stage_wire.h`), a player who lacks the opponent's stage gets its
   `stage.json` (at most 32000 bytes, nothing else) from the opponent's host during the check. The game keeps it only if

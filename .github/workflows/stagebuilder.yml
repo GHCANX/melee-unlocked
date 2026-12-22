@@ -220,6 +220,8 @@ jobs:
         run: |
           g++-14 -std=c++17 -Wall -Wextra -Werror -Iport/runtime/hle port/tests/sb_stage_wire_test.cpp -o "$RUNNER_TEMP/sb_wire_test"
           "$RUNNER_TEMP/sb_wire_test"
+          g++-14 -std=c++17 -Wall -Wextra -Werror -Iport/runtime/hle port/tests/sb_replay_stage_test.cpp -o "$RUNNER_TEMP/sb_replay_stage_test"
+          "$RUNNER_TEMP/sb_replay_stage_test"
           g++-14 -std=c++17 -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=all -Wall -Wextra -Werror \
             -Iport/runtime/hle port/tests/sb_stage_wire_fuzz.cpp -o "$RUNNER_TEMP/sb_wire_fuzz"
           for seed in 1 2 3 4; do "$RUNNER_TEMP/sb_wire_fuzz" "$seed" 20000; done

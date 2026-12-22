@@ -103,6 +103,12 @@ int sb_base_ready(int stage);
 #define SB_ON_OP_HEARD 8
 #define SB_ON_OP_TALLY 9
 #define SB_ON_OP_RESET 10
+/* A replay's own copy of its custom stage (port/runtime/hle/sb_replay_stage.h). */
+#define SB_ON_OP_REPLAY_STAGE 11
+#define SB_ON_OP_REPLAY_READ 12
+#define SB_ON_REPLAY_EVENT 0x70u
+#define SB_ON_REPLAY_HEADER 12u
+#define SB_ON_REPLAY_DIR "Mods/StageBuilder/replays" /* stages taken from replays: not in any list, oldest name goes */
 #define SB_ON_K_PROPOSE 4
 #define SB_ON_K_HAVE 5
 #define SB_ON_K_MISSING 6
@@ -532,6 +538,50 @@ static int sb_on_write_sbstage(const char* path, const unsigned char* json, uint
     return ok;
 }
 
+/* A stage.json from elsewhere (an opponent, a replay) as dir/<h>.sbstage, its path into s_play_copy: 1 if it is there
+ * now. Nothing is kept unless the stage parses (sb_editor_import_sbstage, as Load stage). */
+static int sb_on_save(const char* dir, uint64_t h, const unsigned char* json, uint32_t len)
+{
+    char path[96], tmp[100];
+    snprintf(path, sizeof(path), "%s/%08x%08x.sbstage", dir, (unsigned) (h >> 32), (unsigned) h);
+    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+    sb_o_mkdir("Mods");
+    sb_o_mkdir("Mods/StageBuilder");
+    sb_o_mkdir(dir);
+    /* room: the first by name goes (only ever files in dir named by this code) */
+    static char names[SB_IMPORT_MAX][SB_IMPORT_NAME];
+    const uint32_t k = sb_list_sbstage(dir, names, SB_IMPORT_MAX);
+    if (k >= SB_ON_DOWNLOADS_KEEP) {
+        char old[96];
+        snprintf(old, sizeof(old), "%s/%s", dir, names[0]);
+        sb_o_remove(old);
+    }
+    int ok = sb_on_write_sbstage(tmp, json, len);
+    if (ok) {
+        char err[48] = "out of memory";
+        SbEditor* probe = (SbEditor*) sb_o_malloc(sizeof(SbEditor));
+        ok = probe != NULL;
+        if (ok) {
+            sb_editor_init(probe, "Downloaded stage");
+            ok = sb_editor_import_sbstage(probe, tmp, err, sizeof(err)) == 0;
+            sb_o_free(probe);
+        }
+        if (!ok) {
+            OSReport("sb_online: the stage sent does not load (%s): refused\n", err);
+        }
+    }
+    if (ok) {
+        sb_o_remove(path); /* Windows rename does not replace */
+        ok = sb_o_rename(tmp, path) == 0;
+    }
+    if (!ok) {
+        sb_o_remove(tmp);
+        return 0;
+    }
+    snprintf(s_play_copy, sizeof(s_play_copy), "%s", path);
+    return 1;
+}
+
 /* The stage with key h from the opponent's host, saved to downloads/ and into s_play_copy: 1 if it is here now.
  * Nothing is written unless the bytes hash to h and the stage parses (sb_editor_import_sbstage, as Load stage). */
 static int sb_on_download(uint64_t h)
@@ -595,48 +645,92 @@ static int sb_on_download(uint64_t h)
             OSReport("sb_online: the stage sent does not match its key: refused\n");
         }
     }
-    char path[96], tmp[100];
-    snprintf(path, sizeof(path), SB_ON_DOWNLOAD_DIR "/%08x%08x.sbstage", (unsigned) (h >> 32), (unsigned) h);
-    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+    ok = ok && sb_on_save(SB_ON_DOWNLOAD_DIR, h, json, len);
+    sb_o_free(json);
     if (ok) {
-        sb_o_mkdir("Mods");
-        sb_o_mkdir("Mods/StageBuilder");
-        sb_o_mkdir(SB_ON_DOWNLOAD_DIR);
-        /* room: the first download by name goes (only ever files in downloads/ named by this code) */
-        static char names[SB_IMPORT_MAX][SB_IMPORT_NAME];
-        const uint32_t k = sb_list_sbstage(SB_ON_DOWNLOAD_DIR, names, SB_IMPORT_MAX);
-        if (k >= SB_ON_DOWNLOADS_KEEP) {
-            char old[96];
-            snprintf(old, sizeof(old), SB_ON_DOWNLOAD_DIR "/%s", names[0]);
-            sb_o_remove(old);
+        OSReport("sb_online: downloaded the opponent's stage to %s\n", s_play_copy);
+    }
+    return ok;
+}
+
+/* ---- a replay's own copy of its stage (sb_replay.c) ---------------------------------------------------------------- */
+
+void mu_replay_abi_event(unsigned int command, const unsigned char* payload, unsigned int size); /* shim/mu_replay_abi.c */
+
+/* The length of the stage.json the replay being played carries (0 none), -1 when this host has no such thing. */
+static int sb_on_replay_len(void)
+{
+    unsigned char op = SB_ON_OP_REPLAY_STAGE, r[8];
+    unsigned got = 0;
+    if (sb_on_host(&op, 1, r, sizeof(r), &got) != 0 || got < 5 || r[0] != 1) {
+        return -1;
+    }
+    return (int) ((uint32_t) r[1] << 24 | (uint32_t) r[2] << 16 | (uint32_t) r[3] << 8 | r[4]);
+}
+
+/* Right after a recording's Game Start named the stage in path: its stage.json goes into the recording, and so to
+ * everyone watching live. */
+void sb_online_record_stage(const char* path)
+{
+    if (sb_on_replay_len() < 0) {
+        return; /* a host that does not know the event would refuse the whole recording */
+    }
+    unsigned char* json = NULL;
+    uint32_t len = 0;
+    if (sb_on_file_key(path, &json, &len) == 0 || json == NULL) {
+        return;
+    }
+    static unsigned char e[SB_ON_REPLAY_HEADER + SB_ON_CHUNK];
+    for (uint32_t at = 0; at < len; at += SB_ON_CHUNK) {
+        const uint32_t n = len - at < SB_ON_CHUNK ? len - at : SB_ON_CHUNK;
+        memset(e, 0, sizeof(e));
+        e[0] = 'S', e[1] = 'B', e[2] = 1;
+        sb_on_be32(e + 4, len);
+        sb_on_be32(e + 8, at);
+        memcpy(e + SB_ON_REPLAY_HEADER, json + at, n);
+        mu_replay_abi_event(SB_ON_REPLAY_EVENT, e, sizeof(e));
+    }
+    sb_o_free(json);
+}
+
+/* The stage the replay being played carries, saved where no stage list looks, its path into out: 1 if it has one that
+ * loads. h is the key its Game Start names: with another Stage Builder version here the bytes hash to a different one,
+ * and the stage is played all the same (the caller found no copy of its own). */
+int sb_online_replay_stage(uint64_t h, char* out, size_t cap)
+{
+    const int len = sb_on_replay_len();
+    if (len <= 0 || len > SB_IMPORT_MAX_JSON) {
+        return 0;
+    }
+    unsigned char* json = (unsigned char*) sb_o_malloc((size_t) len);
+    if (json == NULL) {
+        return 0;
+    }
+    int ok = 1;
+    for (uint32_t at = 0; at < (uint32_t) len && ok; at += SB_ON_CHUNK) {
+        static unsigned char part[SB_ON_CHUNK + 64];
+        const uint32_t n = (uint32_t) len - at < SB_ON_CHUNK ? (uint32_t) len - at : SB_ON_CHUNK;
+        unsigned char b[5] = { SB_ON_OP_REPLAY_READ };
+        unsigned got = 0;
+        sb_on_be32(b + 1, at);
+        ok = sb_on_host(b, 5, part, sizeof(part), &got) == 0 && got == n;
+        if (ok) {
+            memcpy(json + at, part, n);
         }
-        ok = sb_on_write_sbstage(tmp, json, len);
+    }
+    if (ok) {
+        unsigned char d[32];
+        sb_on_json_hash(json, (uint32_t) len, d);
+        if (sb_on_key(d) != h) {
+            OSReport("sb_replay: recorded with another Stage Builder version: the match may not play back exactly\n");
+        }
+        ok = sb_on_save(SB_ON_REPLAY_DIR, h, json, (uint32_t) len);
     }
     sb_o_free(json);
     if (ok) {
-        char err[48] = "out of memory";
-        SbEditor* probe = (SbEditor*) sb_o_malloc(sizeof(SbEditor));
-        ok = probe != NULL;
-        if (ok) {
-            sb_editor_init(probe, "Downloaded stage");
-            ok = sb_editor_import_sbstage(probe, tmp, err, sizeof(err)) == 0;
-            sb_o_free(probe);
-        }
-        if (!ok) {
-            OSReport("sb_online: the stage sent does not load (%s): refused\n", err);
-        }
+        snprintf(out, cap, "%s", s_play_copy);
     }
-    if (ok) {
-        sb_o_remove(path); /* Windows rename does not replace */
-        ok = sb_o_rename(tmp, path) == 0;
-    }
-    if (!ok) {
-        sb_o_remove(tmp);
-        return 0;
-    }
-    snprintf(s_play_copy, sizeof(s_play_copy), "%s", path);
-    OSReport("sb_online: downloaded the opponent's stage to %s\n", path);
-    return 1;
+    return ok;
 }
 
 /* ---- quick chat, as maker/platform/online_sync.c ---------------------------------------------------------------- */
