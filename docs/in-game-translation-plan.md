@@ -292,6 +292,25 @@ pack.
 | 5 | Baked labels per language (F). | all 9 | S-M |
 | 6 (optional) | Disc text (D) for menus and results, then trophies; texture packs (E). | six more for Melee's own text | L each, art per language |
 
+### 6.1 Done so far
+
+- Phase 0: the Esc menu. The launcher's language picker also sets the game's own language (Japanese or English).
+- Phase 1, fonts: every in-game ImGui face (the F1 faces, Barlow and JetBrains Mono, the arena's and the Lab view's)
+  gets a system font with the language's script merged under it (`settings_merge_script_font`, `cfg.DstFont`).
+- Phase 2, overlays: Practice menu and Training menu, chat and lobby, training overlay, replay bar and its toasts,
+  replay viewer and the replay coach's readouts and tips, network panel, the coming-soon sticker and the YouGame
+  sign-in box. The sign-in box translates a line a sentence at a time and matches the lines that carry a name or a
+  number against patterns (`signin_overlay.cpp`, `shown`).
+- Phase 3, Redesigned UI: `theme::ui_text` looks every string up where the theme measures and lays out text
+  (`text_width`, `layout_text`, `fit_text`), so a label and its width always agree. `draw_wrapped_text` breaks
+  Chinese, Japanese and Korean between characters. Words for the menus, online menu, select screens, pause,
+  results, rules, ranked splash, main menu and its descriptions, fighters and the tournament stages are in
+  `lang/pc-settings/`.
+
+Still open: PhOB, the arena room panel and the Lab view (phase 2); the two-line fighter names on the select screen
+("CAPTAIN" / "FALCON") and the stages outside the tournament set (phase 3); phases 4 to 6. Online pages drawn by
+Melee's own engine (the classic UI) wait for the glyph cache in phase 4.
+
 ## 7. Drawing the new text in the right style and size (simplest way)
 
 The rule: new text is drawn by whatever already draws the English in that place, with that place's font, size and
