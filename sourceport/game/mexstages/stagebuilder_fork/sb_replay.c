@@ -17,10 +17,14 @@
  *   0x4C  16 bytes        the stage's name (the editor's Name row, else its file name), NUL padded: the launcher
  *                         shows it; both players of an online match record the same one when the stage is named
  *
+ * Right after Game Start the recording also carries the stage itself (port/runtime/hle/sb_replay_stage.h), so whoever
+ * watches the file or a live copy of it needs no stage file.
+ *
  * Playback (shim/mu_replay.c, the scene's preload and the match start) reads the stamp and looks for a copy of the
- * stage with that key among the player's exports, imports and downloads, as an online answerer does. With one, the
- * replay is played on it (sb_play_begin and the base stage, as a pick on stage select); without one, on the plain
- * host stage as before, and melee_port.log says which stage is missing.
+ * stage with that key among the player's exports, imports and downloads, as an online answerer does, then takes the
+ * replay's own. With one, the replay is played on it (sb_play_begin and the base stage, as a pick on stage select);
+ * without one (a replay from before the stage was carried), on the plain host stage as before, and melee_port.log says
+ * which stage is missing.
  *
  * State: the stage being played (noted beside each sb_play_begin), and the last replay's stage. */
 #include <mu_native.h>
@@ -34,6 +38,8 @@
 int snprintf(char* buffer, __SIZE_TYPE__ size, const char* format, ...); /* the host's (as sb_base.c) */
 uint64_t sb_online_file_key(const char* path);                          /* sb_online.c */
 int sb_online_find_copy(uint64_t key, char* out, __SIZE_TYPE__ cap);    /* sb_online.c */
+int sb_online_replay_stage(uint64_t key, char* out, __SIZE_TYPE__ cap); /* sb_online.c: the replay's own copy */
+void sb_online_record_stage(const char* path);                          /* sb_online.c */
 int sb_base_ready(int stage);                                           /* sb_base.c */
 /* On the heap, as sb_play.c: the game's image must stay inside the console's address window. */
 void* sb_r_malloc(__SIZE_TYPE__ n) __asm__("malloc");
@@ -113,6 +119,14 @@ void sb_replay_stamp(unsigned char* info, int stage)
     sb_rp_name(t + 12, s_noted);
 }
 
+/* shim/mu_record_start.inc: Game Start went out with info in it. The stage it names follows. */
+void sb_replay_stamped(const unsigned char* info)
+{
+    if (info[SB_RP_AT] == 'S' && info[SB_RP_AT + 1] == 'B' && s_noted[0] != '\0') {
+        sb_online_record_stage(s_noted);
+    }
+}
+
 /* The stamp in info: its key (0 when the replay names no custom stage), host and name (SB_RP_NAME + 1). */
 static uint64_t sb_rp_read(const unsigned char* info, int* host, char* name)
 {
@@ -150,9 +164,9 @@ void sb_replay_load(const unsigned char* info)
     s_loaded = 0;
     sb_play_end();
     char path[96];
-    if (!sb_online_find_copy(key, path, sizeof(path))) {
-        OSReport("sb_replay: played on custom stage \"%s\" (key %08X%08X), which is not in Mods/StageBuilder "
-                 "(exports, imports, downloads): plain stage %d\n",
+    if (!sb_online_find_copy(key, path, sizeof(path)) && !sb_online_replay_stage(key, path, sizeof(path))) {
+        OSReport("sb_replay: played on custom stage \"%s\" (key %08X%08X), which is not in the replay or in "
+                 "Mods/StageBuilder (exports, imports, downloads): plain stage %d\n",
                  name, (unsigned) (key >> 32), (unsigned) key, host);
         return;
     }
