@@ -3,16 +3,22 @@
 #include <chrono>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <tuple>
 enum { ID_REPLAY_LIST=800, ID_REPLAY_BROWSE, ID_REPLAY_WATCH, ID_REPLAY_REFRESH, ID_REPLAY_BACK, ID_REPLAY_PREV, ID_REPLAY_NEXT, ID_REPLAY_ASPLAYED,
        ID_REPLAY_SEARCH, ID_REPLAY_SORT, ID_REPLAY_HIDESHORT, ID_REPLAY_QUEUE, ID_REPLAY_QUEUE_CLEAR, ID_REPLAY_SAVE, ID_REPLAY_LIVE, ID_REPLAY_FOLDER,
-       ID_REPLAY_HISTORY, ID_REPLAY_LUNAR };
+       ID_REPLAY_HISTORY,
+       ID_REPLAY_VIEW_GAMES, ID_REPLAY_VIEW_HL, ID_REPLAY_HL_COMBOS, ID_REPLAY_HL_KILLS, ID_REPLAY_HL_ZTD, ID_REPLAY_HL_EDGE,
+       ID_REPLAY_HL_MINHITS, ID_REPLAY_HL_MINE, ID_REPLAY_HL_LIST, ID_REPLAY_LUNAR };
 const UINT WM_APP_REPLAYS_LISTED = WM_APP + 20;   // lParam: heap ReplayScan*
 const UINT WM_APP_REPLAY_LOADED = WM_APP + 21;    // lParam: heap ReplayLoaded*
 const UINT WM_APP_REPLAYS_MORE = WM_APP + 22;     // lParam: heap ReplayScan* (the next replays, appended)
+const UINT WM_APP_HIGHLIGHTS = WM_APP + 23;       // the highlights worker updated progress or finished
 HWND g_replays[18]{};            // list, browse, watch, refresh, back, prev, next, "as it was played",
                                  // search, sort, "hide short games", watch queue, clear queue, "save replays",
                                  // "watch live", "replay folder", "match history", "upload to Lunar Melee"
+HWND g_hl_ctrl[8]{};             // Games, Highlights, Combos, Kills, Zero-to-deaths, Edgeguards, Min hits, Only mine
+HWND g_hl_list=nullptr;          // Highlights owner-drawn card list
 // Lunar Melee uploads (launcher_lunar.inl, included after this file).
 std::wstring lunar_mark(const std::filesystem::path& file, COLORREF* color);
 int lunar_menu_state(const std::filesystem::path& file, std::wstring* refused);
@@ -20,6 +26,8 @@ void lunar_upload_one(const std::filesystem::path& file);
 void lunar_toggle();
 bool lunar_ask_key();
 HWND g_replay_stats=nullptr;     // the scrolling stats page
+bool g_hl_view=false;            // true: Highlights view; false: Games view
+int g_hl_hot=-1, g_hl_hot_zone=0;   // hovered highlight row, 1 over Clip, 2 over Watch
 std::atomic<bool> g_replay_compressing{false};   // "Compress all replays now" is running
 void compress_replay_folder(bool uncompress=false);
 // Everything the scan found, newest first. A replay's place in these two is its index everywhere on
@@ -39,7 +47,13 @@ std::vector<std::filesystem::path> g_replay_playing;
 bool video_export_busy();
 bool video_export_rendering();
 void cancel_replay_video();
-void export_replay_video(const std::filesystem::path& file);
+void export_replay_video(const std::filesystem::path& file,const std::wstring& custom_stem=L"",int start_frame=INT_MIN,int end_frame=INT_MIN);
+void highlights_start_scan();
+void highlights_rebuild(bool keep_scroll=false);
+void highlights_status();
+void highlights_update_captions();
+int highlight_selected();
+void watch_highlight_row(int row);
 // MicrowavedFurby 12-19: favourite replays (a gold star on the card, "Favourites only" in the Sort menu) and the
 // video of every replay shown, one after another. replay-favourites.txt beside the launcher: one full path a line.
 std::set<std::wstring> g_replay_favs; bool g_replay_favs_loaded=false;
@@ -407,8 +421,9 @@ void replay_trace_changed() {
 // The buttons that follow the selection, the queue and a running game. The queue's two show only
 // on the list, and only while something is queued.
 void replay_buttons() {
-  const bool idle=!g_playing&&!g_building, queued=g_tab==3&&g_replay_view<0&&!g_replay_queue.empty();
-  if(g_replays[2]) EnableWindow(g_replays[2],idle&&replay_current()>=0);
+  const bool idle=!g_playing&&!g_building, queued=g_tab==3&&g_replay_view<0&&!g_hl_view&&!g_replay_queue.empty();
+  const bool can_watch=g_hl_view&&g_replay_view<0?highlight_selected()>=0:replay_current()>=0;
+  if(g_replays[2]) EnableWindow(g_replays[2],idle&&can_watch);
   for(int i:{11,12}) if(g_replays[i]) ShowWindow(g_replays[i],queued?SW_SHOW:SW_HIDE);
   if(g_replays[11]) EnableWindow(g_replays[11],idle&&queued);
 }
@@ -490,13 +505,14 @@ void replay_view_build(int select,bool keep_scroll=false) {
   SendMessageW(list,WM_SETREDRAW,TRUE,0); InvalidateRect(list,nullptr,TRUE);
   g_replay_hot=-1; g_replay_hot_zone=0; g_replay_delete_armed=-1;
   // With nothing to list the box is hidden: the page says why in its place (paint_replays).
-  ShowWindow(list,g_tab==3&&g_replay_view<0&&!g_replay_visible.empty()?SW_SHOW:SW_HIDE);
+  ShowWindow(list,g_tab==3&&g_replay_view<0&&!g_hl_view&&!g_replay_visible.empty()?SW_SHOW:SW_HIDE);
   replay_buttons(); replay_trace_changed();
   if(g_main) InvalidateRect(g_main,nullptr,FALSE);
 }
 // The search text or "Hide short games" changed.
 void replay_filter_changed() {
   g_replay_browsed.clear();
+  if(g_hl_view) { highlights_rebuild(false); return; }
   replay_view_build(-1);
   if(!g_replay_files.empty()) replay_count_status();   // while the first scan runs, "Loading replays..." stays
 }
@@ -508,27 +524,33 @@ void replay_info_changed(int index,launcher::replay::Info info) {
   g_replay_info[index]=std::move(info);
   if(replay_listed(index,words)!=was||(g_replay_sort>=2&&g_replay_info[index].last_frame!=length)) {
     replay_view_build(replay_selected(),true);
-    if(g_replay_status_count) replay_count_status();
+    if(g_replay_status_count&&!g_hl_view) replay_count_status();
   } else if(const int row=replay_row_of(index);row>=0) {
     RECT r{}; if(SendMessageW(g_replays[0],LB_GETITEMRECT,row,(LPARAM)&r)!=LB_ERR) InvalidateRect(g_replays[0],&r,FALSE);
   }
 }
 void replay_sort_caption() {
   if(!g_replays[9]) return;
-  const auto text=launcher::lang::fill(launcher::lang::tx("Sort: {order}"),launcher::lang::Args{{"order",launcher::lang::tx(kReplaySorts[std::clamp(g_replay_sort,0,3)])}});
+  const char* name=g_hl_view?launcher::highlights::kSorts[std::clamp(g_hl_sort,0,3)]:kReplaySorts[std::clamp(g_replay_sort,0,3)];
+  const auto text=launcher::lang::fill(launcher::lang::tx("Sort: {order}"),launcher::lang::Args{{"order",launcher::lang::tx(name)}});
   SetWindowTextW(g_replays[9],(widen(text)+L"  \x25BE").c_str());
 }
 // The sort button: a menu of the orders, as the Language button on the Play page.
 void pick_replay_sort() {
   HMENU menu=CreatePopupMenu();
-  for(int i=0;i<4;++i) AppendMenuW(menu,MF_STRING|(i==g_replay_sort?MF_CHECKED:0),1+i,widen(launcher::lang::tx(kReplaySorts[i])).c_str());
-  AppendMenuW(menu,MF_SEPARATOR,0,nullptr);
-  AppendMenuW(menu,MF_STRING|(g_replay_favs_only?MF_CHECKED:0),10,L"Favourites only");
+  const int cur=g_hl_view?g_hl_sort:g_replay_sort;
+  const char* const* names=g_hl_view?launcher::highlights::kSorts:kReplaySorts;
+  for(int i=0;i<4;++i) AppendMenuW(menu,MF_STRING|(i==cur?MF_CHECKED:0),1+i,widen(launcher::lang::tx(names[i])).c_str());
+  if(!g_hl_view) {
+    AppendMenuW(menu,MF_SEPARATOR,0,nullptr);
+    AppendMenuW(menu,MF_STRING|(g_replay_favs_only?MF_CHECKED:0),10,L"Favourites only");
+  }
   RECT r{}; GetWindowRect(g_replays[9],&r);
   const int pick=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY,r.left,r.bottom,0,g_main,nullptr);
   DestroyMenu(menu);
   if(pick==10) { g_replay_favs_only=!g_replay_favs_only; save_ini(); replay_view_build(-1); replay_count_status(); return; }
-  if(pick<1||pick>4||pick-1==g_replay_sort) return;
+  if(pick<1||pick>4||pick-1==cur) return;
+  if(g_hl_view) { g_hl_sort=pick-1; save_ini(); replay_sort_caption(); highlights_rebuild(false); return; }
   g_replay_sort=pick-1; save_ini();
   replay_sort_caption(); replay_view_build(-1);
 }
@@ -722,7 +744,8 @@ void replays_listed(ReplayScan* scan) {
     g_replay_view=it==g_replay_files.end()?-1:int(it-g_replay_files.begin());
   }
   replay_view_build(scan->selected);
-  replay_count_status();
+  if(g_hl_view) { highlights_start_scan(); highlights_rebuild(false); }
+  else replay_count_status();
   if(stats&&g_replay_view<0) replay_layout();   // its replay is gone: back to the list
   stats_changed();
 }
@@ -732,8 +755,11 @@ void replays_more(ReplayScan* scan) {
   if(scan->gen!=g_replay_gen||scan->files.empty()) return;
   for(size_t i=0;i<scan->files.size();++i) { g_replay_files.push_back(std::move(scan->files[i])); g_replay_info.push_back(std::move(scan->info[i])); }
   g_replay_traces.resize(g_replay_files.size());
-  if(g_replay_view<0) replay_view_build(replay_selected(),true);
-  if(g_replay_status_count) replay_count_status();
+  if(g_replay_view<0) {
+    replay_view_build(replay_selected(),true);
+    if(g_hl_view) highlights_start_scan();
+  }
+  if(g_replay_status_count&&!g_hl_view) replay_count_status();
   // Test runs only: how many replays the list holds after each batch.
   if(const char* out=g_launcher_test?std::getenv("MELEE_LAUNCHER_TEST_REPLAY_LIST"):nullptr)
     if(FILE* f=_wfopen(widen(out).c_str(),L"a")) { std::fprintf(f,"listed %zu\n",g_replay_files.size()); std::fclose(f); }
@@ -750,21 +776,26 @@ void replay_loaded(ReplayLoaded* loaded) {
 
 // ---------------------------------------------------------------------------- layout
 void replay_layout() {
-  const bool on=g_tab==3, stats=on&&g_replay_view>=0, list=on&&!stats;
+  const bool on=g_tab==3, stats=on&&g_replay_view>=0, list=on&&!stats, hl=list&&g_hl_view, games=list&&!g_hl_view;
   // Typing must not reach a search box that is no longer shown.
   if(!list&&g_replays[8]&&GetFocus()==g_replays[8]) SetFocus(g_main);
-  if(g_replays[0]) ShowWindow(g_replays[0],list&&!g_replay_visible.empty()?SW_SHOW:SW_HIDE);
-  for(int i:{1,3,8,9,10,13,14,15,16,17}) if(g_replays[i]) ShowWindow(g_replays[i],list?SW_SHOW:SW_HIDE);
+  if(g_replays[0]) ShowWindow(g_replays[0],games&&!g_replay_visible.empty()?SW_SHOW:SW_HIDE);
+  if(g_hl_list) ShowWindow(g_hl_list,hl&&SendMessageW(g_hl_list,LB_GETCOUNT,0,0)>0?SW_SHOW:SW_HIDE);
+  for(int i:{1,3,8,9,13,14,15,16,17}) if(g_replays[i]) ShowWindow(g_replays[i],list?SW_SHOW:SW_HIDE);
+  if(g_replays[10]) ShowWindow(g_replays[10],games?SW_SHOW:SW_HIDE);
+  for(int i:{0,1}) if(g_hl_ctrl[i]) { ShowWindow(g_hl_ctrl[i],list?SW_SHOW:SW_HIDE); InvalidateRect(g_hl_ctrl[i],nullptr,FALSE); }
+  for(int i:{2,3,4,5,6,7}) if(g_hl_ctrl[i]) { ShowWindow(g_hl_ctrl[i],hl?SW_SHOW:SW_HIDE); InvalidateRect(g_hl_ctrl[i],nullptr,FALSE); }
   for(int i:{4,5,6}) if(g_replays[i]) ShowWindow(g_replays[i],stats?SW_SHOW:SW_HIDE);
   if(g_replays[7]) { ShowWindow(g_replays[7],on?SW_SHOW:SW_HIDE); replay_trace_changed(); }
   if(g_replay_stats) ShowWindow(g_replay_stats,stats?SW_SHOW:SW_HIDE);
   if(g_replays[2]) {
     RECT r=stats?LR(800,22,158,38):LR(808,622,150,34);
     SetWindowPos(g_replays[2],nullptr,r.left,r.top,r.right-r.left,r.bottom-r.top,SWP_NOZORDER|SWP_NOACTIVATE);
-    SetWindowTextW(g_replays[2],stats?L"\x25B6  Watch replay":L"Watch Replay");
+    SetWindowTextW(g_replays[2],stats?L"\x25B6  Watch replay":(hl?L"Watch highlight":L"Watch Replay"));
     ShowWindow(g_replays[2],on?SW_SHOW:SW_HIDE);
   }
   replay_sort_caption();   // launcher.ini is read after the controls are made
+  highlights_update_captions();
   replay_buttons();
   if(g_main) InvalidateRect(g_main,nullptr,FALSE);
 }
@@ -775,7 +806,7 @@ void replay_open_stats(int index) {
   if(const int row=replay_row_of(index);row>=0) SendMessageW(g_replays[0],LB_SETCURSEL,row,0);
   replay_layout(); stats_changed(); SetFocus(g_replay_stats);
 }
-void replay_back() { g_replay_view=-1; replay_layout(); SetFocus(g_replays[0]); }
+void replay_back() { g_replay_view=-1; replay_layout(); SetFocus(g_hl_view&&g_hl_list?g_hl_list:g_replays[0]); }
 // Previous and next on the stats page walk the list as it is shown: searched, filtered, sorted.
 void replay_step(int delta) {
   if(g_replay_view<0||g_replay_visible.empty()) return;
@@ -825,23 +856,31 @@ std::filesystem::path video_export_folder() {
   if(folder.empty()) folder=std::filesystem::u8path(replay_folder())/L"Videos";
   return folder;
 }
-void export_replay_video(const std::filesystem::path& file) {
+void export_replay_video(const std::filesystem::path& file,const std::wstring& custom_stem,int start_frame,int end_frame) {
   namespace fs=std::filesystem;
   if(video_export_busy()) { replay_status("A video is already being exported."); return; }
   if(source_exe_dir().empty()) { replay_status("Video export needs the Source Port, which is not installed in this folder."); return; }
   std::error_code ec;
   const fs::path folder=video_export_folder();
   fs::create_directories(folder,ec);
-  fs::path out=folder/(file.stem().wstring()+L".mp4");
-  for(int n=2;fs::exists(out,ec);++n) out=folder/(file.stem().wstring()+L" ("+std::to_wstring(n)+L").mp4");
+  const std::wstring base=custom_stem.empty()?file.stem().wstring():custom_stem;
+  fs::path out=folder/(base+L".mp4");
+  for(int n=2;fs::exists(out,ec);++n) out=folder/(base+L" ("+std::to_wstring(n)+L").mp4");
   const fs::path work=fs::u8path(work_dir())/L"VideoExport";
   fs::remove_all(work,ec);
   fs::create_directories(work,ec);
-  g_export.work=work.wstring(); g_export.out=out.wstring(); g_export.name=file.filename().u8string(); g_export.cancelled=false;
+  const bool clip=start_frame!=INT_MIN||end_frame!=INT_MIN;
+  g_export.work=work.wstring(); g_export.out=out.wstring();
+  g_export.name=clip?narrow(base+L".mp4"):file.filename().u8string();
+  g_export.cancelled=false;
   g_replay_playing.clear();
-  if(replay_start(file,0,0,L" --output-directory \""+work.wstring()+L"\" --dump-unpaced --volume 0")!=ReplayStart::Started) { fs::remove_all(work,ec); return; }
+  std::wstring extra=L" --output-directory \""+work.wstring()+L"\" --dump-unpaced --volume 0";
+  if(start_frame!=INT_MIN) extra+=L" --replay-start-frame "+std::to_wstring(start_frame);
+  if(end_frame!=INT_MIN) extra+=L" --replay-end-frame "+std::to_wstring(end_frame);
+  if(replay_start(file,0,0,extra)!=ReplayStart::Started) { fs::remove_all(work,ec); return; }
   g_export.rendering=true;
-  replay_status("Exporting "+g_export.name+": the replay plays once, out of sight and as fast as your PC can draw it. Right-click a replay to cancel.");
+  replay_status("Exporting "+g_export.name+(clip?": rendering the highlight clip out of sight. Right-click to cancel."
+                                                :": the replay plays once, out of sight and as fast as your PC can draw it. Right-click a replay to cancel."));
 }
 // The export's game has no window on screen to close: stop it from here (exit code 4, as a closed window gives).
 void cancel_replay_video() {
@@ -987,7 +1026,7 @@ ReplayStart replay_start(const std::filesystem::path& file,int place=0,int count
   std::wstring command=widen("\""+exe+"\""+game_args()+" --sys-dir \""+sys+"\" --replay \"")+file.wstring()+L"\"";
   // The viewer finds "<replay>.trace" beside the replay itself and shows the session's own timing.
   if(g_replay_as_played&&replay_trace_exists(file)) command+=L" --as-experienced";
-  command+=extra;   // Export video: --output-directory, --dump-unpaced and --volume 0
+  command+=extra;   // Export video: --output-directory, --dump-unpaced and --volume 0; highlight: --replay-start-frame
   // Test runs only (MELEE_LAUNCHER_TEST), as for Play: extra game arguments (hidden, muted) and the
   // command line written to a file, so a queue can be checked without a window opening.
   if(g_launcher_test) {
@@ -1003,11 +1042,13 @@ ReplayStart replay_start(const std::filesystem::path& file,int place=0,int count
                      :launcher::lang::fill(launcher::lang::tx("Watching {file}"),launcher::lang::Args{{"file",name}}));
   // A queue's next replay opens where the last one closed: the launcher is minimized already and stays so.
   // Export video plays out of sight: the launcher stays up, to show how far it is and to cancel it.
-  if(extra.empty()&&!IsIconic(g_main)) ShowWindow(g_main,SW_MINIMIZE);
+  const bool exporting=extra.find(L"--output-directory")!=std::wstring::npos;
+  if(!exporting&&!IsIconic(g_main)) ShowWindow(g_main,SW_MINIMIZE);
   std::thread([h=process.hProcess]{ WaitForSingleObject(h,INFINITE); DWORD code=0; GetExitCodeProcess(h,&code); CloseHandle(h); PostMessageW(g_main,WM_APP_GAME_DONE,code,0); }).detach();
   return ReplayStart::Started;
 }
 void watch_replay() {
+  if(g_hl_view&&g_replay_view<0) { watch_highlight_row(highlight_selected()); return; }
   const int index=replay_current();
   if(index>=0&&index<(int)g_replay_files.size()) replay_start(g_replay_files[index]);
 }
@@ -1647,6 +1688,450 @@ LRESULT CALLBACK stats_proc(HWND h,UINT m,WPARAM w,LPARAM l) {
   }
   return DefWindowProcW(h,m,w,l);
 }
+// ---------------------------------------------------------------------------- highlights (Windows)
+constexpr int kHighlightsVersionWin=2;
+struct WinHighlightGame {
+  uintmax_t size=0;
+  long long written=0;
+  std::vector<launcher::highlights::Highlight> list;
+};
+struct WinHighlightItem {
+  int replay_index=0;
+  std::filesystem::path path;
+  launcher::highlights::Highlight h;
+  std::string what, when;
+};
+std::mutex g_hl_mutex;
+std::map<std::string,WinHighlightGame> g_hl_games;
+std::vector<WinHighlightItem> g_hl_items;
+bool g_hl_cache_read=false;
+std::atomic<bool> g_hl_running{false}, g_hl_again{false};
+std::atomic<int> g_hl_done{0}, g_hl_total{0};
+
+std::string highlights_my_code() {
+#ifndef MELEE_NO_SLIPPI
+  if(auto profile=slippi::account::resolve(std::filesystem::u8path(g_dir)/"User"/"Slippi"))
+    return slippi::account::text(profile.data,"connectCode");
+#endif
+  return {};
+}
+std::filesystem::path highlights_cache_path() { return std::filesystem::u8path(g_dir)/"User"/"highlights-cache.json"; }
+long long highlights_written_time(const std::filesystem::path& f) {
+  std::error_code ec;
+  const auto t=std::filesystem::last_write_time(f,ec);
+  return ec?0:(long long)std::chrono::duration_cast<std::chrono::seconds>(t.time_since_epoch()).count();
+}
+void highlights_read_cache_file() {
+  std::ifstream input(highlights_cache_path(),std::ios::binary);
+  if(!input) return;
+  const auto data=nlohmann::json::parse(input,nullptr,false);
+  if(!data.is_object()||data.value("version",0)!=kHighlightsVersionWin) return;
+  const auto games=data.find("games");
+  if(games==data.end()||!games->is_object()) return;
+  for(auto it=games->begin();it!=games->end();++it) {
+    const auto& g=it.value();
+    if(!g.is_object()) continue;
+    WinHighlightGame game;
+    game.size=g.value("size",uintmax_t(0));
+    game.written=g.value("time",0LL);
+    const auto list=g.find("h");
+    if(list!=g.end()&&list->is_array())
+      for(const auto& e:*list) {
+        if(!e.is_array()||e.size()!=11) continue;
+        launcher::highlights::Highlight h;
+        h.kind=launcher::highlights::Kind(std::clamp(e[0].get<int>(),0,3));
+        h.attacker=e[1].get<int>(); h.victim=e[2].get<int>();
+        h.start_frame=e[3].get<int>(); h.end_frame=e[4].get<int>();
+        h.start_percent=e[5].get<float>(); h.end_percent=e[6].get<float>();
+        h.hits=e[7].get<int>(); h.killed=e[8].get<int>()!=0;
+        h.last_move=e[9].get<int>(); h.direction=e[10].get<int>();
+        h.score=launcher::highlights::score(h);
+        game.list.push_back(h);
+      }
+    g_hl_games[it.key()]=std::move(game);
+  }
+}
+void highlights_read_cache() {
+  try { highlights_read_cache_file(); } catch(const std::exception&) { g_hl_games.clear(); }
+}
+void highlights_write_cache() {
+  nlohmann::json games=nlohmann::json::object();
+  {
+    std::lock_guard<std::mutex> lock(g_hl_mutex);
+    for(const auto& [path,game]:g_hl_games) {
+      nlohmann::json list=nlohmann::json::array();
+      for(const auto& h:game.list)
+        list.push_back({int(h.kind),h.attacker,h.victim,h.start_frame,h.end_frame,h.start_percent,h.end_percent,
+                        h.hits,h.killed?1:0,h.last_move,h.direction});
+      games[path]={{"size",game.size},{"time",game.written},{"h",std::move(list)}};
+    }
+  }
+  std::error_code ec;
+  const auto file=highlights_cache_path();
+  std::filesystem::create_directories(file.parent_path(),ec);
+  auto tmp=file; tmp+=L".tmp";
+  {
+    std::ofstream out(tmp,std::ios::binary|std::ios::trunc);
+    if(!out) return;
+    out<<nlohmann::json{{"version",kHighlightsVersionWin},{"games",std::move(games)}}.dump();
+    if(!out) return;
+  }
+  std::filesystem::rename(tmp,file,ec);
+}
+size_t highlights_total_count() {
+  std::lock_guard<std::mutex> lock(g_hl_mutex);
+  size_t n=0;
+  for(const auto& f:g_replay_files) {
+    const auto it=g_hl_games.find(f.u8string());
+    if(it!=g_hl_games.end()) n+=it->second.list.size();
+  }
+  return n;
+}
+void highlights_start_scan() {
+  if(g_hl_running.exchange(true)) { g_hl_again=true; return; }
+  std::vector<std::filesystem::path> files=g_replay_files;
+  std::thread([files=std::move(files)]{
+    SetThreadPriority(GetCurrentThread(),THREAD_PRIORITY_BELOW_NORMAL);
+    {
+      std::lock_guard<std::mutex> lock(g_hl_mutex);
+      if(!g_hl_cache_read) { g_hl_cache_read=true; highlights_read_cache(); }
+    }
+    g_hl_total=int(files.size());
+    g_hl_done=0;
+    int fresh=0;
+    for(const auto& f:files) {
+      std::error_code ec;
+      const uintmax_t size=std::filesystem::file_size(f,ec);
+      const long long written=highlights_written_time(f);
+      const std::string key=f.u8string();
+      bool cached=false;
+      {
+        std::lock_guard<std::mutex> lock(g_hl_mutex);
+        const auto it=g_hl_games.find(key);
+        cached=it!=g_hl_games.end()&&it->second.size==size&&it->second.written==written;
+      }
+      if(!cached) {
+        WinHighlightGame game;
+        game.size=size; game.written=written;
+        game.list=launcher::highlights::find(launcher::replay::inspect(f,true));
+        {
+          std::lock_guard<std::mutex> lock(g_hl_mutex);
+          g_hl_games[key]=std::move(game);
+        }
+        if(++fresh%100==0) highlights_write_cache();
+      }
+      if(++g_hl_done%20==0&&g_main) PostMessageW(g_main,WM_APP_HIGHLIGHTS,0,0);
+    }
+    if(fresh) highlights_write_cache();
+    g_hl_running=false;
+    if(g_main) PostMessageW(g_main,WM_APP_HIGHLIGHTS,1,0);
+  }).detach();
+}
+int highlight_selected() {
+  if(!g_hl_list) return -1;
+  const int sel=(int)SendMessageW(g_hl_list,LB_GETCURSEL,0,0);
+  return sel>=0&&sel<(int)g_hl_items.size()?sel:-1;
+}
+void highlights_status() {
+  const size_t shown=g_hl_items.size();
+  std::string s=shown==1?launcher::lang::tx("1 highlight")
+                        :launcher::lang::fill(launcher::lang::tx("{count} highlights"),launcher::lang::Args{{"count",std::to_string(shown)}});
+  if(g_hl_running.load()&&g_hl_total.load()>0)
+    s+="  \xC2\xB7  "+launcher::lang::fill(launcher::lang::tx("reading games: {done} of {total}"),
+                                           launcher::lang::Args{{"done",std::to_string(g_hl_done.load())},{"total",std::to_string(g_hl_total.load())}});
+  replay_status(s);
+  g_replay_status_count=true;
+}
+void highlights_rebuild(bool keep_scroll) {
+  namespace hl=launcher::highlights;
+  const int top=g_hl_list?(int)SendMessageW(g_hl_list,LB_GETTOPINDEX,0,0):0;
+  const auto words=replay_search_words();
+  hl::Filter filter;
+  filter.combos=(g_hl_kinds&1)!=0;
+  filter.kills=(g_hl_kinds&2)!=0;
+  filter.zero_to_deaths=(g_hl_kinds&4)!=0;
+  filter.edgeguards=(g_hl_kinds&8)!=0;
+  filter.min_hits=g_hl_min_hits;
+  const std::string my_code=highlights_my_code();
+  if(g_hl_mine&&!my_code.empty()) filter.code=my_code;
+  g_hl_items.clear();
+  {
+    std::lock_guard<std::mutex> lock(g_hl_mutex);
+    for(int i=0;i<(int)g_replay_files.size();++i) {
+      const auto& info=g_replay_info[i];
+      if(info.players.size()!=2) continue;
+      if(!words.empty()) {
+        std::wstring text;
+        for(const auto& p:info.players) text+=widen(p.code)+L'\n'+widen(p.name)+L'\n'+widen(launcher::replay::character_name(p.character))+L'\n';
+        text+=widen(info.stage)+L'\n'+g_replay_files[i].filename().wstring();
+        text=replay_lower(std::move(text));
+        bool ok=true;
+        for(const auto& w:words) if(text.find(w)==std::wstring::npos) { ok=false; break; }
+        if(!ok) continue;
+      }
+      const auto it=g_hl_games.find(g_replay_files[i].u8string());
+      if(it==g_hl_games.end()||it->second.list.empty()) continue;
+      for(const auto& h:it->second.list) {
+        if(!hl::keep(h,info,filter)) continue;
+        WinHighlightItem item;
+        item.replay_index=i;
+        item.path=g_replay_files[i];
+        item.h=h;
+        item.what=hl::describe(h);
+        item.when=hl::at(h);
+        g_hl_items.push_back(std::move(item));
+      }
+    }
+  }
+  const auto sort=hl::Sort(std::clamp(g_hl_sort,0,3));
+  if(sort!=hl::Sort::Recent)
+    std::stable_sort(g_hl_items.begin(),g_hl_items.end(),[sort](const WinHighlightItem& a,const WinHighlightItem& b){ return hl::before(a.h,b.h,sort); });
+  if(g_hl_list) {
+    SendMessageW(g_hl_list,WM_SETREDRAW,FALSE,0);
+    SendMessageW(g_hl_list,LB_RESETCONTENT,0,0);
+    for(size_t i=0;i<g_hl_items.size();++i) SendMessageW(g_hl_list,LB_ADDSTRING,0,(LPARAM)L"");
+    if(!g_hl_items.empty()) SendMessageW(g_hl_list,LB_SETCURSEL,0,0);
+    if(keep_scroll) SendMessageW(g_hl_list,LB_SETTOPINDEX,top,0);
+    SendMessageW(g_hl_list,WM_SETREDRAW,TRUE,0);
+    InvalidateRect(g_hl_list,nullptr,TRUE);
+    ShowWindow(g_hl_list,g_tab==3&&g_replay_view<0&&g_hl_view&&!g_hl_items.empty()?SW_SHOW:SW_HIDE);
+  }
+  g_hl_hot=-1; g_hl_hot_zone=0;
+  if(g_hl_view&&g_replay_status_count) highlights_status();
+  replay_buttons();
+  if(g_main) InvalidateRect(g_main,nullptr,FALSE);
+}
+void highlights_progress() {
+  if(g_hl_again.exchange(false)&&!g_hl_running.load()) highlights_start_scan();
+  if(g_hl_view) highlights_rebuild(true);
+}
+void highlights_update_captions() {
+  if(g_hl_ctrl[6]) {
+    const std::string label=g_hl_min_hits<=1?launcher::lang::tx("Any number of hits")
+                                            :launcher::lang::fill(launcher::lang::tx("{n} hits or more"),launcher::lang::Args{{"n",std::to_string(g_hl_min_hits)}});
+    SetWindowTextW(g_hl_ctrl[6],(widen(label)+L"  \x25BE").c_str());
+    InvalidateRect(g_hl_ctrl[6],nullptr,FALSE);
+  }
+  if(g_hl_ctrl[7]) InvalidateRect(g_hl_ctrl[7],nullptr,FALSE);
+}
+bool replay_button_active(UINT id) {
+  if(id==ID_REPLAY_VIEW_GAMES) return !g_hl_view;
+  if(id==ID_REPLAY_VIEW_HL) return g_hl_view;
+  if(id==ID_REPLAY_HL_COMBOS) return (g_hl_kinds&1)!=0;
+  if(id==ID_REPLAY_HL_KILLS) return (g_hl_kinds&2)!=0;
+  if(id==ID_REPLAY_HL_ZTD) return (g_hl_kinds&4)!=0;
+  if(id==ID_REPLAY_HL_EDGE) return (g_hl_kinds&8)!=0;
+  return false;
+}
+void replay_set_highlights_view(bool on) {
+  if(on==g_hl_view) return;
+  if(g_replay_view>=0) g_replay_view=-1;
+  g_hl_view=on;
+  if(g_hl_view) {
+    g_replay_status_count=true;
+    highlights_start_scan();
+    highlights_rebuild(false);
+  } else {
+    g_replay_status_count=true;
+    replay_view_build(replay_selected());
+    replay_count_status();
+  }
+  replay_layout();
+}
+void highlights_toggle_kind(int bit) {
+  g_hl_kinds^=bit; save_ini();
+  for(int i:{2,3,4,5}) if(g_hl_ctrl[i]) InvalidateRect(g_hl_ctrl[i],nullptr,FALSE);
+  highlights_rebuild(false);
+}
+void highlights_toggle_mine() {
+  if(highlights_my_code().empty()) return;
+  g_hl_mine=!g_hl_mine; save_ini();
+  if(g_hl_ctrl[7]) InvalidateRect(g_hl_ctrl[7],nullptr,FALSE);
+  highlights_rebuild(false);
+}
+void pick_highlights_min_hits() {
+  if(!g_hl_ctrl[6]) return;
+  HMENU menu=CreatePopupMenu();
+  static const int kOpts[]={1,2,3,4,5,6,8,10};
+  for(int i=0;i<8;++i) {
+    const int n=kOpts[i];
+    const std::string label=n==1?launcher::lang::tx("Any number of hits")
+                                :launcher::lang::fill(launcher::lang::tx("{n} hits or more"),launcher::lang::Args{{"n",std::to_string(n)}});
+    AppendMenuW(menu,MF_STRING|(g_hl_min_hits==n?MF_CHECKED:0),1+i,widen(label).c_str());
+  }
+  RECT r{}; GetWindowRect(g_hl_ctrl[6],&r);
+  const int pick=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY,r.left,r.bottom,0,g_main,nullptr);
+  DestroyMenu(menu);
+  if(pick<1||pick>8) return;
+  g_hl_min_hits=kOpts[pick-1]; save_ini();
+  highlights_update_captions();
+  highlights_rebuild(false);
+}
+void export_highlight_clip_row(int row) {
+  if(row<0||row>=(int)g_hl_items.size()) return;
+  namespace hl=launcher::highlights;
+  const auto& it=g_hl_items[size_t(row)];
+  const std::string stem=hl::clip_stem(it.path.stem().u8string(),it.h);
+  export_replay_video(it.path,widen(stem),hl::clip_start_frame(it.h),hl::clip_end_frame(it.h));
+}
+void watch_highlight_row(int row) {
+  if(row<0||row>=(int)g_hl_items.size()) return;
+  const auto& it=g_hl_items[size_t(row)];
+  const int start=launcher::highlights::watch_start_frame(it.h);
+  if(replay_start(it.path,0,0,L" --replay-start-frame "+std::to_wstring(start))==ReplayStart::Started) {
+    replay_status(launcher::lang::fill(launcher::lang::tx("Watching {file} from {time}."),
+                                       launcher::lang::Args{{"file",it.path.filename().u8string()},{"time",it.when}}));
+  }
+}
+void highlight_context_menu(int x,int y) {
+  if(!g_hl_list) return;
+  POINT pt{x,y};
+  if(x==-1&&y==-1) { RECT r{}; GetWindowRect(g_hl_list,&r); pt={r.left+20,r.top+20}; }
+  else { POINT client=pt; ScreenToClient(g_hl_list,&client);
+    const LRESULT hit=SendMessageW(g_hl_list,LB_ITEMFROMPOINT,0,MAKELPARAM(client.x,client.y));
+    if(HIWORD(hit)==0) SendMessageW(g_hl_list,LB_SETCURSEL,LOWORD(hit),0); }
+  const int row=highlight_selected();
+  if(row<0||row>=(int)g_hl_items.size()) return;
+  const auto& it=g_hl_items[size_t(row)];
+  HMENU menu=CreatePopupMenu();
+  const UINT busy=g_playing||g_building||video_export_busy()?MF_GRAYED:0;
+  AppendMenuW(menu,MF_STRING|(g_playing||g_building?MF_GRAYED:0),1,launcher::lang::txw(L"Watch highlight").c_str());
+  AppendMenuW(menu,MF_STRING|busy,2,launcher::lang::txw(L"Export clip (MP4)").c_str());
+  AppendMenuW(menu,MF_STRING|busy,3,launcher::lang::txw(L"Export game video (MP4)").c_str());
+  if(video_export_rendering()) AppendMenuW(menu,MF_STRING,4,launcher::lang::txw(L"Cancel video export").c_str());
+  AppendMenuW(menu,MF_SEPARATOR,0,nullptr);
+  AppendMenuW(menu,MF_STRING,5,launcher::lang::txw(L"Show in folder").c_str());
+  const int pick=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_RIGHTBUTTON,pt.x,pt.y,0,g_main,nullptr);
+  DestroyMenu(menu);
+  if(pick==1) watch_highlight_row(row);
+  else if(pick==2) export_highlight_clip_row(row);
+  else if(pick==3) export_replay_video(it.path);
+  else if(pick==4) cancel_replay_video();
+  else if(pick==5) {
+    const std::wstring args=L"/select,\""+it.path.wstring()+L"\"";
+    ShellExecuteW(g_main,L"open",L"explorer.exe",args.c_str(),nullptr,SW_SHOWNORMAL);
+  }
+}
+void hl_card_zones(RECT card,RECT* clip,RECT* watch) {
+  *watch={card.right-S(46),card.top+S(12),card.right-S(16),card.top+S(42)};
+  const int cw=replay_button_width({L"Clip"},54);
+  *clip={card.right-S(56)-cw,card.top+S(14),card.right-S(56),card.top+S(40)};
+}
+void draw_highlight_card(DRAWITEMSTRUCT* item,HDC dc) {
+  RECT r=item->rcItem; fill(dc,r,C_CONTENT_BOT);
+  const int row=(int)item->itemID;
+  if(row<0||row>=(int)g_hl_items.size()) return;
+  const auto& it=g_hl_items[size_t(row)];
+  if(it.replay_index<0||it.replay_index>=(int)g_replay_info.size()) return;
+  const auto& replay=g_replay_info[size_t(it.replay_index)];
+  if(replay.players.size()<2) return;
+  const bool selected=(item->itemState&ODS_SELECTED)!=0, hot=row==g_hl_hot;
+  RECT card=r; InflateRect(&card,-S(4),-S(4)); card.right-=S(4);
+  HRGN rgn=CreateRoundRectRgn(card.left,card.top,card.right+1,card.bottom+1,S(16),S(16));
+  const int inner=SaveDC(dc); ExtSelectClipRgn(dc,rgn,RGN_AND);
+  hgrad(dc,card,hot?RGB(0x18,0x21,0x35):C_CARD,lerp(C_CARD,stage_tint(replay.stage_id),hot?75:60,100));
+  RestoreDC(dc,inner); DeleteObject(rgn);
+  round_rect(dc,card,8,NO_FILL,NO_FILL,selected?C_ACC_HI:(hot?C_BTN_BORDER:RGB(0x24,0x2E,0x46)));
+  RECT clip_btn,watch; hl_card_zones(card,&clip_btn,&watch);
+  int x=card.left+S(16); const int cy=card.top+S(24);
+  const int players=SaveDC(dc); IntersectClipRect(dc,card.left,card.top,clip_btn.left-S(8),card.bottom);
+  x=draw_player_chip(dc,replay.players[size_t(it.h.attacker&1)],replay.winner==(it.h.attacker&1),x,cy,C_CARD);
+  draw_text(dc,L"\x2192",RECT{x+S(4),cy-S(10),x+S(24),cy+S(10)},replay_font(12,FW_SEMIBOLD),C_DIM,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+  x+=S(28);
+  x=draw_player_chip(dc,replay.players[size_t(it.h.victim&1)],replay.winner==(it.h.victim&1),x,cy,C_CARD);
+  draw_text(dc,widen(it.what),RECT{x+S(12),cy-S(11),clip_btn.left-S(8),cy+S(11)},replay_font(12,FW_SEMIBOLD),C_TEXT,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+  RestoreDC(dc,players);
+  std::wstring detail=L"\x23F1 "+widen(it.when);
+  if(!replay.stage.empty()) detail+=L"     \x25B2 "+widen(replay.stage);
+  detail+=L"     "+widen(launcher::replay::display_date(replay));
+  draw_text(dc,detail,RECT{card.left+S(16),card.top+S(48),card.right-S(220),card.bottom-S(8)},replay_font(12,FW_NORMAL),RGB(0xC4,0xCD,0xDD),DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+  draw_text(dc,it.path.filename().wstring(),RECT{card.right-S(240),card.top+S(48),card.right-S(16),card.bottom-S(8)},replay_font(11,FW_NORMAL),C_DIM,DT_RIGHT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+  const bool hc=hot&&g_hl_hot_zone==1, hw=hot&&g_hl_hot_zone==2;
+  round_rect(dc,clip_btn,13,hc?C_BTN:RGB(0x1B,0x24,0x38),hc?C_BTN:RGB(0x1B,0x24,0x38),hc?C_ACC_HI:C_BTN_BORDER);
+  draw_text(dc,L"Clip",clip_btn,replay_font(11,FW_SEMIBOLD),C_TEXT,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+  round_rect(dc,watch,15,hw?C_OK:RGB(0x1B,0x24,0x38),hw?C_OK:RGB(0x1B,0x24,0x38),C_OK);
+  RECT tri=watch; tri.left+=S(2);
+  draw_text(dc,L"\x25B6",tri,replay_symbols(11),hw?RGB(0x0E,0x15,0x22):C_OK,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+}
+void draw_highlight(DRAWITEMSTRUCT* item) {
+  HDC dc=item->hDC; const int saved=SaveDC(dc);
+  RECT client; GetClientRect(item->hwndItem,&client); IntersectClipRect(dc,client.left,client.top,client.right,client.bottom);
+  RECT r=item->rcItem; IntersectRect(&r,&r,&client);
+  const int w=r.right-r.left, h=r.bottom-r.top;
+  HDC md=w>0&&h>0?CreateCompatibleDC(dc):nullptr;
+  HBITMAP bm=md?CreateCompatibleBitmap(dc,client.right,client.bottom):nullptr;
+  if(!bm) { if(md) DeleteDC(md); if(w>0&&h>0) draw_highlight_card(item,dc); RestoreDC(dc,saved); return; }
+  HGDIOBJ old=SelectObject(md,bm);
+  DRAWITEMSTRUCT copy=*item; copy.hDC=md;
+  draw_highlight_card(&copy,md);
+  BitBlt(dc,r.left,r.top,w,h,md,r.left,r.top,SRCCOPY);
+  SelectObject(md,old); DeleteObject(bm); DeleteDC(md);
+  RestoreDC(dc,saved);
+}
+LRESULT CALLBACK hl_list_proc(HWND h,UINT m,WPARAM w,LPARAM l,UINT_PTR,DWORD_PTR) {
+  auto zone_at=[&](POINT p,int* row)->int {
+    const LRESULT hit=SendMessageW(h,LB_ITEMFROMPOINT,0,MAKELPARAM(p.x,p.y));
+    *row=HIWORD(hit)?-1:LOWORD(hit);
+    if(*row<0||*row>=(int)g_hl_items.size()) { *row=-1; return 0; }
+    RECT r{}; SendMessageW(h,LB_GETITEMRECT,*row,(LPARAM)&r);
+    RECT card=r; InflateRect(&card,-S(4),-S(4)); card.right-=S(4);
+    RECT clip_btn,watch; hl_card_zones(card,&clip_btn,&watch);
+    return PtInRect(&watch,p)?2:(PtInRect(&clip_btn,p)?1:0);
+  };
+  switch(m) {
+    case WM_ERASEBKGND: return 1;
+    case WM_PAINT: {
+      PAINTSTRUCT ps; HDC dc=BeginPaint(h,&ps);
+      RECT c; GetClientRect(h,&c);
+      if(c.right>0&&c.bottom>0) {
+        HDC md=CreateCompatibleDC(dc); HBITMAP bm=CreateCompatibleBitmap(dc,c.right,c.bottom); HGDIOBJ old=SelectObject(md,bm);
+        fill(md,c,C_CONTENT_BOT);
+        DefSubclassProc(h,WM_PRINTCLIENT,(WPARAM)md,PRF_CLIENT);
+        BitBlt(dc,ps.rcPaint.left,ps.rcPaint.top,ps.rcPaint.right-ps.rcPaint.left,ps.rcPaint.bottom-ps.rcPaint.top,md,ps.rcPaint.left,ps.rcPaint.top,SRCCOPY);
+        SelectObject(md,old); DeleteObject(bm); DeleteDC(md);
+      }
+      EndPaint(h,&ps);
+      return 0;
+    }
+    case WM_MOUSEMOVE: {
+      int row; const int zone=zone_at(POINT{GET_X_LPARAM(l),GET_Y_LPARAM(l)},&row);
+      if(row!=g_hl_hot||zone!=g_hl_hot_zone) {
+        RECT r{};
+        if(g_hl_hot>=0&&SendMessageW(h,LB_GETITEMRECT,g_hl_hot,(LPARAM)&r)!=LB_ERR) InvalidateRect(h,&r,FALSE);
+        g_hl_hot=row; g_hl_hot_zone=zone;
+        if(row>=0&&SendMessageW(h,LB_GETITEMRECT,row,(LPARAM)&r)!=LB_ERR) InvalidateRect(h,&r,FALSE);
+      }
+      TRACKMOUSEEVENT t{sizeof t,TME_LEAVE,h,0}; TrackMouseEvent(&t);
+      break;
+    }
+    case WM_MOUSELEAVE:
+      if(g_hl_hot>=0) { RECT r{}; if(SendMessageW(h,LB_GETITEMRECT,g_hl_hot,(LPARAM)&r)!=LB_ERR) InvalidateRect(h,&r,FALSE); }
+      g_hl_hot=-1; g_hl_hot_zone=0;
+      break;
+    case WM_SETCURSOR: { POINT p; GetCursorPos(&p); ScreenToClient(h,&p); int row; zone_at(p,&row); if(row>=0) { SetCursor(LoadCursorW(nullptr,IDC_HAND)); return TRUE; } break; }
+    case WM_LBUTTONUP: {
+      const LRESULT r=DefSubclassProc(h,m,w,l);
+      int row; const int zone=zone_at(POINT{GET_X_LPARAM(l),GET_Y_LPARAM(l)},&row);
+      if(row>=0) {
+        SendMessageW(h,LB_SETCURSEL,row,0);
+        replay_buttons();
+        if(zone==2) watch_highlight_row(row);
+        else if(zone==1) export_highlight_clip_row(row);
+      }
+      return r;
+    }
+    case WM_LBUTTONDBLCLK: {
+      int row; zone_at(POINT{GET_X_LPARAM(l),GET_Y_LPARAM(l)},&row);
+      if(row>=0) watch_highlight_row(row);
+      return 0;
+    }
+    case WM_KEYDOWN:
+      if(w==VK_RETURN) { watch_highlight_row(highlight_selected()); return 0; }
+      break;
+  }
+  return DefSubclassProc(h,m,w,l);
+}
+
 // "Hide short games" looks like "Show it as it was played", box, tick and label. That one is a
 // button the main window draws (draw_button). This one is a small window of the page's own that
 // draws and clicks itself, into a bitmap first so a repaint never shows it half done.
@@ -1658,16 +2143,22 @@ void paint_replay_tick(HWND h,HDC target) {
   RECT box{r.left+S(1),r.top+S(5),r.left+S(17),r.top+S(21)};
   round_rect(dc,box,3,C_FIELD,C_FIELD,C_BTN_BORDER);
   const int id=GetDlgCtrlID(h);
-  const bool save=id==ID_REPLAY_SAVE, lunar=id==ID_REPLAY_LUNAR;
-  if(save?g_save_replays:lunar?g_lunar_upload:g_replay_hide_short) {
-    HPEN pen=CreatePen(PS_SOLID,S(2),C_ACC_HI); HGDIOBJ old_pen=SelectObject(dc,pen);
+  const bool save=id==ID_REPLAY_SAVE, mine=id==ID_REPLAY_HL_MINE, lunar=id==ID_REPLAY_LUNAR;
+  const std::string code=mine?highlights_my_code():std::string();
+  const bool enabled=!mine||!code.empty();
+  const bool checked=save?g_save_replays:lunar?g_lunar_upload:(mine?(g_hl_mine&&enabled):g_replay_hide_short);
+  if(checked) {
+    HPEN pen=CreatePen(PS_SOLID,S(2),enabled?C_ACC_HI:C_FAINT); HGDIOBJ old_pen=SelectObject(dc,pen);
     MoveToEx(dc,box.left+S(3),box.top+S(8),nullptr);
     LineTo(dc,box.left+S(7),box.bottom-S(4));
     LineTo(dc,box.right-S(3),box.top+S(3));
     SelectObject(dc,old_pen); DeleteObject(pen);
   }
   RECT label=r; label.left+=S(24);
-  draw_text(dc,save?launcher::lang::txw(L"Save replays"):lunar?launcher::lang::txw(L"Upload to Lunar Melee"):std::wstring(L"Hide short games"),label,g_font_small,C_DIM,DT_LEFT|DT_SINGLELINE|DT_VCENTER);
+  std::wstring text=save?launcher::lang::txw(L"Save replays"):lunar?launcher::lang::txw(L"Upload to Lunar Melee"):launcher::lang::txw(L"Hide short games");
+  if(mine) text=code.empty()?launcher::lang::txw(L"Only mine (sign in first)")
+                            :widen(launcher::lang::fill(launcher::lang::tx("Only mine ({code})"),launcher::lang::Args{{"code",code}}));
+  draw_text(dc,text,label,g_font_small,enabled?C_DIM:C_FAINT,DT_LEFT|DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS);
   BitBlt(target,0,0,r.right,r.bottom,dc,0,0,SRCCOPY);
   SelectObject(dc,old); DeleteObject(b); DeleteDC(dc);
 }
@@ -1684,6 +2175,9 @@ void create_replay_controls() {
   g_replays[0]=make(L"LISTBOX",L"",LBS_OWNERDRAWFIXED|LBS_HASSTRINGS|LBS_NOTIFY|LBS_NOINTEGRALHEIGHT|WS_VSCROLL,212,128,748,482,ID_REPLAY_LIST);
   SendMessageW(g_replays[0],LB_SETITEMHEIGHT,0,S(84)); SetWindowTheme(g_replays[0],L"DarkMode_Explorer",nullptr);
   SetWindowSubclass(g_replays[0],replay_list_proc,1,0);
+  g_hl_list=make(L"LISTBOX",L"",LBS_OWNERDRAWFIXED|LBS_HASSTRINGS|LBS_NOTIFY|LBS_NOINTEGRALHEIGHT|WS_VSCROLL,212,162,748,448,ID_REPLAY_HL_LIST);
+  SendMessageW(g_hl_list,LB_SETITEMHEIGHT,0,S(84)); SetWindowTheme(g_hl_list,L"DarkMode_Explorer",nullptr);
+  SetWindowSubclass(g_hl_list,hl_list_proc,1,0);
   g_replays[1]=make(L"BUTTON",L"Browse...",BS_OWNERDRAW,212,622,120,34,ID_REPLAY_BROWSE);
   g_replays[2]=make(L"BUTTON",L"Watch Replay",BS_OWNERDRAW,808,622,150,34,ID_REPLAY_WATCH);
   g_replays[3]=make(L"BUTTON",L"Refresh",BS_OWNERDRAW,340,622,100,34,ID_REPLAY_REFRESH);
@@ -1702,8 +2196,9 @@ void create_replay_controls() {
   g_replays[10]=make(tick.lpszClassName,L"",0,754,93,206,24,ID_REPLAY_HIDESHORT);
   // Off: matches record into a scratch folder the launcher empties before the next launch (replay_dir_for_game).
   g_replays[13]=make(tick.lpszClassName,L"",0,456,627,200,24,ID_REPLAY_SAVE);
-  // Lunar Melee auto-upload (launcher_lunar.inl): on the top row, between the title and Match history.
-  g_replays[17]=make(tick.lpszClassName,L"",0,430,31,210,24,ID_REPLAY_LUNAR);
+  // Lunar Melee auto-upload (launcher_lunar.inl): right of the status line, over "Hide short games" (the top row
+  // has the Games and Highlights switch).
+  g_replays[17]=make(tick.lpszClassName,L"",0,754,57,206,24,ID_REPLAY_LUNAR);
   // The queue's buttons, under "Watch Replay". Shown while something is queued (replay_buttons).
   g_replays[11]=make(L"BUTTON",L"",BS_OWNERDRAW,808,662,150,30,ID_REPLAY_QUEUE);
   g_replays[12]=make(L"BUTTON",L"Clear queue",BS_OWNERDRAW,698,662,102,30,ID_REPLAY_QUEUE_CLEAR);
@@ -1715,6 +2210,15 @@ void create_replay_controls() {
   g_replays[15]=make(L"BUTTON",L"Replay folder...",BS_OWNERDRAW,808,26,150,30,ID_REPLAY_FOLDER);
   // Owner 12-12: Match history lives with the replays (it was its own sidebar row): your YouGame ranked results.
   g_replays[16]=make(L"BUTTON",L"Match history",BS_OWNERDRAW,650,26,150,30,ID_REPLAY_HISTORY);
+  // Highlights view switch and filters.
+  g_hl_ctrl[0]=make(L"BUTTON",L"Games",BS_OWNERDRAW,466,26,78,30,ID_REPLAY_VIEW_GAMES);
+  g_hl_ctrl[1]=make(L"BUTTON",L"Highlights",BS_OWNERDRAW,548,26,96,30,ID_REPLAY_VIEW_HL);
+  g_hl_ctrl[2]=make(L"BUTTON",L"Combos",BS_OWNERDRAW,212,126,82,28,ID_REPLAY_HL_COMBOS);
+  g_hl_ctrl[3]=make(L"BUTTON",L"Kills",BS_OWNERDRAW,300,126,68,28,ID_REPLAY_HL_KILLS);
+  g_hl_ctrl[4]=make(L"BUTTON",L"Zero-to-deaths",BS_OWNERDRAW,374,126,126,28,ID_REPLAY_HL_ZTD);
+  g_hl_ctrl[5]=make(L"BUTTON",L"Edgeguards",BS_OWNERDRAW,506,126,104,28,ID_REPLAY_HL_EDGE);
+  g_hl_ctrl[6]=make(L"BUTTON",L"",BS_OWNERDRAW,618,126,176,28,ID_REPLAY_HL_MINHITS);
+  g_hl_ctrl[7]=make(tick.lpszClassName,L"",0,754,93,206,24,ID_REPLAY_HL_MINE);
   WNDCLASSEXW wc{sizeof wc}; wc.lpfnWndProc=stats_proc; wc.hInstance=GetModuleHandleW(nullptr);
   wc.hCursor=LoadCursorW(nullptr,IDC_ARROW); wc.lpszClassName=L"MeleeUnlockedReplayStats";
   RegisterClassExW(&wc);
@@ -1768,10 +2272,24 @@ void paint_replays(HDC dc) {
   // under the "Save replays" box and the Watch live button, so "Waiting for a live game..." was hidden
   // and pressing Watch live looked like it did nothing.
   if(g_replay_status.empty())
-    draw_text(dc,L"Relive your matches and see the details that matter.",LR(214,58,740,22),g_font,C_DIM,DT_LEFT|DT_VCENTER|DT_SINGLELINE);
+    draw_text(dc,L"Relive your matches and see the details that matter.",LR(214,58,530,22),g_font,C_DIM,DT_LEFT|DT_VCENTER|DT_SINGLELINE);
   else
-    draw_text(dc,widen(g_replay_status),LR(214,58,740,22),g_font,g_live_watch?C_TEXT:C_DIM,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+    draw_text(dc,widen(g_replay_status),LR(214,58,530,22),g_font,g_live_watch?C_TEXT:C_DIM,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
   round_rect(dc,LR(212,90,320,30),7,C_FIELD,C_FIELD,C_FIELD_BORDER);   // the search box
+  if(g_hl_view) {
+    if(g_hl_items.empty()) {
+      round_rect(dc,LR(212,162,748,448),12,C_FIELD,C_FIELD,C_FIELD_BORDER);
+      const bool reading=g_hl_running.load()||g_replay_status.rfind("Loading",0)==0;
+      const bool any=highlights_total_count()>0;
+      const wchar_t* head=any?L"No highlights match":(reading?L"Reading your games...":L"No highlights yet");
+      const wchar_t* sub=any?L"Try another search, tick more kinds, or allow fewer hits."
+                            :(reading?L"Combos, kills, zero-to-deaths and edgeguards appear here as each game is read."
+                                     :L"Highlights come from two-player games in your replay folders.");
+      draw_text(dc,head,LR(212,334,748,34),g_font_big,C_TEXT,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+      draw_text(dc,sub,LR(212,372,748,28),g_font,C_DIM,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+    }
+    return;
+  }
   if(g_replay_visible.empty()) {
     // The list box is hidden while it has no rows (replay_view_build), so this shows in its place.
     round_rect(dc,LR(212,128,748,482),12,C_FIELD,C_FIELD,C_FIELD_BORDER);

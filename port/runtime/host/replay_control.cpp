@@ -99,6 +99,7 @@ struct State {
 
   // "As it was played".
   std::string trace_file, replay_path;
+  int32_t start_frame = kNoFrame, end_frame = kNoFrame;
   bool as_experienced = false, trace_checked = false, trace_on = false;
   net_trace::Schedule schedule;
   net_trace::Pacer pacer;
@@ -598,6 +599,9 @@ std::string player_name(int port) {
 void set_trace_file(const std::string& path) { g.trace_file = path; }
 void set_as_experienced(bool on) { g.as_experienced = on; }
 void set_replay_path(const std::string& path) { g.replay_path = path; }
+void set_start_frame(int32_t frame) { g.start_frame = frame; }
+void set_end_frame(int32_t frame) { g.end_frame = frame; }
+int32_t end_frame() { return g.end_frame; }
 
 void begin(int32_t first_frame, int32_t last_frame, const Engine& engine) {
   host::voice::replay::play_begin(g.replay_path);   // the match's saved voice chat, when there is one
@@ -627,6 +631,18 @@ void begin(int32_t first_frame, int32_t last_frame, const Engine& engine) {
   load_trace();
   if (!g.active.exchange(true) && g.keep_on)
     host::log("replay: controls on, a state kept every %d frames for jumping back", g.keep_interval);
+  // --replay-start-frame: jump straight to the requested frame once at launch (unseen and muted).
+  const int32_t initial_start = g.start_frame;
+  g.start_frame = kNoFrame;
+  if (initial_start != kNoFrame) {
+    const int32_t limit = g.end_frame != kNoFrame ? std::min(last_frame, g.end_frame) : std::max(first_frame, last_frame - 60);
+    const int32_t target = std::clamp(initial_start, first_frame, std::max(first_frame, limit));
+    if (target > first_frame) {
+      g.seek_from = first_frame;
+      g.seek_started = host::now_seconds();
+      enter_seek(first_frame, target);
+    }
+  }
 }
 
 void end() {

@@ -779,28 +779,33 @@ fs::path video_export_folder() {
   return fs::u8path(replay_dir()) / "Videos";
 }
 
-void video_export_start(const fs::path& file) {
+void video_export_start(const fs::path& file, const std::string& custom_stem = {}, int start_frame = INT_MIN, int end_frame = INT_MIN) {
   if (g_export.rendering || g_export.muxing.load()) { status("A video is already being exported."); return; }
   std::error_code ec;
   const fs::path folder = video_export_folder();
   fs::create_directories(folder, ec);
-  fs::path out = folder / (file.stem().string() + ".mp4");
-  for (int n = 2; fs::exists(out, ec); ++n) out = folder / (file.stem().string() + " (" + std::to_string(n) + ").mp4");
+  const std::string base = custom_stem.empty() ? file.stem().string() : custom_stem;
+  fs::path out = folder / (base + ".mp4");
+  for (int n = 2; fs::exists(out, ec); ++n) out = folder / (base + " (" + std::to_string(n) + ").mp4");
   const fs::path work = fs::path(g_dir) / "VideoExport";
   fs::remove_all(work, ec);
   fs::create_directories(work, ec);
-  g_export.replay = file.filename().string();
+  const bool clip = start_frame != INT_MIN || end_frame != INT_MIN;
+  g_export.replay = clip ? (base + ".mp4") : file.filename().string();
   g_export.out = out.string();
   g_export.work = work.string();
   g_export.cancelled = false;
   g_replay_playing.clear();
-  if (replay_start(file, {"--output-directory", work.string(), "--dump-unpaced", "--volume", "0"}) != ReplayStart::Started) {
+  std::vector<std::string> extra = {"--output-directory", work.string(), "--dump-unpaced", "--volume", "0"};
+  if (start_frame != INT_MIN) { extra.push_back("--replay-start-frame"); extra.push_back(std::to_string(start_frame)); }
+  if (end_frame != INT_MIN) { extra.push_back("--replay-end-frame"); extra.push_back(std::to_string(end_frame)); }
+  if (replay_start(file, extra) != ReplayStart::Started) {
     fs::remove_all(work, ec);
     return;
   }
   g_export.rendering = true;
-  status("Exporting " + g_export.replay + ": the replay plays once, out of sight and as fast as your PC can draw it. "
-         "Right-click a replay to cancel.");
+  status("Exporting " + g_export.replay + (clip ? ": rendering the highlight clip out of sight. Right-click to cancel."
+                                                : ": the replay plays once, out of sight and as fast as your PC can draw it. Right-click a replay to cancel."));
 }
 
 // The game has ended while exporting: join the files, or clean up after a stop.
@@ -995,6 +1000,143 @@ void load_stats(const std::string& path) {
     g_stats_info = std::move(info);
     g_stats_trace = std::move(trace);
     g_stats_loading = false;
+    core::wake();
+  }).detach();
+}
+
+// Highlights: every listed game's combos, kills and zero-to-deaths (launcher_highlights.h), read with the match stats
+// on one worker thread, newest game first. The cache (User/highlights-cache.json) keeps each game's list by path,
+// size and write time, so only new or changed games are read again; kHighlightsVersion drops it when the rules change.
+constexpr int kHighlightsVersion = 2;
+struct HighlightGame {
+  uintmax_t size = 0;
+  long long written = 0;
+  std::vector<launcher::highlights::Highlight> list;
+};
+std::mutex g_hl_mutex;
+std::map<std::string, HighlightGame> g_hl_games;   // by path (string()), the cache's and this run's
+bool g_hl_cache_read = false;
+std::atomic<bool> g_hl_running{false}, g_hl_again{false};
+std::atomic<int> g_hl_done{0}, g_hl_total{0};
+
+fs::path highlights_cache_path() { return fs::path(g_dir) / "User" / "highlights-cache.json"; }
+void read_highlights_cache();
+void read_highlights_cache_file() {
+  std::ifstream input(highlights_cache_path(), std::ios::binary);
+  if (!input) return;
+  const auto data = nlohmann::json::parse(input, nullptr, false);
+  if (!data.is_object() || data.value("version", 0) != kHighlightsVersion) return;
+  const auto games = data.find("games");
+  if (games == data.end() || !games->is_object()) return;
+  for (auto it = games->begin(); it != games->end(); ++it) {
+    const auto& g = it.value();
+    if (!g.is_object()) continue;
+    HighlightGame game;
+    game.size = g.value("size", uintmax_t(0));
+    game.written = g.value("time", 0LL);
+    const auto list = g.find("h");
+    if (list != g.end() && list->is_array())
+      for (const auto& e : *list) {
+        if (!e.is_array() || e.size() != 11) continue;
+        launcher::highlights::Highlight h;
+        h.kind = launcher::highlights::Kind(std::clamp(e[0].get<int>(), 0, 3));
+        h.attacker = e[1].get<int>();
+        h.victim = e[2].get<int>();
+        h.start_frame = e[3].get<int>();
+        h.end_frame = e[4].get<int>();
+        h.start_percent = e[5].get<float>();
+        h.end_percent = e[6].get<float>();
+        h.hits = e[7].get<int>();
+        h.killed = e[8].get<int>() != 0;
+        h.last_move = e[9].get<int>();
+        h.direction = e[10].get<int>();
+        h.score = launcher::highlights::score(h);
+        game.list.push_back(h);
+      }
+    g_hl_games[it.key()] = std::move(game);
+  }
+}
+// A damaged cache (a value of the wrong type) is dropped whole: the games are read again.
+void read_highlights_cache() {
+  try {
+    read_highlights_cache_file();
+  } catch (const std::exception&) {
+    g_hl_games.clear();
+  }
+}
+void write_highlights_cache() {
+  nlohmann::json games = nlohmann::json::object();
+  {
+    std::lock_guard<std::mutex> lock(g_hl_mutex);
+    for (const auto& [path, game] : g_hl_games) {
+      nlohmann::json list = nlohmann::json::array();
+      for (const auto& h : game.list)
+        list.push_back({int(h.kind), h.attacker, h.victim, h.start_frame, h.end_frame, h.start_percent, h.end_percent,
+                        h.hits, h.killed ? 1 : 0, h.last_move, h.direction});
+      games[path] = {{"size", game.size}, {"time", game.written}, {"h", std::move(list)}};
+    }
+  }
+  std::error_code ec;
+  const fs::path file = highlights_cache_path();
+  fs::create_directories(file.parent_path(), ec);
+  const fs::path tmp = fs::path(file).concat(".tmp");
+  {
+    std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+    if (!out) return;
+    out << nlohmann::json{{"version", kHighlightsVersion}, {"games", std::move(games)}}.dump();
+    if (!out) return;
+  }
+  fs::rename(tmp, file, ec);
+}
+long long written_time(const fs::path& f) {
+  std::error_code ec;
+  const auto t = fs::last_write_time(f, ec);
+  return ec ? 0 : (long long)std::chrono::duration_cast<std::chrono::seconds>(t.time_since_epoch()).count();
+}
+void scan_highlights() {
+  if (g_hl_running.exchange(true)) { g_hl_again = true; return; }
+  std::thread([] {
+    {
+      std::lock_guard<std::mutex> lock(g_hl_mutex);
+      if (!g_hl_cache_read) { g_hl_cache_read = true; read_highlights_cache(); }
+    }
+    do {
+      g_hl_again = false;
+      std::vector<fs::path> files;
+      {
+        std::lock_guard<std::mutex> lock(g_replay_mutex);
+        files = g_replay_files;
+      }
+      g_hl_total = int(files.size());
+      g_hl_done = 0;
+      int fresh = 0;
+      for (const auto& f : files) {
+        if (host::g_exit_requested.load()) break;
+        std::error_code ec;
+        const uintmax_t size = fs::file_size(f, ec);
+        const long long written = written_time(f);
+        bool cached = false;
+        {
+          std::lock_guard<std::mutex> lock(g_hl_mutex);
+          const auto it = g_hl_games.find(f.string());
+          cached = it != g_hl_games.end() && it->second.size == size && it->second.written == written;
+        }
+        if (!cached) {
+          HighlightGame game;
+          game.size = size;
+          game.written = written;
+          game.list = launcher::highlights::find(launcher::replay::inspect(f, true));
+          {
+            std::lock_guard<std::mutex> lock(g_hl_mutex);
+            g_hl_games[f.string()] = std::move(game);
+          }
+          if (++fresh % 100 == 0) write_highlights_cache();
+        }
+        if (++g_hl_done % 20 == 0) core::wake();
+      }
+      if (fresh) write_highlights_cache();
+    } while (g_hl_again.load() && !host::g_exit_requested.load());
+    g_hl_running = false;
     core::wake();
   }).detach();
 }
@@ -1929,8 +2071,10 @@ Stats stats() {
   st.trace = in::g_stats_trace;
   return st;
 }
-Start start(const std::string& path) {
-  switch (in::replay_start(fs::path(path))) {
+Start start(const std::string& path, int start_frame) {
+  std::vector<std::string> extra;
+  if (start_frame != INT_MIN) { extra.push_back("--replay-start-frame"); extra.push_back(std::to_string(start_frame)); }
+  switch (in::replay_start(fs::path(path), extra)) {
     case in::ReplayStart::Started: return Start::Started;
     case in::ReplayStart::Skipped: return Start::Skipped;
     default: return Start::Failed;
@@ -1958,6 +2102,9 @@ void play_queue() {
 bool live_watching() { return in::g_live_watch; }
 void live_toggle() { in::live_toggle(); }
 void export_video(const std::string& path) { in::video_export_start(fs::path(path)); }
+void export_clip(const std::string& path, const std::string& stem, int start_frame, int end_frame) {
+  in::video_export_start(fs::path(path), stem, start_frame, end_frame);
+}
 bool exporting_video() { return in::g_export.rendering || in::g_export.muxing.load(); }
 bool rendering_video() { return in::g_export.rendering; }
 // The export's game has no window on screen to close: stop it from here.
@@ -1968,6 +2115,102 @@ void cancel_video_export() {
 }
 std::string video_folder() { return in::video_export_folder().string(); }
 }  // namespace replays
+
+// ---------------------------------------------------------------------------- highlights
+namespace highlights {
+namespace hl = launcher::highlights;
+void scan() { in::scan_highlights(); }
+Scan progress() {
+  Scan s;
+  s.running = in::g_hl_running.load();
+  s.done = in::g_hl_done.load();
+  s.total = in::g_hl_total.load();
+  return s;
+}
+size_t total() {
+  std::lock_guard<std::mutex> lock(in::g_replay_mutex);
+  std::lock_guard<std::mutex> hl_lock(in::g_hl_mutex);
+  size_t n = 0;
+  for (const auto& f : in::g_replay_files) {
+    const auto it = in::g_hl_games.find(f.string());
+    if (it != in::g_hl_games.end()) n += it->second.list.size();
+  }
+  return n;
+}
+std::vector<Item> snapshot(const std::string& search, const hl::Filter& filter, hl::Sort sort) {
+  namespace rs = launcher::replay_stats;
+  const auto words = rs::search_words(search);
+  std::vector<Item> items;
+  {
+    std::lock_guard<std::mutex> lock(in::g_replay_mutex);
+    std::lock_guard<std::mutex> hl_lock(in::g_hl_mutex);
+    for (size_t i = 0; i < in::g_replay_files.size(); ++i) {
+      const auto& file = in::g_replay_files[i];
+      const auto game = in::g_hl_games.find(file.string());
+      if (game == in::g_hl_games.end() || game->second.list.empty()) continue;
+      const auto info_it = in::g_replay_info.find(file.string());
+      if (info_it == in::g_replay_info.end()) continue;
+      const auto& info = info_it->second;
+      if (info.players.size() != 2 || !rs::listed(info, file.filename().string(), words, false)) continue;
+      auto side = [&](int p) {
+        replays::Side s;
+        const auto& pl = info.players[size_t(p)];
+        s.character = pl.character;
+        s.costume = pl.costume;
+        s.port = pl.port;
+        s.name = pl.name;
+        s.code = pl.code;
+        s.winner = p == info.winner;
+        return s;
+      };
+      // Newest game first; in a game, its last moment first, so Most recent reads down from the latest.
+      for (auto h = game->second.list.rbegin(); h != game->second.list.rend(); ++h) {
+        if (h->attacker < 0 || h->attacker > 1 || h->victim < 0 || h->victim > 1 || !hl::keep(*h, info, filter)) continue;
+        Item item;
+        item.replay_index = i;
+        item.path = file.string();
+        item.file_name = file.filename().string();
+        item.date = launcher::replay::display_date(info);
+        item.stage = info.stage;
+        item.stage_id = info.stage_id;
+        item.attacker = side(h->attacker);
+        item.victim = side(h->victim);
+        item.h = *h;
+        item.what = hl::describe(*h);
+        item.when = hl::at(*h);
+        items.push_back(std::move(item));
+      }
+    }
+  }
+  if (sort != hl::Sort::Recent)
+    std::stable_sort(items.begin(), items.end(), [sort](const Item& a, const Item& b) { return hl::before(a.h, b.h, sort); });
+  return items;
+}
+Choices choices() {
+  Choices c;
+  const std::string kinds = in::ini_extra("hlkinds"), min_hits = in::ini_extra("hlminhits"), sort = in::ini_extra("hlsort");
+  if (!kinds.empty()) {
+    const int k = std::atoi(kinds.c_str());
+    c.filter.combos = k & 1;
+    c.filter.kills = k & 2;
+    c.filter.zero_to_deaths = k & 4;
+    c.filter.edgeguards = k & 8;
+  }
+  if (!min_hits.empty()) c.filter.min_hits = std::clamp(std::atoi(min_hits.c_str()), 1, 20);
+  if (!sort.empty()) c.sort = hl::Sort(std::clamp(std::atoi(sort.c_str()), 0, 3));
+  c.mine = in::ini_extra("hlmine") == "1";
+  return c;
+}
+void set_choices(const Choices& c) {
+  const int kinds = (c.filter.combos ? 1 : 0) | (c.filter.kills ? 2 : 0) | (c.filter.zero_to_deaths ? 4 : 0) |
+                    (c.filter.edgeguards ? 8 : 0);
+  // Defaults are not written, so launcher.ini stays as it was for a player who never changes them.
+  in::set_ini_extra("hlkinds", kinds == 15 ? std::string() : std::to_string(kinds));
+  in::set_ini_extra("hlminhits", c.filter.min_hits == 3 ? std::string() : std::to_string(c.filter.min_hits));
+  in::set_ini_extra("hlsort", c.sort == hl::Sort::Best ? std::string() : std::to_string(int(c.sort)));
+  in::set_ini_extra("hlmine", c.mine ? "1" : "");
+}
+}  // namespace highlights
 
 // ---------------------------------------------------------------------------- crash reports
 namespace crash {
