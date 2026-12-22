@@ -1,12 +1,12 @@
 # Upload replays to Lunar Melee
 
-Status: **built** on both launchers (Windows, Linux Qt, Linux ImGui). Branch `claude/festive-cerf-8i2yeh`, cut
+Status: **built** on both launchers (Windows, Linux Qt, Linux ImGui) and merged into this fork (PR 45, 46). It was cut
 from upstream `Hero88go/melee-unlocked` `main` at 7058e23 (1.0.99). The branch adds new files and makes small,
 additive edits to existing ones, so it merges into upstream cleanly.
 
 Lunar opened real uploads on 2026-12-20 at `https://lunarmelee.com/api/uploads`
 (https://lunarmelee.com/developers#guide-uploads). The launchers use that endpoint. The earlier test endpoint at
-`api.lunarmelee.com` stays switched off; `HANDOFF-LUNAR-UPLOAD-API.md` has the probes from when it was the only way
+`api.lunarmelee.com` stays switched off; `docs/lunar-upload-api-probes.md` has the probes from when it was the only way
 in.
 
 ## Goal

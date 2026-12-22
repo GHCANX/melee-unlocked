@@ -16,8 +16,7 @@ an API a launcher can use.
 > https://lunarmelee.com/api/uploads with an upload key: ..."}`. The launchers use the new address; the rest of this
 > file is the record of the earlier test endpoint.
 
-Related: the feature plan is in `docs/lunar-replay-upload.md` on branch `claude/festive-cerf-8i2yeh`, which is
-cut from upstream `Hero88go/melee-unlocked` `main` at 7058e23 (1.0.99).
+Related: the feature itself is described in [lunar-replay-upload.md](lunar-replay-upload.md).
 
 ## Findings
 
