@@ -910,12 +910,12 @@ std::string bot_text(int choice, int level) {
 // ---------------------------------------------------------------- the pages: rules, add a friend
 void page_box(float x, float y, float w, const View& v) {
   const Ink head{Face::Title, 13, kWhite, true, 2};
-  const Ink small{Face::Body, 10, kGold, false, 0, false, 1.5f};
+  const Ink small_ink{Face::Body, 10, kGold, false, 0, false, 1.5f};
   if (g.page == Page::Rules) {
     const float h = px(!v.my_code.empty() && v.hosting ? 290 : 262);
     glow(x, y, x + w, y + h, px(6), IM_COL32(243, 194, 46, 90), px(10));
     steel(x, y, x + w, y + h, kGold);
-    text(small, x + px(8), y + px(8), "ROOM");
+    text(small_ink, x + px(8), y + px(8), "ROOM");
     text(head, x + px(8), y + px(20), "RULES");
     // Match: the ring's kind, or the one being voted on; a note under it says why a kind is not offered.
     const bool note = g.match_note_until > ImGui::GetTime() && !g.match_note.empty();
@@ -1007,7 +1007,7 @@ void page_box(float x, float y, float w, const View& v) {
     steel(x, y, x + w, y + h, kGold);
     const bool lobby = !v.my_code.empty();
     const bool yg = yougame::mode_policy::arena_uses_yougame(yougame::menu_service(), yougame::session());
-    text(small, x + px(8), y + px(8), yg ? "FRIENDS" : lobby ? "LOBBY" : "ROOM");
+    text(small_ink, x + px(8), y + px(8), yg ? "FRIENDS" : lobby ? "LOBBY" : "ROOM");
     text(head, x + px(8), y + px(20), yg || lobby ? "JOIN A FRIEND" : "ADD A FRIEND");
     const Ink dim{Face::Body, 10, kDimText};
     text(dim, x + px(8), y + px(40), yg ? fit(dim, "Their code or name. OK: go to their room", w - px(16))
@@ -2251,10 +2251,10 @@ void frame(const Frame& f) {
     // Over the picture (no bars) only the hand pushed into the edge opens a panel: near the edge the
     // hand is still on the outer icons, which an opening panel would cover.
     const bool notice_here = notice_side == s;
-    const bool near = g.side == s + 1 || (g.page != Page::None && s == 1) || test_open || notice_here ||
+    const bool hand_near = g.side == s + 1 || (g.page != Page::None && s == 1) || test_open || notice_here ||
                       (!overlay && have_hand && (s == 0 ? hand_x <= -30.0f : hand_x >= 21.0f)) ||
                       (s == 0 ? mouse.x >= 0 && mouse.x < bar : mouse.x > f.display_w - bar && mouse.x <= f.display_w);
-    if (near) g.pop_seen[s] = f.time;
+    if (hand_near) g.pop_seen[s] = f.time;
     const bool out = f.time - g.pop_seen[s] < 0.6;
     g.pop[s] = std::clamp(g.pop[s] + (float)(dt / 0.28) * (out ? 1.f : -1.f), 0.f, 1.f);
   }
