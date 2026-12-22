@@ -312,9 +312,17 @@ pack.
   results, rules, ranked splash, main menu and its descriptions, fighters and the tournament stages are in
   `lang/pc-settings/`.
 
-Still open: PhOB, the arena room panel and the Lab view (phase 2); the two-line fighter names on the select screen
-("CAPTAIN" / "FALCON") and the stages outside the tournament set (phase 3); phases 4 to 6. Online pages drawn by
-Melee's own engine (the classic UI) wait for the glyph cache in phase 4.
+- Phase 2, the rest: the arena room panel translates where it measures and draws (`arena_panel.cpp`, `tr`, with
+  `fill` for lines that carry a name or a number, and a wrap that breaks Chinese, Japanese and Korean between
+  characters). The Lab view's fighter names and notices, PhOB's menu titles and descriptions (through the Practice
+  menu's text, which already translates) and PhOB's F1 rows.
+- Phase 3, the rest: the stages outside the tournament set. The select screen's door draws the fighter's whole name
+  through `fit_text`, so it was already translated; the two-line names in `tables.inl` (`line1`, `line2`) are not
+  drawn anywhere.
+
+Still open: PhOB's deeper pages (each setting's help, the controls list, PhobScope readouts), the Lab packs'
+download progress (built from a name and a size in `updater.cpp`), and phases 4 to 6. Online pages drawn by Melee's
+own engine (the classic UI) wait for the glyph cache in phase 4.
 
 ## 7. Drawing the new text in the right style and size (simplest way)
 
