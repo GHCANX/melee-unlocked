@@ -614,11 +614,8 @@ static void place_active_tool_player(SbEditor* ed, SbPlayerState* pl) {
 #define SB_STAGE_ROW_EXPORT 6u
 #ifdef MU_NATIVE
 int sb_base_installed(int stage); /* stagebuilder_fork/sb_base.c */
-/* The Dream Land template came with the downloadable Dream Land base stage: the game's own list ends before it. */
-#define SB_PRESETS_SHOWN ((unsigned)SB_PRESET_DREAM_LAND)
-#else
-#define SB_PRESETS_SHOWN ((unsigned)SB_PRESET_COUNT)
 #endif
+#define SB_PRESETS_SHOWN ((unsigned)SB_PRESET_COUNT) /* this fork's release carries every base stage, so every template */
 /* The next host the Host row offers: Battlefield, Final Destination, and the ones whose base stage is installed. */
 static uint8_t next_host(uint8_t host) {
     for (unsigned k = 0; k < SB_HOST_COUNT; k++) {

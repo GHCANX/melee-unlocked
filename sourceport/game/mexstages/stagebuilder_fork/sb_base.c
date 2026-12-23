@@ -62,16 +62,15 @@ typedef struct SbBase {
     int state;          /* 0 not tried, 1 ready, -1 failed this run */
 } SbBase;
 
-/* One per Stage Builder host, in sb_editor.c's order (SbHost). The release carries the first two; the others come with
- * a downloaded stage that needs one (SB_LIBRARY_DIR/bases), and without it the game does not offer them. Dream Land, Yoshi's Story and Fountain of Dreams are
+/* One per Stage Builder host, in sb_editor.c's order (SbHost). Dream Land, Yoshi's Story and Fountain of Dreams are
  * backdrop hosts: their base stage keeps the stage's backdrop and hazards and drops its floor and platforms. */
 #define SB_BASE_COUNT 5
 static SbBase s_base[SB_BASE_COUNT] = {
     { "GrNBa.dat", SB_KIT_DIR "/base_battlefield.overlay.dat", "sb_stage_battlefield", NULL, 0, 0 },
     { "GrNLa.dat", SB_KIT_DIR "/base_finaldestination.overlay.dat", "sb_stage_finaldestination", NULL, 0, 0 },
-    { "GrOp.dat", SB_LIBRARY_DIR "/bases/base_dreamland.overlay.dat", "sb_stage_dreamland", NULL, 0, 0 },
-    { "GrSt.dat", SB_LIBRARY_DIR "/bases/base_yoshistory.overlay.dat", "sb_stage_yoshistory", NULL, 0, 0 },
-    { "GrIz.dat", SB_LIBRARY_DIR "/bases/base_fountain.overlay.dat", "sb_stage_fountain", NULL, 0, 0 },
+    { "GrOp.dat", SB_KIT_DIR "/base_dreamland.overlay.dat", "sb_stage_dreamland", NULL, 0, 0 },
+    { "GrSt.dat", SB_KIT_DIR "/base_yoshistory.overlay.dat", "sb_stage_yoshistory", NULL, 0, 0 },
+    { "GrIz.dat", SB_KIT_DIR "/base_fountain.overlay.dat", "sb_stage_fountain", NULL, 0, 0 },
 };
 
 /* The base stage entry for external stage id `stage` (31 Battlefield, 32 Final Destination, 28 Dream Land, 8 Yoshi's
