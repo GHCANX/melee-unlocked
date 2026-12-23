@@ -180,6 +180,17 @@ int main(int argc, char** argv) {
         auto* st = w.findChild<pages::StatsPanel*>();
         st->verticalScrollBar()->setValue(st->verticalScrollBar()->maximum() / 2);
         w.grab().save(base + "-stats-tables.png");
+        // The Highlights view, once its games are read.
+        if (st->on_back) st->on_back();
+        auto* page = w.findChild<pages::ReplaysPage*>();
+        page->set_view(true);
+        QTimer::singleShot(3000, [&, page] {
+          page->refresh();
+          w.grab().save(base + "-highlights.png");
+          page->set_view(false);
+          run(5);
+        });
+        return;
       } run(i + 1); });
   };
   QTimer::singleShot(1500, [&] { run(0); });

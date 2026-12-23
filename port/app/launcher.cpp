@@ -31,6 +31,7 @@
 #include <nlohmann/json.hpp>
 #include "launcher_mod_catalog.h"
 #include "launcher_stage_builder.h"
+#include "launcher_stage_catalog.h"
 #include "mod_scan.h"
 #include "disc_music_export.h"   // the 20XX Hack Pack's music as a music pack (launcher_mods.inl)
 #include <array>
@@ -67,6 +68,8 @@
 #include "launcher_melee_assets.h"
 #include "launcher_melee_look.h"
 #include "launcher_beta.h"
+#include "launcher_custom_stages.h"   // fork: "Enable Custom Stages"
+#include "launcher_fork_update.h"
 #include "../runtime/hle/yougame_friends_room_contract.h"
 #include "launcher_skin.h"
 #include "../runtime/gx/settings_search.h"
@@ -76,6 +79,7 @@
 #include "launcher_yougame_web.h"   // raise_sign_in: Connect pressed while the sign-in window is open
 #include "launcher_theme.h"
 #include "launcher_replay_data.h"
+#include "launcher_highlights.h"
 #include "replay_exit.h"
 #include "launcher_trace_view.h"
 #include "launcher_lang.h"
@@ -269,6 +273,9 @@ std::string g_replay_folder;  // launcher.ini replaydir=: where replays are save
 // an index into kReplaySorts) and "Hide short games" (replayhideshort=1).
 int g_replay_sort = 0;
 bool g_replay_hide_short = false;
+// Highlights view choices (launcher.ini hlkinds=, hlminhits=, hlsort=, hlmine=1).
+int g_hl_kinds = 15, g_hl_min_hits = 3, g_hl_sort = 0;
+bool g_hl_mine = false;
 bool g_replay_favs_only = false;   // launcher.ini replayfavsonly=1: the list shows favourite replays only (12-19)
 std::string g_slippi_line, g_version_line;
 COLORREF g_version_dot = C_FAINT;
@@ -277,9 +284,13 @@ std::atomic<bool> g_building{false}, g_playing{false};
 // the versions menu and the update prompt's checkbox turn it on. Never while a game runs.
 bool g_auto_update = false;
 bool g_lobby_beta_saved = false;   // the ini's line, kept while this build does not offer the beta
-bool g_sb_downloads = false;   // launcher.ini sbdownloads=1: "Opponent stages", Stage Builder custom stages downloaded
-                               // from Slippi Direct opponents (MELEE_SB_DOWNLOADS; off: never downloaded)
+int g_custom_stages = launcher::custom_stages::kMatches;   // launcher.ini sbdownloads=: "Enable Custom Stages"
 HWND g_sb_downloads_btn = nullptr;
+// The fork release the one-file exe installed here (.fork-release), else "": such a copy is updated by the fork's next
+// exe, never by upstream's zips (launcher_fork_update.h, fork_* below).
+std::string g_fork_release;
+bool g_fork_install_requested = false;   // a repair: install the offer as soon as the check finds it
+void fork_check(bool same_too = false);
 bool g_lobby_beta = launcher::beta::kShips;   // on by default (owner 12-13); launcher.ini lobbybeta=0: the player left it
 int g_look_saved = -1;       // the beta shows the Brawl Online look; the player's own look stays saved (-1: not in the beta)
 bool g_slippi_missing = false;
@@ -558,7 +569,7 @@ void load_ini() {
       }
       else if (line == "warmcache=1") g_warm_cache_on_play = true;
       else if (line == "autoupdate=1") g_auto_update = true;
-      else if (line == "sbdownloads=1") g_sb_downloads = true;
+      else if (launcher::custom_stages::read_ini(line, g_custom_stages)) {}
       else if (line == launcher::beta::kIniLine) { g_lobby_beta_saved = true; g_lobby_beta = launcher::beta::kShips; }
       else if (line == launcher::beta::kIniOff) { g_lobby_beta_saved = false; g_lobby_beta = false; }
       else if (line.rfind("selectionlauncher=", 0) == 0) saved_launcher_version = line.substr(18);
@@ -572,6 +583,10 @@ void load_ini() {
       else if (line == "replayhideshort=1") g_replay_hide_short = true;
       else if (line == "replayfavsonly=1") g_replay_favs_only = true;
       else if (line.rfind("replaysort=", 0) == 0) g_replay_sort = std::clamp(std::atoi(line.c_str() + 11), 0, 3);
+      else if (line.rfind("hlkinds=", 0) == 0) g_hl_kinds = std::atoi(line.c_str() + 8) & 15;
+      else if (line.rfind("hlminhits=", 0) == 0) g_hl_min_hits = std::clamp(std::atoi(line.c_str() + 10), 1, 20);
+      else if (line.rfind("hlsort=", 0) == 0) g_hl_sort = std::clamp(std::atoi(line.c_str() + 7), 0, 3);
+      else if (line == "hlmine=1") g_hl_mine = true;
       else if (line.rfind("lobbyopen=", 0) == 0) g_lobby_prefs.open_to = line.substr(10);
       else if (line == "lobbypreview=1") launcher::yglobby::set_preview(true);
       else if (line == "lobbyelo=1") launcher::yglobby::set_elo(true);
@@ -622,6 +637,7 @@ void load_ini() {
   // A package without the Static Recomp (YouGame's builds ship only the Source Port) could not start it:
   // the Source Port is picked, whatever an older launcher.ini with no engine line kept.
   if (g_engine == ENGINE_LEGACY && !recomp_available() && source_available()) g_engine = ENGINE_SOURCE;
+  g_fork_release = launcher::fork_update::installed_release(g_dir);
 }
 void save_ini() {
   {
@@ -633,7 +649,7 @@ void save_ini() {
     if (g_auto_update) f << "autoupdate=1\n";
     if (launcher::beta::kShips ? g_lobby_beta : g_lobby_beta_saved) f << launcher::beta::kIniLine << "\n";
     else if (launcher::beta::kShips) f << launcher::beta::kIniOff << "\n";   // left: stays off (the default is on)
-    if (g_sb_downloads) f << "sbdownloads=1\n";
+    f << launcher::custom_stages::ini_line(g_custom_stages) << "\n";
     if (!g_notes_seen.empty()) f << "notesseen=" << g_notes_seen << "\n";
     if (g_dlss5_asked) f << "dlss5asked=1\n";
     if (g_replay_as_played) f << "replayasplayed=1\n";
@@ -643,6 +659,10 @@ void save_ini() {
     if (!g_replay_folder.empty()) f << "replaydir=" << g_replay_folder << "\n";
     if (g_replay_sort != 0) f << "replaysort=" << g_replay_sort << "\n";
     if (g_replay_hide_short) f << "replayhideshort=1\n";
+    if (g_hl_kinds != 15) f << "hlkinds=" << g_hl_kinds << "\n";
+    if (g_hl_min_hits != 3) f << "hlminhits=" << g_hl_min_hits << "\n";
+    if (g_hl_sort != 0) f << "hlsort=" << g_hl_sort << "\n";
+    if (g_hl_mine) f << "hlmine=1\n";
     if (g_replay_favs_only) f << "replayfavsonly=1\n";
     if (launcher::yglobby::preview()) f << "lobbypreview=1\n";
     if (launcher::yglobby::elo()) f << "lobbyelo=1\n";
@@ -1676,6 +1696,8 @@ void place_play_children() {
 
 void paint_play(HDC dc) {
   place_play_children();
+  draw_text(dc, widen(launcher::custom_stages::kTitle).c_str(), LR(404, 4, 144, 17), g_font_small, C_DIM,
+            DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
   draw_text(dc, L"MELEE NTSC 1.02 DISC IMAGE", LR(CX, 32, CW, 18), g_font_label, C_FAINT,
             DT_LEFT | DT_SINGLELINE | DT_VCENTER, S(1));
   round_rect(dc, LR(CX, 58, 274, 34), 7, C_FIELD, C_FIELD, C_FIELD_BORDER);
@@ -1827,6 +1849,13 @@ void paint_build(HDC dc) {
 
 namespace crash_report { void note_launch(); }   // launcher_crash.inl, below: the replay viewer counts as a launch too
 void settings_standby_stop();
+// "Enable Custom Stages" for the game about to start, a match's or a replay's.
+void set_custom_stages_env() {
+  namespace cs = launcher::custom_stages;
+  SetEnvironmentVariableW(widen(cs::kMatchEnv).c_str(), cs::matches(g_custom_stages) ? L"1" : nullptr);
+  SetEnvironmentVariableW(widen(cs::kReplayEnv).c_str(), cs::replays(g_custom_stages) ? L"1" : nullptr);
+  log_line("stage builder: custom stages: %s", cs::value(g_custom_stages));
+}
 #include "launcher_replays.inl"
 #include "launcher_lunar.inl"
 #include "launcher_match_character.inl"
@@ -2303,7 +2332,7 @@ void draw_button(DRAWITEMSTRUCT* di) {
   RECT r = di->rcItem;
   bool disabled = (di->itemState & ODS_DISABLED) != 0;
   bool down = (di->itemState & ODS_SELECTED) != 0;
-  bool primary = di->hwndItem == g_play_btn;
+  bool primary = di->hwndItem == g_play_btn || replay_button_active(di->CtlID);
   const bool replay_check = di->CtlID == ID_REPLAY_ASPLAYED;
   bool checkbox = di->hwndItem == g_warm_cache_check || replay_check;
   if(di->CtlID==ID_THEME) {
@@ -2724,8 +2753,11 @@ bool game_exe_version_mismatch(const std::string& exe) {
   // chat): this release is downloaded again and every file put back; settings, saves and replays stay.
   log_line("repair: %s is version %s, this launcher %s; downloading this release again", name.c_str(), found.c_str(), MELEE_PORT_VERSION);
   if (g_launcher_test) { test_action(("repair: " + name + " " + found).c_str()); return true; }
-  g_install_requested = true;   // refresh_updater installs it the moment the check finds it
-  host::updater::check(MELEE_PORT_VERSION, true);
+  if (!g_fork_release.empty()) { g_fork_install_requested = true; fork_check(true); }   // this fork release's exe again
+  else {
+    g_install_requested = true;   // refresh_updater installs it the moment the check finds it
+    host::updater::check(MELEE_PORT_VERSION, true);
+  }
   refresh_updater();
   const std::string text = name + " in this folder is version " + found + ", not " MELEE_PORT_VERSION
       ". The launcher is downloading " MELEE_PORT_VERSION " again and puts every file back; your settings, saves and "
@@ -2953,9 +2985,7 @@ void launch_game_now() {
   SetEnvironmentVariableW(L"MELEE_YOUGAME_EXTENSION", hybrid ? L"1" : nullptr);
   // Beta: new lobby system: this start only (never a saved game setting); off leaves the game exactly as stable.
   SetEnvironmentVariableW(L"MELEE_LOBBY_BETA", g_lobby_beta ? L"1" : nullptr);
-  // Stage Builder: a Slippi Direct opponent's custom stage is downloaded only with "Opponent stages" on (sb_stage_wire.h).
-  SetEnvironmentVariableW(L"MELEE_SB_DOWNLOADS", g_sb_downloads ? L"1" : nullptr);
-  log_line("stage builder: opponent stages %s", g_sb_downloads ? "on (downloaded)" : "off (never downloaded)");
+  set_custom_stages_env();
   if (g_lobby_beta) log_line("beta: new lobby system on: the game starts with it (MELEE_LOBBY_BETA=1)");
   // The game's Friends row waits for the app's channel (YouGame's friend flow) only when the app is there to come up.
   SetEnvironmentVariableW(L"MELEE_YOUGAME_APP_EXPECTED", hybrid && launcher::yougame::app_expected() ? L"1" : nullptr);
@@ -3073,6 +3103,7 @@ void offer_source_repair() {
   const std::wstring text = widen(gone) + launcher::lang::txw(L" is missing from the game folder, so the Source Port cannot start. An antivirus often moves it away after an update.\n\nRepair downloads Melee Unlocked again and puts every file back. Settings, saves and replays are kept. If your antivirus removed it, allow the file there too, or it may happen again.\n\nRepair now?");
   if (centered_box(g_main, text.c_str(), L"Repair the Source Port", MB_YESNO | MB_ICONQUESTION) != IDYES) return;
   log_line("repair: downloading this release again");
+  if (!g_fork_release.empty()) { g_fork_install_requested = true; fork_check(true); refresh_updater(); return; }   // the fork's exe
   g_install_requested = true;   // refresh_updater installs it the moment the check finds it
   host::updater::check(MELEE_PORT_VERSION, true);
   refresh_updater();
@@ -3123,6 +3154,99 @@ void offer_dlss5() {
     host::updater::dlss5_model_download(g_dir);
 }
 
+// ---- Updates for a copy the fork's one-file exe installed (launcher_fork_update.h) ----
+enum class ForkState { Idle, Checking, UpToDate, Available, Downloading, Ready, Failed };
+std::mutex g_fork_mutex;
+ForkState g_fork_state = ForkState::Idle;
+launcher::fork_update::Offer g_fork_offer;
+std::string g_fork_why, g_fork_file;
+bool g_fork_prompted = false, g_fork_started = false;
+ForkState fork_state() { std::lock_guard<std::mutex> lk(g_fork_mutex); return g_fork_state; }
+// Asks GitHub for the fork's releases. `same_too`: the release this copy has is offered too (a repair).
+void fork_check(bool same_too) {
+  { std::lock_guard<std::mutex> lk(g_fork_mutex);
+    if (g_fork_state == ForkState::Checking || g_fork_state == ForkState::Downloading || g_fork_state == ForkState::Ready) return;
+    g_fork_state = ForkState::Checking; }
+  log_line("fork update: checking GHCANX/melee-unlocked for a release newer than %s", g_fork_release.c_str());
+  std::thread([same_too] {
+    std::string body, why;
+    const bool ok = host::updater::fetch_text(launcher::fork_update::kApi, &body, &why);
+    const auto offer = ok ? launcher::fork_update::pick(body, g_fork_release, same_too) : launcher::fork_update::Offer{};
+    std::lock_guard<std::mutex> lk(g_fork_mutex);
+    g_fork_offer = offer; g_fork_why = why;
+    g_fork_state = !ok ? ForkState::Failed : offer.found() ? ForkState::Available : ForkState::UpToDate;
+    log_line("fork update: %s", !ok ? ("check failed: " + why).c_str() : offer.found() ? ("found " + offer.release).c_str() : "up to date");
+  }).detach();
+}
+// Downloads the offered exe into %LOCALAPPDATA%\MeleeUnlocked\downloads, checked against its SHA-256; refresh_fork
+// then starts it and closes this launcher.
+void fork_download() {
+  launcher::fork_update::Offer offer;
+  { std::lock_guard<std::mutex> lk(g_fork_mutex);
+    if (g_fork_state != ForkState::Available) return;
+    g_fork_state = ForkState::Downloading; offer = g_fork_offer; }
+  settings_standby_stop();
+  log_line("fork update: downloading %s", offer.url.c_str());
+  std::thread([offer] {
+    wchar_t local[MAX_PATH] = {};
+    const DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH);
+    const std::string base = n && n < MAX_PATH ? narrow(local) : narrow(_wgetenv(L"TEMP") ? _wgetenv(L"TEMP") : L".");
+    const std::string dest = base + "\\MeleeUnlocked\\downloads\\" + offer.name;
+    std::string why;
+    const bool ok = host::updater::fetch_verified(offer.url, offer.sha256, dest, &why);
+    std::lock_guard<std::mutex> lk(g_fork_mutex);
+    g_fork_state = ok ? ForkState::Ready : ForkState::Failed;
+    g_fork_why = why; g_fork_file = dest;
+    log_line("fork update: %s", ok ? ("downloaded " + dest).c_str() : ("download failed: " + why).c_str());
+  }).detach();
+}
+// The Play page's version line, update button and question for such a copy (refresh_updater's part for the others).
+void refresh_fork() {
+  ForkState st; launcher::fork_update::Offer offer; std::string why, file;
+  { std::lock_guard<std::mutex> lk(g_fork_mutex); st = g_fork_state; offer = g_fork_offer; why = g_fork_why; file = g_fork_file; }
+  if (st == ForkState::Ready && !g_fork_started && !g_playing && !running_game_window()) {
+    // The exe waits for this launcher to close, puts the files in place and starts the launcher again.
+    g_fork_started = true;
+    log_line("fork update: starting %s and closing", file.c_str());
+    const std::wstring args = L"--reinstall --into=\"" + widen(g_dir) + L"\"";   // this copy, wherever it is
+    const HINSTANCE r = ShellExecuteW(nullptr, L"open", widen(file).c_str(), args.c_str(), widen(g_dir).c_str(), SW_SHOWNORMAL);
+    if ((INT_PTR)r > 32) { DestroyWindow(g_main); return; }
+    std::lock_guard<std::mutex> lk(g_fork_mutex);
+    g_fork_state = ForkState::Failed; g_fork_why = "could not start " + file;
+    st = ForkState::Failed; why = g_fork_why;
+  }
+  if (st == ForkState::Available && g_fork_install_requested) {
+    g_fork_install_requested = false; g_fork_prompted = true; fork_download(); st = fork_state();
+  } else if (st == ForkState::Available && !g_fork_prompted && !g_playing && !g_building && !running_game_window()) {
+    g_fork_prompted = true;
+    const std::string text = "Melee Unlocked " + offer.release + " (GHCANX fork) is available (you have " + g_fork_release +
+        ").\n\nUpdate now? The launcher closes, the new version is put in place and the launcher starts again; settings, "
+        "saves and replays are kept.\n\nNo keeps this version; the Update button stays on the Play page.";
+    if (centered_box(g_main, widen(text).c_str(), L"Melee Unlocked Launcher", MB_YESNO | MB_ICONQUESTION) == IDYES) fork_download();
+    st = fork_state();
+  }
+  const std::string head = "Version " MELEE_PORT_VERSION " (fork " + g_fork_release + "). ";
+  std::string line = head + (st == ForkState::Checking ? "Checking for updates..."
+                   : st == ForkState::Available ? offer.release + " is available."
+                   : st == ForkState::Downloading ? "Downloading " + offer.release + " (" + std::to_string(offer.size / 1000000) + " MB)..."
+                   : st == ForkState::Ready ? offer.release + " is ready: it is put in place when the game closes."
+                   : st == ForkState::Failed ? "Update check failed (" + why + ")."
+                   : st == ForkState::UpToDate ? "Up to date." : "");
+  if (!g_active_version.empty())
+    line = "Playing " + g_active_version.substr(0, g_active_version.find('-')) + " (older copy). " + line;
+  const COLORREF d = st == ForkState::Checking || st == ForkState::Idle ? C_FAINT : st == ForkState::Available ? C_WARN
+                   : st == ForkState::Failed ? C_FAINT : C_OK;
+  if (line != g_version_line || d != g_version_dot) {
+    g_version_line = line; g_version_dot = d;
+    if (g_tab == 0) { invalidate(version_text_rect()); invalidate(LR(CX, play_layout().version_y + 3, 8, 8)); }
+  }
+  ShowWindow(g_update_btn, g_tab == 0 ? SW_SHOW : SW_HIDE);
+  set_text(g_update_btn, st == ForkState::Failed ? "Retry" : st == ForkState::Available ? "Update and restart"
+                         : st == ForkState::Checking ? "Checking..." : st == ForkState::Downloading || st == ForkState::Ready ? "Updating..."
+                         : "Check for updates");
+  EnableWindow(g_update_btn, st != ForkState::Checking && st != ForkState::Downloading && st != ForkState::Ready);
+}
+
 void refresh_updater() {
   { static bool dark = false; const bool now_dark = GetTickCount64() < g_start_pressed_until;   // the press's darkening ends
     if (dark && !now_dark) launcher::skin::repaint(); dark = now_dark; }
@@ -3142,6 +3266,7 @@ void refresh_updater() {
     g_rollback_consumed = true;
     InvalidateRect(g_main, nullptr, FALSE);
   }
+  if (!g_fork_release.empty()) { refresh_fork(); return; }   // installed by the fork's exe: its own updates
   // One yes/no prompt per launch when a newer release exists. Nothing installs without a Yes.
   // TOTM 12-14 ("it closes my game when there's an update"): the update's script ends a game from this folder that has
   // not closed after 60 s. Nothing installs while a game runs, asked for or not: it waits, says so once, and installs
@@ -3279,19 +3404,26 @@ void show_changelog() {
 
 // The lobby beta switched (Choose version's item, and the sidebar's button: owner 12-08 "very obvious"): saved, then
 // the launcher starts again in that mode, as a language change does.
-// Stage Builder's "Opponent stages" switch (beside the Beta's, on both looks): saved at once; the game reads it when
-// it starts, so a running game keeps the setting it started with.
-const wchar_t* sb_downloads_label() { return g_sb_downloads ? L"Opponent stages: On" : L"Opponent stages: Off"; }
-void toggle_sb_downloads() {
-  g_sb_downloads = !g_sb_downloads;
+// "Enable Custom Stages" (beside the Beta's button, on both looks): its menu. Saved at once; the game reads it when it
+// starts, so a running game keeps the setting it started with.
+void pick_custom_stages() {
+  namespace cs = launcher::custom_stages;
+  HMENU menu = CreatePopupMenu();
+  AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, launcher::lang::txw(widen(cs::kTitle)).c_str());
+  for (const int c : cs::kMenu)
+    AppendMenuW(menu, MF_STRING | (c == g_custom_stages ? MF_CHECKED : 0), 1 + c, launcher::lang::txw(widen(cs::option(c))).c_str());
+  POINT at{};
+  if (launcher::skin::shown() || !g_sb_downloads_btn) GetCursorPos(&at);
+  else { RECT r{}; GetWindowRect(g_sb_downloads_btn, &r); at = {r.left, r.bottom}; }
+  const int pick = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY, at.x, at.y, 0, g_main, nullptr);
+  DestroyMenu(menu);
+  if (pick <= 0 || pick - 1 == g_custom_stages) return;
+  g_custom_stages = cs::valid(pick - 1);
   save_ini();
-  log_line("stage builder: opponent stages %s", g_sb_downloads ? "on" : "off");
-  if (g_sb_downloads_btn) set_text(g_sb_downloads_btn, g_sb_downloads ? "Opponent stages: On" : "Opponent stages: Off");
-  launcher::skin::set_sb_downloads(g_sb_downloads);
-  launcher::skin::toast_text(launcher::lang::txw(
-      g_playing ? L"Opponent stages: applies from the next game start."
-                : g_sb_downloads ? L"Opponent stages on: Direct opponents can send you their custom stages."
-                                 : L"Opponent stages off: custom stages are not downloaded."));
+  log_line("stage builder: custom stages: %s", cs::value(g_custom_stages));
+  if (g_sb_downloads_btn) set_text(g_sb_downloads_btn, cs::value(g_custom_stages));
+  launcher::skin::set_custom_stages(g_custom_stages);
+  launcher::skin::toast_text(launcher::lang::txw(widen(cs::changed(g_custom_stages, g_playing))));
 }
 
 void toggle_lobby_beta() {
@@ -3437,8 +3569,8 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       // The lobby beta's switch on this look's Play page too (owner 12-08: "it needs to be very obvious"); the beta itself
       // always shows the sidebar look, whose button reads Leave the Beta.
       g_play[i++] = launcher::beta::kShips ? make(L"BUTTON", L"Try the lobby Beta", BS_OWNERDRAW, 554, 22, 144, 28, ID_BETA_SWITCH) : nullptr;
-      // Stage Builder: its "Opponent stages" switch beside the Beta's, the same way (Classic look).
-      g_play[i++] = g_sb_downloads_btn = make(L"BUTTON", sb_downloads_label(), BS_OWNERDRAW, 404, 22, 144, 28, ID_SB_DOWNLOADS);
+      // "Enable Custom Stages" beside the Beta's (Classic look); its name is painted above it.
+      g_play[i++] = g_sb_downloads_btn = make(L"BUTTON", widen(launcher::custom_stages::value(g_custom_stages)).c_str(), BS_OWNERDRAW, 404, 22, 144, 28, ID_SB_DOWNLOADS);
       g_play[i++] = make(L"BUTTON", L"Wii Setup", BS_OWNERDRAW, 602, 58, 96, 34, ID_WII_SETUP);
       {
         HWND tips=CreateWindowExW(WS_EX_TOPMOST,TOOLTIPS_CLASSW,nullptr,WS_POPUP|TTS_ALWAYSTIP,
@@ -3703,7 +3835,8 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 #ifndef MELEE_YOUGAME_NO_UPSTREAM_UPDATES   // upstream's releases have no YouGame plugin: never offer them over this build
       // Test runs skip the update check, unless MELEE_LAUNCHER_TEST_UPDATER=1 asks for the real release
       // list (the version picker test reads it; nothing installs without a click).
-      if ((!g_launcher_test && !file_exists(g_dir+"/edition.txt")) || std::getenv("MELEE_LAUNCHER_TEST_UPDATER")) { host::updater::check(MELEE_PORT_VERSION); refresh_updater(); }
+      if (!g_fork_release.empty()) { if (!g_launcher_test) fork_check(); refresh_updater(); }   // the fork's exe updates this copy
+      else if ((!g_launcher_test && !file_exists(g_dir+"/edition.txt")) || std::getenv("MELEE_LAUNCHER_TEST_UPDATER")) { host::updater::check(MELEE_PORT_VERSION); refresh_updater(); }
 #endif
       if (!g_launcher_test) PostMessageW(hwnd, WM_APP + 77, 0, 0);   // offer DLSS 5 once the window is up
 #endif
@@ -3784,9 +3917,9 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       EndPaint(hwnd, &ps);
       return 0;
     }
-    case WM_DRAWITEM: if(((DRAWITEMSTRUCT*)lp)->CtlID==ID_REPLAY_LIST) draw_replay((DRAWITEMSTRUCT*)lp); else draw_buffered((DRAWITEMSTRUCT*)lp, draw_button); return TRUE;
-    case WM_MEASUREITEM: if(((MEASUREITEMSTRUCT*)lp)->CtlID==ID_REPLAY_LIST) { ((MEASUREITEMSTRUCT*)lp)->itemHeight=S(84); return TRUE; } break;
-    case WM_CONTEXTMENU: if((HWND)wp==g_replays[0]&&g_replays[0]) { replay_context_menu(GET_X_LPARAM(lp),GET_Y_LPARAM(lp)); return 0; } break;
+    case WM_DRAWITEM: if(((DRAWITEMSTRUCT*)lp)->CtlID==ID_REPLAY_LIST) draw_replay((DRAWITEMSTRUCT*)lp); else if(((DRAWITEMSTRUCT*)lp)->CtlID==ID_REPLAY_HL_LIST) draw_highlight((DRAWITEMSTRUCT*)lp); else draw_buffered((DRAWITEMSTRUCT*)lp, draw_button); return TRUE;
+    case WM_MEASUREITEM: if(((MEASUREITEMSTRUCT*)lp)->CtlID==ID_REPLAY_LIST||((MEASUREITEMSTRUCT*)lp)->CtlID==ID_REPLAY_HL_LIST) { ((MEASUREITEMSTRUCT*)lp)->itemHeight=S(84); return TRUE; } break;
+    case WM_CONTEXTMENU: if((HWND)wp==g_replays[0]&&g_replays[0]) { replay_context_menu(GET_X_LPARAM(lp),GET_Y_LPARAM(lp)); return 0; } if((HWND)wp==g_hl_list&&g_hl_list) { highlight_context_menu(GET_X_LPARAM(lp),GET_Y_LPARAM(lp)); return 0; } break;
     case WM_MOUSEMOVE: {
       POINT p{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
       int hot = -1;
@@ -3904,6 +4037,12 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
           break;   // no update source for this build (see the check at start)
 #endif
           if (host::updater::rollback_state() == host::updater::RollbackState::Downloading) break;
+          if (!g_fork_release.empty()) {   // a copy the fork's exe installed: the fork's next exe, never upstream's zip
+            if (fork_state() == ForkState::Available) fork_download();
+            else { g_fork_prompted = false; fork_check(); }
+            refresh_updater();
+            break;
+          }
           if (host::updater::state() == host::updater::State::UpdateAvailable) { settings_standby_stop(); host::updater::download_and_install(); }
           else if (host::updater::state() == host::updater::State::Idle || host::updater::state() == host::updater::State::UpToDate ||
                    host::updater::state() == host::updater::State::Failed) {
@@ -3916,7 +4055,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
           break;
         case ID_VERSIONS: choose_version(); break;
         case ID_BETA_SWITCH: toggle_lobby_beta(); break;
-        case ID_SB_DOWNLOADS: toggle_sb_downloads(); break;
+        case ID_SB_DOWNLOADS: pick_custom_stages(); break;
         case ID_THEME: show_look_menu(); break;
         case ID_LANGUAGE: if (test_scripted()) { test_action("language"); break; } pick_language(); break;
         case ID_MODS: mod_manager::open(); break;
@@ -3928,6 +4067,15 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case ID_REPLAY_BROWSE: browse_replay(); break;
         case ID_REPLAY_FOLDER: pick_replay_folder(); break;
         case ID_REPLAY_HISTORY: PostMessageW(hwnd, WM_APP + 184, 8, 0); break;   // the hub on Match history
+        case ID_REPLAY_VIEW_GAMES: replay_set_highlights_view(false); break;
+        case ID_REPLAY_VIEW_HL: replay_set_highlights_view(true); break;
+        case ID_REPLAY_HL_COMBOS: highlights_toggle_kind(1); break;
+        case ID_REPLAY_HL_KILLS: highlights_toggle_kind(2); break;
+        case ID_REPLAY_HL_ZTD: highlights_toggle_kind(4); break;
+        case ID_REPLAY_HL_EDGE: highlights_toggle_kind(8); break;
+        case ID_REPLAY_HL_MINHITS: pick_highlights_min_hits(); break;
+        case ID_REPLAY_HL_MINE: highlights_toggle_mine(); break;
+        case ID_REPLAY_HL_LIST: if(HIWORD(wp)==LBN_SELCHANGE) replay_buttons(); break;
         case ID_REPLAY_WATCH: watch_replay(); break;
         case ID_REPLAY_REFRESH: refresh_replays(); break;
         case ID_REPLAY_LIST: if(HIWORD(wp)==LBN_SELCHANGE) replay_selection_changed(); break;
@@ -4001,6 +4149,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_APP_REPLAYS_LISTED: replays_listed((ReplayScan*)lp); return 0;
     case WM_APP_REPLAY_LOADED: replay_loaded((ReplayLoaded*)lp); return 0;
     case WM_APP_REPLAYS_MORE: replays_more((ReplayScan*)lp); return 0;
+    case WM_APP_HIGHLIGHTS: highlights_progress(); return 0;
     case WM_APP_BUILD_DONE:
       g_building = false;
       set_iso(g_iso);
@@ -4567,7 +4716,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int show) {
       }});
   launcher::skin::set_play_listed(play_yougame_on);   // YouGame has not listed this release: its button
   if (launcher::beta::kShips) launcher::skin::set_beta_switch([] { toggle_lobby_beta(); });
-  launcher::skin::set_sb_downloads_switch(g_sb_downloads, [] { toggle_sb_downloads(); });
+  launcher::skin::set_custom_stages_button(g_custom_stages, [] { pick_custom_stages(); });
   // The Play button's arrow (Bee 12-22): normal Melee or an installed mod disc, kept as the Mods page's own switch.
   static const auto play_engine = [] { return std::string(g_engine == ENGINE_SOURCE ? "source" : "recomp"); };
   launcher::skin::set_play_menu([] { return !vanilla_active() && !mod_manager::play_discs(play_engine()).empty(); },

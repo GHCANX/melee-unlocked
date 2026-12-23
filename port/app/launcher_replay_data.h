@@ -14,6 +14,7 @@ struct Conversion {
   float start_percent=0, end_percent=0;    // the opponent's percent
   int moves=0;                             // hits in the punish
   bool killed=false;                       // it ended in the opponent losing a stock
+  bool edgeguard=false;                    // killed after hitting the opponent offstage
   int last_move=-1;                        // Slippi move id of its last hit (move_name)
   Opening opening=Opening::Neutral;
 };
@@ -41,6 +42,9 @@ struct Info {
   std::filesystem::path path;
   std::string start_at, stage, version, played_on;  // played_on: "Dolphin", "Nintendont", "Console" or ""
   int stage_id=-1;
+  // Stage Builder (fork): the custom stage the match was played on, "" for none (stage then reads
+  // "<custom stage> (<host stage>)"); the game finds it again by its key (sb_replay.c).
+  std::string custom_stage;
   int last_frame=-123;
   int winner=-1;                           // index into players, -1 unknown
   bool valid=false, stats_loaded=false, l_cancel_available=false;
