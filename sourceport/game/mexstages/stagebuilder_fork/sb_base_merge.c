@@ -1,4 +1,4 @@
-/* The in-game editor's base stage, made by the game itself (this fork only): the release's overlay file
+/* The in-game editor's base stage, made by the game itself: the release's overlay file
  * (StageBuilder/base_<host>.overlay.dat, melee-stagebuilder `hsdtool base-overlay`: everything the base stage adds,
  * baked into a stand-in host, no game data) joined onto the player's own retail stage file. The result is the same
  * stage `hsdtool bake <retail> <base plan>` makes, with the retail data the bake drops left in place, unreferenced:

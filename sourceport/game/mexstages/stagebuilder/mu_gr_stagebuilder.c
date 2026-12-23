@@ -80,10 +80,12 @@ static int sb_gr_snprintf(char* s, size_t n, const char* fmt, ...) {
 #define SB_POOL_MAX_OUTLINES 16
 #define SB_TEX_REPEAT 32.0f   /* world units per texture repeat, as the baker's default uvscale */
 
-/* HUD layout in SisLib text units (scaled by font_size): ASCII glyphs advance 32 units with kerning off. */
-#define SB_HUD_CHAR_W 32.0f
+/* HUD layout in SisLib text units (scaled by font_size), with the game's own letter spacing. */
+#define SB_HUD_COL_W 600.0f    /* a column: 26 characters at their widest use */
+#define SB_HUD_LETTER_W 20.0f  /* an average letter, to centre one on a button or a key */
+#define SB_HUD_INDENT 40.0f    /* a row without a button starts where the others' words do; a ">" goes before it */
 #define SB_HUD_LINE_H 42.0f
-#define SB_HUD_FONT 0.024f
+#define SB_HUD_FONT 0.031f
 #define SB_HUD_KB_TEXT0 (2 + 2 * SB_HUD_ROWS * SB_HUD_COLS + 3 * SB_HUD_ROWS * SB_HUD_COLS)
 #define SB_HUD_TEXTS (SB_HUD_KB_TEXT0 + SB_KB_MAX) /* then a sub-text per keyboard key */
 
@@ -92,6 +94,9 @@ static int sb_gr_snprintf(char* s, size_t n, const char* fmt, ...) {
 #define SB_CAM_EXT_UP 30.0f
 #define SB_CAM_EXT_DOWN 25.0f
 
+/* The last hitter's stock icon on a pendulum or orb: off. The HUD's small picture is blurry this large and the shape's
+ * colour already says whose it is. */
+#define SB_PEND_SHOW_ICON 0
 #define SB_PEND_ICONS 4           /* pendulums that show their owner's stock icon */
 #define SB_PEND_ICON_SCALE 5.0f   /* HUD units to stage units (Pendulum Pit) */
 #define SB_PEND_ICON_FRONT 1.5f   /* in front of the shape's face */
@@ -476,7 +481,7 @@ static int sb_hud_rows_used(const SbHud* h) {
 }
 
 static float sb_kb_x0(void) {
-    return ((float)(SB_HUD_COLS * SB_HUD_COL_CHARS) * SB_HUD_CHAR_W - (float)SB_KB_COLS * SB_KB_CELL_W) * 0.5f;
+    return ((float)SB_HUD_COLS * SB_HUD_COL_W - (float)SB_KB_COLS * SB_KB_CELL_W) * 0.5f;
 }
 
 static float sb_kb_y0(const SbHud* h) {
@@ -577,7 +582,7 @@ static void sb_hud_render(void* gobj) {
     GXSetTevColorOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
     GXSetTevAlphaOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
     int rows = sb_hud_rows_used(&rc->hud);
-    float box_w = (float)(SB_HUD_COLS * SB_HUD_COL_CHARS) * SB_HUD_CHAR_W;
+    float box_w = (float)SB_HUD_COLS * SB_HUD_COL_W;
     gx_color(8, 10, 18, 190);
     gx_rect(t, -14.0f, -10.0f, box_w + 14.0f, (float)(rows + 1) * SB_HUD_LINE_H + 4.0f);
     gx_color(255, 210, 60, 255); /* a thin accent line under the title */
@@ -586,7 +591,7 @@ static void sb_hud_render(void* gobj) {
         for (int c = 0; c < SB_HUD_COLS; c++) {
             const SbHudEntry* e = &rc->hud.entries[r][c];
             float cx[3], lx;
-            float x0 = (float)(c * SB_HUD_COL_CHARS) * SB_HUD_CHAR_W, y0 = (float)(r + 1) * SB_HUD_LINE_H;
+            float x0 = (float)c * SB_HUD_COL_W, y0 = (float)(r + 1) * SB_HUD_LINE_H;
             int n = sb_hud_entry_layout(e, x0, y0, cx, &lx);
             float cy = y0 + 16.0f;
             for (int g = 0; g < n; g++) {
@@ -638,7 +643,7 @@ static bool sb_text_ensure(SbRuntimeCtx* rc) {
     if (!rc->title_text) return false;
     HSD_Text* t = rc->title_text;
     t->default_alignment = 0;
-    t->default_kerning = 0; /* fixed 32-unit advance, so the button shapes line up with the labels */
+    t->default_kerning = 1;
     t->font_size.x = SB_HUD_FONT;
     t->font_size.y = SB_HUD_FONT;
     t->pos_x = -26.5f;
@@ -702,18 +707,25 @@ static void sb_text_show(SbRuntimeCtx* rc, uint8_t alpha) {
                 int e_i = r * SB_HUD_COLS + c;
                 const SbHudEntry* e = &rc->hud.entries[r][c];
                 float cx[3], lx;
-                float x0 = (float)(c * SB_HUD_COL_CHARS) * SB_HUD_CHAR_W, y0 = (float)(r + 1) * SB_HUD_LINE_H;
+                float x0 = (float)c * SB_HUD_COL_W, y0 = (float)(r + 1) * SB_HUD_LINE_H;
                 int n = sb_hud_entry_layout(e, x0, y0, cx, &lx);
-                sb_text_set(rc, 2 + 2 * e_i, lx + 2.0f, y0 + 2.0f, e->label, &shadow);
-                sb_text_set(rc, 3 + 2 * e_i, lx, y0, e->label, &white);
+                const char* label = e->label;
+                bool picked = n == 0 && label[0] == '>' && label[1] == ' ';
+                if (picked || (n == 0 && label[0] == ' ' && label[1] == ' ')) {
+                    label += 2;
+                    lx += SB_HUD_INDENT;
+                }
+                sb_text_set(rc, 2 + 2 * e_i, lx + 2.0f, y0 + 2.0f, label, &shadow);
+                sb_text_set(rc, 3 + 2 * e_i, lx, y0, label, picked ? &gold : &white);
                 for (int g = 0; g < 3; g++) {
                     int idx = 2 + 2 * SB_HUD_ROWS * SB_HUD_COLS + 3 * e_i + g;
                     if (g < n) {
                         const SbGlyphStyle* gs = &k_glyph_styles[e->glyphs[g]];
                         GXColor lc = { gs->lr, gs->lg, gs->lb, 255 };
-                        sb_text_set(rc, idx, cx[g] - SB_HUD_CHAR_W * 0.5f, y0, sb_glyph_letter(e->glyphs[g]), &lc);
+                        sb_text_set(rc, idx, cx[g] - SB_HUD_LETTER_W * 0.5f, y0, sb_glyph_letter(e->glyphs[g]), &lc);
                     } else {
-                        sb_text_set(rc, idx, 0.0f, 0.0f, "", &white);
+                        sb_text_set(rc, idx, g == 0 && picked ? x0 : 0.0f, g == 0 && picked ? y0 : 0.0f,
+                                    g == 0 && picked ? ">" : "", &gold);
                     }
                 }
             }
@@ -724,7 +736,7 @@ static void sb_text_show(SbRuntimeCtx* rc, uint8_t alpha) {
             int idx = SB_HUD_KB_TEXT0 + i;
             if (i < rc->hud.kb_count) {
                 const SbHudKey* k = &rc->hud.kb[i];
-                float w = (float)strlen(k->label) * SB_HUD_CHAR_W * SB_KB_SCALE;
+                float w = (float)strlen(k->label) * SB_HUD_LETTER_W * SB_KB_SCALE;
                 float x = kx + (float)k->col * SB_KB_CELL_W + ((float)k->width * SB_KB_CELL_W - w) * 0.5f;
                 float y = ky + (float)k->row * SB_KB_CELL_H + SB_KB_CELL_H * 0.5f - 16.0f * SB_KB_SCALE;
                 sb_text_set(rc, idx, x, y, k->label, i == rc->hud.kb_sel ? &dark : &white);
@@ -848,7 +860,7 @@ static void host_set_owner(void* ctx, uint16_t jobj_idx, void* fighter_gobj, uin
         if (c[0] | c[1] | c[2]) { r = c[0]; g = c[1]; b = c[2]; }
     }
     rc->live.tint[i] = 0x01000000u | (r << 16) | (g << 8) | b;
-    int k = port < 6u ? sb_pend_icon(rc, i) : -1; /* gm_80168BF8 reads the player's slot */
+    int k = SB_PEND_SHOW_ICON && port < 6u ? sb_pend_icon(rc, i) : -1; /* gm_80168BF8 reads the player's slot */
     if (k < 0 || !rc->icon_leaf[k] || !rc->icon_desc[k]) return;
     HSD_JObj* icon = rc->icon[k];
     HSD_JObj* leaf = rc->icon_leaf[k];
@@ -1208,6 +1220,18 @@ static void sb_slot_tile(HSD_JObj* j, float w, float h) {
     }
 }
 
+/* The second half of a rectangle (put_rect): the texture turned half way round about the far corner. Its legs run back
+ * from there, so this is where the first half's texture arrives. */
+static void pool_set_tri_far_half(void* ctx, uint16_t slot, bool far_half) {
+    SbRuntimeCtx* rc = (SbRuntimeCtx*)ctx;
+    HSD_TObj* t = slot < rc->tri_slots ? sb_slot_tobj(rc->tri_j[slot]) : NULL;
+    float turn = far_half ? 3.14159265f : 0.0f, at = far_half ? 1.0f : 0.0f;
+    if (!t || (t->rotate.z == turn && t->translate.x == at && t->translate.y == at)) return;
+    t->rotate.z = turn;
+    t->translate.x = t->translate.y = at;
+    t->flags |= TEX_MTX_DIRTY;
+}
+
 static void sb_place_joint(HSD_JObj* j, float x, float y, float sx, float sy, float rot_rad, bool visible) {
     sb_jset(j, &j->translate.x, x);
     sb_jset(j, &j->translate.y, y);
@@ -1509,6 +1533,7 @@ static const SbLivePoolOps k_pool_ops = {
     .set_ledges            = pool_set_ledges,
     .set_one_way           = pool_set_one_way,
     .set_slot_tint         = pool_set_slot_tint,
+    .set_tri_far_half      = pool_set_tri_far_half,
 };
 
 /* Clears the effects' playtest state, keeping the outline capacity read from the baked file. */
@@ -1583,8 +1608,8 @@ static void sb_import_step(SbRuntimeCtx* rc) {
         ed->import_refresh = 0;
         ed->import_count = 0;
         if (!online) {
-            static const char* const dirs[2] = { SB_IMPORT_DIR, SB_EXPORT_DIR };
-            for (unsigned d = 0; d < 2u && ed->import_count < SB_IMPORT_MAX; d++) {
+            static const char* const dirs[3] = { SB_IMPORT_DIR, SB_EXPORT_DIR, SB_LIBRARY_DIR };
+            for (unsigned d = 0; d < 3u && ed->import_count < SB_IMPORT_MAX; d++) {
                 uint32_t k = sb_list_sbstage(dirs[d], &ed->import_names[ed->import_count],
                                              (uint32_t)(SB_IMPORT_MAX - ed->import_count));
                 for (uint32_t i = 0; i < k; i++)
@@ -1819,6 +1844,7 @@ void sb_session_end(void) { s_session = 0; s_play_path[0] = '\0'; } /* back in t
 int sb_session_active(void) { return s_session; }
 
 /* The saved stage's host as an external stage id, or -1. "host" is written near the top (sb_editor_save_json). */
+int sb_base_installed(int stage); /* stagebuilder_fork/sb_base.c */
 static int sb_saved_stage_host(void) {
     char buf[1024];
     static const char key[] = "\"host\"";
@@ -1834,7 +1860,10 @@ static int sb_saved_stage_host(void) {
         for (unsigned h = 0; h < SB_HOST_COUNT; h++) {
             const char* name = sb_editor_host_key(h);
             const size_t n = strlen(name);
-            if (strncmp(c, name, n) == 0 && c[n] == '"') return sb_editor_host_stage(h);
+            if (strncmp(c, name, n) == 0 && c[n] == '"') {
+                /* its base stage was removed since: Battlefield */
+                return sb_base_installed(sb_editor_host_stage(h)) ? sb_editor_host_stage(h) : 31;
+            }
         }
         return -1;
     }

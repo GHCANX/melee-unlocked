@@ -111,6 +111,11 @@ The archive's `StageBuilder/` folder (the base stage overlays, data only) stays 
 
 ## Updating the module
 
+The copy here is ahead of the melee-stagebuilder commit in `UPSTREAM`: upstream's 1.1.10 fixed shape depth, the
+rectangles' seam and the editor's text, turned the loose numbers off, and filters the Host row by installed base stages,
+straight in `sourceport/game/mexstages/stagebuilder/`. Bring those changes to melee-stagebuilder before copying again,
+or the copy undoes them.
+
 1. Copy melee-stagebuilder's `native/stagebuilder/` to `sourceport/game/mexstages/stagebuilder/` and write that commit
    to `UPSTREAM` there. The kit is rebuilt from it.
 2. A stage added to `stages/` also needs its entry in `stages-catalog.json`: `python3 tools/check_stages_catalog.py`
