@@ -1,7 +1,7 @@
 // "Enable Custom Stages": which custom stages from other players the game loads. One choice, shared by the Windows and
 // Linux launchers (launcher.ini sbdownloads=), passed to each game they start in two variables. The player's own stage
 // files are not affected by it.
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include <string>
 
