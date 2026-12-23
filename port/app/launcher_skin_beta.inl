@@ -317,9 +317,11 @@ double join_card(HDC dc, const launcher::yglobby::Data& d, const SeenRoom& seen,
   rs7_join_face(dc, x, y, w, kJoinCardH + extra);
   double hx = x + 10;
   if (g_chat_times) hx += tx(dc, clock_text(seen.at), hx, y + 8, g_f12, P.dim) * 96.0 / dpi() + 6;
-  const std::wstring host = r->host.empty() ? r->name : r->host;
-  hx += tx(dc, host, hx, y + 8, g_f13b, RGB(255, 255, 255), x + w - 10 - hx) * 96.0 / dpi();
-  tx(dc, L" is hosting", hx, y + 8, g_f13, P.text2, std::max(1.0, x + w - 10 - hx));
+  if (r->host.empty()) tx(dc, L10(L"Public room open"), hx, y + 8, g_f13b, RGB(255, 255, 255), x + w - 10 - hx);   // YouGame names no host
+  else {
+    hx += tx(dc, r->host, hx, y + 8, g_f13b, RGB(255, 255, 255), x + w - 10 - hx) * 96.0 / dpi();
+    tx(dc, L" is hosting", hx, y + 8, g_f13, P.text2, std::max(1.0, x + w - 10 - hx));
+  }
   tx(dc, r->name, x + 10, y + 26, g_f13b, RGB(255, 255, 255), w - 20);
   for (size_t i = 0; i < rows.size(); ++i) words_line(dc, rows[i], x + 10, y + 45 + 16 * i, x + w - 10);
   double dx = x + 12;
@@ -795,7 +797,8 @@ void beta_chat(HDC dc, const launcher::yglobby::Data& d, double rt, double rb) {
           const launcher::yglobby::PublicLine* par = nullptr;
           for (const auto& l : pc.lines) if (l.id == parent_of[it->id]) { par = &l; break; }
           if (par) {
-            avatar(dc, par->main >= 0 ? par->main : launcher::yglobby::main_of_user(par->sender), content_x, y + 3, 14, std::string(), par->name);
+            if (is_walter_account(par->sender)) ctext::draw_emote(dc, 0, (int)X(content_x), (int)X(y + 3), (int)X(14));
+            else avatar(dc, par->main >= 0 ? par->main : launcher::yglobby::main_of_user(par->sender), content_x, y + 3, 14, std::string(), par->name);
             const std::wstring pn = L"@" + par->name;
             const double pw = std::min(content_w * 0.4, text_w(dc, g_f13b, pn) * 96.0 / dpi());
             tx(dc, pn, content_x + 18, y + 3, g_f13b, name_col(par->name), pw + 2);

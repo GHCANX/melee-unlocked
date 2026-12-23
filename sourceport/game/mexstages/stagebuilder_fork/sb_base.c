@@ -1,4 +1,4 @@
-/* The in-game editor's base stage (this fork only). The editor draws every stage with its live pool, a set of
+/* The in-game editor's base stage. The editor draws every stage with its live pool, a set of
  * joints and collision lines the Stage Builder adds to Battlefield's (or Final Destination's) file. So that nobody
  * has to bake anything or run a command, a Stage Builder session plays on a base stage: the host's file from the
  * player's own disc with only the live pool added. The game makes it itself, in memory, when the stage select opens
@@ -79,6 +79,24 @@ static SbBase* sb_base_of(int stage)
 {
     const int host = sb_editor_host_of_stage(stage);
     return host >= 0 && host < SB_BASE_COUNT ? &s_base[host] : NULL;
+}
+
+/* Whether the base stage for external stage `stage` can be made here: its overlay file is there (or it was made). */
+int sb_base_installed(int stage)
+{
+    const SbBase* b = sb_base_of(stage);
+    if (b == NULL) {
+        return 0;
+    }
+    if (b == &s_base[0] || b == &s_base[1] || b->state == 1) {
+        return 1; /* the release's own: a missing file is reported by sb_base_make */
+    }
+    void* f = sb_b_fopen(b->overlay, "rb");
+    if (f == NULL) {
+        return 0;
+    }
+    sb_b_fclose(f);
+    return 1;
 }
 
 static volatile int s_read_state;
@@ -223,8 +241,8 @@ static void sb_base_make(SbBase* b, const u8* disc, uint32_t disc_size)
 void sb_base_prepare(int stage)
 {
     SbBase* b = sb_base_of(stage);
-    if (b == NULL || b->state != 0) {
-        return;
+    if (b == NULL || b->state != 0 || !sb_base_installed(stage)) {
+        return; /* an optional one downloaded later in the run is picked up then */
     }
     /* A Stage Builder stage installed in the host's own slot (Mods/Files) is played as installed. */
     uint32_t n = 0;
