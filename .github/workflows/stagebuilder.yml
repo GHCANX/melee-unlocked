@@ -404,7 +404,7 @@ jobs:
         run: |
           python3 tools/build_stagebuilder_kit.py --source _sb --work "$RUNNER_TEMP/sbkit"
           mkdir -p kit && cp -r "$RUNNER_TEMP/sbkit/StageBuilder" kit/
-          mkdir -p overlays && cp kit/StageBuilder/*.dat "$RUNNER_TEMP"/sbkit/extra-bases/*.dat overlays/
+          mkdir -p overlays && cp kit/StageBuilder/*.dat overlays/   # the kit holds all five here
           mkdir -p /tmp/plans /tmp/hsdtool && cp "$RUNNER_TEMP"/sbkit/plans/* /tmp/plans/ && cp -r "$RUNNER_TEMP"/sbkit/hsdtool/* /tmp/hsdtool/
           ls -la kit/StageBuilder
 
