@@ -4,12 +4,19 @@ name: Stage Builder build
 # upstream's release (tools/build_linux_release.sh: --squad-strike --doubles), checks the editor is in it;
 # upstream's own source-checks.yml runs its Python checks.
 
-# The Stage Builder is part of the normal full build (tools/build_linux_release.sh); this
-# workflow checks it on pull requests and pushes to the Stage Builder branches, and by hand (Run workflow).
+# GHCANX/melee-unlocked: the Stage Builder is part of the normal full build (tools/build_linux_release.sh); this
+# workflow checks it on pull requests and pushes to the Stage Builder branches, and by hand (Run workflow). Pushes to
+# main run it too, so the caches it saves there (compiler cache, host) are the ones every pull request starts from: a
+# pull request's own caches are visible only to that pull request. Changes that cannot affect the build (docs, notes,
+# translations, the fork's release workflows) do not run it.
 on:
   push:
-    branches: ['*stagebuilder*']
+    branches: ['*stagebuilder*', main]
+    paths-ignore: ['docs/**', 'release-notes/**', '**/*.md', 'lang/**', 'tests/windows_exe/**',
+                   '.github/workflows/fork-*.yml', '.github/workflows/discord-release.yml']
   pull_request:
+    paths-ignore: ['docs/**', 'release-notes/**', '**/*.md', 'lang/**', 'tests/windows_exe/**',
+                   '.github/workflows/fork-*.yml', '.github/workflows/discord-release.yml']
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -23,17 +30,29 @@ on:
         type: string
         required: false
         default: ""
+      windows_only:
+        description: "Build only what a Windows release needs (the Windows jobs and the kit)"
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
 
+# A newer push to the same pull request cancels the run still going for the older one. Other runs (main, a release's
+# call) queue instead of cancelling each other. The '-sb' suffix keeps the group apart from a calling workflow's.
+concurrency:
+  group: ${{ github.workflow }}-sb-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 # The host programs (melee_source, the Windows launcher) are built from port/ and the shared shim and headers, not
 # from the Stage Builder module or the decomp, so most pushes do not change them: each job reuses the host built from
 # the same files (the host cache key: every file but .git, the decomp and its patches, the mexstages sources apart
-# from stagebuilder_fork's headers, docs and release notes) and builds it only when one of them changed. The key
-# leaves out the runner image: GitHub rolls a new image out over days, so two jobs of one run often get different
-# ones. The game library is always built, through ccache (a module change recompiles only what it touches). A
-# release always builds both afresh, on the current image.
+# from stagebuilder_fork's headers, docs, release notes, translations, tests, Markdown and every workflow but this
+# one) and builds it only when one of them changed. The key leaves out the runner image: GitHub rolls a new image
+# out over days, so two jobs of one run often get different ones. The game library is always built, through ccache (a module change recompiles only what it touches). A
+# release always builds both afresh, on the current image. On Linux a host that has to be built goes through ccache
+# too, so only the files that changed are recompiled.
 
 env:
   GAME_FLAGS: >-
@@ -42,6 +61,7 @@ env:
 
 jobs:
   linux:
+    if: ${{ !inputs.windows_only }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -49,7 +69,8 @@ jobs:
         cpu: [AVX2, SSE2]
     env:
       CCACHE_DIR: ${{ github.workspace }}/.ccache
-      CCACHE_MAXSIZE: 500M
+      CCACHE_MAXSIZE: 1500M   # the game library and the host
+      CCACHE_BASEDIR: ${{ github.workspace }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -62,7 +83,7 @@ jobs:
 
       - name: Host cache key
         id: host
-        run: echo "key=host-linux-${{ matrix.cpu }}-${{ hashFiles('**', '!.git/**', '!sourceport/extern/**', '!sourceport/patches/**', '!sourceport/game/mexstages/**', 'sourceport/game/mexstages/stagebuilder_fork/*.h', '!docs/**', '!release-notes/**') }}" >> "$GITHUB_OUTPUT"
+        run: echo "key=host-linux-${{ matrix.cpu }}-${{ hashFiles('**', '!.git/**', '!sourceport/extern/**', '!sourceport/patches/**', '!sourceport/game/mexstages/**', 'sourceport/game/mexstages/stagebuilder_fork/*.h', '!docs/**', '!release-notes/**', '!lang/**', '!tests/**', '!**/*.md', '!.github/**', '.github/workflows/stagebuilder.yml') }}" >> "$GITHUB_OUTPUT"
 
       - name: Reuse the host built from the same files
         id: host-cache
@@ -75,7 +96,7 @@ jobs:
       - name: Install GCC 14
         run: sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update -q && sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y -q gcc-14 g++-14 ninja-build ccache
 
-      - name: Compiler cache for the game library
+      - name: Compiler cache for the game library and the host
         if: github.workflow != 'Release Stage Builder game libraries'
         uses: actions/cache@v4
         with:
@@ -129,19 +150,22 @@ jobs:
         run: |
           python3 tools/gen_port_headers.py "$RUNNER_TEMP/port-gen"
           cmake -S . -B build-host -G Ninja -DCMAKE_C_COMPILER=gcc-14 -DCMAKE_CXX_COMPILER=g++-14 \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DCMAKE_BUILD_TYPE=Release -DMELEE_BUILD_NATIVE_LINUX=ON -DMELEE_CPU_BASELINE=${{ matrix.cpu }} \
             -DMELEE_LINUX_GAME_LIBRARY="$PWD/build-game/melee_game.so" -DMELEE_LINUX_GRAPHICS=ON \
             -DYOUGAME_AGENT_TEST_HOOK=OFF -DYOUGAME_RANKED_BRANCH=ON -DMELEE_DOUBLES=ON -DMELEE_SQUAD_STRIKE=ON \
             -DMELEE_PORT_GEN="$RUNNER_TEMP/port-gen"
           name=melee_source; [ "${{ matrix.cpu }}" = AVX2 ] || name=melee_source_compat
-          # The launcher too (MeleeUnlocked): it carries the Stage Builder's "Opponent stages" switch, as on Windows.
-          # The launcher is the Qt one (MELEE_LAUNCHER_UI=qt, the default), with the switch
+          # The launcher too (MeleeUnlocked): it carries the Stage Builder's "Enable Custom Stages" button, as on Windows.
+          # The launcher is the Qt one from GHCANX/melee-unlocked (MELEE_LAUNCHER_UI=qt, the default), with the switch
           # right under the sidebar's Beta button; its core test checks the sbdownloads= line.
+          ccache -z
           cmake --build build-host --target "$name" melee_launcher linux_launcher_core_test --parallel
+          ccache -s
           build-host/port/linux/full/launcher/linux_launcher_core_test
           cp "build-host/port/linux/full/launcher/MeleeUnlocked" build-game/MeleeUnlocked
           strip --strip-unneeded build-game/MeleeUnlocked
-          strings build-game/MeleeUnlocked | grep -q "MELEE_SB_DOWNLOADS" || { echo "::error::no Opponent stages switch in the launcher"; exit 1; }
+          strings build-game/MeleeUnlocked | grep -q "MELEE_SB_DOWNLOADS" || { echo "::error::no Enable Custom Stages in the launcher"; exit 1; }
           cp "build-host/port/linux/full/$name" build-game/
           strip --strip-unneeded "build-game/$name"
           test "$("build-game/$name" --version)" = "$(tr -d '[:space:]' < VERSION)"
@@ -184,6 +208,7 @@ jobs:
   # under AddressSanitizer and UndefinedBehaviorSanitizer (decoder, offer assembly, chunked reads). It needs no build
   # of the game, so it runs on its own beside the builds.
   stage-wire:
+    if: ${{ !inputs.windows_only }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -197,6 +222,8 @@ jobs:
         run: |
           g++-14 -std=c++17 -Wall -Wextra -Werror -Iport/runtime/hle port/tests/sb_stage_wire_test.cpp -o "$RUNNER_TEMP/sb_wire_test"
           "$RUNNER_TEMP/sb_wire_test"
+          g++-14 -std=c++17 -Wall -Wextra -Werror -Iport/runtime/hle port/tests/sb_replay_stage_test.cpp -o "$RUNNER_TEMP/sb_replay_stage_test"
+          "$RUNNER_TEMP/sb_replay_stage_test"
           g++-14 -std=c++17 -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=all -Wall -Wextra -Werror \
             -Iport/runtime/hle port/tests/sb_stage_wire_fuzz.cpp -o "$RUNNER_TEMP/sb_wire_fuzz"
           for seed in 1 2 3 4; do "$RUNNER_TEMP/sb_wire_fuzz" "$seed" 20000; done
@@ -225,7 +252,7 @@ jobs:
         id: host
         shell: pwsh
         run: |
-          "key=host-win-${{ matrix.cpu }}-${{ hashFiles('**', '!.git/**', '!sourceport/extern/**', '!sourceport/patches/**', '!sourceport/game/mexstages/**', 'sourceport/game/mexstages/stagebuilder_fork/*.h', '!docs/**', '!release-notes/**') }}" >> $env:GITHUB_OUTPUT
+          "key=host-win-${{ matrix.cpu }}-${{ hashFiles('**', '!.git/**', '!sourceport/extern/**', '!sourceport/patches/**', '!sourceport/game/mexstages/**', 'sourceport/game/mexstages/stagebuilder_fork/*.h', '!docs/**', '!release-notes/**', '!lang/**', '!tests/**', '!**/*.md', '!.github/**', '.github/workflows/stagebuilder.yml') }}" >> $env:GITHUB_OUTPUT
 
       - name: Reuse the host built from the same files
         id: host-cache
@@ -239,7 +266,8 @@ jobs:
       - uses: msys2/setup-msys2@v2
         with:
           msystem: MINGW64
-          update: true
+          # No full system upgrade (pacman -Syuu, twice) before installing the packages below.
+          update: false
           install: >-
             git
             mingw-w64-x86_64-gcc
@@ -293,7 +321,7 @@ jobs:
             "-DPORT_GEN=$gen" -DMELEE_CPU_BASELINE=${{ matrix.cpu }} -DYOUGAME_AGENT_TEST_HOOK=OFF `
             -DYOUGAME_RANKED_BRANCH=ON -DMELEE_DOUBLES=ON -DMELEE_SQUAD_STRIKE=ON
           if ($LASTEXITCODE) { exit 1 }
-          # The launcher too (MeleeUnlockedLauncher.exe): it carries the Stage Builder's "Opponent stages" switch
+          # The launcher too (MeleeUnlockedLauncher.exe): it carries the Stage Builder's "Enable Custom Stages" button
           # (MELEE_SB_DOWNLOADS), beside the Beta lobby's.
           # UseMultiToolTask: MSBuild compiles a project's files in parallel too (else one cl at a time per project,
           # and the host's runtime library alone is ~150 files).
@@ -301,8 +329,11 @@ jobs:
             /p:UseMultiToolTask=true /p:EnforceProcessCountAcrossBuilds=true
           if ($LASTEXITCODE) { exit 1 }
           Copy-Item build-host/port/Release/MeleeUnlockedLauncher.exe build-game/MeleeUnlockedLauncher.exe
-          $lb = [IO.File]::ReadAllText((Resolve-Path build-game/MeleeUnlockedLauncher.exe), [Text.Encoding]::Unicode)
-          if (-not $lb.Contains('MELEE_SB_DOWNLOADS')) { Write-Host "::error::no Opponent stages switch in the launcher"; exit 1 }
+          # The variable's name is a narrow string since the Custom Stages setting (launcher_custom_stages.h kMatchEnv,
+          # widened when it is set), a wide one before: look for either.
+          $lp = (Resolve-Path build-game/MeleeUnlockedLauncher.exe)
+          $lb = [IO.File]::ReadAllText($lp, [Text.Encoding]::Unicode) + [IO.File]::ReadAllText($lp, [Text.Encoding]::ASCII)
+          if (-not $lb.Contains('MELEE_SB_DOWNLOADS')) { Write-Host "::error::no Enable Custom Stages in the launcher"; exit 1 }
           $name = if ('${{ matrix.cpu }}' -eq 'AVX2') { 'melee_source.exe' } else { 'melee_source_compat.exe' }
           Copy-Item build-host/port/Release/melee_source.exe "build-game/$name"
           $ver = (Get-Content VERSION -Raw).Trim()
@@ -373,7 +404,7 @@ jobs:
         run: |
           python3 tools/build_stagebuilder_kit.py --source _sb --work "$RUNNER_TEMP/sbkit"
           mkdir -p kit && cp -r "$RUNNER_TEMP/sbkit/StageBuilder" kit/
-          mkdir -p overlays && cp kit/StageBuilder/*.dat "$RUNNER_TEMP"/sbkit/extra-bases/*.dat overlays/
+          mkdir -p overlays && cp kit/StageBuilder/*.dat overlays/   # the kit holds all five here
           mkdir -p /tmp/plans /tmp/hsdtool && cp "$RUNNER_TEMP"/sbkit/plans/* /tmp/plans/ && cp -r "$RUNNER_TEMP"/sbkit/hsdtool/* /tmp/hsdtool/
           ls -la kit/StageBuilder
 
