@@ -93,7 +93,7 @@ bool g_lobby_beta = false;        // launcher.ini lobbybeta=1: "Beta: new lobby 
 #ifdef __APPLE__
 bool g_lobby_beta_chosen = false; // preserve an explicit opt-out as lobbybeta=0
 #endif
-int g_custom_stages = launcher::custom_stages::kMatches;   // launcher.ini sbdownloads=: "Enable Custom Stages"
+int g_custom_stages = launcher::custom_stages::kOff;   // launcher.ini sbdownloads=: "Enable Custom Stages"
 bool g_restart_self = false;      // the beta switch changed: start this launcher again on the way out
 std::string g_replay_folder;      // launcher.ini replaydir=: where replays are saved; empty = <g_dir>/Replays
 bool g_replay_as_played = false;
@@ -223,7 +223,7 @@ void load_ini() {
 #ifdef __APPLE__
   g_lobby_beta_chosen = false;
 #endif
-  g_custom_stages = launcher::custom_stages::kMatches;
+  g_custom_stages = launcher::custom_stages::kOff;
   g_replay_folder.clear(); g_replay_as_played = false; g_replay_sort = 0; g_replay_hide_short = false;
   g_skin_color = -1; g_skin_w = g_skin_h = 0;
   g_cpu_build = launcher::CPU_AUTO; g_active_version.clear(); g_auto_update = false; g_notes_seen.clear(); g_vanilla = {};

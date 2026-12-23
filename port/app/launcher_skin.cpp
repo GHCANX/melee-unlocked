@@ -167,7 +167,7 @@ enum Act { A_BUILD_MENU, A_PLAYER_MENU, A_ADD_TYPED, A_SIGN_IN, A_STATUS, A_RAIL
            A_CR_KEEP, A_CR_STEP, A_CR_CANCEL, A_CR_GO, A_INV_ACCEPT, A_INV_DECLINE, A_CHAT_NEWEST, A_BETA, A_SB_DOWNLOADS, A_MENTION, A_REACT_LINE, A_REACT_ADD, A_REACT_CHIP, A_CHAT_DELETE, A_REACT_QUICK, A_MSG_TRANSLATE, A_MSG_REPLY, A_MSG_MORE, A_MSG_CANCEL };   // A_CR_*: the Create room dialog (launcher_skin_beta.inl)   // the last four: the lobby beta (launcher_skin_beta.inl)
 // The lobby beta (set_beta, launcher_beta.h): the RS7 Play page and the PF2 rail. Off: this look exactly as before.
 bool g_beta = false;
-int g_custom_stages = launcher::custom_stages::kMatches;   // "Enable Custom Stages" (launcher.cpp pick_custom_stages)
+int g_custom_stages = launcher::custom_stages::kOff;   // "Enable Custom Stages" (launcher.cpp pick_custom_stages)
 std::function<void()> g_custom_stages_pick;
 std::function<void()> g_beta_toggle;   // set_beta_switch: the sidebar's beta button (launcher.cpp toggle_lobby_beta)
 bool g_gpu_accel = false;

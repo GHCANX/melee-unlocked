@@ -275,7 +275,7 @@ std::atomic<bool> g_building{false}, g_playing{false};
 // the versions menu and the update prompt's checkbox turn it on. Never while a game runs.
 bool g_auto_update = false;
 bool g_lobby_beta_saved = false;   // the ini's line, kept while this build does not offer the beta
-int g_custom_stages = launcher::custom_stages::kMatches;   // launcher.ini sbdownloads=: "Enable Custom Stages"
+int g_custom_stages = launcher::custom_stages::kOff;   // launcher.ini sbdownloads=: "Enable Custom Stages"
 HWND g_sb_downloads_btn = nullptr;
 bool g_lobby_beta = launcher::beta::kShips;   // on by default (owner 12-13); launcher.ini lobbybeta=0: the player left it
 int g_look_saved = -1;       // the beta shows the Brawl Online look; the player's own look stays saved (-1: not in the beta)

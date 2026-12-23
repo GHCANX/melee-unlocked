@@ -6,14 +6,14 @@
 #include <string>
 
 namespace launcher::custom_stages {
-constexpr int kOff = 0;       // none
-constexpr int kMatches = 1;   // the opponents' in online matches (no line in launcher.ini: the default)
+constexpr int kOff = 0;       // none (the default: no line in launcher.ini, or a value this build does not know)
+constexpr int kMatches = 1;   // the opponents' in online matches
 constexpr int kReplays = 2;   // and the one a replay or broadcast carries
 
 constexpr const char* kTitle = "Enable Custom Stages";
 constexpr int kMenu[] = {kMatches, kReplays, kOff};   // the order the menu lists them in
 
-inline int valid(int choice) { return choice >= kOff && choice <= kReplays ? choice : kMatches; }
+inline int valid(int choice) { return choice >= kOff && choice <= kReplays ? choice : kOff; }
 // In the menu.
 inline const char* option(int choice) {
   return choice == kOff ? "Disable" : choice == kReplays ? "Matches + Replays" : "Direct Matches";
@@ -30,7 +30,7 @@ inline const char* changed(int choice, bool playing) {
                               : "Custom stages load in online matches, not from replays or broadcasts.";
 }
 
-// launcher.ini. An older launcher wrote sbdownloads=1 for on and no line for off.
+// launcher.ini. An older launcher wrote sbdownloads=1 for on and no line for off, so no line has to stay off.
 inline bool read_ini(const std::string& line, int& choice) {
   if (line.size() != 13 || line.compare(0, 12, "sbdownloads=") != 0) return false;
   choice = valid(line[12] - '0');
