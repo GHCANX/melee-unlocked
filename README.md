@@ -55,13 +55,38 @@ Build stages inside the game and play them in local VS and online. The editor mo
   YouGame Friends rooms (2 to 6 players, teams too) and matchmade Doubles. A player who doesn't have the stage
   downloads it from the others during the match check. Only the stage data is sent, and it is size-checked and
   verified first. If anyone can't get it, everyone plays the normal stage. Unranked and Ranked 1v1 are unchanged.
-- **Opponent stages** (launcher switch, off by default; `launcher.ini` `sbdownloads=1`, or `--sb-downloads`): when
-  it is off, no stage is ever downloaded and those matches use the plain stage.
+- **Enable Custom Stages** (launcher button): **Direct Matches** (the default) downloads opponents' stages in online
+  matches, **Matches + Replays** also loads the stage a replay or live broadcast carries, and **Disable** does neither
+  and shows the plain stage. Your own stage files work with every choice. In `launcher.ini` it is `sbdownloads=1`, `2` or
+  `0`. A game started by hand takes `--sb-downloads` and `--sb-replays`.
 - The editor's base stage is built by the game from the player's own disc and used only during Stage Builder
   sessions. Normal and online matches keep the retail stages, and nothing is written to `Mods/Files`.
 
 Stages live in `Mods/StageBuilder/`: `exports/` (yours), `imports/` (from others) and `downloads/` (from online
 matches). Building the release needs the .NET 10 SDK once, for the base stage kit (`tools/build_stagebuilder_kit.py`).
+
+### Stage Builder credits
+
+- **Bob ([GHCANX](https://github.com/GHCANX))**: creator of the Stage Builder and this fork.
+- **Hero88go** ([hero88go/melee-unlocked](https://github.com/hero88go/melee-unlocked)): developer of Melee
+  Unlocked, which this project is built on. See its README for the many people Melee Unlocked itself credits.
+- **Bill** and **Emily**: testing help.
+
+#### Software used
+
+- **[Claude](https://claude.ai) / [Claude Code](https://claude.com/claude-code)** (Anthropic): coding help
+  across the stage builder and this fork.
+- **[Melee Unlocked](https://github.com/hero88go/melee-unlocked)**, and through it the
+  **[Melee decompilation](https://github.com/doldecomp/melee)** (doldecomp) and
+  **[Slippi](https://github.com/project-slippi)**'s netplay, whose quick chat carries the online stage check.
+- **[HSDRaw / HSDLib](https://github.com/Ploaj/HSDLib)** by Ploaj (MIT): reads and writes Melee's stage files.
+- **[Python](https://www.python.org)** and **[Pillow](https://python-pillow.org)**: the browser editor's server,
+  the baker and the export tools.
+- **[.NET](https://dotnet.microsoft.com)** (C#): `hsdtool`, which builds the stage files.
+- **[GCC](https://gcc.gnu.org)**, **[MSYS2](https://www.msys2.org) / MinGW-w64**, **MSVC**,
+  **[CMake](https://cmake.org)** and **[Ninja](https://ninja-build.org)**: building the game library and the
+  host for Linux and Windows.
+- **[GitHub Actions](https://github.com/features/actions)**: builds, tests and releases.
 
 ## Discord / Help
 
@@ -406,6 +431,15 @@ melee_source.exe -i comm.json -b -e "C:/path/to/melee.iso"
 ```
 
 Add `--hidden` to play it without a window, and `--volume 0` for no sound.
+
+### Find highlights in your replays
+
+On Windows and Linux, the Replays page's **Highlights** button (top right) lists the combos, kills, zero-to-deaths and
+edgeguards of every two-player game in your replay folders, best first. Toggle **Combos**, **Kills**,
+**Zero-to-deaths** or **Edgeguards**, choose a minimum hit count, or tick **Only mine** to see only your own (by your
+Slippi connect code). The search box works as in the Games view. **Watch** jumps straight to the highlight (with a brief
+lead-in), and **Export clip (MP4)** renders just that highlight to an MP4 in your Videos folder. Games are read once and
+remembered in `User/highlights-cache.json`.
 
 ### Export a replay as a video
 

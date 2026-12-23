@@ -119,7 +119,8 @@ Windows and Linux. That keeps the game offline-clean and away from upstream's bu
 
 Windows (`port/app/launcher_lunar.inl`, `launcher_replays.inl`, `launcher.cpp`):
 
-- **Upload to Lunar Melee** tick box on the top row (`ID_REPLAY_LUNAR`, `g_replays[17]`).
+- **Upload to Lunar Melee** tick box (`ID_REPLAY_LUNAR`, `g_replays[17]`). Upstream: on the top row. This fork,
+  whose top row has the Games and Highlights switch: right of the status line, over **Hide short games**.
 - Right-click: **Upload to Lunar Melee** when the switch is off, or when an earlier try was refused or failed;
   **In Lunar Melee ✓** or **Uploading to Lunar Melee...** (greyed); **Lunar refused it: reason**; a checkable
   **Upload to Lunar Melee after each match**; and **Lunar Melee upload key...**.
