@@ -38,7 +38,7 @@ inline uint32_t get32(const uint8_t* p) {
 inline bool named(const uint8_t* start, size_t size) {
   constexpr size_t at = 4 + 0x40;
   return start && size >= at + 28 && start[at] == 'S' && start[at + 1] == 'B' &&
-         (start[at + 2] == 1 || start[at + 2] == 2);
+         start[at + 2] >= 1 && start[at + 2] <= 3;
 }
 
 // The stage.json from a recording's events, handed in as they come.
