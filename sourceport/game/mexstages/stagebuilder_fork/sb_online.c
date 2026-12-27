@@ -315,8 +315,15 @@ static uint32_t sb_on_read_json(const char* path, unsigned char* buf, const unsi
     return found_len;
 }
 
+static int s_first_key; /* sb_online_first_key */
+
+/* sb_replay.c: 1 while it looks for the stage of a replay whose stamp is version 1, whose key is made as it was then. */
+void sb_online_first_key(int on) { s_first_key = on; }
+
 /* SHA-256(StageBuilder/VERSION, stage.json). The release's version goes in too, as the base stage each game makes
- * for itself comes from that release's plan. */
+ * for itself comes from that release's plan. So does the way the game plays a stage ("jsn2": its own scale, start points
+ * and limits, digging craters...): two games that play it differently must not agree on it. Change it with each such
+ * change, and SB_RP_VERSION (sb_replay.c) with it. */
 static void sb_on_json_hash(const unsigned char* json, uint32_t len, unsigned char out[32])
 {
     unsigned char v[256];
@@ -328,7 +335,7 @@ static void sb_on_json_hash(const unsigned char* json, uint32_t len, unsigned ch
         sb_o_fclose(f);
         sb_sha_add(&s, v, n);
     }
-    sb_sha_add(&s, (const unsigned char*) "\0sbstage-json\0", 14);
+    sb_sha_add(&s, (const unsigned char*) (s_first_key ? "\0sbstage-json\0" : "\0sbstage-jsn2\0"), 14);
     sb_sha_add(&s, json, len);
     sb_sha_end(&s, out);
 }
