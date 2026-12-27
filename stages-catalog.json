@@ -8,8 +8,8 @@
       "host": "battlefield",
       "description": "A ball on a rope hangs over Battlefield. Hit it to swing it; a fast ball hits everyone but the last fighter to hit it, and shields bounce it back.",
       "file": "stages/pendulum_pit.sbstage",
-      "sha256": "6932c0ef84fd3456f5dfebf0722042b060506448eab3c0bfe4ccb3483a01ed0b",
-      "size": 2336
+      "sha256": "c47890a592f72b0814a27f3aca90cb0a438c793eaddfab508c54ca7bd209a6da",
+      "size": 2379
     },
     {
       "id": "twin_pendulum",
@@ -18,8 +18,8 @@
       "host": "battlefield",
       "description": "Two pendulum balls hang at the stage edges. Hit them to swing them; a fast ball hits everyone but the last fighter to hit it.",
       "file": "stages/twin_pendulum.sbstage",
-      "sha256": "b1ac4aa41267014c699dfae33f2078e6c68fc0c4cefbecd7ffd603d096668678",
-      "size": 2744
+      "sha256": "6f41c4d34eabcc565e400bf9a2908980a38cd0c2e2d48cd4af325ef705399d6d",
+      "size": 2785
     },
     {
       "id": "crumble_tiles",
@@ -28,8 +28,8 @@
       "host": "battlefield",
       "description": "Tiles wear while fighters stand on them or slam down on them. They crack, shake and darken, fall away, then grow back once clear.",
       "file": "stages/crumble_tiles.sbstage",
-      "sha256": "cf15ff7d2ae47133c8cf7a3eabee84336a94a40fe3881c229666020c03c4910a",
-      "size": 3851
+      "sha256": "47f9cecbe67279abbde7b13e8567f3ea42248b5400136f700aed6a052b766964",
+      "size": 3910
     },
     {
       "id": "barrel_roll",
@@ -38,8 +38,8 @@
       "host": "battlefield",
       "description": "A hollow square with gaps at the corners turns once every 25 seconds: the floor becomes a wall, then the ceiling. Platforms inside turn with it.",
       "file": "stages/barrel_roll.sbstage",
-      "sha256": "3edb32742fae67e38ba87ccabdec8305433c5b8498b0ff60c0745d81c973db41",
-      "size": 4601
+      "sha256": "6dd29753f830278e475c75987a3d2961b18b3073befc259eecb8603797eb6dda",
+      "size": 4646
     },
     {
       "id": "seesaw",
@@ -48,8 +48,8 @@
       "host": "battlefield",
       "description": "One long plank balanced over a pit. Your weight, landings and attacks tip it; stand still on a slope and you slide, and a fast-rising end launches you.",
       "file": "stages/seesaw.sbstage",
-      "sha256": "17e9036e1c6fe749f9ad6941c619243b1118755a21d203e9e4406852dfb72cd2",
-      "size": 2610
+      "sha256": "d8c996c06b10112e1b693caf9bb65bb1e6c1f5fb41946028884fc978add98b0f",
+      "size": 2649
     },
     {
       "id": "rope_bridge",
@@ -58,8 +58,8 @@
       "host": "battlefield",
       "description": "Ten wooden planks strung between two cliffs. The bridge sags under weight, bounces fighters off, snaps under a heavy crowd and reels itself back.",
       "file": "stages/rope_bridge.sbstage",
-      "sha256": "e784acc68b51792eba2f141e62d170f36499558935450d1786d021d170b5284a",
-      "size": 4398
+      "sha256": "948ab74dda1df1b05e527da1d74f6fa432279a9073af41ee5ec7b5fb0f040fe0",
+      "size": 4435
     },
     {
       "id": "topple_towers",
@@ -68,18 +68,18 @@
       "host": "battlefield",
       "description": "Stone pillars crack under hits and topple over into bridges, sweeping anyone in the way, and rise again after a while.",
       "file": "stages/topple_towers.sbstage",
-      "sha256": "4e06597e06ecb0c645820f822d1f7b9a7bb2c5d14423057f199318e4cc382764",
-      "size": 2490
+      "sha256": "0b92b759e29cd3ea7a05e707cc71e7709a53edb8e1ebae3564845b10a97bd240",
+      "size": 2583
     },
     {
       "id": "portal_gap",
       "name": "Portal Gap",
       "author": "GHCANX",
       "host": "battlefield",
-      "description": "Two cliffs over a pit, linked by portals. Fall into one and come out of its partner with your speed, turned to match.",
+      "description": "A deck over a pit with two pairs of portals. Touch any part of one and come out of its partner with your speed, turned to match.",
       "file": "stages/portal_gap.sbstage",
-      "sha256": "c5136052b5d88398376b660953eddcbc51d7c2e0cfc05b27f8bae522dcafcb50",
-      "size": 5329
+      "sha256": "662691728277f777200555cce38d1105bd7780ada36e96c5db8b99cd560c7d71",
+      "size": 5363
     },
     {
       "id": "vine_swing",
@@ -88,8 +88,8 @@
       "host": "battlefield",
       "description": "Vines hang over a bottomless gap. Jump into one to grab it, ride the swing, then let go at the top of the arc. Attacks push the vines.",
       "file": "stages/vine_swing.sbstage",
-      "sha256": "4fea478cff452d1f2947a174d0394fefad4a9ee1e09ea717914c54b699adf1de",
-      "size": 3393
+      "sha256": "0571387a40325c6f1b7ab8ac2f21ecccb8fee1f0931e84b9f5974bb0e6673951",
+      "size": 3441
     },
     {
       "id": "log_roll",
@@ -98,8 +98,8 @@
       "host": "battlefield",
       "description": "A giant log floats in the water and rolls under your feet. Run to stay on top, but it keeps its spin, bobs on the swell and dips when you land.",
       "file": "stages/log_roll.sbstage",
-      "sha256": "4370a0e0f56fe76dfbdd93c5089e6f24e3151644c4d2e5b0d3010e77907d8836",
-      "size": 1611
+      "sha256": "e03de7e527c6e2d9a2b86c6017adb4f14fa32249d57af6a497778af6e50d4c6c",
+      "size": 1717
     },
     {
       "id": "quicksand_pit",
@@ -108,28 +108,18 @@
       "host": "battlefield",
       "description": "Sand in the middle sinks under your weight and slows you down. Stand still too long and you get stuck; get knocked down in it and you get buried.",
       "file": "stages/quicksand_pit.sbstage",
-      "sha256": "de72fcf2b982552de0fb1fdcaf94c17801a09baac299cf905dc2ca52e9cc846e",
-      "size": 3798
+      "sha256": "0740e70744756eed3f83b5a9daf7ec3cfac9e1efbb9f2337aca9b041ecc3cd74",
+      "size": 3841
     },
     {
       "id": "crater_field",
       "name": "Crater Field",
       "author": "GHCANX",
       "host": "battlefield",
-      "description": "Spikes, meteors and hard landings dig craters into the ground, down to holes. Items are buried along the way. Hit the switch to fill it all back in.",
+      "description": "Jumps and landings dent the ground; spikes, meteors and hard landings dig craters. Items are buried along the way. Hit the switch to fill it all back in.",
       "file": "stages/crater_field.sbstage",
-      "sha256": "35232738d0379cd9875364175bac4b9ce6d0a6551010f885352a888fbffccc5c",
-      "size": 8157
-    },
-    {
-      "id": "smash_pinball",
-      "name": "Smash Pinball",
-      "author": "GHCANX",
-      "host": "battlefield",
-      "description": "A pinball cabinet: bumpers knock you away, the plunger pad launches everyone out of the chute, and the flippers rise and sink over the drain.",
-      "file": "stages/smash_pinball.sbstage",
-      "sha256": "a54e89dac7681cd53251d4a5e0eefafdb4f77c01487bb5c4c86123d660d3b46a",
-      "size": 4862
+      "sha256": "ec8c01f19d2f0e6ed13e21bd99721887eb6566e3c1bf2b239b1dfd956a806426",
+      "size": 1801
     },
     {
       "id": "gravity_flip",
@@ -138,8 +128,8 @@
       "host": "battlefield",
       "description": "Two stages face each other. Hit the orb in the middle to charge it; when it is full, gravity reverses and everyone falls onto the other stage.",
       "file": "stages/gravity_flip.sbstage",
-      "sha256": "5df2231000ed26a869d12b1c9011c6b1a2decf87d7c25cf3a77956fdb5b19166",
-      "size": 1994
+      "sha256": "1d16ae9cd664322d541742aa704cb8f3f66775d414811d89147a82de5b5aabc9",
+      "size": 2033
     }
   ]
 }

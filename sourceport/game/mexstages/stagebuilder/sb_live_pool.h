@@ -12,6 +12,14 @@
  * the number of slots used.
  */
 
+/* How a box slot's texture lies and how see-through it is: the texture matrix's scale and translation (the pool's unit
+ * cube has u = x and v = -y on its front, v = z on its sides, z -6..6), and 1 solid .. 0 clear. */
+struct SbPoolSkin {
+    float scale_u, scale_v;
+    float move_u, move_v;
+    float alpha;
+};
+
 typedef struct SbLivePoolOps {
     void (*set_slot_transform)(void* ctx, uint16_t slot, float x, float y, float w, float h, float rot_rad, bool visible);
     void (*set_slot_coll_enabled)(void* ctx, uint16_t slot, bool enabled);
@@ -48,6 +56,9 @@ typedef struct SbLivePoolOps {
     /* Whether a triangle slot is the second half of a rectangle: its texture is turned half way round from the far
      * corner, so it goes on from the first half's without a seam along the diagonal. */
     void (*set_tri_far_half)(void* ctx, uint16_t slot, bool far_half);
+    /* A visible box slot's skin (scrolling, laid out over the world, see-through), or NULL: as a plain box of its size.
+     * After its transform, texture and tint. */
+    void (*set_slot_skin)(void* ctx, uint16_t slot, const struct SbPoolSkin* skin);
 } SbLivePoolOps;
 
 #define SB_POOL_NO_OWNER 0xFFFFu
@@ -68,6 +79,10 @@ typedef struct SbPoolLive {
     float    scale_x[SB_ED_MAX_SHAPES];    /* 0 or 1: as drawn; else the shape's width times this about its centre (a
                                             * worn crumble unfolding, a bridge plank stretched between its nodes) */
     uint16_t counter[SB_ED_MAX_SHAPES];    /* 0, or a countdown under it (SB_COUNTER_*: a worn crumble's tenths, a topple's) */
+    /* Appended: Crater Field's ground and the quicksand pits (SB_MAX_SANDS) as the engine has them, which the pool draws
+     * as one bending surface each; NULL: their shapes as they are. */
+    const SbCraterState* ground;
+    const SbSandState* sands;
 } SbPoolLive;
 
 #define SB_POOL_Z_STEP         0.05f       /* each shape sits this much in front of the one before it, so two at the same
@@ -88,6 +103,16 @@ typedef struct SbPoolLive {
 #define SB_POOL_COUNTER_TEXTURE 10u
 #define SB_POOL_RAIL_HEIGHT    7.5f        /* a bridge plank's rope rail runs this far above its top, */
 #define SB_POOL_RAIL_T         0.8f        /* this thick, with a post of the same width at its left end */
+
+#define SB_POOL_TEX_REPEAT     32.0f       /* world units a texture repeats over */
+#define SB_POOL_WATER_COLS     16u         /* a liquid's surface: at most this many strips across, */
+#define SB_POOL_WATER_COL_W    40.0f       /* about this wide, */
+#define SB_POOL_WATER_SKIN     2.6f        /* this thick, */
+#define SB_POOL_WATER_AMP      1.3f        /* its waves this high either way, */
+#define SB_POOL_WATER_ALPHA    0.78f       /* the surface this solid */
+#define SB_POOL_WATER_BODY     0.55f       /* and the water under it, as seen from the front, this */
+#define SB_POOL_WATER_TINT     0x01E6F8FFu
+#define SB_POOL_WATER_DEEP     0x0196BEE6u
 
 #define SB_POOL_MAX_OUTLINE_VERTS 32u
 
