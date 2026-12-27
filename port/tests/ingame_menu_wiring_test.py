@@ -47,6 +47,7 @@ bool window_take_escape() { bool b=escape_pressed; escape_pressed=false; return 
 bool window_take_settings_toggle() { bool b=settings_toggle; settings_toggle=false; return b; }
 namespace test_env { const char* getenv(const char*) { return nullptr; } }   // no test variables in this run
 }
+namespace settings_lang { inline const char* text(const char* s) { return s; } }   // English
 namespace yougame {
 bool stdio_bridge() { return app; }
 namespace parity { const char* kMenuHint="F1 MENU"; }

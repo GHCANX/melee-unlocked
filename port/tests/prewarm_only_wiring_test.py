@@ -86,7 +86,7 @@ class PrewarmOnlyWiring(unittest.TestCase):
         ctor = body(vulkan, "VulkanBackend(const VulkanWindow&")
         self.assertIn('if (!opts_.prewarm_only) { std::error_code ec; std::filesystem::remove(shader_cache_dir() / "startup.pending", ec); }', ctor)
         create = body(vulkan, "void create_device()")
-        guarded = body(create, "if (!opts_.prewarm_only)")
+        guarded = body(create, "if (!opts_.prewarm_only && ")
         self.assertIn("const int failed = vulkan_failed_starts();", guarded)
         self.assertIn("std::ofstream(marker", guarded)
         self.assertIn('entry.path().filename() != "prewarm.lock"', guarded)
