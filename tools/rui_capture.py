@@ -953,6 +953,8 @@ class Runner:
         extra_settings += [kv.replace("=", " ", 1) for kv in self.args.setting]   # --setting, last: it wins
         (d / "settings.ini").write_text(settings_text(mode, self.args.res, self.args.aspect, self.args.backend) + "\n".join(extra_settings) + "\n")
         (d / "script.txt").write_text(script.text())
+        # The language comes from launcher.ini beside the settings file (pc_settings_lang.h), as with a real launcher.
+        (d / "launcher.ini").write_text("language=%s\n" % self.args.language)
         env = os.environ.copy()
         for k in list(env):
             if (k.startswith("MELEE_TEST_") and k != "MELEE_TEST_UI_AUDIT") or k in ("MELEE_SETTINGS_TAB",):
@@ -1176,6 +1178,7 @@ def main():
     ap.add_argument("--shader-cache", help="Vulkan: one shader cache folder for every run (use with --jobs 1)")
     ap.add_argument("--vk-seed", help="Vulkan: seed each run's cache from this folder (*.spv and vk_recipes[.shipped].bin)")
     ap.add_argument("--exe", type=Path)
+    ap.add_argument("--language", default="en", help="the launcher's language (de, es, fr, ja, ko, pt-BR, ru, zh-Hans)")
     ap.add_argument("--setting", action="append", default=[], metavar="KEY=VALUE",
                     help="add a settings line to every run, after the harness's own (it wins); repeatable")
     ap.add_argument("--package", action="store_true",

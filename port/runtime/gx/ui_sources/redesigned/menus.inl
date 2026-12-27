@@ -59,7 +59,7 @@ struct MenuRowDraw {
   theme::Type idx_type{}, name_type{};
   ImVec2 idx_pos{}, name_pos{};      // baselines
   char idx[8] = {};
-  char name[44] = {};
+  char name[128] = {};
 };
 
 // One visit of the start screen (title_pick.inl): the screen and its picks, chosen before the visit
@@ -867,7 +867,7 @@ inline void draw_online_player_card(ImDrawList* dl, const theme::Fonts& f, const
     const float top_y = cy0 + 44.0f * u;
 
     const Type ht = theme::role(f, Role::DisplayL, u, g.is_narrow ? 54.0f : 72.0f);
-    char fitted[48];
+    char fitted[128];
     Type hf = ht;
     hf.px = theme::fit_text(ht, "SIGN IN TO PLAY ONLINE", TextOpts{}, iw, fitted, sizeof fitted);
     const float hbase = std::round(top_y + theme::cap_height(hf.font, hf.px));
@@ -900,7 +900,7 @@ inline void draw_online_player_card(ImDrawList* dl, const theme::Fonts& f, const
   const float id_x = av1.x + (g.is_narrow ? 22.0f : 30.0f) * u;
   const float id_w = std::max(80.0f * u, ix1 - id_x);
   const Type tag_t = theme::role(f, Role::DisplayXL, u, g.is_narrow ? 84.0f : 116.0f);
-  char tag_fit[44];
+  char tag_fit[128];
   Type tag_f = tag_t;
   TextOpts tag_o;
   tag_o.kern = true;
@@ -940,7 +940,7 @@ inline void draw_online_player_card(ImDrawList* dl, const theme::Fonts& f, const
 
     const char* big_left = id.tier[0] ? id.tier : id.rating;
     const Type tier_t = theme::role(f, Role::DisplayL, u, g.is_narrow ? 62.0f : 80.0f);
-    char tier_fit[36];
+    char tier_fit[128];
     Type tier_f = tier_t;
     const float left_max = id.tier[0] && id.rating[0] ? iw * 0.48f : iw * 0.65f;
     tier_f.px = theme::fit_text(tier_t, big_left, TextOpts{}, left_max, tier_fit, sizeof tier_fit);
@@ -1192,7 +1192,7 @@ inline void draw_matchmaking_console_box(ImDrawList* dl, const theme::Fonts& f, 
     char opp_upper[40];
     upper_ascii(opp_upper, sizeof opp_upper, snap.css_online_opp_tag);
     const Type ot = theme::role(f, Role::DisplayL, u, compact_w ? 64.0f : 96.0f);
-    char opp_fit[40];
+    char opp_fit[128];
     Type of = ot;
     const float name_max = std::max(100.0f * u, right_lim - ox - meta_w - 16.0f * u);
     of.px = theme::fit_text(ot, opp_upper, TextOpts{}, name_max, opp_fit, sizeof opp_fit);
@@ -1833,7 +1833,7 @@ inline void draw_port_door(ImDrawList* dl, const theme::Fonts& f, assets::DiscAs
 
       // Series eyebrow + 78u slanted character name IN FRONT of fighter (DIRECTION 6.5)
       const auto& fi = theme::fighter_info(ckind);
-      char name_fit[40];
+      char name_fit[128];
       const Type cf = door_name_type(f, u, g.is_narrow, dw, fi.upper_name, name_fit, sizeof name_fit);
       const float nw = measure_type(cf, name_fit);
       const float ccap = theme::cap_height(cf.font, cf.px);
@@ -1926,14 +1926,14 @@ inline void draw_port_door(ImDrawList* dl, const theme::Fonts& f, assets::DiscAs
       if (cp.nametag[0]) upper_ascii(tag_s, sizeof tag_s, cp.nametag);
       else if (snap.css_is_online && port_idx == 0 && snap.css_online_local_tag[0]) upper_ascii(tag_s, sizeof tag_s, snap.css_online_local_tag);
       else if (snap.css_is_online && port_idx == 1 && snap.css_online_opp_tag[0]) upper_ascii(tag_s, sizeof tag_s, snap.css_online_opp_tag);
-      else std::snprintf(tag_s, sizeof tag_s, "PLAYER %d", port_idx + 1);
+      else std::snprintf(tag_s, sizeof tag_s, theme::ui_text("PLAYER %d"), port_idx + 1);
 
       const char* st_word = cp.locked ? "LOCKED" : "CHOOSING";
       const float st_w = is_ranked_face ? 0.0f : (measure_type(mt, st_word, mo_o) + 24.0f * u);
       const float max_tw = std::max(60.0f * u, dw - 48.0f * u - st_w);
       Type tt = theme::role(f, Role::Title, u, 28.0f);
       tt.tracking = 0.05f * tt.em;
-      char tag_fit[32];
+      char tag_fit[128];
       Type tf = tt;
       tf.px = theme::fit_text(tt, tag_s, TextOpts{tt.tracking}, max_tw, tag_fit, sizeof tag_fit);
       const float tcap = theme::cap_height(tf.font, tf.px);
@@ -2320,7 +2320,8 @@ inline void draw_loading_band_screen(ImDrawList* dl, const theme::Fonts& f, asse
     const char* raw_tag = from_css ? snap.css_ports[port].nametag : snap.hud_players[port].name;
     char tag_s[28];
     if (raw_tag && raw_tag[0]) upper_ascii(tag_s, sizeof tag_s, raw_tag);
-    else std::snprintf(tag_s, sizeof tag_s, is_cpu ? "CPU" : "PLAYER %d", port + 1);
+    else if (is_cpu) std::snprintf(tag_s, sizeof tag_s, "CPU");
+    else std::snprintf(tag_s, sizeof tag_s, theme::ui_text("PLAYER %d"), port + 1);
     char char_s[40];
     std::snprintf(char_s, sizeof char_s, "%s", (ckind >= 0 && ckind < 26) ? theme::fighter_info(ckind).upper_name : "");
 
@@ -2337,7 +2338,7 @@ inline void draw_loading_band_screen(ImDrawList* dl, const theme::Fonts& f, asse
       if (room < 24.0f * u) {
         char_s[0] = 0;
       } else {
-        char fitted[40];
+        char fitted[128];
         lt.px = theme::fit_text(lt, char_s, lo, room, fitted, sizeof fitted);
         lo.tracking = lt.tracking * lt.px / theme::role(f, Role::Label, u, 14.0f).px;
         std::snprintf(char_s, sizeof char_s, "%s", fitted);
@@ -2421,7 +2422,7 @@ inline void draw_loading_band_screen(ImDrawList* dl, const theme::Fonts& f, asse
     const float bar_w = (g.is_narrow ? 240.0f : 320.0f) * u;
     const float name_max = std::max(200.0f * u, (right_x - bar_w - 48.0f * u) - name_x);
     Type nt = theme::role(f, Role::DisplayXL, u, g.is_narrow ? 116.0f : 150.0f);
-    char nfit[48];
+    char nfit[128];
     Type nf = nt;
     TextOpts no; no.kern = true;
     nf.px = theme::fit_text(nt, st_name, no, name_max, nfit, sizeof nfit, 0.4f);  // shrink, never cut
@@ -3384,7 +3385,7 @@ inline bool draw_main_menu(ImDrawList* dl, const theme::Fonts& fonts, MenuAnimSt
     const float name_max_w = std::max(120.0f * u, (tail_right - tail_w - 22.0f * u) - name_x);
     theme::Type nt = selected ? theme::role(fonts, theme::Role::DisplayL, u, sel_name_u)
                               : theme::role(fonts, theme::Role::DisplayM, u, idle_name_u);
-    char name_fit[44];
+    char name_fit[128];
     theme::Type nf = nt;
     theme::TextOpts no;
     no.tracking = nt.tracking;
@@ -3600,12 +3601,13 @@ inline bool draw_main_menu(ImDrawList* dl, const theme::Fonts& fonts, MenuAnimSt
     if (snap.menu_row_has_slider[sel_item] && snap.menu_row_slider_text[sel_item][0]) {
       prompts[pcount++] = {theme::Glyph::StickLR, false, theme::Glyph::A, nullptr, "SWITCH", 1.0f};
     }
-    char rules_buf[64];
+    char rules_buf[160];
     if (snap.css_stocks > 0 && snap.css_time_minutes > 0) {
-      std::snprintf(rules_buf, sizeof rules_buf, "RULES · %u STOCK · %u:00",
-                    (unsigned)snap.css_stocks, (unsigned)snap.css_time_minutes);
+      std::snprintf(rules_buf, sizeof rules_buf, "%s · %u %s · %u:00", theme::ui_text("RULES"),
+                    (unsigned)snap.css_stocks, theme::ui_text("STOCK"), (unsigned)snap.css_time_minutes);
     } else {
-      std::snprintf(rules_buf, sizeof rules_buf, "RULES · 4 STOCK · 8:00 · ITEMS OFF");
+      std::snprintf(rules_buf, sizeof rules_buf, "%s · 4 %s · 8:00 · %s", theme::ui_text("RULES"), theme::ui_text("STOCK"),
+                    theme::ui_text("ITEMS OFF"));
     }
     ms::draw_footer_bar(dl, fonts, g, prompts, pcount, rules_buf);
   }
@@ -3795,7 +3797,7 @@ inline void draw_css(ImDrawList* dl, const theme::Fonts& fonts, assets::DiscAsse
         hx += sw;
       }
     } else {
-      char mtitle[48];
+      char mtitle[128];
       ms::format_css_mode_title(snap, mtitle, sizeof mtitle);
       theme::Type mt_t = theme::role(fonts, theme::Role::Heading, u, g.is_narrow ? 34.0f : 44.0f);
       const float mw = ms::measure_type(mt_t, mtitle) + 48.0f * u;
@@ -3859,38 +3861,38 @@ inline void draw_css(ImDrawList* dl, const theme::Fonts& fonts, assets::DiscAsse
                              tok::haze(), "RULES", adj_o) + rgap;
 
       // Rule segments separated by 1u vertical ink-500 dividers
-      char segs[4][28] = {};
+      char segs[4][64] = {};
       ImU32 scols[4] = {tok::paper(), tok::paper(), tok::paper(), tok::haze()};
       int n_segs = 0;
       if (snap.css_mode_kind == MU_RUI_CSS_MODE_1P_CLASSIC ||
           snap.css_mode_kind == MU_RUI_CSS_MODE_1P_ADVENTURE ||
           snap.css_mode_kind == MU_RUI_CSS_MODE_1P_ALLSTAR) {
         const unsigned st = snap.css_1p_stocks ? snap.css_1p_stocks : (snap.css_stocks ? snap.css_stocks : 3u);
-        std::snprintf(segs[n_segs++], 28, "%u STOCK", st);
-        std::snprintf(segs[n_segs++], 28, "%s", ms::difficulty_name(snap.css_1p_difficulty));
+        std::snprintf(segs[n_segs++], 64, "%u %s", st, theme::ui_text("STOCK"));
+        std::snprintf(segs[n_segs++], 64, "%s", ms::difficulty_name(snap.css_1p_difficulty));
       } else if (snap.css_mode_kind == MU_RUI_CSS_MODE_TRAINING || snap.is_training || snap.css_match_type == 1) {
-        std::snprintf(segs[n_segs++], 28, "FREE PRACTICE");
+        std::snprintf(segs[n_segs++], 64, "FREE PRACTICE");
       } else {
         if (snap.css_mode == 0) {
-          std::snprintf(segs[n_segs++], 28, "TIME");
+          std::snprintf(segs[n_segs++], 64, "TIME");
         } else if (snap.css_mode == 2) {
-          std::snprintf(segs[n_segs++], 28, "COIN");
+          std::snprintf(segs[n_segs++], 64, "COIN");
         } else if (snap.css_mode == 3) {
-          std::snprintf(segs[n_segs++], 28, "BONUS");
+          std::snprintf(segs[n_segs++], 64, "BONUS");
         } else {
           const unsigned st = snap.css_stocks ? snap.css_stocks : 4u;
-          std::snprintf(segs[n_segs++], 28, "%u STOCK", st);
+          std::snprintf(segs[n_segs++], 64, "%u %s", st, theme::ui_text("STOCK"));
         }
         if (snap.css_time_minutes > 0) {
-          std::snprintf(segs[n_segs++], 28, "%u:00", (unsigned)snap.css_time_minutes);
+          std::snprintf(segs[n_segs++], 64, "%u:00", (unsigned)snap.css_time_minutes);
         } else {
-          std::snprintf(segs[n_segs++], 28, "NO TIME");
+          std::snprintf(segs[n_segs++], 64, "NO TIME");
         }
-        std::snprintf(segs[n_segs++], 28, "%s", (snap.snapshot_version >= 7u && snap.css_items_enabled) ? "ITEMS ON" : "ITEMS OFF");
+        std::snprintf(segs[n_segs++], 64, "%s", (snap.snapshot_version >= 7u && snap.css_items_enabled) ? "ITEMS ON" : "ITEMS OFF");
         if (snap.snapshot_version >= 7u && snap.css_build_tag[0]) {
-          ms::upper_ascii(segs[n_segs++], 28, snap.css_build_tag);
+          ms::upper_ascii(segs[n_segs++], 64, snap.css_build_tag);
         } else {
-          std::snprintf(segs[n_segs++], 28, "UCF");
+          std::snprintf(segs[n_segs++], 64, "UCF");
         }
       }
 
@@ -4052,7 +4054,7 @@ inline void draw_css(ImDrawList* dl, const theme::Fonts& fonts, assets::DiscAsse
         nt.tracking = 0.05f * nt.em;
         const float pad_l = (g.is_narrow ? 9.0f : 12.0f) * u;
         const float max_w = std::max(40.0f * u, (b.x - a.x) - 2.0f * pad_l);
-        char fitted[28];
+        char fitted[128];
         theme::Type nf = nt;
         nf.px = theme::fit_text(nt, label, theme::TextOpts{nt.tracking}, max_w, fitted, sizeof fitted);
         const float ncap = theme::cap_height(nf.font, nf.px);
@@ -4159,8 +4161,8 @@ inline void draw_css(ImDrawList* dl, const theme::Fonts& fonts, assets::DiscAsse
     const theme::Type mt = theme::role(fonts, theme::Role::Mono, u);
     theme::TextOpts mo_o; mo_o.tracking = mt.tracking; mo_o.upper = true; mo_o.tabular = true;
     const float mcap = theme::cap_height(mt.font, mt.px);
-    char rmsg[48] = {};
-    if (first_waiting >= 0) std::snprintf(rmsg, sizeof rmsg, "WAITING FOR P%d", first_waiting + 1);
+    char rmsg[96] = {};
+    if (first_waiting >= 0) std::snprintf(rmsg, sizeof rmsg, theme::ui_text("WAITING FOR P%d"), first_waiting + 1);
     else if (open_cnt > 0 && !snap.css_is_online) std::snprintf(rmsg, sizeof rmsg, "SELECT N/A TO ADD A PLAYER OR A CPU");
     const float rx = rmsg[0] ? x_right - ms::measure_type(mt, rmsg, mo_o) : x_right + 18.0f * u;
     if (rx - 18.0f * u > x_left + 20.0f * u) {
@@ -4218,8 +4220,8 @@ inline void draw_css(ImDrawList* dl, const theme::Fonts& fonts, assets::DiscAsse
     const theme::Type mt = theme::role(fonts, theme::Role::Mono, u);
     theme::TextOpts mo_o;
     mo_o.tracking = mt.tracking;
-    char hdr[32];
-    std::snprintf(hdr, sizeof hdr, "P%d PLAYER TYPE", door + 1);
+    char hdr[64];
+    std::snprintf(hdr, sizeof hdr, theme::ui_text("P%d PLAYER TYPE"), door + 1);
     theme::draw_text(dl, mt, ImVec2(std::round(pa.x + 14.0f * u), std::round(pa.y + 21.0f * u)), tok::haze(),
                      hdr, mo_o);
     dl->AddRectFilled(ImVec2(pa.x, pa.y + hdr_h), ImVec2(pb.x, pa.y + hdr_h + g.stroke(1.0f)), tok::paper(0.14f));
@@ -4347,7 +4349,7 @@ inline void draw_css(ImDrawList* dl, const theme::Fonts& fonts, assets::DiscAsse
       theme::plate(dl, ImVec2(px0, dy0), ImVec2(px1, dy1), tok::ink800(0.92f));
       dl->AddRect(ImVec2(px0, dy0), ImVec2(px1, dy1), tok::ink500(), 0.0f, 0, g.stroke(1.0f));
       const float ix = px0 + 28.0f * u;
-      char mtitle[48];
+      char mtitle[128];
       ms::format_css_mode_title(snap, mtitle, sizeof mtitle);
       const theme::Type mt = theme::role(fonts, theme::Role::Mono, u);
       const theme::Type ht = theme::role(fonts, theme::Role::Heading, u, 44.0f);
@@ -4698,9 +4700,10 @@ inline void draw_sss(ImDrawList* dl, const theme::Fonts& fonts, assets::DiscAsse
     if (snap.snapshot_version >= 7u && snap.sss_is_online && snap.sss_picker_port >= 0) {
       char pbuf[48];
       if (snap.sss_pick_seconds_left >= 0) {
-        std::snprintf(pbuf, sizeof pbuf, "P%d PICKS · %dS", (int)snap.sss_picker_port + 1, (int)snap.sss_pick_seconds_left);
+        const int n = std::snprintf(pbuf, sizeof pbuf, theme::ui_text("P%d PICKS"), (int)snap.sss_picker_port + 1);
+        if (n > 0 && n < (int)sizeof pbuf) std::snprintf(pbuf + n, sizeof pbuf - (size_t)n, " · %dS", (int)snap.sss_pick_seconds_left);
       } else {
-        std::snprintf(pbuf, sizeof pbuf, "P%d PICKS", (int)snap.sss_picker_port + 1);
+        std::snprintf(pbuf, sizeof pbuf, theme::ui_text("P%d PICKS"), (int)snap.sss_picker_port + 1);
       }
       const ImU32 pcol = theme::port_bright((int)snap.sss_picker_port, -1, false, ui_alpha);
       const float py = ty1 + 38.0f * u;
@@ -4742,7 +4745,7 @@ inline void draw_sss(ImDrawList* dl, const theme::Fonts& fonts, assets::DiscAsse
     const char* sname = !hover_valid ? "SELECT A STAGE"
                       : (hovered == 29 ? "RANDOM" : theme::stage_info_by_icon(hovered).name);
     theme::Type st_t = theme::role(fonts, theme::Role::DisplayXL, u, g.is_narrow ? 120.0f : 168.0f);
-    char sfit[48];
+    char sfit[128];
     theme::Type sf = st_t;
     theme::TextOpts so; so.kern = true;
     const float smax = (g.is_narrow ? 760.0f : 920.0f) * u;
@@ -4913,7 +4916,7 @@ inline void draw_sss(ImDrawList* dl, const theme::Fonts& fonts, assets::DiscAsse
       const float bx_l = a.x - (bar_y0 + bar_h * 0.5f - mid_y) * theme::kTanSlant + 14.0f * u;
       const float bx_r = b.x - (bar_y0 + bar_h * 0.5f - mid_y) * theme::kTanSlant - 14.0f * u;
       const float right_res = is_hov ? 34.0f * u : (icon == 29 ? 76.0f * u : 0.0f);
-      char fitted[32];
+      char fitted[128];
       theme::Type nf = nt;
       nf.px = theme::fit_text(nt, lbl, theme::TextOpts{nt.tracking}, std::max(40.0f * u, (bx_r - bx_l) - right_res),
                               fitted, sizeof fitted);

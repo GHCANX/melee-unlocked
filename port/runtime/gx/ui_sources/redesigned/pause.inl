@@ -221,7 +221,10 @@ inline void draw_heading(ImDrawList* dl, const theme::Fonts& f, const MuRedesign
   Type t = theme::role(f, Role::DisplayXL, u, K.title_u);
   TextOpts o;
   o.kern = true;
-  theme::draw_text(dl, t, ImVec2(cx, std::round(g.uy(K.title_y))), tok::paper(vis), word, o);
+  // A long word in another language shrinks before it reaches the blade's leaning edge.
+  char fitted[128];
+  t.px = theme::fit_text(t, word, o, (K.edge_x(K.title_y) - K.content_x - 28.0f) * u, fitted, sizeof fitted);
+  theme::draw_text(dl, t, ImVec2(cx, std::round(g.uy(K.title_y))), tok::paper(vis), fitted, o);
 }
 
 // The Training pause (6.11): the same blade, wider, with the game's options as rows that carry
@@ -285,7 +288,7 @@ inline void draw_training_rows(ImDrawList* dl, const theme::Fonts& f, PauseState
     else if (sel) vw = theme::glyph_width(f, theme::Glyph::A, u * K.gs);
     Type nt = sel ? theme::role(f, Role::DisplayL, u, 56.0f * K.s) : theme::role(f, Role::DisplayM, u, 46.0f * K.s);
     nt.tracking = 0.0f;
-    char fitted[24];
+    char fitted[128];
     Type nf = nt;
     nf.px = theme::fit_text(nt, label, TextOpts{}, (rx - vw - 24.0f * u) - (cx + slide + dx), fitted, sizeof fitted);
     const float ncap = theme::cap_height(nf.font, nf.px);
@@ -471,7 +474,7 @@ inline void draw(ImDrawList* dl, const theme::Fonts& f, PauseState& st, const th
         nt.tracking = 0.0f;
         // A name shrinks to fit before it comes within 24u of its buttons.
         const float nx = X(K.content_x) + dx;
-        char fitted[24];
+        char fitted[128];
         Type nf = nt;
         nf.px = theme::fit_text(nt, name, TextOpts{}, (rx - bw - 24.0f * u) - nx, fitted, sizeof fitted);
         const float ncap = theme::cap_height(nf.font, nf.px);
@@ -525,10 +528,10 @@ inline void draw(ImDrawList* dl, const theme::Fonts& f, PauseState& st, const th
     const ImU32 rcol = tok::paper(vis);
     Type mt = theme::role(f, Role::MonoL, u);
     mt.font = theme::pick_font(f.jb500);
-    char frame_txt[40];
+    char frame_txt[64];
     char grouped[24];
     group_digits(grouped, sizeof grouped, snap.match_frame);
-    std::snprintf(frame_txt, sizeof frame_txt, "FRAME %s", grouped);
+    std::snprintf(frame_txt, sizeof frame_txt, "%s %s", theme::ui_text("FRAME"), grouped);
     const float w2 = theme::text_width(mt.font, mt.px, frame_txt, TextOpts{});
     const float right = g.pic_max.x - 84.0f * u;
     const float mid = g.uy(81.0f);

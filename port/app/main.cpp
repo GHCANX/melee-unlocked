@@ -2701,6 +2701,14 @@ static int melee_main(int argc, char** argv) {
     else { usage(); return 2; }
   }
 #ifdef MELEE_NO_SLIPPI
+#ifdef _WIN32
+  // --render-out is written by Vulkan here: on Direct3D, the default, the file stayed empty and the run ended as if all was well.
+  if (!gfx.render_out.empty() && gfx.api != gx::RenderApi::Vulkan) {
+    gfx.api = gx::RenderApi::Vulkan;
+    std::fprintf(stderr, "render: Direct3D cannot render to a file; Vulkan does it\n");
+    host::log("render: Direct3D cannot render to a file; Vulkan does it");
+  }
+#endif
   // Retail menus and the game's own music stream; the code set and the training packs follow the
   // same switches as in the normal build (--vanilla-game turns them off).
   (void)allow_matchmaking;

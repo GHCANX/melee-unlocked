@@ -530,7 +530,29 @@ struct TextOpts {
   bool upper = false;      // ASCII upper-casing at draw time
 };
 
-inline unsigned int upper_cp(unsigned int c) { return (c >= 'a' && c <= 'z') ? c - 32u : c; }
+// Capitals, accented Latin letters and Cyrillic included: a translated label is drawn in capitals too.
+inline unsigned int upper_cp(unsigned int c) {
+  if (c < 0x80u) return (c >= 'a' && c <= 'z') ? c - 32u : c;
+  if (c >= 0xE0u && c <= 0xFEu && c != 0xF7u) return c - 32u;
+  if (c >= 0x430u && c <= 0x44Fu) return c - 32u;
+  return c == 0x451u ? 0x401u : c;
+}
+// `src` in capitals, whole characters only. No letter above changes its number of bytes.
+inline void upper_utf8(char* dst, size_t n, const char* src) {
+  if (!dst || n == 0) return;
+  size_t i = 0;
+  while (src && src[i]) {
+    unsigned int c = 0;
+    const int len = ImTextCharFromUtf8(&c, src + i, nullptr);
+    if (len <= 0 || i + (size_t)len >= n) break;
+    const unsigned int up = upper_cp(c);
+    if (up == c) std::memcpy(dst + i, src + i, (size_t)len);
+    else if (len == 1) dst[i] = (char)up;
+    else { dst[i] = (char)(0xC0u | (up >> 6)); dst[i + 1] = (char)(0x80u | (up & 0x3Fu)); }
+    i += (size_t)len;
+  }
+  dst[i] = '\0';
+}
 
 // Every word the Redesigned UI draws is shown in the player's language (lang/pc-settings, the launcher's picker):
 // measuring and laying out look the English up, so a label and its width always agree. Names, numbers and other text

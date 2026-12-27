@@ -906,7 +906,7 @@ static void draw_b0xx_pad(ImDrawList* dl, ImVec2 o, float k, const host::PadStat
   const ImU32 green = IM_COL32(120, 225, 150, 240), red = IM_COL32(235, 95, 95, 240), yellow = IM_COL32(245, 215, 65, 235);
   const ImU32 purple = IM_COL32(170, 130, 235, 240), blue = IM_COL32(110, 175, 245, 240);
   // Authored in the pixels of the default layout diagram (case from 5,135 to 607,440), shrunk to fit the overlay.
-  constexpr float kScale = 0.52f, kRadius = 17.f;
+  constexpr float kScale = 0.52f, kRadius = 19.5f;   // the buttons nearly touch, as on the box
   auto P = [&](float x, float y) { return ImVec2(o.x + ((x - 5.f) * kScale + 2.f) * k, o.y + ((y - 135.f) * kScale + 2.f) * k); };
   // The box itself, so the buttons read as sitting on one.
   dl->AddRect(P(5, 135), P(607, 440), dim, 12.f * k, 0, 1.5f);
@@ -915,8 +915,9 @@ static void draw_b0xx_pad(ImDrawList* dl, ImVec2 o, float k, const host::PadStat
   auto key = [&](float x, float y, bool down, ImU32 colour, const char* label, Mark mark = Mark::Label) {
     const ImVec2 c = P(x, y);
     const float radius = kRadius * kScale * k;
-    if (down) dl->AddCircleFilled(c, radius, colour, 24);
-    dl->AddCircle(c, radius, down ? colour : dim, 24, 1.5f);
+    // Up: a dark button, so its letter reads over any stage behind it.
+    dl->AddCircleFilled(c, radius, down ? colour : IM_COL32(16, 16, 20, 165), 24);
+    dl->AddCircle(c, radius, down ? colour : IM_COL32(255, 255, 255, 135), 24, 1.5f);
     const ImU32 ink = down ? dark : colour;
     const float r = radius * 0.42f;
     switch (mark) {
@@ -926,7 +927,7 @@ static void draw_b0xx_pad(ImDrawList* dl, ImVec2 o, float k, const host::PadStat
       case Mark::Down:  dl->AddTriangleFilled(ImVec2(c.x, c.y + r), ImVec2(c.x - r, c.y - r), ImVec2(c.x + r, c.y - r), ink); break;
       case Mark::Label: {
         const char* text = settings_lang::text(label);
-        const float size = ImGui::GetFontSize() * k * 0.7f;
+        const float size = ImGui::GetFontSize() * k * 0.8f;
         const ImVec2 extent = ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0.0f, text);
         dl->AddText(ImGui::GetFont(), size, ImVec2(c.x - extent.x * 0.5f, c.y - extent.y * 0.5f), ink, text);
         break;
@@ -992,6 +993,7 @@ static void draw_input_overlay(int port, int row, bool lone, bool editable, bool
   // A B0XX box is wider and taller than the GameCube picture: the whole box, not a controller's face.
   const bool b0xx = style == 1;
   const float pad_w = b0xx ? 317.f : 300.f, pad_h = b0xx ? (values ? 179.f : 163.f) : (values ? 150.f : 132.f);
+  const float first = b0xx ? 1.25f : 1.f;   // its size until the player drags it: twenty small buttons need the room
   // Named and placed by the port the player picked, not the one shown: with a lone port whose socket
   // went quiet for a moment, the overlay used to swap to another port's window and its own spot.
   const int home = port < 0 || port > 3 ? 0 : port;
@@ -1023,8 +1025,8 @@ static void draw_input_overlay(int port, int row, bool lone, bool editable, bool
     ImGui::SetNextWindowPos(ImVec2(x, y), when);
     ImGui::SetNextWindowSize(ImVec2(saved[2], saved[3]), ImGuiCond_Once);
   } else {
-    ImGui::SetNextWindowPos(ImVec2(bounds.left + 16, bounds.bottom - 16 - row * (pad_h + 6)), when, ImVec2(0, 1));
-    ImGui::SetNextWindowSize(saved[2] > 0.0f ? ImVec2(saved[2], saved[3]) : ImVec2(pad_w, pad_h), ImGuiCond_Once);
+    ImGui::SetNextWindowPos(ImVec2(bounds.left + 16, bounds.bottom - 16 - row * (pad_h * first + 6)), when, ImVec2(0, 1));
+    ImGui::SetNextWindowSize(saved[2] > 0.0f ? ImVec2(saved[2], saved[3]) : ImVec2(pad_w * first, pad_h * first), ImGuiCond_Once);
   }
   ImGui::SetNextWindowBgAlpha(borderless ? 0.0f : 0.30f);
   ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, borderless ? 0.0f : 1.0f);

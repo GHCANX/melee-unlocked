@@ -52,12 +52,7 @@ inline ImU32 accent_deep_for(ImU32 accent) {
 
 inline void to_upper_ascii(char* dst, size_t n, const char* src) {
   if (!dst || n == 0) return;
-  size_t i = 0;
-  for (; src && src[i] && i + 1 < n; ++i) {
-    const unsigned char c = (unsigned char)src[i];
-    dst[i] = (c < 0x80u) ? (char)std::toupper(c) : (char)c;
-  }
-  dst[i] = '\0';
+  theme::upper_utf8(dst, n, src);
 }
 
 // 6.13 Focus ring: 2u signal, 2u outside.
@@ -145,7 +140,7 @@ inline void draw_nav_item(ImDrawList* dl, ImFont* head_font, ImVec2 a, ImVec2 b,
     dl->AddRectFilled(a, ImVec2(a.x + 3.0f, b.y), tok::ink500());
   }
 
-  char upper[48];
+  char upper[128];
   to_upper_ascii(upper, sizeof upper, label);
 
   theme::Type tt;
@@ -155,7 +150,7 @@ inline void draw_nav_item(ImDrawList* dl, ImFont* head_font, ImVec2 a, ImVec2 b,
   tt.tracking = 0.02f * tt.em;
   tt.slant = selected;
 
-  char fitted[52];
+  char fitted[128];
   const float tx = std::round(a.x + 14.0f);
   const float max_w = std::max(40.0f, (b.x - a.x) - (selected ? 34.0f : 20.0f));
   theme::Type tf = tt;

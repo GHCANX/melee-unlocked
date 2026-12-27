@@ -1066,7 +1066,8 @@ void draw(ImVec2 picture_min, ImVec2 picture_max, float dt) {
     for (const auto& p : snap.results.players) add(p.name, sizeof p.name);
     for (const auto& p : snap.ranked_set.players) { add(p.name, sizeof p.name); add(p.code, sizeof p.code); }
     for (const auto& name : snap.name_entry.saved_names) add(name, sizeof name);
-    for (const auto& p : snap.css_ports) for (const auto& name : p.tag_dropdown_entries) add(name, sizeof name);
+    for (const auto& p : snap.css_ports) for (const auto& name : p.tag_dropdown_entries)
+      if (std::strcmp(name, "NO TAG") != 0 && std::strcmp(name, "NAME ENTRY") != 0) add(name, sizeof name);   // the list's own two rows
     add(redesigned::online_identity::parse(snap.menu_online_tag, snap.css_online_local_tag, "").name, 40);
     add(snap.menu_online_tag, sizeof snap.menu_online_tag);
     add(snap.css_online_opp_tag, sizeof snap.css_online_opp_tag);

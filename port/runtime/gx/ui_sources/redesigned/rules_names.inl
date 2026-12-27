@@ -440,11 +440,11 @@ inline void draw_name_entry(ImDrawList* dl, const theme::Fonts& f, State& st, co
     const Type mt = theme::role(f, Role::Mono, u, 15.0f);
     TextOpts mo_o;
     mo_o.upper = true;
-    char cnt[40];
+    char cnt[64];
     std::snprintf(cnt, sizeof cnt, "%d / %d", len, max_len);
     theme::draw_text(dl, mt, ImVec2(std::round(fx1 + 24.0f * u), std::round(field_y0 + 40.0f * u)), tok::haze(a), cnt, mo_o);
     if (!n.code_mode) {
-      std::snprintf(cnt, sizeof cnt, "%d SAVED TAGS", (int)n.saved_count);
+      std::snprintf(cnt, sizeof cnt, theme::ui_text("%d SAVED TAGS"), (int)n.saved_count);
       theme::draw_text(dl, mt, ImVec2(std::round(fx1 + 24.0f * u), std::round(field_y0 + 70.0f * u)), tok::haze(a), cnt, mo_o);
       // The first saved tags as chips under it.
       float chip_x = std::round(fx1 + 24.0f * u);
