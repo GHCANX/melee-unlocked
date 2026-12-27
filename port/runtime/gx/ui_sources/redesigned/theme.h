@@ -20,6 +20,7 @@
 
 #include "../../user_texture.h"
 #include "../../pc_settings_lang.h"
+#include "../../ui_text.h"
 
 namespace gx::redesigned::theme {
 
@@ -529,7 +530,29 @@ struct TextOpts {
   bool upper = false;      // ASCII upper-casing at draw time
 };
 
-inline unsigned int upper_cp(unsigned int c) { return (c >= 'a' && c <= 'z') ? c - 32u : c; }
+// Capitals, accented Latin letters and Cyrillic included: a translated label is drawn in capitals too.
+inline unsigned int upper_cp(unsigned int c) {
+  if (c < 0x80u) return (c >= 'a' && c <= 'z') ? c - 32u : c;
+  if (c >= 0xE0u && c <= 0xFEu && c != 0xF7u) return c - 32u;
+  if (c >= 0x430u && c <= 0x44Fu) return c - 32u;
+  return c == 0x451u ? 0x401u : c;
+}
+// `src` in capitals, whole characters only. No letter above changes its number of bytes.
+inline void upper_utf8(char* dst, size_t n, const char* src) {
+  if (!dst || n == 0) return;
+  size_t i = 0;
+  while (src && src[i]) {
+    unsigned int c = 0;
+    const int len = ImTextCharFromUtf8(&c, src + i, nullptr);
+    if (len <= 0 || i + (size_t)len >= n) break;
+    const unsigned int up = upper_cp(c);
+    if (up == c) std::memcpy(dst + i, src + i, (size_t)len);
+    else if (len == 1) dst[i] = (char)up;
+    else { dst[i] = (char)(0xC0u | (up >> 6)); dst[i + 1] = (char)(0x80u | (up & 0x3Fu)); }
+    i += (size_t)len;
+  }
+  dst[i] = '\0';
+}
 
 // Every word the Redesigned UI draws is shown in the player's language (lang/pc-settings, the launcher's picker):
 // measuring and laying out look the English up, so a label and its width always agree. Names, numbers and other text
@@ -888,6 +911,19 @@ inline Type capsule_caption(const Fonts& f, float u) {
 }
 constexpr float kCapsuleH = 32.0f;   // u
 
+// Where draw_text puts `s` (its baseline's left end) so that its ink, not its advance, is centred on `c`: a badge's
+// letter. Under a prewarm probe nothing may rasterise, so the text's measure stands in.
+inline ImVec2 ink_centred(const Type& t, ImVec2 c, const char* s) {
+  if (!warm_probe()) {
+    ImFont* font = pick_font(t.font);
+    ImFontBaked* b = font->GetFontBaked(t.px);
+    const ui_text::Ink k = ui_text::ink_of(font, t.px, s);
+    if (k.any && b && b->Size > 0.0f)
+      return ImVec2(std::round(c.x - (k.x0 + k.x1) * 0.5f), std::round(c.y - (k.y0 + k.y1) * 0.5f + b->Ascent * t.px / b->Size));
+  }
+  return ImVec2(std::round(c.x - text_width(t.font, t.px, s) * 0.5f), std::round(c.y + cap_height(t.font, t.px) * 0.5f));
+}
+
 // Draws a glyph whose left edge is at `left_mid.x`, vertically centred on `left_mid.y`.
 // Returns its width. `text` names keyboard keys for Glyph::Key. `outline_override` recolours the
 // outlined glyphs (L, R, the capsules); `solid` fills a capsule with that colour instead, its
@@ -902,9 +938,7 @@ inline float draw_glyph(ImDrawList* dl, const Fonts& f, Glyph g, ImVec2 left_mid
     t.px = font_px(t.font, t.em);
     t.tracking = trk_em * t.em;
     TextOpts o;
-    const float w = text_width(t.font, t.px, s, o);
-    const float cap = cap_height(t.font, t.px);
-    draw_text(dl, t, ImVec2(c.x - w * 0.5f, std::round(c.y + cap * 0.5f)), col, s, o);
+    draw_text(dl, t, ink_centred(t, c, s), col, s, o);
   };
   const float cy = left_mid.y;
   switch (g) {

@@ -108,7 +108,7 @@ inline void plate_name(char* out, size_t n, int port, const MuRuiHudPlayer& hp, 
   if (!online[port].empty()) { upper_ascii(out, n, online[port].c_str()); return; }
   // No tag: the character's name says more than "PLAYER 1" beside a "P1" chip.
   if (hp.char_kind < 26) { std::snprintf(out, n, "%s", theme::fighter_info(hp.char_kind).upper_name); return; }
-  std::snprintf(out, n, "PLAYER %d", port + 1);
+  std::snprintf(out, n, theme::ui_text("PLAYER %d"), port + 1);
 }
 
 inline int team_of(const MuRedesignedUiSnapshot& s, const MuRuiHudPlayer& hp) {
@@ -513,7 +513,7 @@ inline void draw_plate(ImDrawList* dl, const theme::Fonts& f, assets::DiscAssetB
   name_t.tracking = 0.04f * name_t.em;
   const char* plabel = theme::port_label(port, cpu);
   const float port_w = theme::text_width(port_t.font, port_t.px, plabel, TextOpts{}) + 24.0f * pu;
-  char fitted[44];
+  char fitted[128];
   TextOpts name_o;
   const float name_px = theme::fit_text(name_t, name, name_o, 200.0f * pu, fitted, sizeof fitted);
   Type name_fit = name_t;
@@ -823,7 +823,7 @@ inline void draw_plate_compact(ImDrawList* dl, const theme::Fonts& f, assets::Di
   const float port_w = theme::text_width(port_t.font, port_t.px, plabel, port_o) + 16.0f * pu;
   char name[40];
   plate_name(name, sizeof name, port, hp, online);
-  char fitted[44];
+  char fitted[128];
   const float name_px = theme::fit_text(name_t, name, TextOpts{}, 132.0f * pu, fitted, sizeof fitted);
   Type name_fit = name_t;
   name_fit.px = name_px;
@@ -1263,7 +1263,7 @@ inline void draw_fighter_tags(ImDrawList* dl, const theme::Fonts& f, const MuRed
     const float edge = 20.0f * u;
     tip_pt.x = std::clamp(tip_pt.x, g.safe_x0 + edge, g.safe_x1 - edge);
     tip_pt.y = std::clamp(tip_pt.y, g.pic_min.y + 50.0f * u, g.pic_max.y);
-    char fitted[44];
+    char fitted[128];
     const float px = theme::fit_text(t, label, TextOpts{}, 220.0f * u, fitted, sizeof fitted);
     Type tf = t;
     tf.px = px;
@@ -1367,7 +1367,7 @@ inline void draw_gutter_card(ImDrawList* dl, const theme::Fonts& f, assets::Disc
   char name[40];
   plate_name(name, sizeof name, port, hp, online);
   Type nt = theme::role(f, Role::Title, u, 24.0f);
-  char fitted[44];
+  char fitted[128];
   const float max_nw = (t1.x - t0.x) - (last_stock ? 48.0f * u : 20.0f * u);
   Type nf = nt;
   nf.px = theme::fit_text(nt, name, TextOpts{}, max_nw, fitted, sizeof fitted);

@@ -276,6 +276,7 @@ bool lobby_now_public(const std::string& code);
 bool lobby_now_locked();
 // Password rooms (12-11): the rooms known to need one (lock:<user> world entries, invites that say so), folded codes.
 std::set<std::string> g_locked_rooms, g_locked_local;
+std::map<std::string, std::string> g_locked_homes;   // a host's own room code -> the password room they are in now
 int lobby_now_attributes(const std::string& code);
 int room_member_join_seats(const std::string& code) {
   std::lock_guard<std::mutex> lock(g_mains_mx);
@@ -402,6 +403,7 @@ std::string url_part(const std::string& s) {
 }
 // One visit: a ticket from the YouGame app, the world's state over its WebSocket, your key set when it differs.
 bool visit_mains_world(bool staging, const std::string& version) {
+  if (std::getenv("MELEE_LAUNCHER_TEST") && std::getenv("MELEE_LAUNCHER_TEST_STAGES")) return false;   // the Stages page's test runs never touch the world players share
   // Register usernames even when the launcher has never opened its social page.
   // mpCode is the service's canonical username and code, rather than a display-name guess.
   if (!launcher::yougame::account().app) {
@@ -595,12 +597,12 @@ bool visit_mains_world(bool staging, const std::string& version) {
           // code only: never the password. A mark that is not theirs only makes a join ask for a password.
         const long long unix_s = (long long)world_now();
         std::set<std::string> locked;
+        std::map<std::string, std::string> homes;
         if (st.is_object()) for (auto e = st.begin(); e != st.end(); ++e) {
-          if (e.key().rfind("lock:", 0) != 0 || !e.value().is_array() || e.value().size() < 2) continue;
-          if (!e.value()[0].is_string() || !e.value()[1].is_number_integer()) continue;
-          const std::string code = e.value()[0].get<std::string>();
-          const long long at = e.value()[1].get<long long>();
-          if (launcher::room_sharing::valid_code(code) && unix_s - at < 600 && at - unix_s < 60) locked.insert(lobby_code::fold(code));
+          launcher::room_sharing::LockedRoom room;
+          if (e.key().rfind("lock:", 0) != 0 || !launcher::room_sharing::parse_lock(e.value(), unix_s, &room)) continue;
+          locked.insert(lobby_code::fold(room.code));
+          if (!room.home.empty()) homes[room.home] = room.code;
         }
         if (!me.empty()) {
           // The game's locked room, else the launcher room this player hosts with a password (owner 12-13).
@@ -608,7 +610,9 @@ bool visit_mains_world(bool staging, const std::string& version) {
           const bool game_locked = !game_room.empty() && lobby_now_locked();
           const std::string room = game_locked ? game_room : launcher_room, key = "lock:" + me;
           const bool mine = !room.empty() && launcher::room_sharing::valid_code(room) && (game_locked || !launcher_room.empty());
-          const json want = mine ? json::array({room, unix_s}) : json::array();
+          const std::string mine_code = launcher::yougame::account().code;
+          const json want = mine ? launcher::room_sharing::make_lock(room, unix_s, game_locked && !mine_code.empty() ? ::yougame::friends_room_contract::home_room(mine_code) : std::string())
+                                 : json::array();
           const json have = st.is_object() && st.count(key) ? st[key] : json();
           const bool stale = have.is_array() && have.size() >= 2 && have[1].is_number_integer() && unix_s - have[1].get<long long>() > 60;
           // TheOP 12-16 (1.0.91 crash at every start, reading address 0): want is empty when no locked room is hosted.
@@ -621,7 +625,7 @@ bool visit_mains_world(bool staging, const std::string& version) {
           }
           if (mine) locked.insert(lobby_code::fold(room));
         }
-        std::lock_guard<std::mutex> lock(g_mains_mx); g_locked_rooms = std::move(locked);
+        std::lock_guard<std::mutex> lock(g_mains_mx); g_locked_rooms = std::move(locked); g_locked_homes = std::move(homes);
       }
       {   // Reactions on public chat lines (owner 12-13, as Discord): react:<message id>:<user> = [emoji..., unix s], each
           // player's own key (at most 3 emoji a message, their 20 newest messages kept). Everyone's are read into counts.
@@ -1802,10 +1806,80 @@ int runs(HDC dc, const std::vector<Run>& rs, int x, int y, int h, int right) {
   return x;
 }
 
+bool g_pixel_icons = false;
+#ifdef _WIN32
+// A fighter's icon as the game's own 24 x 24 pixels, larger with the pixels kept sharp, blended only across one screen pixel at their
+// edges (a player, 12-24: "pixelated ones instead of the blurry ones"). in: 24 x 24 of 0xAARRGGBB, alpha not multiplied in.
+HICON crisp_scale(const uint32_t* in, int px) {
+  HICON out = nullptr;
+  HDC dc = GetDC(nullptr);
+  BITMAPINFO bi{}; bi.bmiHeader.biSize = sizeof bi.bmiHeader; bi.bmiHeader.biWidth = px; bi.bmiHeader.biHeight = -px;
+  bi.bmiHeader.biPlanes = 1; bi.bmiHeader.biBitCount = 32;
+  void* bits = nullptr;
+  if (HBITMAP color = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &bits, nullptr, 0)) {
+    const double z = px / 24.0;
+    auto at = [z](int d, int* a, double* f) {
+      const double t = (d + 0.5) / z - 0.5, n = std::floor(t);
+      *a = (int)n; *f = std::clamp((t - n - 0.5) * z + 0.5, 0.0, 1.0);
+    };
+    for (int y = 0; y < px; ++y) for (int x = 0; x < px; ++x) {
+      int x0, y0; double fx, fy; at(x, &x0, &fx); at(y, &y0, &fy);
+      double sum[4] = {};   // b g r premultiplied, a
+      for (int k = 0; k < 4; ++k) {
+        const double w = (k & 1 ? fx : 1 - fx) * (k & 2 ? fy : 1 - fy);
+        const uint32_t p = in[std::clamp(y0 + (k >> 1), 0, 23) * 24 + std::clamp(x0 + (k & 1), 0, 23)];
+        const double a = (p >> 24) / 255.0;
+        for (int c = 0; c < 3; ++c) sum[c] += w * a * ((p >> (8 * c)) & 255);
+        sum[3] += w * a;
+      }
+      uint32_t o = (uint32_t)std::lround(sum[3] * 255) << 24;
+      if (sum[3] > 0) for (int c = 0; c < 3; ++c) o |= (uint32_t)std::lround(std::min(255.0, sum[c] / sum[3])) << (8 * c);
+      ((uint32_t*)bits)[y * px + x] = o;
+    }
+    HBITMAP mask = CreateBitmap(px, px, 1, 1, nullptr);
+    ICONINFO made{TRUE, 0, 0, mask, color};
+    out = CreateIconIndirect(&made);
+    DeleteObject(mask); DeleteObject(color);
+  }
+  ReleaseDC(nullptr, dc);
+  return out;
+}
+HICON crisp_icon(int character, int px) {
+  HICON small_icon = (HICON)LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(100 + character), IMAGE_ICON, 64, 64, LR_DEFAULTCOLOR);
+  ICONINFO info{};
+  if (!small_icon || !GetIconInfo(small_icon, &info)) { if (small_icon) DestroyIcon(small_icon); return nullptr; }
+  BITMAPINFO bi{}; bi.bmiHeader.biSize = sizeof bi.bmiHeader; bi.bmiHeader.biWidth = 64; bi.bmiHeader.biHeight = -64;
+  bi.bmiHeader.biPlanes = 1; bi.bmiHeader.biBitCount = 32;
+  std::vector<uint32_t> art(64 * 64), in(24 * 24);
+  HDC dc = GetDC(nullptr);
+  const bool ok = info.hbmColor && GetDIBits(dc, info.hbmColor, 0, 64, art.data(), &bi, DIB_RGB_COLORS) == 64;
+  bool alpha = false; for (uint32_t p : art) alpha |= (p >> 24) != 0;
+  for (int y = 0; y < 24; ++y) for (int x = 0; x < 24; ++x) {   // the drawing's 64 x 64 back to the game's 24 x 24, each the mean of what it covers
+    double sum[4] = {}, all = 0;
+    for (int v = y * 64 / 24; v < (y + 1) * 64 / 24; ++v) for (int u = x * 64 / 24; u < (x + 1) * 64 / 24; ++u) {
+      const uint32_t p = art[v * 64 + u]; const double a = (p >> 24) / 255.0;
+      for (int c = 0; c < 3; ++c) sum[c] += a * ((p >> (8 * c)) & 255);
+      sum[3] += a; all += 1;
+    }
+    uint32_t o = 0;
+    if (sum[3] / all >= 0.45) { o = 0xFF000000u; for (int c = 0; c < 3; ++c) o |= (uint32_t)std::lround(sum[c] / sum[3]) << (8 * c); }
+    in[y * 24 + x] = o;
+  }
+  HICON out = ok && alpha ? crisp_scale(in.data(), px) : nullptr;
+  ReleaseDC(nullptr, dc);
+  if (info.hbmColor) DeleteObject(info.hbmColor);
+  if (info.hbmMask) DeleteObject(info.hbmMask);
+  DestroyIcon(small_icon);
+  return out;
+}
+#endif
 HICON stock_icon(int character, int px) {
-  static std::map<int, HICON> cache;   // character * 1000 + size in pixels
+  static std::map<int, HICON> cache;   // character * 1000 + size in pixels, negative for pixel icons
   if (character < 0 || character > 25 || px <= 0) return nullptr;
-  HICON& icon = cache[character * 1000 + px];
+  HICON& icon = cache[g_pixel_icons ? -(character * 1000 + px) : character * 1000 + px];
+#ifdef _WIN32
+  if (!icon && g_pixel_icons && px > 15) icon = crisp_icon(character, px);
+#endif
   if (!icon) icon = (HICON)LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(100 + character), IMAGE_ICON, px, px, LR_DEFAULTCOLOR);
   return icon;
 }
@@ -1822,7 +1896,22 @@ void stock(HDC dc, int character, int x, int y, int px, const std::wstring& name
     for (wchar_t c : name) if (iswalnum(c)) { first = towupper(c); break; }
     if (first) {
       HFONT f = make_font(std::max(9, px * 11 / 20), FW_BOLD, L"Segoe UI");
+#ifdef _WIN32
+      // The letter's own shape in the disc's middle: GDI centres its line, a pixel low (owner 12-25).
+      HGDIOBJ old = SelectObject(dc, f); SetBkMode(dc, TRANSPARENT); SetTextColor(dc, RGB(255, 255, 255));
+      TEXTMETRICW tm{}; GLYPHMETRICS gm{}; const MAT2 one{{0, 1}, {0, 0}, {0, 0}, {0, 1}};
+      if (GetTextMetricsW(dc, &tm) && GetGlyphOutlineW(dc, first, GGO_METRICS, &gm, 0, nullptr, &one) != GDI_ERROR && gm.gmBlackBoxX) {
+        const double side = S(px);
+        SetTextAlign(dc, TA_LEFT | TA_TOP);
+        TextOutW(dc, (int)std::lround(x + (side - (double)gm.gmBlackBoxX) / 2 - gm.gmptGlyphOrigin.x),
+                 (int)std::lround(y + (side - (double)gm.gmBlackBoxY) / 2 + gm.gmptGlyphOrigin.y - tm.tmAscent), &first, 1);
+      } else {
+        RECT r = rc(x, y, S(px), S(px)); DrawTextW(dc, &first, 1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+      }
+      SelectObject(dc, old); DeleteObject(f);
+#else
       text(dc, std::wstring(1, first), rc(x, y, S(px), S(px)), f, RGB(255, 255, 255), DT_CENTER | DT_VCENTER | DT_SINGLELINE); DeleteObject(f);
+#endif
     }
     return;
   }
@@ -3134,6 +3223,13 @@ bool ask_room_password(std::string* out) {
 static void queue_room_join(std::string code, int players, void (*feedback)(const std::wstring&)) {
   if (repeat_press()) return;
   std::string pass;
+  {   // the host's player code, and they are in a password room: that room (it has a code of its own)
+    std::lock_guard<std::mutex> lock(g_mains_mx);
+    if (const auto it = g_locked_homes.find(code); it != g_locked_homes.end()) {
+      trace("join: the host is in a room with a password; joining that one");
+      code = it->second;
+    }
+  }
   // A room with a password (its host's mark, or the invite said so): the launcher asks first (owner 12-11), so the
   // game goes straight in with it.
   if (room_locked(code)) {
@@ -3298,6 +3394,12 @@ void play(int queue) { if (g_cb.play) g_cb.play(queue); }
 void open_yougame_page() { open_yougame(L"/g/" + wide(kSlug)); }
 void set_preview(bool on) { g_preview = on; if (g_window) InvalidateRect(g_window, nullptr, FALSE); }
 bool preview() { return g_preview; }
+bool pixel_icons() { return g_pixel_icons; }
+#ifdef _WIN32
+HICON fighter_icon(int character, int px) { return stock_icon(character, px); }
+HICON sharp_icon(const uint32_t* art, int px) { return crisp_scale(art, px); }
+#endif
+void set_pixel_icons(bool on) { g_pixel_icons = on; if (g_window) InvalidateRect(g_window, nullptr, FALSE); }
 void set_elo(bool on) { g_elo = on; if (g_window) InvalidateRect(g_window, nullptr, FALSE); }
 void set_seen_mains(std::map<std::string, int> seen) { std::lock_guard<std::mutex> lock(g_mains_mx); g_seen_mains = std::move(seen); }
 void set_playing_probe(std::function<int()> probe) { g_playing_probe = std::move(probe); }

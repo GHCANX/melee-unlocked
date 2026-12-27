@@ -61,7 +61,7 @@ struct Options {
   bool compress_replays = false;   // compressreplays=1
   bool yg_extension = false;       // ygextension=1
   bool lobby_beta = false;         // lobbybeta=1; changing it restarts the launcher
-  int custom_stages = 1;           // sbdownloads=0..2: "Enable Custom Stages" (launcher_custom_stages.h), from the next start
+  int custom_stages = 0;           // sbdownloads=0..2: "Enable Custom Stages" (launcher_custom_stages.h), from the next start
   bool replay_as_played = false;   // replayasplayed=1
   bool replay_hide_short = false;  // replayhideshort=1
   int replay_sort = 0;             // replaysort=0..3
@@ -91,6 +91,7 @@ void choose_disc(const std::string& picked);
 // The Brawl Online look (launcher_skin.cpp on Windows): its colour, its window size, and Melee's own art from the
 // player's disc (launcher_melee_assets: the menu font and the rules box frame). The palette maths is in the plain
 // header port/app/launcher_skin_palette.h.
+namespace stages { std::string take_said(); }   // what the Stages page has to say, once (its data: launcher_stages.h)
 namespace look {
 uint32_t skin_color();                    // 0xRRGGBB: skincolor=, or the default (Melee blue; the beta's colour with lobbybeta)
 void set_skin_color(uint32_t rgb);        // saves skincolor=
@@ -106,6 +107,7 @@ struct Glyph { int index = -1, left = 0, right = 0; };            // a cell in t
 struct MeleeArt {
   bool font_ok = false;
   Image font_sheet;                       // white with alpha
+  int font_rows = 32;                     // a glyph's rows in it: the disc's 32 and the tails under them
   Glyph glyph[128];                       // by ASCII code; index -1 = Melee has no glyph for it
   Image button_rim, button_fill;          // 48x32, white; empty without a 1.02 disc
   Image hand;                             // the character select hand, 56x80, white with soft edges

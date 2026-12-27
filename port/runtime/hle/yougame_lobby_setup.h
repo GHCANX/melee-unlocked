@@ -19,6 +19,7 @@
 // kRandomStages[seed % 6]). The game agrees queued selections before play.
 #pragma once
 #include "yougame_lobby_wire.h"
+#include "practice_ghosts.h"
 #if MU_SQUAD
 #include "../abi/mu_squad_wire.h"
 #endif
@@ -109,6 +110,46 @@ struct Plan {
   // participant ranked).
   std::vector<std::string> waiting;
 };
+
+// ---- Pro AIs in a Friends room (owner 12-26) ----
+// Rooms knows a pro only as the CPU on its seat. Which CPU seats are pros goes between the room's games with the host's
+// item settings (yougame_lobby.h, frozen with Start), and every game turns the frozen setup into the same match here: the
+// pro becomes a Pro AI seat (as an Arena room's) of one person's PC, which plays it and sends its controller as that PC's
+// second one. One pro a PC: the first pro goes to the first person, the second to the second. The order is each person,
+// then their pro, then the plain CPUs. Results still name the seat's CPU.
+inline constexpr int kProSheik = 7;   // the one whose fighter the select shows as Zelda
+static_assert(sizeof practice_ghosts::kGhosts / sizeof practice_ghosts::kGhosts[0] == MU_LOBBY_PRO_MAX + 1, "one name per pro");
+// False: a match these pros can't play (Start never offers it, yougame_lobby.h can_start).
+inline bool seat_pros(Setup* s, const ProSeats& pros) {
+  if (!s || !any_pro(pros) || s->rules.squad || s->rules.meleevs || s->mode == "doubles") return true;
+  std::vector<SetupSeat> people, ais, cpus;
+  for (const auto& x : s->seats) {
+    if (x.kind != Kind::Cpu) people.push_back(x);
+    else if (x.seat >= 0 && x.seat < kSeatsMax && pros[(size_t)x.seat] >= 0) ais.push_back(x);
+    else cpus.push_back(x);
+  }
+  if (ais.empty()) return true;
+  if (ais.size() > people.size() || s->seats.size() > (size_t)kProFighters) return false;
+  std::vector<SetupSeat> out;
+  for (size_t i = 0; i < people.size(); ++i) {
+    if (people[i].local_index != 0) return false;
+    out.push_back(people[i]);
+    if (i >= ais.size()) continue;
+    SetupSeat ai = ais[i];
+    ai.kind = Kind::Human;
+    ai.local_index = 1;
+    ai.connection_id = people[i].connection_id.empty() ? people[i].id : people[i].connection_id;
+    ai.id = "proai:" + ai.connection_id;
+    ai.pro = pros[(size_t)ai.seat];
+    ai.name = practice_ghosts::kGhosts[ai.pro].name;
+    if (ai.pro == kProSheik && ai.pick.ch == 18) ai.pick.ch = 19;   // the select's Zelda: this pro starts as Sheik, as in VS
+    out.push_back(std::move(ai));
+  }
+  for (auto& x : cpus) out.push_back(std::move(x));
+  for (size_t i = 0; i < out.size(); ++i) out[i].port = (int)i;
+  s->seats = std::move(out);
+  return true;
+}
 
 inline Plan refuse(const char* why) { Plan p; p.why = why; return p; }
 
@@ -217,7 +258,7 @@ inline Plan plan(const Setup& s_in, const std::string& me, const std::string& se
         // A Pro AI seat: the model plays it on its owner's machine (the port before it), any team, any mode.
         const auto& owner = s.seats[i - (i ? 1 : 0)];
         if (i == 0 || x.connection_id.empty() || x.pro > 0x7F || owner.kind != Kind::Human || owner.local_index != 0 ||
-            owner.connection_id != x.connection_id || x.id != "proai:" + x.connection_id)
+            (owner.connection_id.empty() ? owner.id : owner.connection_id) != x.connection_id || x.id != "proai:" + x.connection_id)
           return refuse("pro ai owner");
       } else if (x.local_index == 1 && x.id.rfind("couch:", 0) == 0) {
         // An Arena room's couch player (owner 11-28): a person on the owner's machine (the port before it), its
@@ -441,6 +482,13 @@ inline uint64_t setup_digest(const Plan& p) {
   uint64_t h = mu_fnv64_bytes(MU_FNV64_OFFSET, "mu-lobby-setup-1", 16);
   h = mu_fnv64_bytes(h, text.data(), text.size());
   h = mu_fnv64_u8(h, (unsigned)p.ports);
+  for (int port = 0; !p.doubles && !p.code_match && port < p.ports; ++port)   // a room's pros: who plays which port
+    if (p.port[port].pro >= 0) {
+      h = mu_fnv64_bytes(h, "mu-pro-1", 8);
+      h = mu_fnv64_u8(h, (unsigned)port);
+      h = mu_fnv64_u8(h, (unsigned)p.port[port].pro);
+      h = mu_fnv64_bytes(h, p.port[port].connection_id.data(), p.port[port].connection_id.size());
+    }
   if (p.rules_x_on && !p.doubles && !p.code_match) {
     const uint64_t revision = (uint64_t)p.rules_x_revision;
     h = mu_fnv64_bytes(h, "mu-rules-x-v2", 13);
@@ -449,6 +497,12 @@ inline uint64_t setup_digest(const Plan& p) {
     h = mu_fnv64_bytes(h, p.rules_x.data(), p.rules_x.size());
   }
   return h;
+}
+
+// After plan(): Rooms' own ids for the result (a pro's seat is its CPU there).
+inline void name_pro_results(Plan* p) {
+  for (int port = 0; p && p->ok && port < p->ports && port < (int)p->ids.size(); ++port)
+    if (p->port[port].pro >= 0) p->ids[(size_t)port] = "cpu:" + std::to_string(p->port[port].seat);
 }
 
 // The room's participants who play this setup, each with its setup port as `slot` (the netplay session's
@@ -553,7 +607,7 @@ inline json finish_report(const Plan& p, const Outcome& o) {
       // Every player in the match, first place first: a lobby room takes only this (game-lobby
       // normalizeOutcome), a queue room reads `teams` first when it is there.
       r["ranking"] = json::array();
-      for (int port : order) if (p.port[port].kind == Kind::Human) r["ranking"].push_back(p.ids[port]);
+      for (int port : order) if (p.port[port].kind == Kind::Human && p.port[port].pro < 0) r["ranking"].push_back(p.ids[port]);
       for (const auto& id : p.waiting) r["ranking"].push_back(id);   // MeleeVS rotation: who sat out, last
       if (p.rules.teams) {
         json teams = json::array(); std::set<int> seen;
@@ -561,7 +615,7 @@ inline json finish_report(const Plan& p, const Outcome& o) {
           const int team = p.port[port].pick.team;
           if (!seen.insert(team).second) continue;
           json members = json::array();
-          for (int i : order) if (p.port[i].pick.team == team && p.port[i].kind == Kind::Human) members.push_back(p.ids[i]);
+          for (int i : order) if (p.port[i].pick.team == team && p.port[i].kind == Kind::Human && p.port[i].pro < 0) members.push_back(p.ids[i]);
           if (!members.empty()) teams.push_back(members);
         }
         if (!p.waiting.empty()) teams.push_back(p.waiting);   // their own team (green), last

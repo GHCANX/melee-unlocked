@@ -96,7 +96,7 @@ int sb_base_ready(int stage);
 #define SB_ON_OP_STATUS 4
 #define SB_ON_OP_READ 5
 #define SB_ON_CHUNK 1024u
-#define SB_ON_FETCH_OFF 4u      /* kOpFetch's reply: Opponent stages is off in the launcher (sb_stage_wire.h kFetchOff) */
+#define SB_ON_FETCH_OFF 4u      /* kOpFetch's reply: Enable Custom Stages is off in the launcher (sb_stage_wire.h kFetchOff) */
 /* The agreement with several opponents (sb_stage_wire.h kOpPeers..kOpReset and kPropose..kPlain). */
 #define SB_ON_OP_PEERS 6
 #define SB_ON_OP_SAY 7
@@ -427,7 +427,7 @@ int sb_online_find_copy(uint64_t key, char* out, size_t cap)
 /* ---- the host's transfer (phase B) ------------------------------------------------------------------------------ */
 
 static int s_host_transfer; /* this match: the host carries the transfer */
-static int s_downloads_off; /* this match: a download was skipped, Opponent stages is off in the launcher */
+static int s_downloads_off; /* this match: a download was skipped, Enable Custom Stages is off in the launcher */
 static uint32_t sb_on_now_ms(void);
 static void sb_on_wait_ms(uint32_t ms);
 
@@ -603,7 +603,7 @@ static int sb_on_download(uint64_t h)
     }
     if (sb_on_host(b, 9, r, sizeof(r), &got) != 0 || got < 1 || r[0] != 0) {
         if (got >= 1 && r[0] == SB_ON_FETCH_OFF) {
-            s_downloads_off = 1; /* the player has Opponent stages off in the launcher */
+            s_downloads_off = 1; /* the player has Enable Custom Stages off in the launcher */
         }
         return 0;
     }

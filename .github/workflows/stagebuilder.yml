@@ -157,7 +157,7 @@ jobs:
             -DMELEE_PORT_GEN="$RUNNER_TEMP/port-gen"
           name=melee_source; [ "${{ matrix.cpu }}" = AVX2 ] || name=melee_source_compat
           # The launcher too (MeleeUnlocked): it carries the Stage Builder's "Enable Custom Stages" button, as on Windows.
-          # The launcher is the Qt one from GHCANX/melee-unlocked (MELEE_LAUNCHER_UI=qt, the default), with the switch
+          # The launcher is the Qt one (MELEE_LAUNCHER_UI=qt, the default), with the switch
           # right under the sidebar's Beta button; its core test checks the sbdownloads= line.
           ccache -z
           cmake --build build-host --target "$name" melee_launcher linux_launcher_core_test --parallel

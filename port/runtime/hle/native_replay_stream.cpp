@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "native_replay_stream.h"
-#include "sb_replay_stage.h"   // fork: the custom stage a recording carries
+#include "sb_replay_stage.h"   // the custom stage a recording carries
 #include <algorithm>
 #include <cstring>
 #include <ctime>

@@ -155,7 +155,7 @@ void pop_events() {
     const uint8_t command = (uint8_t)event[0];
     g_event_concat += event;
     // GAME_INIT, FRAME_END, GAME_END and SPLIT_MESSAGE close one game_event. So does a part of the custom stage
-    // (fork, sb_replay_stage.h): up to 32 of them would otherwise go out with the first frame in one large message.
+    // (sb_replay_stage.h): up to 32 of them would otherwise go out with the first frame in one large message.
     if (command == 0x36 || command == 0x3C || command == 0x39 || command == 0x10 || command == sb_replay_stage::kEvent) {
       const uint32_t cursor = (uint32_t)(g_event_buffer.size() + g_cursor_offset);
       game_event["payload"] = base64(g_event_concat);

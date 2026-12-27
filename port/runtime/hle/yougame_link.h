@@ -136,11 +136,14 @@ void set_room_join_password(const std::string& room, const std::string& pass);
 void set_next_join_password(const std::string& pass);
 void reset_friends_lobby_visibility();
 bool friends_lobby_public();
+bool removed_from_room();   // the last room closed because its host kicked this player
 // YouGame's friend flow can run in this game: the Friends row holds a room and opens YouGame's friend
 // picker and the Friends lobby, and an invite's join push takes the player into the friend's room. Always
 // in the app (active()); for a game started on its own, while the local channel to a running YouGame app
 // is up (launcher() with channel_connected()). The old launcher bridge keeps the code search.
 bool friends_flow();
+// A Friends room this game creates is made by YouGame's app, which picks its code (else by the launcher, which takes ours).
+bool app_holds_rooms();
 // "Launch with YouGame extension" with the YouGame app there but its channel not up yet (the launcher starts the
 // app in the background): the Friends row waits for it, then opens YouGame's friend flow.
 bool extension_waiting();

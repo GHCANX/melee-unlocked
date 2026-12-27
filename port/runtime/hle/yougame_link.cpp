@@ -317,6 +317,7 @@ const bool kNoApp = false;
 // The launcher found the extension's app running or installed (MELEE_YOUGAME_APP_EXPECTED=1): its channel is
 // expected, so the Friends row waits for it (extension_waiting) rather than opening the connect-code search.
 const bool kAppExpected = [] { const char* v = std::getenv("MELEE_YOUGAME_APP_EXPECTED"); return v && v[0] == '1'; }();
+std::atomic<bool> g_removed_from_room{false};        // removed_from_room()
 std::atomic<bool> g_channel_allowed{false};          // start(): nothing started this game
 std::mutex g_channel_mutex;
 std::shared_ptr<channel::Connection> g_channel;      // g_channel_mutex; set while probing and while up
@@ -1205,6 +1206,8 @@ class Socket {
     for (char c : code) slug = slug && ((c >= 'a' && c <= 'z') || c == '_');
     std::string reason = "the rooms server answered " + std::to_string((unsigned long)status) + (slug ? " [" + code + "]" : "") + ": " + clean;
     host::log("yougame: room refused the join: %s", reason.c_str());
+    // A kick keeps the account out of that room's code for good (sdk.md room.kick): coming back says so too, not "closed".
+    g_removed_from_room = clean.find("removed you from this room") != std::string::npos;
     json p = {{"code", 1006}, {"reason", reason}, {"message", reason}, {"words", clean}};
     if (slug) { p["errorCode"] = code; p["refused"] = code; }
     return p;
@@ -1283,6 +1286,7 @@ class Socket {
     if (cancelled && cancelled()) { if (ws_) { WinHttpCloseHandle(ws_); ws_ = nullptr; } return false; }
     if (!ws_) {
       const std::string words = refusal_.empty() ? std::string() : refusal_.value("words", std::string());
+      if (words.empty()) g_removed_from_room = false;
       if (!words.empty()) *error = "YouGame refused the join: " + words;
       else *error = status == 403 ? "YouGame refused the ticket" : status ? "YouGame refused the connection (HTTP " + std::to_string(status) + ")"
                                                                        : "Could not connect to YouGame";
@@ -1293,6 +1297,7 @@ class Socket {
       queue_.clear();
       closed_ = false;
     }
+    g_removed_from_room = false;
     close_code_ = 1006; closed_locked_ = false; stopping_ = false; heard_at_ = now_ms();
     {
       std::lock_guard<std::mutex> lock(join_mutex_);
@@ -1382,6 +1387,7 @@ class Socket {
           std::string why(reason, std::min<DWORD>(reason_len, sizeof reason - 1));
           for (char& c : why) if (c < 0x20 || c > 0x7e) c = '?';
           host::log("yougame: room socket closed by the room (code %u, %s)", (unsigned)status, why.empty() ? "no reason" : why.c_str());
+          if (why == "kicked") g_removed_from_room = true;
           if (why == "locked" || (status == 4003 && why.find("lock") != std::string::npos)) closed_locked_ = true;
         }
         break;
@@ -3570,6 +3576,8 @@ void start_channel(bool automated) {
     if (!g_channel_allowed) return;
     // Bare test runs never reach a YouGame app on the machine they run on, unless the run asks.
     if (host::test_env::getenv("MELEE_NO_YOUGAME_CHANNEL")) { g_channel_allowed = false; return; }
+    // Tests only: the game acts as it does with the YouGame app running beside it (friends_flow()), with no app there.
+    if (host::test_env::getenv("MELEE_TEST_APP_CHANNEL_UP")) { g_channel_up = true; host::log("yougame channel: test: counted as up"); return; }
     if (automated && !host::test_env::getenv("MELEE_TEST_YOUGAME_CHANNEL")) { g_channel_allowed = false; return; }
     start_channel_probe(true);
     // Hidden test runs only: MELEE_TEST_YG_MENU_KEY_MS=N presses Shift+Tab N ms from now (a hidden window gets no keys).
@@ -3924,6 +3932,7 @@ bool launcher_room_plan(const std::string& code, const std::function<std::string
 }
 bool session() { return active() || (launcher() && g_launcher_session.load()); }
 bool friends_flow() { return active() || (launcher() && g_channel_up.load()); }
+bool app_holds_rooms() { return friends_flow() && !routed_to_bridge(json{{"type", "mpFriend"}, {"hold", true}}); }
 bool extension_waiting() { return kAppExpected && !kNoApp && g_match_bridge && g_channel_allowed.load() && !g_channel_up.load(); }
 std::string build_version() {
 #ifdef MELEE_PORT_VERSION
@@ -4153,6 +4162,7 @@ void set_friends_room_settings(int privacy, int size, const std::string& passwor
 // Runs as a Create starts too (the old lobby is disarmed first), so it leaves the dialog's choice for that Create.
 void reset_friends_lobby_visibility() { g_next_friends_visibility = -1; g_friends_lobby_visibility = -1; }
 bool friends_lobby_public() { return g_friends_lobby_visibility.load() == 1; }
+bool removed_from_room() { return g_removed_from_room.load(); }
 uintptr_t pad_mirror_handle() { return g_pad_mirror.load(); }
 #ifndef _WIN32
 pad_mirror::Attachment pad_mirror_attachment() {
@@ -5493,7 +5503,7 @@ Match find_match(const Search& search_in, const std::function<bool()>& cancel_re
         // room asked them for the old password), so a password room is a new one too.
         bool with_password;
         { std::lock_guard<std::mutex> lock(g_create_settings_mutex); with_password = !g_create_password.empty(); }
-        if (visibility != 1 && !with_password && !friends_flow()) {
+        if (friends_room_contract::create_opens_own_room(visibility, with_password, app_holds_rooms())) {
           const Identity me = identity();
           if (me.ok && !me.code.empty()) home = base_home = friends_room_contract::home_room(me.code);
           if (!search.locked_rooms.empty()) home = friends_room_contract::open_admission_room(base_home, lobby_key, build_version(), search.locked_rooms);
@@ -6303,6 +6313,7 @@ Match find_match(const Search& search_in, const std::function<bool()>& cancel_re
                 o.room_size = std::exchange(g_create_size, 0); o.password = std::exchange(g_create_password, std::string());
               }
             }
+            o.plays_pros = !slippi::online::local_build().static_engine;   // the model plays inside the Source Port's game code
             lobby_session = std::make_unique<lobby::Session>(o);
           }
         }
@@ -6625,7 +6636,12 @@ Match find_match(const Search& search_in, const std::function<bool()>& cancel_re
       if (!lobby_plan && lobby_session->has_setup()) {
         // MeleeVS rotation: the match this player sits out is never planned again (it waits for the state without it).
         if (!meleevs_waiting_match.empty() && lobby_session->setup().match_id == meleevs_waiting_match) {} else {
-        auto built = std::make_shared<lobby::Plan>(lobby::plan(lobby_session->setup(), lobby_me, lobby_settings, lobby_card, lobby_profile, lobby_session->squad_budget()));
+        lobby::Setup setup = lobby_session->setup();   // a pro's CPU seat becomes a person's PC's second port, the same on every machine
+        const lobby::ProSeats pros = queued_room ? lobby::kNoPros : lobby_session->pros_for_setup();
+        const bool pros_ok = lobby::seat_pros(&setup, pros);
+        auto built = std::make_shared<lobby::Plan>(!pros_ok ? lobby::refuse("pros") :
+            lobby::plan(setup, lobby_me, lobby_settings, lobby_card, lobby_profile, lobby_session->squad_budget()));
+        lobby::name_pro_results(built.get());
         if (!built->ok && built->why == lobby::kMeleeVsBenched) {
           // MeleeVS rotation (owner 12-14): this player waits for the next game on the green team. They stay in the room
           // and on the select while the others play; the room's state without the setup brings the next match.
@@ -6648,6 +6664,10 @@ Match find_match(const Search& search_in, const std::function<bool()>& cancel_re
         if (built->match_id.empty()) return fail(lobby::kSetupUnusable);
         host::log("%s (%d players, %d CPUs, stage %d)", queued_room ? "doubles: the match room froze the setup" : "friends lobby: the host started the match",
                   built->humans, built->ports - built->humans, built->stage);
+        for (int port = 0; port < built->ports; ++port)
+          if (!queued_room && built->port[port].pro >= 0)
+            host::log("friends lobby: port %d is %s, level %d, played by %s", port + 1, built->port[port].name.c_str(), built->port[port].level,
+                      port == built->second_local_port ? "this PC" : "the player on the port before it");
         lobby_plan = built;
         lobby_session->planned();
         // The select shows Starting (the home's pump publishes it; the home itself never gets a setup).

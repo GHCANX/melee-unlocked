@@ -10,6 +10,7 @@
 #include <cassert>
 #include <chrono>
 #include <cstdio>
+#include "launcher_custom_stages.h"
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -52,6 +53,26 @@ void write_disc(const fs::path& p, const char* id, char version, bool nkit, unsi
     f << hdr;
   }
   fs::resize_file(p, size);
+}
+
+// An older launcher wrote no sbdownloads= line for off: it reads as off (also after a file that had it on).
+// Nothing is saved until the player picks; a picked Disable is.
+void test_ini_without_custom_stages(const fs::path& dir) {
+  core::settings::set_dir(dir.string());
+  write_file(dir / "launcher.ini", "sbdownloads=1\n");
+  core::settings::load_ini();
+  CHECK(core::settings::options().custom_stages == launcher::custom_stages::kMatches);
+  write_file(dir / "launcher.ini", "savereplays=0\n");
+  core::settings::load_ini();
+  auto o = core::settings::options();
+  CHECK(!o.save_replays);   // the file was read
+  CHECK(o.custom_stages == launcher::custom_stages::kOff);
+  core::settings::set_options(o);
+  CHECK(!has_line(read_lines(dir / "launcher.ini"), "sbdownloads=0"));
+  for (const int choice : {1, 0}) { o.custom_stages = choice; core::settings::set_options(o); }
+  CHECK(has_line(read_lines(dir / "launcher.ini"), "sbdownloads=0"));
+  core::settings::load_ini();
+  CHECK(core::settings::options().custom_stages == launcher::custom_stages::kOff);
 }
 
 void test_ini_round_trip(const fs::path& dir) {
@@ -118,9 +139,10 @@ void test_ini_round_trip(const fs::path& dir) {
     namespace cs = launcher::custom_stages;
     int c = cs::kMatches;
     CHECK(!cs::read_ini("sbdownloads=", c) && !cs::read_ini("sbdownloads=12", c) && !cs::read_ini("iso=1", c));
-    CHECK(cs::read_ini("sbdownloads=7", c) && c == cs::kMatches);   // a value this build does not know: the default
-    CHECK(std::string(cs::value(cs::kMatches)) == "Matches" && std::string(cs::option(cs::kMatches)) == "Direct Matches");
-    CHECK(cs::matches(cs::kMatches) && !cs::replays(cs::kMatches) && cs::replays(cs::kReplays) && !cs::matches(cs::kOff));
+    CHECK(cs::read_ini("sbdownloads=7", c) && c == cs::kOff);   // a value this build does not know: the default
+    CHECK(cs::read_ini("sbdownloads=1", c) && c == cs::kMatches);   // on, as an older launcher wrote it
+    CHECK(std::string(cs::value(cs::kMatches)) == "On" && cs::flipped(cs::kMatches) == cs::kOff && cs::flipped(cs::kOff) == cs::kMatches);
+    CHECK(cs::matches(cs::kMatches) && cs::replays(cs::kMatches) && cs::replays(cs::kReplays) && !cs::replays(cs::kOff) && !cs::matches(cs::kOff));
   }
 
   const auto lines = read_lines(dir / "launcher.ini");
@@ -661,6 +683,7 @@ int main() {
   unsetenv("LOCALAPPDATA");
   unsetenv("XDG_DATA_HOME");
   setenv("GIO_USE_VFS", "local", 1);   // gio trash works on files only, inside the test's home
+  test_ini_without_custom_stages(dir);
   test_ini_round_trip(dir);
   test_verify_iso(dir);
   test_replay_filter(dir);

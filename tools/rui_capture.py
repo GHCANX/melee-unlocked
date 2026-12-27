@@ -953,13 +953,16 @@ class Runner:
         extra_settings += [kv.replace("=", " ", 1) for kv in self.args.setting]   # --setting, last: it wins
         (d / "settings.ini").write_text(settings_text(mode, self.args.res, self.args.aspect, self.args.backend) + "\n".join(extra_settings) + "\n")
         (d / "script.txt").write_text(script.text())
+        # The language comes from launcher.ini beside the settings file (pc_settings_lang.h), as with a real launcher.
+        (d / "launcher.ini").write_text("language=%s\n" % self.args.language)
         env = os.environ.copy()
         for k in list(env):
-            if k.startswith("MELEE_TEST_") or k in ("MELEE_SETTINGS_TAB",):
+            if (k.startswith("MELEE_TEST_") and k != "MELEE_TEST_UI_AUDIT") or k in ("MELEE_SETTINGS_TAB",):
                 del env[k]
         env.update({k: v for k, v in env_extra.items() if not k.startswith(("RUI_CAPTURE_", "RUI_SETTING_"))})
         env["MELEE_TEST_RUI_FIXED_DT"] = "1"
         env["MELEE_NO_GC_ADAPTER"] = "1"
+        env["MELEE_NO_STREAMLINE"] = "1"
         env["MELEE_TEST_BIG_WINDOW"] = "1"   # the exact client size: the back buffer and the overlay agree
         env["MELEE_TEST_RUI_BUDGET"] = "1"   # per-frame overlay cost and events (bursts anchor on them)
         # The HD art cache: the harness's own (warm across its runs), never the player's
@@ -1000,7 +1003,7 @@ class Runner:
         try:
             with (d / "stdout.txt").open("w") as so:
                 code = subprocess.run(cmd, cwd=self.cwd, env=env, stdout=so, stderr=subprocess.STDOUT,
-                                      timeout=self.args.timeout, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).returncode
+                                      timeout=self.args.timeout, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "IDLE_PRIORITY_CLASS", 0)).returncode
         except subprocess.TimeoutExpired:
             code = "timeout"
         log = (d / "game.log").read_text(errors="replace") if (d / "game.log").is_file() else ""
@@ -1014,13 +1017,13 @@ class Runner:
         d.mkdir(parents=True, exist_ok=True)
         (d / "settings.ini").write_text(settings_text(mode, self.args.res, self.args.aspect) +
                                         "".join(kv.replace("=", " ", 1) + "\n" for kv in self.args.setting))
-        env = {k: v for k, v in os.environ.items() if not k.startswith("MELEE_TEST_")}
+        env = {k: v for k, v in os.environ.items() if not k.startswith("MELEE_TEST_") or k == "MELEE_TEST_UI_AUDIT"}
         env["MELEE_TEST_SETTINGS_SHOT"] = str(d / "shot.bmp")
         cmd = [str(self.exe), "--settings-window", "--settings-path", str(d / "settings.ini"),
                "--log-file", str(d / "settings.log")]
         try:
             code = subprocess.run(cmd, cwd=self.cwd, env=env, timeout=60, stdout=subprocess.DEVNULL,
-                                  stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).returncode
+                                  stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "IDLE_PRIORITY_CLASS", 0)).returncode
         except subprocess.TimeoutExpired:
             code = "timeout"
         if (d / "shot.bmp").is_file():
@@ -1175,6 +1178,7 @@ def main():
     ap.add_argument("--shader-cache", help="Vulkan: one shader cache folder for every run (use with --jobs 1)")
     ap.add_argument("--vk-seed", help="Vulkan: seed each run's cache from this folder (*.spv and vk_recipes[.shipped].bin)")
     ap.add_argument("--exe", type=Path)
+    ap.add_argument("--language", default="en", help="the launcher's language (de, es, fr, ja, ko, pt-BR, ru, zh-Hans)")
     ap.add_argument("--setting", action="append", default=[], metavar="KEY=VALUE",
                     help="add a settings line to every run, after the harness's own (it wins); repeatable")
     ap.add_argument("--package", action="store_true",

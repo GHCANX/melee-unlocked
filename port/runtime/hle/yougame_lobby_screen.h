@@ -57,6 +57,9 @@ inline unsigned block_hint(const Control::View& v, bool armed) {
     case StartBlock::Searching: return MU_LOBBY_HINT_SEARCHING;
     case StartBlock::RankedHumans: return MU_LOBBY_HINT_RANKED_HUMANS;
     case StartBlock::RulesSync: return MU_LOBBY_HINT_RULES_SYNC;
+    case StartBlock::ProUpdate: return MU_LOBBY_HINT_PRO_UPDATE;
+    case StartBlock::ProPeople: return MU_LOBBY_HINT_PRO_PEOPLE;
+    case StartBlock::ProSeats: return MU_LOBBY_HINT_PRO_SEATS;
   }
   return MU_LOBBY_HINT_NONE;
 }
@@ -118,6 +121,7 @@ inline void screen_name(const std::string& in, char (&out)[MU_LOBBY_NAME]) { scr
 
 struct ScreenFlags {
   bool armed = false, guest = false, inviting = false;
+  bool removed = false;  // closed for this player only: the host kicked them
   bool closed = false;   // the lobby's search failed or its room closed: only B (leave) is left
   unsigned char arm = 0;   // which arming this is (slippi_online.cpp): a select from an older one never leaves it
   std::string note;        // why the last match setup fell through, until the next match starts
@@ -146,7 +150,7 @@ inline MuLobbyView screen_view(const Control::View& v, const ScreenFlags& f) {
   out.seat_count = (unsigned char)seats;
   out.my_seat = v.my_seat >= 0 && v.my_seat < seats ? (unsigned char)v.my_seat : MU_LOBBY_NONE;
   out.host_seat = v.state.host >= 0 && v.state.host < seats ? (unsigned char)v.state.host : MU_LOBBY_NONE;
-  out.block_hint = (unsigned char)(f.armed && f.closed ? MU_LOBBY_HINT_CLOSED : block_hint(v, f.armed));
+  out.block_hint = (unsigned char)(f.armed && f.closed ? (f.removed ? MU_LOBBY_HINT_REMOVED : MU_LOBBY_HINT_CLOSED) : block_hint(v, f.armed));
   out.refusal_hint = (unsigned char)refusal_hint(v.refusal, v.refusal_action);
   if (v.state.rules.squad && v.refusal_action == "start" && v.refusal == "shape")
     out.refusal_hint = MU_LOBBY_HINT_REFUSED;
@@ -170,6 +174,7 @@ inline MuLobbyView screen_view(const Control::View& v, const ScreenFlags& f) {
     }
     d.level = s.kind == Kind::Cpu ? (unsigned char)s.level : 0;
     d.flags = (s.hovering ? MU_LOBBY_S_HOVERING : 0) | (s.picked ? MU_LOBBY_S_PICKED : 0) | (s.ready ? MU_LOBBY_S_READY : 0);
+    if (s.kind == Kind::Cpu && mu_lobby_pro_ok(v.pros[(size_t)i])) d.flags |= (unsigned char)((v.pros[(size_t)i] + 1) << MU_LOBBY_S_PRO_SHIFT);
     d.hover_ch = s.hovering ? (unsigned char)s.hover.ch : MU_LOBBY_NONE;
     d.hover_color = s.hovering ? (unsigned char)s.hover.color : 0;
     d.hover_team = s.hovering ? (unsigned char)s.hover.team : 0;

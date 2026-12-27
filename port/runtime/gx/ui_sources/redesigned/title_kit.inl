@@ -721,10 +721,10 @@ inline void draw_plate(const Frame& f, const MenuRowDraw* dest, ImVec2* rest_min
     po.tracking = pt.tracking;
     po.upper = true;
     // A keyboard player has no Start button: the prompt names the bound key.
-    char cta[48];
-    if (f.start_key && f.start_key[0]) std::snprintf(cta, sizeof cta, "PRESS %s", f.start_key);
+    char cta[128];
+    if (f.start_key && f.start_key[0]) std::snprintf(cta, sizeof cta, theme::ui_text("PRESS %s"), f.start_key);
     else std::snprintf(cta, sizeof cta, "PRESS START");
-    char fitted[48];
+    char fitted[128];
     Type pf = pt;
     pf.px = theme::fit_text(pt, cta, po, plate_w - 30.0f * u - 72.0f * u, fitted, sizeof fitted, 0.7f);
     TextOpts pfo = po;

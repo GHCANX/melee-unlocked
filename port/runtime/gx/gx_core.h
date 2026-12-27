@@ -231,6 +231,7 @@ struct UninitAllocator : std::allocator<T> {
 };
 using VertexVector = std::vector<Vertex, UninitAllocator<Vertex>>;
 
+struct CorrectedScene;   // rollback_rebase.h
 struct Frame {
   VertexVector vertices;
   std::vector<DrawSegment> segments;
@@ -255,6 +256,17 @@ struct Frame {
   // The jump was not an online rollback (a Training Lab load, a replay seek, skipped frames): the
   // new state can be anywhere, so not even a fighter's pose may be carried across it.
   bool hard_cut = false;
+  // An online rollback the game has checked (note_rollback_moved): the frame before it, simulated again with the
+  // inputs that really came, against that frame as it was shown. Bit p: player p's fighter was not where it was shown;
+  // bit 7: the camera was not. Every other draw's two frames ARE neighbours and pair as on any tick. A rollback that
+  // moved nothing (four in five of them) is not a discontinuity at all. False: unknown, everything is held apart.
+  bool rollback_known = false;
+  uint8_t rollback_moved = 0;
+  // The match camera and joints of that frame simulated again (rollback_rebase.h). The presentation thread puts them into
+  // the shown frame's draws, and `rebased` then says this frame is an ordinary neighbour of the one before it.
+  std::shared_ptr<CorrectedScene> correction;
+  bool rebased = false;
+  bool rolled(uint8_t owner) const { return !rollback_known || (owner < 6 && (rollback_moved >> owner & 1)); }
   // Display latency test (set_latency_test): -1 the picture as drawn, 0 all black, 1 all white. Decided
   // from the pads the game read for this frame, so a photodiode times the same input-to-photon path.
   int8_t test_fill = -1;
@@ -289,7 +301,7 @@ struct Frame {
   // and the renderer decides when to present by comparing sequences. Leaving a stale one on a
   // buffer that is about to be refilled is only harmless while every producer remembers to assign
   // one before pushing.
-  void clear() { vertices.clear(); segments.clear(); draws.clear(); copies.clear(); commands.clear(); hud_players = {}; player_names = {}; sequence = 0; source_retrace = source_match_frame = 0; time = 0.0; tick = {}; discontinuous = false; hard_cut = false; test_fill = -1; under_hand_command = -1; rtx.clear(); }
+  void clear() { vertices.clear(); segments.clear(); draws.clear(); copies.clear(); commands.clear(); hud_players = {}; player_names = {}; sequence = 0; source_retrace = source_match_frame = 0; time = 0.0; tick = {}; discontinuous = false; hard_cut = false; rollback_known = false; rollback_moved = 0; correction.reset(); rebased = false; test_fill = -1; under_hand_command = -1; rtx.clear(); }
 };
 
 // Display latency test for photodiode testers that press X + D-pad Down (LDAT, pico lag testers;
@@ -807,6 +819,11 @@ inline int lightweight_effects_level(int effects_level, int lightweight) { retur
 // rollback: an online rollback, a few frames back on the same match, so fighters may still be
 // smoothed through it. Anything else is a hard cut.
 void mark_discontinuity(bool rollback = false);
+// After it, once the re-run has reached the frame that was on screen: what of that frame came out different
+// (Frame::rollback_moved). MELEE_ROLLBACK_KNOWN=0 ignores it, for A/B comparison only.
+void note_rollback_moved(uint8_t moved);
+struct RollbackPictureStats { uint64_t rollbacks = 0, unchanged = 0; };   // simulation thread writes, the log reads
+RollbackPictureStats rollback_picture_stats();
 void set_subframes_active(bool active);
 bool subframes_active();
 

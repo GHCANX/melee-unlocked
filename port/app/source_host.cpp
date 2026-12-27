@@ -8,6 +8,7 @@
 // (M10), Slippi's game side not present (M12).
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "render_dump.h"   // slp2mp4: the frame lines
+#include "render_out.h"    // --replay-after-end: whether the game plays on past the replay's last frame
 #include "controls.h"   // tap jump off and tilt stick (MuHostApi.control_flags)
 #include "../runtime/host/mu_plugin.h"
 #include "test_env.h"
@@ -41,6 +42,7 @@
 #include "../mac/elf_loader.h"
 #include "../mac/platform_paths.h"
 #include "../mac/context_registers.h"
+#include <crt_externs.h>   // _NSGetArgv: an arena viewer's options
 #include <csetjmp>
 #else
 #include <link.h>
@@ -144,7 +146,7 @@
 #include "slippi_arena.h"
 #include "slippi_net.h"
 #include "sb_stage_wire.h"   // Stage Builder stage transfer: its command must reach slippi::online::handle
-#include "sb_replay_stage.h"   // fork: the custom stage a replay carries
+#include "sb_replay_stage.h"   // the custom stage a replay carries
 #include "native_recording_codes.h"
 #include "slippilib/SlippiGame.h"
 #include "arena_feed.h"
@@ -696,6 +698,22 @@ void apply_detected_mods() {
   mods::status().detected = true;
   mods::status().te_owned = found.te;
   g_mod_layers.insert(g_mod_layers.end(), found.layers.begin(), found.layers.end());
+  // Started by RecompLauncher there is no launcher of ours to hand over a whole mod disc (ACE, Akaneia, an m-ex build):
+  // the disc switched on in Mods starts here, by the same rule as our launcher's PLAY (exactly one on) and with the same
+  // save folder of its own (Filipopoi 12-25: ACE was On and "Restart to apply" kept starting the retail game).
+  const char* recomp_launcher = std::getenv("RECOMPLAUNCHER");
+  if (!recomp_launcher || std::string(recomp_launcher) != "1") return;
+  const auto view = mods::panel_view();
+  const mods::Detected* disc = nullptr;
+  int discs = 0;
+  for (const auto& d : view.result.items)
+    if (d.enabled && d.can_enable && d.kind == mods::Kind::Mex && !d.copy && mods::runs_on(d, true)) { disc = &d; ++discs; }
+  if (discs > 1) host::log("mods: %d mod discs are on; switch on only the one to play", discs);
+  if (discs != 1) return;
+  g_mod_layers.push_back({mods::LayerKind::Iso, disc->path});
+  g_explicit_mod_layers.push_back(g_mod_layers.back());
+  host::options.card_dir = (std::filesystem::u8path(host::options.card_dir).parent_path() / "Mods" / std::filesystem::u8path(disc->key)).u8string();
+  host::log("mods: %s is on and starts from RecompLauncher; its saves are in %s", disc->name.c_str(), host::options.card_dir.c_str());
 }
 
 // Validate local cosmetics against the original disc before keeping them in the retail view.
@@ -2728,6 +2746,7 @@ uint8_t replay_gate(int32_t frame, uint8_t phase);
 // started from, the target of a re-run) and the one taken after the current tick's frame (the next
 // tick's start). Going back drops the second: the re-run's own frame replaces it.
 constexpr uint8_t CMD_TICK_REDO = 0xC7;
+constexpr uint8_t CMD_ROLLBACK_MOVED = 0xCA;   // what a rollback changed of the frame on screen (shim/mu_online.c, gx::note_rollback_moved)
 constexpr int32_t kRedoBase = -900000;   // above the Lab's state, below any match frame
 uint8_t tick_redo(uint8_t op) {
   static int32_t next_id = kRedoBase, start_id = 0, end_id = 0;   // 0: none kept
@@ -3225,6 +3244,12 @@ int32_t h_slippi_command(uint8_t command, const uint8_t* payload, uint32_t paylo
   // Console capture/load bypass Slippi dispatch altogether. A failed load never resumes as if
   // it succeeded; the shim exits this session with an explicit epoch/body diagnostic.
   auto& console = yougame::console::console_engine();
+  // For the renderer only, in a Slippi match and in a console one: no Slippi command, so it stays out of their checks.
+  if (command == CMD_ROLLBACK_MOVED && payload && payload_size == 1) {
+    if (response_size) *response_size = 0;
+    gx::note_rollback_moved(payload[0]);
+    return 0;
+  }
   if (command == 0xE6 && payload_size == 1 && payload[0] == 10) {
     if (response_size) *response_size = 0;
     const auto pick = yougame::friends::css_pick(console.config().settings_digest);
@@ -3282,7 +3307,7 @@ int32_t h_slippi_command(uint8_t command, const uint8_t* payload, uint32_t paylo
       [](uint8_t c, const uint8_t* p, uint32_t n, std::vector<uint8_t>& reply) {
         // Stage Builder stage transfer first, so no host command with the same number can answer it.
         if (c == sb_stage::kCommand && n && p[0] >= sb_replay_stage::kOpReplayStage)
-          return sb_replay_stage::command(g_replay_custom_stage, p, n, reply);   // fork: the replay's own copy
+          return sb_replay_stage::command(g_replay_custom_stage, p, n, reply);   // the replay's own copy
         if (c == sb_stage::kCommand) return slippi::online::handle(c, p, n, reply);
 #if defined(YOUGAME_AGENT_TEST_HOOK) || (defined(YOUGAME_RANKED_BRANCH) && YOUGAME_RANKED_BRANCH)
         // CPU prep uses the ordinary B3/B5/BF/C0/C1 bridge, entirely locally.
@@ -5375,10 +5400,12 @@ void* launch_arena_viewer(const std::string& path) {
   cmd += L" --replay-dir " + quote((live.parent_path() / L"viewer").wstring());
   if (hidden) cmd += L" --log-file " + quote((live.parent_path() / (live.stem().wstring() + L".log")).wstring());
   // Test: MELEE_TEST_VIEWER_SHOTS=1 gives the viewer its overlay (the view selector) and pictures.
-  if (host::test_env::getenv("MELEE_TEST_VIEWER_SHOTS")) {
+  // A number above 1: that many frames between them (a picture holds a frame for about 50 ms, so timings want them rare).
+  if (const char* shots = host::test_env::getenv("MELEE_TEST_VIEWER_SHOTS")) {
     std::error_code ec;
     std::filesystem::create_directories(live.parent_path() / L"viewer", ec);
-    cmd += L" --pc-settings --window 1280x720 --capture-every 60 --capture " +
+    const int every = std::atoi(shots) > 1 ? std::atoi(shots) : 60;
+    cmd += L" --pc-settings --window 1280x720 --capture-every " + std::to_wstring(every) + L" --capture " +
            quote((live.parent_path() / L"viewer" / (live.stem().wstring() + L"-shot.ppm")).wstring());
   }
   STARTUPINFOW si{};
@@ -5394,20 +5421,27 @@ void* launch_arena_viewer(const std::string& path) {
   host::log("arena: viewer pid %lu", pi.dwProcessId);
   return pi.hProcess;
 }
-#elif !defined(MELEE_NO_SLIPPI) && defined(__linux__)
-// The same viewer on Linux (it was a stub: "viewer did not open", Linux report 11-24): this program again,
-// its path from /proc/self/exe and its arguments from /proc/self/cmdline, started through the compat
+#elif !defined(MELEE_NO_SLIPPI) && (defined(__linux__) || defined(__APPLE__))
+// The same viewer on Linux and Mac (it was a stub: "viewer did not open", Linux report 11-24, Mac report 12-23):
+// this program again, its path and arguments as the system gives them, started through the compat
 // CreateProcessA (posix_spawn), whose handle the room's viewer_running / close_viewer already read.
 void* launch_arena_viewer(const std::string& path) {
   std::error_code ec;
+  std::vector<std::string> argv;
+#ifdef __APPLE__
+  char self[4096]{};
+  const std::string exe = GetModuleFileNameA(nullptr, self, sizeof self) ? self : "";
+  if (exe.empty()) { host::log("arena: viewer did not start (no path to this program)"); return nullptr; }
+  argv.assign(*_NSGetArgv(), *_NSGetArgv() + *_NSGetArgc());
+#else
   const std::string exe = std::filesystem::read_symlink("/proc/self/exe", ec).string();
   if (ec || exe.empty()) { host::log("arena: viewer did not start (no /proc/self/exe)"); return nullptr; }
-  std::vector<std::string> argv;
   {
     std::ifstream f("/proc/self/cmdline", std::ios::binary);
     std::string a;
     while (std::getline(f, a, '\0')) argv.push_back(a);
   }
+#endif
   auto quote = [](const std::string& a) {
     std::string q = "\"";
     for (char c : a) { if (c == '"') q += '\\'; q += c; }
@@ -5431,7 +5465,10 @@ void* launch_arena_viewer(const std::string& path) {
   cmd += " --spectate-view " + std::to_string(std::clamp(gx::RenderOptions::live_spectate_view(), 0, 2));
   if (slippi::arena::outside_watching()) cmd += " --live-hold 18";   // YouGame's bursts (above)
   cmd += " --replay-dir " + quote((live.parent_path() / "viewer").u8string());
-  if (hidden) cmd += " --log-file " + quote((live.parent_path() / (live.stem().u8string() + ".log")).u8string());
+#ifndef __APPLE__   // the Mac's own default log would be this game's (full_launch.h): the viewer always writes beside the recording
+  if (hidden)
+#endif
+    cmd += " --log-file " + quote((live.parent_path() / (live.stem().u8string() + ".log")).u8string());
   STARTUPINFOA si{};
   si.cb = sizeof si;
   PROCESS_INFORMATION pi{};
@@ -6085,7 +6122,11 @@ void h_replay_frame(int32_t frame, MuReplayFrame* out) {
   // Game End yet: a frame that is not there, not fully received or not yet finalized is waited for,
   // as Dolphin's mirror mode does. Once Game End is read, a missing frame ends playback.
   const bool complete = g_replay->IsProcessingComplete();
-  if (!g_replay->DoesFrameExist(frame)) { out->result = complete ? MU_REPLAY_TERMINATE : replay_wait_or_end(frame); return; }
+  if (!g_replay->DoesFrameExist(frame)) {
+    out->result = complete ? MU_REPLAY_TERMINATE : replay_wait_or_end(frame);
+    if (out->result == MU_REPLAY_TERMINATE) replay_control::replay_ran_out();   // --replay-after-end: the match scene's last frames
+    return;
+  }
   Slippi::FrameData* f = g_replay->GetFrame(frame);
   if (!complete) {
     const auto v = g_replay->GetVersion();
@@ -6855,6 +6896,16 @@ bool set_replay(const char* path) {
     return false;
   }
   g_replay_path = path;
+  // --replay-after-end: a replay the game itself ended (TIME!, GAME!) plays on past its last frame with no input,
+  // so the last KO finishes and the game makes its own call, as Slippi Playback does for a recorder. One that
+  // ended by LRA-Start (no contest, 7) or says nothing (0) still stops at its last frame. The game side reads
+  // the answer from MELEE_REPLAY_PLAY_ENDING (shim/mu_replay.c).
+  {
+    const uint8_t method = g_replay->GetGameEndMethod();
+    const bool play_ending = gx::render_out::tail_frames.load() > 0 && method != 0 && method != 7;
+    _putenv_s("MELEE_REPLAY_PLAY_ENDING", play_ending ? "1" : "");
+    if (gx::render_out::tail_frames.load() > 0) host::log("replay: ended by method %u: %s", method, play_ending ? "the ending is played" : "no ending to play");
+  }
   g_replay_game_start = read_replay_event(path, 0x36);
 #if MU_SQUAD
   g_squad_playback_desc.clear();

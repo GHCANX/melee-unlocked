@@ -410,7 +410,7 @@ inline void draw(ImDrawList* dl, const theme::Fonts& f, const ToastStack& stack,
       if (txt.title[0]) {
         Type tt = theme::role(f, Role::Title, u, 22.0f);
         tt.slant = false;
-        char fitted[72];
+        char fitted[128];
         const float max_tw = std::max(40.0f, (x1 - 12.0f * u) - tx);
         Type tf = tt;
         tf.px = theme::fit_text(tt, txt.title, TextOpts{}, max_tw, fitted, sizeof fitted);
@@ -516,7 +516,7 @@ inline void draw(ImDrawList* dl, const theme::Fonts& f, const ToastStack& stack,
       tx += cw + 12.0f * u;
     }
     if (it.title[0]) {
-      char fitted[68];
+      char fitted[128];
       const float avail = std::max(40.0f, (x1 - pad_x - prompt_w) - tx);
       Type tf = title_t;
       tf.px = theme::fit_text(title_t, it.title, TextOpts{}, avail, fitted, sizeof fitted);

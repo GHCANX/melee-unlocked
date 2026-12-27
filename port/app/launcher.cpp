@@ -16,6 +16,7 @@
 #include <ctime>
 #include <windows.h>
 #include <objidl.h>
+#include <shlwapi.h>   // SHCreateMemStream (launcher_stage_picture.inl)
 #include <gdiplus.h>   // the settings page's smooth switches (launcher_hub.inl)
 #include <tlhelp32.h>
 #include <windowsx.h>
@@ -68,13 +69,14 @@
 #include "launcher_melee_assets.h"
 #include "launcher_melee_look.h"
 #include "launcher_beta.h"
-#include "launcher_custom_stages.h"   // fork: "Enable Custom Stages"
+#include "launcher_custom_stages.h"   // "Enable Custom Stages"
 #include "launcher_fork_update.h"
 #include "../runtime/hle/yougame_friends_room_contract.h"
 #include "launcher_skin.h"
 #include "../runtime/gx/settings_search.h"
 #include "launcher_lobby_p2p.h"
 #include "launcher_yougame.h"
+#include "launcher_stages.h"
 #include "launcher_yougame_app.h"   // helper_main: the hidden copy that talks to the YouGame app
 #include "launcher_yougame_web.h"   // raise_sign_in: Connect pressed while the sign-in window is open
 #include "launcher_theme.h"
@@ -126,6 +128,7 @@ const UINT WM_APP_BUILD_DONE = WM_APP + 2;
 const UINT WM_APP_GAME_DONE = WM_APP + 3;
 const UINT WM_APP_CACHE_WARM_DONE = WM_APP + 4;
 const UINT WM_APP_YOUGAME = WM_APP + 52;
+const UINT WM_APP_STAGES_OPEN = WM_APP + 62;   // the Stages page is (or may be) offered: "Enable Custom Stages" takes its default
 const UINT WM_APP_YOUGAME_WEB = WM_APP + 53;   // YouGame's sign-in window is done: wParam signed in, lParam heap std::string* why not
 const UINT WM_APP_YOUGAME_CONNECT = WM_APP + 54;   // test runs only (MELEE_LAUNCHER_TEST_YG_CONNECT_MS): YouGame's Connect pressed
 const UINT WM_APP_YOUGAME_OPEN_CONNECT = WM_APP + 55;   // the game's YouGame row asked for Connect (muOpenConnect)
@@ -284,7 +287,14 @@ std::atomic<bool> g_building{false}, g_playing{false};
 // the versions menu and the update prompt's checkbox turn it on. Never while a game runs.
 bool g_auto_update = false;
 bool g_lobby_beta_saved = false;   // the ini's line, kept while this build does not offer the beta
-int g_custom_stages = launcher::custom_stages::kMatches;   // launcher.ini sbdownloads=: "Enable Custom Stages"
+int custom_stages_default() { return launcher::stages::offered() ? launcher::custom_stages::kMatches : launcher::custom_stages::kOff; }   // on by itself only once the Stages page is open
+int g_custom_stages = custom_stages_default();   // launcher.ini sbdownloads=: "Enable Custom Stages"
+std::wstring custom_stages_label() {   // "Opponents' stages: On", in the player's language
+  std::wstring s = launcher::lang::txw(L"Opponents' stages: {}"); const std::string v = launcher::custom_stages::value(g_custom_stages);
+  if (const size_t p = s.find(L"{}"); p != std::wstring::npos) s.replace(p, 2, launcher::lang::txw(std::wstring(v.begin(), v.end())));
+  return s;
+}
+bool g_custom_stages_chosen = false;   // read from launcher.ini or picked: only then saved, so a player's own Disable stays when the default changes
 HWND g_sb_downloads_btn = nullptr;
 // The fork release the one-file exe installed here (.fork-release), else "": such a copy is updated by the fork's next
 // exe, never by upstream's zips (launcher_fork_update.h, fork_* below).
@@ -292,18 +302,20 @@ std::string g_fork_release;
 bool g_fork_install_requested = false;   // a repair: install the offer as soon as the check finds it
 void fork_check(bool same_too = false);
 bool g_lobby_beta = launcher::beta::kShips;   // on by default (owner 12-13); launcher.ini lobbybeta=0: the player left it
-int g_look_saved = -1;       // the beta shows the Brawl Online look; the player's own look stays saved (-1: not in the beta)
+int g_desktop_icon = 0;           // Settings, Launcher, Desktop icon: 0 none, 1 Bailey, 2 the MU logo (desktop_icon)
+bool g_violet_default = false;   // launcher.ini violet=1: this install has had the violet default once
 bool g_slippi_missing = false;
 int g_tab = 0, g_nav_hot = -1;
 int g_seg_hot = -1;              // the GAME BUILD segment under the mouse, when a click would pick it
 bool g_tracking = false;
 int g_dpi = 96;
 constexpr COLORREF kDefaultSkinColor = RGB(0x4C, 0x5F, 0xD5);
+constexpr COLORREF kVioletSkinColor = RGB(0x96, 0x61, 0xF5);   // measured on the owner's launcher mockup (PF13): the default
 COLORREF edition_color() {
   switch (launcher::skin::edition) {
     case 1: return RGB(186,88,205);
     case 2: return RGB(71,175,185);
-    case 3: return RGB(0x6C,0x5F,0xC0);
+    case 3: return kVioletSkinColor;
     default: return kDefaultSkinColor;
   }
 }
@@ -569,7 +581,7 @@ void load_ini() {
       }
       else if (line == "warmcache=1") g_warm_cache_on_play = true;
       else if (line == "autoupdate=1") g_auto_update = true;
-      else if (launcher::custom_stages::read_ini(line, g_custom_stages)) {}
+      else if (launcher::custom_stages::read_ini(line, g_custom_stages)) g_custom_stages_chosen = true;
       else if (line == launcher::beta::kIniLine) { g_lobby_beta_saved = true; g_lobby_beta = launcher::beta::kShips; }
       else if (line == launcher::beta::kIniOff) { g_lobby_beta_saved = false; g_lobby_beta = false; }
       else if (line.rfind("selectionlauncher=", 0) == 0) saved_launcher_version = line.substr(18);
@@ -590,6 +602,8 @@ void load_ini() {
       else if (line.rfind("lobbyopen=", 0) == 0) g_lobby_prefs.open_to = line.substr(10);
       else if (line == "lobbypreview=1") launcher::yglobby::set_preview(true);
       else if (line == "lobbyelo=1") launcher::yglobby::set_elo(true);
+      else if (line == "pixelicons=1") launcher::yglobby::set_pixel_icons(true);
+      else if (line == "desktopicon=1" || line == "desktopicon=2") g_desktop_icon = line.back() - '0';
       else if (line.rfind("roomsplit=", 0) == 0) launcher::skin::set_room_split(std::atoi(line.c_str() + 10));   // M8 / M10 divider
       else if (line == "dmstyle=1") launcher::yglobby::set_dm_style(1);   // the chats as tabs in the rail (default: windows)
       else if (line == "chattimes=0") launcher::skin::set_chat_times(false);
@@ -602,6 +616,7 @@ void load_ini() {
       else if (line.rfind("lobbyisoname=", 0) == 0) g_lobby_prefs.custom_name = line.substr(13);
       else if (line.size()==10 && line.rfind("skinlook=",0)==0 && line[9]>='0' && line[9]<='3')
         launcher::skin::edition=line[9]-'0';
+      else if (line == "violet=1") g_violet_default = true;
       else if (line.rfind("skincolor=#", 0) == 0 && line.size() == 17 &&
                std::all_of(line.begin() + 11, line.end(), [](unsigned char c) { return std::isxdigit(c) != 0; })) {
         const unsigned v = std::strtoul(line.c_str() + 11, nullptr, 16);
@@ -649,7 +664,7 @@ void save_ini() {
     if (g_auto_update) f << "autoupdate=1\n";
     if (launcher::beta::kShips ? g_lobby_beta : g_lobby_beta_saved) f << launcher::beta::kIniLine << "\n";
     else if (launcher::beta::kShips) f << launcher::beta::kIniOff << "\n";   // left: stays off (the default is on)
-    f << launcher::custom_stages::ini_line(g_custom_stages) << "\n";
+    if (g_custom_stages_chosen) f << launcher::custom_stages::ini_line(g_custom_stages) << "\n";
     if (!g_notes_seen.empty()) f << "notesseen=" << g_notes_seen << "\n";
     if (g_dlss5_asked) f << "dlss5asked=1\n";
     if (g_replay_as_played) f << "replayasplayed=1\n";
@@ -666,11 +681,13 @@ void save_ini() {
     if (g_replay_favs_only) f << "replayfavsonly=1\n";
     if (launcher::yglobby::preview()) f << "lobbypreview=1\n";
     if (launcher::yglobby::elo()) f << "lobbyelo=1\n";
+    if (launcher::yglobby::pixel_icons()) f << "pixelicons=1\n";
+    if (g_desktop_icon) f << "desktopicon=" << g_desktop_icon << "\n";
     if (launcher::yglobby::dm_style() == 1) f << "dmstyle=1\n";
     if (!launcher::skin::chat_times()) f << "chattimes=0\n";
     if (launcher::skin::gpu_accel()) f << "gpuaccel=1\n";
     if (launcher::skin::room_split() != 425) f << "roomsplit=" << launcher::skin::room_split() << "\n";
-    f << "look=" << (g_look_saved >= 0 ? g_look_saved : launcher::melee_look::look()) << "\n";
+    f << "look=" << launcher::melee_look::look() << "\n";
     f << "pointer=" << launcher::melee_look::pointer() << "\n";
     if (launcher::melee_look::pointer_left()) f << "pointer_left=1\n";
     if (g_skin_w) f << "skinsize=" << g_skin_w << "," << g_skin_h << "\n";
@@ -684,7 +701,7 @@ void save_ini() {
     if (!g_lobby_prefs.open_to.empty() && g_lobby_prefs.open_to != "vanilla") f << "lobbyopen=" << g_lobby_prefs.open_to << "\n";
     if (!g_lobby_prefs.custom_iso.empty()) f << "lobbyiso=" << g_lobby_prefs.custom_iso << "\nlobbyisoname=" << g_lobby_prefs.custom_name << "\n";
     f << launcher::yougame::ini_lines();   // YouGame: the environment and the protected session
-    f << "skinlook=" << launcher::skin::edition << "\n";
+    f << "skinlook=" << launcher::skin::edition << "\nviolet=1\n";
     if (g_skin_color_saved) {
       const COLORREF skin = g_skin_color.load();
       char sc[24]; std::snprintf(sc, sizeof sc, "skincolor=#%02X%02X%02X", GetRValue(skin), GetGValue(skin), GetBValue(skin));
@@ -1696,8 +1713,6 @@ void place_play_children() {
 
 void paint_play(HDC dc) {
   place_play_children();
-  draw_text(dc, widen(launcher::custom_stages::kTitle).c_str(), LR(404, 4, 144, 17), g_font_small, C_DIM,
-            DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
   draw_text(dc, L"MELEE NTSC 1.02 DISC IMAGE", LR(CX, 32, CW, 18), g_font_label, C_FAINT,
             DT_LEFT | DT_SINGLELINE | DT_VCENTER, S(1));
   round_rect(dc, LR(CX, 58, 274, 34), 7, C_FIELD, C_FIELD, C_FIELD_BORDER);
@@ -1906,12 +1921,15 @@ void show_skin() {
 }
 // A look picked: saved, and the window changed to it in one paint.
 void apply_look(int look) {
-  if (g_lobby_beta) {   // the beta keeps its look; the pick is saved for when the beta is off
-    g_look_saved = look; save_ini();
-    launcher::skin::toast_text(L"Saved for when the lobby beta is off (Leave the Beta, under the pages).");
+  if (look == launcher::melee_look::look()) return;
+  if (g_lobby_beta) {   // the lobby works in every look: only how it is drawn changes
+    HoldDrawing hold;
+    launcher::melee_look::set_look(look);
+    save_ini();
+    launcher::skin::repaint();
+    RedrawWindow(g_main, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN);
     return;
   }
-  if (look == launcher::melee_look::look()) return;
   HoldDrawing hold;
   launcher::melee_look::set_look(look);
   save_ini();
@@ -2223,10 +2241,11 @@ std::string lobby_view_json() {
     for (const auto& p : d.players) if (narrow(p.name) == i.name) main = p.main;
     party.push_back({{"name", i.name}, {"main", main}, {"invited", true}, {"left", i.left}});
   }
-  const COLORREF theme = g_skin_color.load();
+  // The violet default gives the game its mockup's own violet (room_theme's reference), not a tint of it.
+  const COLORREF picked = g_skin_color.load(), theme = picked == kVioletSkinColor ? RGB(0x6C, 0x5F, 0xC0) : picked;
   const unsigned theme_rgb = (unsigned(GetRValue(theme)) << 16) | (unsigned(GetGValue(theme)) << 8) | GetBValue(theme);
   return nlohmann::json{{"known", d.known}, {"online", d.online}, {"friends", friends}, {"rooms", rooms}, {"party", party}, {"players", players},
-                        {"theme_rgb", theme_rgb},
+                        {"theme_rgb", theme_rgb}, {"pixel_icons", launcher::yglobby::pixel_icons()},
                         {"party_size", lobby.active && lobby.capacity > 0 ? lobby.capacity : 6}}.dump();   // as Your party shows it ("1/6" alone)
 }
 // The game's YouGame row was pressed while the launcher is not signed in to YouGame (muOpenConnect, posted from the
@@ -2405,7 +2424,7 @@ void select_tab(int idx) {
   g_tab = idx;
   for (HWND h : g_play) if (h && h != g_update_btn) {
     // The sidebar already owns the beta switch, including on the Game page.
-    const bool duplicate = GetDlgCtrlID(h) == ID_BETA_SWITCH && (g_lobby_beta || launcher::skin::shown());
+    const bool duplicate = (GetDlgCtrlID(h) == ID_BETA_SWITCH || GetDlgCtrlID(h) == ID_SB_DOWNLOADS) && (g_lobby_beta || launcher::skin::shown());
     ShowWindow(h, idx == 0 && !duplicate ? SW_SHOW : SW_HIDE);
   }
   for (HWND h : g_build) if (h) ShowWindow(h, idx == 1 ? SW_SHOW : SW_HIDE);
@@ -2605,6 +2624,34 @@ void choose_rail_image() {
 // the panel's own start. A window already waiting in standby cannot change its tab, so a tab request
 // starts a fresh one.
 bool game_exe_version_mismatch(const std::string& exe);   // below
+// "Melee Unlocked" on the desktop with the picture picked (a player's ask, 12-24). None takes away only a shortcut that
+// starts this very launcher; one the player made themselves for something else is never touched.
+bool desktop_icon(int pick) {
+  wchar_t self[MAX_PATH]{}, folder[MAX_PATH]{};
+  GetModuleFileNameW(nullptr, self, MAX_PATH);
+  if (g_launcher_test) wcscpy_s(folder, widen(g_dir).c_str());   // test runs never write to the desktop
+  else if (FAILED(SHGetFolderPathW(nullptr, CSIDL_DESKTOPDIRECTORY, nullptr, SHGFP_TYPE_CURRENT, folder))) return false;
+  const std::wstring file = std::wstring(folder) + L"\\Melee Unlocked.lnk";
+  const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+  bool ok = false;
+  IShellLinkW* link = nullptr; IPersistFile* disk = nullptr;
+  if (SUCCEEDED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&link))) && SUCCEEDED(link->QueryInterface(IID_PPV_ARGS(&disk)))) {
+    const bool there = GetFileAttributesW(file.c_str()) != INVALID_FILE_ATTRIBUTES;
+    wchar_t target[MAX_PATH]{};
+    const bool ours = there && SUCCEEDED(disk->Load(file.c_str(), STGM_READ)) && link->GetPath(target, MAX_PATH, nullptr, 0) == S_OK && _wcsicmp(target, self) == 0;
+    if (pick == 0) ok = !there || !ours || DeleteFileW(file.c_str());
+    else if (!there || ours) {
+      link->SetPath(self); link->SetWorkingDirectory(widen(g_dir).c_str()); link->SetDescription(L"Melee Unlocked");
+      link->SetIconLocation(self, pick == 1 ? -IDI_LAUNCHER : -IDI_MELEE_MARK);
+      ok = SUCCEEDED(disk->Save(file.c_str(), TRUE));
+      if (ok) SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
+    }
+  }
+  if (disk) disk->Release();
+  if (link) link->Release();
+  if (SUCCEEDED(com)) CoUninitialize();
+  return ok;
+}
 #include "launcher_hub.inl"
 void open_settings(const std::string& tab) {
   hub::open(0);
@@ -2876,6 +2923,7 @@ std::string static_recomp_exe() {
   if (want_compat && compat_current(dir + "\\melee_port_compat.exe")) return dir + "\\melee_port_compat.exe";
   return dir + "\\melee_port.exe";
 }
+#include "launcher_stage_picture.inl"
 void launch_game_now() {
   // A processor without AVX2 needs its own build, a separate download since 0.9.98: the start waits
   // for it (the timer below starts the game when it is in place) instead of starting the AVX2 build,
@@ -2986,6 +3034,7 @@ void launch_game_now() {
   // Beta: new lobby system: this start only (never a saved game setting); off leaves the game exactly as stable.
   SetEnvironmentVariableW(L"MELEE_LOBBY_BETA", g_lobby_beta ? L"1" : nullptr);
   set_custom_stages_env();
+  launcher::stages::fetch_bases(launcher::custom_stages::matches(g_custom_stages) && launcher::stages::offered());   // so an opponent's Dream Land, Yoshi's Story or Fountain stage works too
   if (g_lobby_beta) log_line("beta: new lobby system on: the game starts with it (MELEE_LOBBY_BETA=1)");
   // The game's Friends row waits for the app's channel (YouGame's friend flow) only when the app is there to come up.
   SetEnvironmentVariableW(L"MELEE_YOUGAME_APP_EXPECTED", hybrid && launcher::yougame::app_expected() ? L"1" : nullptr);
@@ -3055,7 +3104,17 @@ void launch_game_now() {
 }
 
 void set_iso(const std::string& path) {
-  g_iso = path; set_text(g_iso_edit, g_iso);
+  g_iso = path;
+  {   // the box is for reading: a path longer than it keeps its start and its file's name, not a cut letter
+    wchar_t shown[MAX_PATH * 4] = {}; wcsncpy_s(shown, widen(g_iso).c_str(), _TRUNCATE);
+    RECT r{}; GetClientRect(g_iso_edit, &r);
+    if (HDC dc = r.right > 40 ? GetDC(g_iso_edit) : nullptr) {
+      const HGDIOBJ old = SelectObject(dc, (HFONT)SendMessageW(g_iso_edit, WM_GETFONT, 0, 0));
+      PathCompactPathW(dc, shown, (UINT)(r.right - 8));
+      SelectObject(dc, old); ReleaseDC(g_iso_edit, dc);
+    }
+    SetWindowTextW(g_iso_edit, shown);
+  }
   launcher::melee_assets::set_disc(g_iso);
   launcher::skin::repaint();
   EnableWindow(g_play_btn, !g_iso.empty() && !g_playing && !g_building);
@@ -3404,24 +3463,15 @@ void show_changelog() {
 
 // The lobby beta switched (Choose version's item, and the sidebar's button: owner 12-08 "very obvious"): saved, then
 // the launcher starts again in that mode, as a language change does.
-// "Enable Custom Stages" (beside the Beta's button, on both looks): its menu. Saved at once; the game reads it when it
+// "Opponents' stages": a switch. Saved at once; the game reads it when it
 // starts, so a running game keeps the setting it started with.
 void pick_custom_stages() {
   namespace cs = launcher::custom_stages;
-  HMENU menu = CreatePopupMenu();
-  AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, launcher::lang::txw(widen(cs::kTitle)).c_str());
-  for (const int c : cs::kMenu)
-    AppendMenuW(menu, MF_STRING | (c == g_custom_stages ? MF_CHECKED : 0), 1 + c, launcher::lang::txw(widen(cs::option(c))).c_str());
-  POINT at{};
-  if (launcher::skin::shown() || !g_sb_downloads_btn) GetCursorPos(&at);
-  else { RECT r{}; GetWindowRect(g_sb_downloads_btn, &r); at = {r.left, r.bottom}; }
-  const int pick = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY, at.x, at.y, 0, g_main, nullptr);
-  DestroyMenu(menu);
-  if (pick <= 0 || pick - 1 == g_custom_stages) return;
-  g_custom_stages = cs::valid(pick - 1);
+  g_custom_stages = cs::flipped(g_custom_stages);
+  g_custom_stages_chosen = true;
   save_ini();
   log_line("stage builder: custom stages: %s", cs::value(g_custom_stages));
-  if (g_sb_downloads_btn) set_text(g_sb_downloads_btn, cs::value(g_custom_stages));
+  if (g_sb_downloads_btn) SetWindowTextW(g_sb_downloads_btn, custom_stages_label().c_str());
   launcher::skin::set_custom_stages(g_custom_stages);
   launcher::skin::toast_text(launcher::lang::txw(widen(cs::changed(g_custom_stages, g_playing))));
 }
@@ -3569,8 +3619,8 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       // The lobby beta's switch on this look's Play page too (owner 12-08: "it needs to be very obvious"); the beta itself
       // always shows the sidebar look, whose button reads Leave the Beta.
       g_play[i++] = launcher::beta::kShips ? make(L"BUTTON", L"Try the lobby Beta", BS_OWNERDRAW, 554, 22, 144, 28, ID_BETA_SWITCH) : nullptr;
-      // "Enable Custom Stages" beside the Beta's (Classic look); its name is painted above it.
-      g_play[i++] = g_sb_downloads_btn = make(L"BUTTON", widen(launcher::custom_stages::value(g_custom_stages)).c_str(), BS_OWNERDRAW, 404, 22, 144, 28, ID_SB_DOWNLOADS);
+      // "Opponents' stages" beside the Beta's (Classic look; the sidebar look has it on the Stages page).
+      g_play[i++] = g_sb_downloads_btn = make(L"BUTTON", custom_stages_label().c_str(), BS_OWNERDRAW, 404, 22, 144, 28, ID_SB_DOWNLOADS);
       g_play[i++] = make(L"BUTTON", L"Wii Setup", BS_OWNERDRAW, 602, 58, 96, 34, ID_WII_SETUP);
       {
         HWND tips=CreateWindowExW(WS_EX_TOPMOST,TOOLTIPS_CLASSW,nullptr,WS_POPUP|TTS_ALWAYSTIP,
@@ -3594,6 +3644,8 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (HWND toggle = GetDlgItem(hwnd, ID_BETA_SWITCH)) SetWindowTextW(toggle, L"Leave the lobby Beta");
       }
       hub::load();
+      // The pink was the default until 1.1.11, so an install that never picked a colour has it saved: the violet once.
+      if (!g_violet_default && launcher::skin::edition == 1) launcher::skin::edition = 3;
       if (!g_skin_color_saved) g_skin_color = edition_color();
       if (launcher::yougame::adopt_staging_app()) {
         log_line("yougame: only the YouGame Staging app is installed: using YouGame Staging (launcher.ini yougame_env=staging)");
@@ -3697,7 +3749,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
           // Then the launcher's sign-in by code (owner 11-30): YouGame takes its token like the browser view's
           // session, so a player with either never lands on the YouGame app's side, which YouGame keeps apart.
           std::string why_code;
-          if (launcher::yougame::resume_web(&why)) how = "the launcher's own saved sign-in answered signed in";
+          if (launcher::yougame::resume_web(&why, true)) how = "the launcher's own saved sign-in answered signed in";
           else if (launcher::yougame::resume_token(&why_code)) how = "the launcher's own sign-in by code answered signed in";
           else {
             std::string detail;
@@ -3875,9 +3927,17 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       RECT r; GetClientRect(hwnd, &r); paint(hwnd, (HDC)wp, r); print_client_children(hwnd, (HDC)wp); return 0;
     }
     case WM_APP + 184: hub::open((int)wp); return 0;
+    case WM_APP + 185: if (hub::page) hub::close(); return 0;   // the sidebar's other pages close Leaderboard or Friends
     case WM_APP + 41: place_play_children(); capture_test_client(hwnd, "launcher-capture.bmp"); return 0;
     case WM_APP + 73: { std::unique_ptr<std::string> name((std::string*)lp); capture_test_client(hwnd, name->c_str()); return 0; }   // script: capture
     case WM_APP + 74: apply_look((int)wp); return 0;   // script: look
+    case WM_APP_STAGES_OPEN:
+      if (!g_custom_stages_chosen && g_custom_stages != custom_stages_default()) {
+        g_custom_stages = custom_stages_default();
+        if (g_sb_downloads_btn) SetWindowTextW(g_sb_downloads_btn, custom_stages_label().c_str());
+        launcher::skin::set_custom_stages(g_custom_stages);
+      }
+      return 0;
     case WM_APP + 79: {   // script: settings (which program it would open, and its version check)
       g_game_exe = game_exe();
       if (!game_exe_version_mismatch(g_game_exe)) test_action(("settings opens " + g_game_exe.substr(g_game_exe.find_last_of("\\/") + 1)).c_str());
@@ -3988,7 +4048,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         // Settings is not a page here. The launcher used to draw its own copy of the options, which
         // is a second settings UI to keep in step with the real one; this opens the game's own F1
         // panel instead, so it is the same UI by construction and cannot drift from it.
-        if (launcher::melee_look::look() == launcher::melee_look::kBrawlOnline && (i == 0 || i == 3)) { show_skin(); return 0; }
+        if ((g_lobby_beta || launcher::melee_look::look() == launcher::melee_look::kBrawlOnline) && (i == 0 || i == 3)) { show_skin(); return 0; }
         if (i == 1) { open_settings(); return 0; }
         if (i == 4) { select_tab(3); refresh_replays(); return 0; }
         if (i == 5) { mod_manager::open(); return 0; }
@@ -4770,6 +4830,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int show) {
   launcher::melee_assets::set_disc(g_iso);   // Melee's hand, frames and font, read from the player's own disc
   if (g_launcher_test && std::getenv("MELEE_LAUNCHER_TEST_ASSETS")) launcher::melee_assets::dump(g_dir);
   launcher::pad::init(hwnd);   // a GameCube controller (or XInput pad) moves Melee's hand around the launcher
+  launcher::stages::start({[] { return std::filesystem::u8path(narrow(widen(work_dir()))); }, [] { launcher::skin::repaint(); },
+                           [](const std::wstring& say) { launcher::skin::toast_from_worker(say); }, [](const std::string& line) { log_line("stages: %s", line.c_str()); }, stage_picture::run_game, stage_picture::to_jpeg,
+                           stage_picture::open_url, stage_picture::load_secret, stage_picture::save_secret,
+                           [] { PostMessageW(g_main, WM_APP_STAGES_OPEN, 0, 0); }});
+  PostMessageW(hwnd, WM_APP_STAGES_OPEN, 0, 0);
   launcher::skin::init(hwnd, {[] { start_game(); },
                               [](int page) { HoldDrawing hold; if (page < 0) { show_skin(); return; } if (page == 0) { g_tab = -1; select_tab(0); } else if (page == 1) { g_tab = -1; select_tab(3); refresh_replays(); } else if (page == 2) mod_manager::open(); else { g_tab = -1; select_tab(1); } launcher::skin::compact(page + 2); },
                               [] { if (test_scripted()) test_action("settings"); open_settings(); }, [] { show_look_menu(); },
@@ -4892,14 +4957,13 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int show) {
                                 if (pick == 10) { browse(); return; }
                                 if (pick >= 1 && pick <= 3 && pick - 1 != on) { select_build(pick - 1); save_ini(); InvalidateRect(g_main, nullptr, FALSE); }
                               }});
+  launcher::skin::set_logo(g_wordmark, g_wordmark_w, g_wordmark_h);
   // The lobby beta: this look with the beta's Play page and rail (RS7, PF2), in the picked purple (NF4).
   if (g_lobby_beta) {
-    g_look_saved = launcher::melee_look::look();
-    launcher::melee_look::set_look(launcher::melee_look::kBrawlOnline);
     launcher::skin::set_beta(true);
   }
   launcher::skin::set_color(g_skin_color.load());
-  if (launcher::melee_look::look() == launcher::melee_look::kBrawlOnline) show_skin();   // mount before the first visible frame
+  if (g_lobby_beta || launcher::melee_look::look() == launcher::melee_look::kBrawlOnline) show_skin();   // mount before the first visible frame
   note_last_update();
   launcher::lobby::set_prefs(g_lobby_prefs);
   launcher::lobby::on_prefs_changed([] { g_lobby_prefs = launcher::lobby::prefs(); save_ini(); });

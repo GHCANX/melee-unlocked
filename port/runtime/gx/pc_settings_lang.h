@@ -13,6 +13,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cstdlib>
 #include <cstring>
@@ -141,6 +142,11 @@ struct State {
   std::unordered_map<std::string, std::string> composed;   // "label##suffix" and "shown###label" forms, kept alive
   std::unordered_set<const char*> shown;   // every translation handed out: asking for one again returns it as it is
   bool loaded = false;
+  // What players wrote (names, codes, name tags), by who shows it: a player called "Ready" keeps that name.
+  std::mutex words_mutex;
+  std::unordered_map<std::string, std::vector<std::string>> words_of;
+  std::unordered_set<std::string> words;
+  std::atomic<bool> any_words{false};
 };
 inline State& state() { static State s; return s; }
 
@@ -165,6 +171,33 @@ inline void init(const std::string& folder = "") {
   for (const auto& entry : s.table) s.shown.insert(entry.second.c_str());
 }
 
+// The words players wrote that `who` ("arena", "redesigned") may draw now, as written and in capitals: text() leaves
+// them alone. Called each frame; only a change does any work, and nothing at all in English.
+inline void set_player_words(const char* who, std::vector<std::string> list) {
+  State& s = state();
+  if (s.table.empty()) return;
+  std::lock_guard<std::mutex> lock(s.words_mutex);
+  auto& kept = s.words_of[who];
+  if (kept == list) return;
+  kept = std::move(list);
+  s.words.clear();
+  for (const auto& entry : s.words_of)
+    for (const std::string& word : entry.second) {
+      if (word.empty()) continue;
+      s.words.insert(word);
+      std::string upper = word;
+      for (char& c : upper) if (c >= 'a' && c <= 'z') c = char(c - 32);
+      s.words.insert(upper);
+    }
+  s.any_words.store(!s.words.empty(), std::memory_order_release);
+}
+inline bool player_word(const char* text) {
+  State& s = state();
+  if (!s.any_words.load(std::memory_order_acquire)) return false;
+  std::lock_guard<std::mutex> lock(s.words_mutex);
+  return s.words.count(text) != 0;
+}
+
 inline const std::string& code() { return state().code; }
 inline bool cjk() { const std::string& c = code(); return c == "ja" || c == "ko" || c == "zh-Hans"; }
 
@@ -180,7 +213,7 @@ inline const char* text(const char* english) {
   const char* hash = std::strstr(english, "##");
   if (!hash) {
     const auto it = s.table.find(english);
-    return it != s.table.end() ? it->second.c_str() : english;
+    return it != s.table.end() && !player_word(english) ? it->second.c_str() : english;
   }
   if (hash == english) return english;   // an id only, nothing shown
   const auto it = s.table.find(std::string(english, hash));

@@ -44,8 +44,8 @@ struct Bookkeeping {
   u8 player_predicting[3], predicted_read[3], predicted_write[3];
   u8 predicted[3][14][12], predicted_early[3][14];
   int used_frame[16]; u8 used_confirmed[16], used_pads[16][4][12];
-  unsigned early_used, predictions, mispredictions, early_wrong, early_right, early_rollbacks;
-  unsigned early_scored[3], early_missed[3]; u8 early_distrusted[3];
+  unsigned early_used, predictions, mispredictions, early_wrong, early_right, early_rollbacks, early_gained, early_lost;
+  
   int selftest_rollback; unsigned long long rollback_start_ticks;
   unsigned rollbacks, max_depth, loads, captures, resim_frames;
   u8 b_held_history[RNG_HISTORY_COUNT], rng_seed_bits_history[RNG_HISTORY_COUNT];
@@ -219,6 +219,9 @@ const u8* rx_part(int count, unsigned base, unsigned stride) { return mu_online.
 #define RX_PREDICTED(c) rx_part((c), RXB_OPNT_PREDICTED_INPUTS, PAD_SIZE * RXB_INPUTS_COUNT)
 #include "../../sourceport/game/shim/mu_online_prediction.inc"
 void camera_tasks() { ++current->cameras; }
+// What the rollback changed on screen is for the renderer only (mu_online.c): nothing here depends on it.
+void correction_capture() {}
+void correction_measure() {}
 // Audio production execution is added below; these declarations match the game header.
 void mu_online_audio_match_start(int, int);
 void mu_online_audio_frame_begin();

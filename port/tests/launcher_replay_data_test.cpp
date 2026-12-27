@@ -187,7 +187,7 @@ int main(int argc,char** argv) {
     if(!old.valid || old.players.size()!=4 || old.players[0].name!="Fox player" || old.players[0].code!="FOX#123" ||
        !old.players[3].code.empty()) return 8;
   }
-  // Stage Builder (fork): a match on a custom stage names it (sb_replay.c's stamp at 0x40 of the
+  // Stage Builder: a match on a custom stage names it (sb_replay.c's stamp at 0x40 of the
   // Game Info block); a callback address there (a Dolphin recording) is no stamp.
   {
     Bytes events{0x35,7,0x36,3,0,0x38,0,84};

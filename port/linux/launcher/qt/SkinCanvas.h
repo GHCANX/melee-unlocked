@@ -49,9 +49,10 @@ class SkinCanvas : public QWidget {
   void wheelEvent(QWheelEvent*) override;
 
  private:
-  bool compact() const { return state_.nav >= 2; }
+  bool compact() const { return state_.nav >= 2 && state_.nav != skin::kNavStages; }
   double scale() const;   // device-independent pixels per mockup unit
   void place_children();
+  void place_toast();
   const skin::Hit* hit_at(const QPointF& pos) const;
   void open_picker();
 
@@ -60,6 +61,7 @@ class SkinCanvas : public QWidget {
   int hot_act_ = -1, hot_arg_ = 0;
   std::function<void(int, int)> on_act_;
   QStackedWidget* pages_ = nullptr;
+  QWidget* toast_over_ = nullptr;   // the toast over the Stages page, which covers this widget's own paint
   QLineEdit* search_ = nullptr;
 #ifdef __APPLE__
   QComboBox* live_category_ = nullptr;

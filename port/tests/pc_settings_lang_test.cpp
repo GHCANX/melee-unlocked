@@ -5,6 +5,7 @@
 #include "pc_settings_lang.h"
 
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -18,6 +19,19 @@ static int count(const std::string& s, const std::string& what) {
   int n = 0;
   for (size_t at = s.find(what); at != std::string::npos; at = s.find(what, at + what.size())) ++n;
   return n;
+}
+
+// The placeholders of a printf format, in order ("%+d", "%.1f", "%%"): a translation is used as the format itself, so it
+// has to have the same ones in the same order.
+static std::string formats(const std::string& s) {
+  std::string out;
+  for (size_t i = 0; i < s.size(); ++i) {
+    if (s[i] != '%') continue;
+    size_t j = i + 1;
+    while (j < s.size() && std::strchr("+-#0123456789.lhz", s[j])) ++j;
+    if (j < s.size() && std::strchr("diuoxXfFeEgGcsp%", s[j])) { out += s.substr(i, j - i + 1) + " "; i = j; }
+  }
+  return out;
 }
 
 int main(int argc, char** argv) {
@@ -52,6 +66,14 @@ int main(int argc, char** argv) {
   const char* const* shown = settings_lang::items(list, 2);
   CHECK(std::string(shown[0]) == "Bild" && shown[1] == list[1]);
   CHECK(settings_lang::text("##only_id")[0] == '#');
+  // A player whose name is one of our words keeps it, in capitals too; everyone else's words are still translated.
+  settings_lang::set_player_words("room", {"Video"});
+  CHECK(std::string(settings_lang::text("Video")) == "Video" && std::string(settings_lang::text("Tap jump off")) == "Tippspringen aus");
+  settings_lang::set_player_words("screen", {"Background"});
+  settings_lang::set_player_words("room", {});
+  CHECK(std::string(settings_lang::text("Video")) == "Bild" && std::string(settings_lang::text("Background")) == "Background");
+  settings_lang::set_player_words("screen", {});
+  CHECK(std::string(settings_lang::text("Background")) == "Hintergrund");
   CHECK(!settings_lang::cjk());
 
   // The shipped files (argv[1]: the repository's lang/pc-settings folder).
@@ -69,6 +91,10 @@ int main(int argc, char** argv) {
             std::printf("FAIL %s: \"%s\" -> \"%s\" changes %s\n", code, english.c_str(), translated.c_str(), marker);
             ++g_failures;
           }
+        if (formats(english) != formats(translated)) {
+          std::printf("FAIL %s: \"%s\" -> \"%s\" changes the placeholders\n", code, english.c_str(), translated.c_str());
+          ++g_failures;
+        }
       }
     }
     CHECK(files == 8);

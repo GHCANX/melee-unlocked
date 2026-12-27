@@ -55,10 +55,10 @@ Build stages inside the game and play them in local VS and online. The editor mo
   YouGame Friends rooms (2 to 6 players, teams too) and matchmade Doubles. A player who doesn't have the stage
   downloads it from the others during the match check. Only the stage data is sent, and it is size-checked and
   verified first. If anyone can't get it, everyone plays the normal stage. Unranked and Ranked 1v1 are unchanged.
-- **Enable Custom Stages** (launcher button): **Direct Matches** (the default) downloads opponents' stages in online
-  matches, **Matches + Replays** also loads the stage a replay or live broadcast carries, and **Disable** does neither
-  and shows the plain stage. Your own stage files work with every choice. In `launcher.ini` it is `sbdownloads=1`, `2` or
-  `0`. A game started by hand takes `--sb-downloads` and `--sb-replays`.
+- **Opponents' stages** (a switch on the launcher's Stages page, on by itself): on, the game downloads opponents' stages in
+  online matches and loads the stage a replay or live broadcast carries; off, it shows the plain stage. Your own stage
+  files always work. In `launcher.ini` it is `sbdownloads=1` or `0`. A game started by hand takes `--sb-downloads` and
+  `--sb-replays`.
 - The editor's base stage is built by the game from the player's own disc and used only during Stage Builder
   sessions. Normal and online matches keep the retail stages, and nothing is written to `Mods/Files`.
 
@@ -168,6 +168,9 @@ are included with Melee Unlocked.
   한국어): page names, section headers, setting names and their choices. Search finds a setting by either its
   translated or its English name. Tooltips and longer help text are still English. Translations live in
   `lang/pc-settings/<code>.txt` ("English text = translation"); a line that is missing shows in English.
+- Controller overlay for streams (Overlays page): a GameCube controller, or a B0XX or Frame1 box with its twenty buttons (the
+  stick's four directions, the C buttons, Mod X and Mod Y, the shields and the face buttons) each lit while it is down.
+  Pick the look under the overlay's switch ("Overlay look"). It reads what the game gets, so it works with any device.
 - Fountain of Dreams reflections are on by default. The Video page can turn on Lagless FoD;
   changing this only affects the optional visual code, not match rules.
 - Cosmetic DAT/ZIP and Nucleus vault imports for costumes, stage visuals, and move level effects.

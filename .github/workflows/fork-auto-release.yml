@@ -113,7 +113,7 @@ jobs:
             echo
             echo "**What's new upstream:** see [upstream's $TAG release notes](https://github.com/Hero88go/melee-unlocked/releases/tag/$TAG)."
             echo
-            echo "**What the fork adds** (all of it, listed in [FORK.md]($R/blob/$SHA/FORK.md)): the Stage Builder in VS Mode with five base stages and custom stages online, the launchers' Highlights view with MP4 clip export, the Custom stages page with the physics stages included, custom stages in replays, and the Enable Custom Stages choice."
+            echo "**What the fork adds** (all of it, listed in [FORK.md]($R/blob/$SHA/FORK.md)): the Stage Builder in VS Mode with five base stages and custom stages online, the launchers' Highlights view with MP4 clip export, and the Custom stages page with 19 stages included, each played with its own start points, limits and size."
             if [ -n "$PREV" ] && git rev-parse -q --verify "refs/tags/$PREV" >/dev/null; then
               log=$(git log --no-merges --format='- %s' "refs/tags/$PREV..$SHA" "^refs/tags/$TAG" -- | head -40)
               if [ -n "$log" ]; then

@@ -93,7 +93,7 @@ static void emit_game_start(const StartMeleeData* data, const u8* msrb)
         BAM_ReplayBuildsStamp(b + 5);
     }
 #endif
-    /* Stage Builder (fork): the custom stage the match is played on, if any, in the callback slots record_rules
+    /* Stage Builder: the custom stage the match is played on, if any, in the callback slots record_rules
      * left zero (mexstages/stagebuilder_fork/sb_replay.c). */
     sb_replay_stamp(b + 5, data->rules.stkind);
     put32(b, 0x13D, *HSD_RandSeedPtr);
@@ -146,5 +146,5 @@ static void emit_game_start(const StartMeleeData* data, const u8* msrb)
     }
 #endif
     mu_replay_abi_event(0x36, b + 1, sizeof b - 1);
-    sb_replay_stamped(b + 5);   /* Stage Builder (fork): the custom stage itself follows */
+    sb_replay_stamped(b + 5);   /* Stage Builder: the custom stage itself follows */
 }

@@ -31,7 +31,7 @@ constexpr uint16_t kFrameStartSize = 12, kPreFrameSize = 66, kPostFrameSize = 92
 constexpr int32_t kFirstFrame = -123;
 
 enum Kind : uint8_t { kStart = 1, kFrame = 2, kEnd = 3,
-                      kStage = 4 };   // fork: one part of the custom stage (sb_replay_stage.h); an older watcher refuses only this message
+                      kStage = 4 };   // one part of the custom stage (sb_replay_stage.h); an older watcher refuses only this message
 
 // A game's tag: a hash of its Game Start payload's settings and seed (the first 0x1A0 bytes), which
 // both fighters' recordings share (the player names after them are each side's own), and any Squad

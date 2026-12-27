@@ -1,7 +1,7 @@
 # Arena free-for-all and Pro AI seats (feat/arena-ffa)
 
-Branch `feat/arena-ffa` in worktree `C:\Users\Chandler\NEW project\melee-ffa`, merged with next994 at 1.0.14.
-Plans: `C:\Users\Chandler\.claude\plans\streamed-wondering-token.md` (FFA), `C:\Users\Chandler\.claude\plans\pro-ai-seats.md`
+Branch `feat/arena-ffa` in worktree `%USERPROFILE%\NEW project\melee-ffa`, merged with next994 at 1.0.14.
+Plans: `%USERPROFILE%\.claude\plans\streamed-wondering-token.md` (FFA), `%USERPROFILE%\.claude\plans\pro-ai-seats.md`
 (Pro AI seats). Not merged into next994, not pushed, not published.
 
 ## What players get
@@ -38,7 +38,7 @@ One room setting, **Match: Singles | Doubles | Free-for-all**, in the Arena pane
   Falco (Mang0), Marth (Zain), Yoshi (aMSa)), then on to P2. The door's tag reads PRO, the panel
   "Partner: Fox (Cody)", and the coin goes down on the pro's fighter by itself.
 - It is Player 2's local seat (the same LOCAL_SEAT claim P2 sends): Rooms sees a couch partner, nothing new on
-  Crunch's side. In the match the shim asks `CMD_PROAI_SEAT` with the pro (1 byte, 0xFF none); the host answers
+  the room server's side. In the match the shim asks `CMD_PROAI_SEAT` with the pro (1 byte, 0xFF none); the host answers
   with the setup's second local port when its id is `local:<connection>:1`; the model plays it as the partner pad.
 - Code: `sourceport/game/include/mu_friends4_css.inc` (`mu_f4_want_next`, `mu_f4_proai_door`, `mu_f4_proai_lift`),
   `shim/mu_slippi_menu.c` (`mu_lobby_pros`, pad router), `shim/mu_online.c` (`proai_seat_ask`),
@@ -77,22 +77,22 @@ One room setting, **Match: Singles | Doubles | Free-for-all**, in the Arena pane
 - Loopback rooms: FFA 5 members, FFA 3 + watcher, Singles, Doubles 5, mixed with a shipped build;
   Pro AI: FFA of three (14 games), Doubles 2+2 (3), 3 people + 2 AIs with rotation and a watcher (5,
   recordings exact), FFA of four with 2 AIs (3).
-- Final regression on the 1.0.14 merge: `C:\Users\Chandler\mu-ffa\final2.out`.
+- Final regression on the 1.0.14 merge: `%USERPROFILE%\mu-ffa\final2.out`.
 
 ## Not proven / not built
 
 - YouGame: Arena FFA and Pro AI under YouGame need signed-in production accounts (none on this PC).
 - YouGame **Friends**: the Doubles partner Pro AI is built (above) but untested against Rooms. Pro AIs in the
-  4-player Friends lobby (FFA, or on the other team) need Crunch's room server to accept local seats outside
+  4-player Friends lobby (FFA, or on the other team) need the room server to accept local seats outside
   Doubles.
 - Two Pro AIs on one PC (needs a second partner pad on the wire).
 - Real players over the internet (only the two accounts on this PC, same LAN).
 
 ## Build and test
 
-- `C:\Users\Chandler\mu-ffa\build_ffa.py [cfg-game game cfg-host host tests]`
-- `C:\Users\Chandler\mu-ffa\run_room.py <name> --players N [--ffa|--doubles] [--watch k] [--bots k-char,...]`
+- `%USERPROFILE%\mu-ffa\build_ffa.py [cfg-game game cfg-host host tests]`
+- `%USERPROFILE%\mu-ffa\run_room.py <name> --players N [--ffa|--doubles] [--watch k] [--bots k-char,...]`
   (Pro AI rooms: `MELEE_ONLINE_TEST_TIMER=75`, and the `ProAI` model folder beside the test build)
-- `C:\Users\Chandler\mu-ffa\real_room.py <name> [frames]` (RR_MESH, RR_PLAN, RR_BIN_A/B)
+- `%USERPROFILE%\mu-ffa\real_room.py <name> [frames]` (RR_MESH, RR_PLAN, RR_BIN_A/B)
 - Junctions in this worktree: `sourceport\extern\melee` and `port\third_party\{ngx\include,ngx\lib,
   ngx\dlssnr,onnxruntime\bin}`. Delete them before removing the worktree.
