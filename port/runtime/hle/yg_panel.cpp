@@ -164,9 +164,9 @@ void stock(Canvas& c, int main, float x, float y, float side, const std::string&
   }
   for (int py = std::max(0, (int)y); py < std::min(c.h, (int)(y + side)); ++py)
     for (int qx = std::max(0, (int)x); qx < std::min(c.w, (int)(x + side)); ++qx) {
-      // Pixel icons (the launcher's setting): sharp, blended only across one screen pixel at their edges.
+      // Pixel icons (the launcher's setting): each screen pixel takes the nearest one, nothing blended.
       const float z = g_pixel_icons ? side / 24 : 1;
-      auto crisp = [z](float t) { const float n = std::floor(t); return n + std::clamp((t - n - 0.5f) * z + 0.5f, 0.0f, 1.0f); };
+      auto crisp = [](float t) { return std::floor(t + 0.5f); };
       const float u0f = (qx + 0.5f - x) / side * 24 - 0.5f, v0f = (py + 0.5f - y) / side * 24 - 0.5f;
       const float u = z > 1 ? crisp(u0f) : u0f, v = z > 1 ? crisp(v0f) : v0f;
       const int u0 = std::clamp((int)std::floor(u), 0, 23), v0 = std::clamp((int)std::floor(v), 0, 23), u1 = std::min(23, u0 + 1), v1 = std::min(23, v0 + 1);

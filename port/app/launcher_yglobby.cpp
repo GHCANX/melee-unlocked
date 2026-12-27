@@ -1808,8 +1808,10 @@ int runs(HDC dc, const std::vector<Run>& rs, int x, int y, int h, int right) {
 
 bool g_pixel_icons = false;
 #ifdef _WIN32
-// A fighter's icon as the game's own 24 x 24 pixels, larger with the pixels kept sharp, blended only across one screen pixel at their
-// edges (a player, 12-24: "pixelated ones instead of the blurry ones"). in: 24 x 24 of 0xAARRGGBB, alpha not multiplied in.
+// A fighter's icon as the game's own 24 x 24 pixels with nothing blended (a player, 12-24: "pixelated ones instead of the blurry
+// ones"; 12-27: "still smooth everywhere": blending across one screen pixel is the smooth picture again at the 22 to 36 pixels the
+// launcher draws). Whole steps (24, 48, ...) in the middle of the space while they fill most of it, else each screen pixel takes the
+// nearest one. in: 24 x 24 of 0xAARRGGBB, alpha not multiplied in.
 HICON crisp_scale(const uint32_t* in, int px) {
   HICON out = nullptr;
   HDC dc = GetDC(nullptr);
@@ -1817,24 +1819,11 @@ HICON crisp_scale(const uint32_t* in, int px) {
   bi.bmiHeader.biPlanes = 1; bi.bmiHeader.biBitCount = 32;
   void* bits = nullptr;
   if (HBITMAP color = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &bits, nullptr, 0)) {
-    const double z = px / 24.0;
-    auto at = [z](int d, int* a, double* f) {
-      const double t = (d + 0.5) / z - 0.5, n = std::floor(t);
-      *a = (int)n; *f = std::clamp((t - n - 0.5) * z + 0.5, 0.0, 1.0);
-    };
+    const int whole = px / 24 * 24, side = whole * 4 >= px * 3 ? whole : px, off = (px - side) / 2;
     for (int y = 0; y < px; ++y) for (int x = 0; x < px; ++x) {
-      int x0, y0; double fx, fy; at(x, &x0, &fx); at(y, &y0, &fy);
-      double sum[4] = {};   // b g r premultiplied, a
-      for (int k = 0; k < 4; ++k) {
-        const double w = (k & 1 ? fx : 1 - fx) * (k & 2 ? fy : 1 - fy);
-        const uint32_t p = in[std::clamp(y0 + (k >> 1), 0, 23) * 24 + std::clamp(x0 + (k & 1), 0, 23)];
-        const double a = (p >> 24) / 255.0;
-        for (int c = 0; c < 3; ++c) sum[c] += w * a * ((p >> (8 * c)) & 255);
-        sum[3] += w * a;
-      }
-      uint32_t o = (uint32_t)std::lround(sum[3] * 255) << 24;
-      if (sum[3] > 0) for (int c = 0; c < 3; ++c) o |= (uint32_t)std::lround(std::min(255.0, sum[c] / sum[3])) << (8 * c);
-      ((uint32_t*)bits)[y * px + x] = o;
+      const int u = x - off, v = y - off;
+      ((uint32_t*)bits)[y * px + x] = u < 0 || v < 0 || u >= side || v >= side ? 0u
+          : in[(v * 2 + 1) * 24 / (side * 2) * 24 + (u * 2 + 1) * 24 / (side * 2)];
     }
     HBITMAP mask = CreateBitmap(px, px, 1, 1, nullptr);
     ICONINFO made{TRUE, 0, 0, mask, color};
@@ -1844,7 +1833,19 @@ HICON crisp_scale(const uint32_t* in, int px) {
   ReleaseDC(nullptr, dc);
   return out;
 }
+// The game's own picture, which the game writes beside the launcher (host write_stock_icon_cache, User\StockIcons); false before that.
+bool disc_icon(int character, uint32_t* out) {
+  wchar_t module[MAX_PATH]{};
+  if (!GetModuleFileNameW(nullptr, module, MAX_PATH)) return false;
+  std::ifstream in(std::filesystem::path(module).parent_path() / L"User" / L"StockIcons" / (std::to_wstring(character) + L"-0.rgba"), std::ios::binary);
+  uint32_t wh[2]{}; uint8_t rgba[24 * 24 * 4];
+  if (!in.read((char*)wh, sizeof wh) || wh[0] != 24 || wh[1] != 24 || !in.read((char*)rgba, sizeof rgba)) return false;
+  for (int i = 0; i < 24 * 24; ++i)
+    out[i] = (uint32_t)rgba[i * 4 + 3] << 24 | (uint32_t)rgba[i * 4] << 16 | (uint32_t)rgba[i * 4 + 1] << 8 | rgba[i * 4 + 2];
+  return true;
+}
 HICON crisp_icon(int character, int px) {
+  if (uint32_t art[24 * 24]; disc_icon(character, art)) return crisp_scale(art, px);
   HICON small_icon = (HICON)LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(100 + character), IMAGE_ICON, 64, 64, LR_DEFAULTCOLOR);
   ICONINFO info{};
   if (!small_icon || !GetIconInfo(small_icon, &info)) { if (small_icon) DestroyIcon(small_icon); return nullptr; }
@@ -1878,7 +1879,7 @@ HICON stock_icon(int character, int px) {
   if (character < 0 || character > 25 || px <= 0) return nullptr;
   HICON& icon = cache[g_pixel_icons ? -(character * 1000 + px) : character * 1000 + px];
 #ifdef _WIN32
-  if (!icon && g_pixel_icons && px > 15) icon = crisp_icon(character, px);
+  if (!icon && g_pixel_icons) icon = crisp_icon(character, px);
 #endif
   if (!icon) icon = (HICON)LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(100 + character), IMAGE_ICON, px, px, LR_DEFAULTCOLOR);
   return icon;

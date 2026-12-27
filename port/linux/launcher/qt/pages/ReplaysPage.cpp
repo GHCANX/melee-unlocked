@@ -194,11 +194,17 @@ QImage stock_icon(int character, int costume, int px) {
   static QHash<qint64, QImage> scaled;
   const qint64 skey = qint64(key) << 17 | qint64(core::settings::ini_value("pixelicons") == "1") << 16 | px;
   auto s = scaled.find(skey);
-  if (s == scaled.end()) {   // sharp pixels: whole steps first, then smoothed only down to size (as the Windows launcher)
+  if (s == scaled.end()) {   // sharp pixels: nothing blended, whole steps while they fill most of the space (as the Windows launcher)
     const bool pixels = core::settings::ini_value("pixelicons") == "1";
-    const int step = pixels ? (px * 2 + 23) / 24 : 1;
-    const QImage big = pixels ? it->scaled(24, 24, Qt::IgnoreAspectRatio, Qt::SmoothTransformation).scaled(24 * step, 24 * step) : *it;
-    s = scaled.insert(skey, big.scaled(px, px, Qt::IgnoreAspectRatio, Qt::SmoothTransformation));
+    if (pixels) {
+      const int whole = px / 24 * 24, side = whole * 4 >= px * 3 ? whole : px;
+      QImage out(px, px, QImage::Format_ARGB32_Premultiplied); out.fill(Qt::transparent);
+      QPainter(&out).drawImage((px - side) / 2, (px - side) / 2,
+                               it->scaled(24, 24, Qt::IgnoreAspectRatio, Qt::SmoothTransformation).scaled(side, side));
+      s = scaled.insert(skey, out);
+    } else {
+      s = scaled.insert(skey, it->scaled(px, px, Qt::IgnoreAspectRatio, Qt::SmoothTransformation));
+    }
   }
   return *s;
 }
