@@ -452,7 +452,6 @@ static void put_rope(PoolWriter* pw, const SbEdShape* s, float ox, float oy, flo
     pw->texture = (uint8_t)SB_POOL_ROPE_TEXTURE;
     pw->ledges = false;
     pw->tint = 0u; /* the rope keeps its wood colour */
-    pw->depth = 4.0f; /* thinner than what hangs on it, or their faces share a plane and flicker */
     put_fill(pw, q, 4);
     pw->texture = tex;
     pw->ledges = ledges;
