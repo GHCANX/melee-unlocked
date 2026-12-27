@@ -113,6 +113,15 @@ inline std::vector<std::string> admission_copies(const std::string& home, const 
   return out;
 }
 
+// Whether a Create opens the player's own room, the one a friend who types their player code comes to. A public room and
+// a password room are new rooms each time. app_holds: YouGame's app makes the room (it started the game, or the launcher
+// has no YouGame sign-in), and it picks the code. The app merely running beside the launcher is not that: the launcher still
+// makes the room. Taking it for that gave private and friends-only rooms a code nobody was told, so a friend who typed
+// the host's code waited alone in the host's own room (player reports 12-26).
+inline bool create_opens_own_room(int visibility, bool with_password, bool app_holds) {
+  return visibility != 1 && !with_password && !app_holds;
+}
+
 // The first code of the player's room that is not one of `skip` (locked by an old password), "" when none is left. Host and
 // friend are refused by the same codes, so they skip to the same one.
 inline std::string open_admission_room(const std::string& home, const std::string& lobby_key, const std::string& version,

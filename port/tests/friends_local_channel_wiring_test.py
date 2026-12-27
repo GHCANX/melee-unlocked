@@ -27,6 +27,14 @@ class FriendsLocalChannelWiringTest(unittest.TestCase):
         self.assertIn("bool friends_flow();", self.link_h)
         self.assertIn("bool friends_flow() { return active() || (launcher() && g_channel_up.load()); }", self.link)
 
+    def test_a_created_room_is_the_players_own_unless_the_app_makes_it(self):
+        # 12-26: the YouGame app running beside the launcher gave private rooms a code nobody was told, so a friend who
+        # typed the host's player code waited alone in another room. Who makes the room decides, not whether the app runs.
+        self.assertIn('bool app_holds_rooms() { return friends_flow() && !routed_to_bridge(json{{"type", "mpFriend"}, {"hold", true}}); }', self.link)
+        self.assertIn("if (friends_room_contract::create_opens_own_room(visibility, with_password, app_holds_rooms())) {", self.link)
+        channel = (HLE / "yougame_channel.h").read_text()
+        self.assertIn('"mpFriend"', channel[channel.index("inline bool to_launcher_bridge"):channel.index("inline bool invite_to_app")])
+
     # --- the game's menu ---
     def test_launcher_friends_row_needs_the_channel_flag(self):
         self.assertRegex(self.menu, r"YG_COMING_SOON = 64, YG_FRIENDS_FLOW = 128 \};")

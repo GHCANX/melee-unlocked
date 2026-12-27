@@ -153,6 +153,10 @@ int main() {
     assert(c::open_admission_room(mine, k, "1.1.6", {copies[0], mine}) == copies[1]);
     assert(c::open_admission_room(mine, k, "1.1.6", {mine, copies[0], copies[1], copies[2], copies[3]}).empty());   // the host then holds a new room
     assert(c::admission_copies("notahome1234", k, "1.1.6").empty());   // a room's own code has no other
+    // 12-26: a private (0) or friends-only (-1) room is the player's own room, so a friend who types their code meets them
+    assert(c::create_opens_own_room(0, false, false) && c::create_opens_own_room(-1, false, false));
+    assert(!c::create_opens_own_room(1, false, false) && !c::create_opens_own_room(0, true, false));   // public, password: a new room
+    assert(!c::create_opens_own_room(0, false, true) && !c::create_opens_own_room(-1, false, true));   // YouGame's app picks the code
   }
   const auto public_room = launcher::room_sharing::make_entry(true, true, "public1234", 1000, 4, "singles");
   assert(public_room.size() == 5 && public_room[4] == true);

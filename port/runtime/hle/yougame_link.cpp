@@ -3576,6 +3576,8 @@ void start_channel(bool automated) {
     if (!g_channel_allowed) return;
     // Bare test runs never reach a YouGame app on the machine they run on, unless the run asks.
     if (host::test_env::getenv("MELEE_NO_YOUGAME_CHANNEL")) { g_channel_allowed = false; return; }
+    // Tests only: the game acts as it does with the YouGame app running beside it (friends_flow()), with no app there.
+    if (host::test_env::getenv("MELEE_TEST_APP_CHANNEL_UP")) { g_channel_up = true; host::log("yougame channel: test: counted as up"); return; }
     if (automated && !host::test_env::getenv("MELEE_TEST_YOUGAME_CHANNEL")) { g_channel_allowed = false; return; }
     start_channel_probe(true);
     // Hidden test runs only: MELEE_TEST_YG_MENU_KEY_MS=N presses Shift+Tab N ms from now (a hidden window gets no keys).
@@ -3930,6 +3932,7 @@ bool launcher_room_plan(const std::string& code, const std::function<std::string
 }
 bool session() { return active() || (launcher() && g_launcher_session.load()); }
 bool friends_flow() { return active() || (launcher() && g_channel_up.load()); }
+bool app_holds_rooms() { return friends_flow() && !routed_to_bridge(json{{"type", "mpFriend"}, {"hold", true}}); }
 bool extension_waiting() { return kAppExpected && !kNoApp && g_match_bridge && g_channel_allowed.load() && !g_channel_up.load(); }
 std::string build_version() {
 #ifdef MELEE_PORT_VERSION
@@ -5500,7 +5503,7 @@ Match find_match(const Search& search_in, const std::function<bool()>& cancel_re
         // room asked them for the old password), so a password room is a new one too.
         bool with_password;
         { std::lock_guard<std::mutex> lock(g_create_settings_mutex); with_password = !g_create_password.empty(); }
-        if (visibility != 1 && !with_password && !friends_flow()) {
+        if (friends_room_contract::create_opens_own_room(visibility, with_password, app_holds_rooms())) {
           const Identity me = identity();
           if (me.ok && !me.code.empty()) home = base_home = friends_room_contract::home_room(me.code);
           if (!search.locked_rooms.empty()) home = friends_room_contract::open_admission_room(base_home, lobby_key, build_version(), search.locked_rooms);
