@@ -1527,6 +1527,7 @@ void init(int, char**) {
   in::refresh_replays();
   in::lunar_init();
   in::stages_init();
+  if (!in::g_custom_stages_chosen) in::g_custom_stages = in::custom_stages_default();   // the page was offered last time (kept beside the stages)
   in::refresh_mods();
   in::mods_init();
   in::yglobby_init();

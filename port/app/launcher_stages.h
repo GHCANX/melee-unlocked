@@ -10,14 +10,11 @@
 #include <vector>
 
 namespace launcher::stages {
-// The page is offered once its YouGame listing exists. Until then no launcher shows it, "Enable Custom Stages" stays off
-// unless the player turns it on, and nothing is asked of a listing or a release file that is not there. The page's own
-// test runs (MELEE_LAUNCHER_TEST with MELEE_LAUNCHER_TEST_STAGES) always have it.
-inline constexpr bool kListed = false;
-inline bool offered() {
-  static const bool on = kListed || (std::getenv("MELEE_LAUNCHER_TEST") && std::getenv("MELEE_LAUNCHER_TEST_STAGES"));
-  return on;
-}
+// The page is offered once its YouGame listing is public: start() asks YouGame in the background and keeps the answer for
+// the next start. Until then no launcher shows it, "Enable Custom Stages" stays off unless the player turns it on, and
+// nothing else is asked of a listing that is not there. The page's own test runs (MELEE_LAUNCHER_TEST with
+// MELEE_LAUNCHER_TEST_STAGES) always have it.
+bool offered();
 enum class Tab { Popular, New, Top, Mine, Reported };
 struct Card { std::string id, host; std::wstring name, by; double stars = 0; int votes = 0, gets = 0, reports = 0; bool pic = false; };
 struct Detail { Card card; std::wstring about; bool mine = false, can_remove = false, got = false; int my_rating = 0; };
@@ -50,6 +47,7 @@ struct Hooks {
   std::function<std::string(const std::filesystem::path& ppm, size_t max_bytes)> to_jpeg;   // 16:9, small; "" on failure
   std::function<void(const std::string& url)> open_url;
   std::function<std::string()> load_secret; std::function<void(const std::string&)> save_secret;   // the approval, kept for this user only
+  std::function<void()> opened;                       // from any thread: the page is offered from now on (not called in start())
 };
 void start(Hooks hooks);
 View view();

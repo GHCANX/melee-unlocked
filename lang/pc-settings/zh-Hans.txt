@@ -2973,3 +2973,7 @@ Search = 搜索
 %s 1 time in 10. = %s：10次中1次。
 %s %d times in 10. = %s：10次中%d次。
 %d codes = %d个代码
+Download, about %.0f MB = 下载，约 %.0f MB
+Phillip's AI playing %s as %s, from %s's games and self-play. Training starts again with the CPU as %s. = Phillip 的 AI 使用%s模仿 %s，学习自 %s 的比赛和自我对战。训练将重新开始，电脑使用%s。
+Plays %s the way %s does, learned from %s's own games. Training starts again with the CPU as %s. = 使用%s，打法模仿 %s，学习自 %s 的比赛。训练将重新开始，电脑使用%s。
+%s's habits on the CPU: attacks, movement, shields, techs and ledge options. Training starts again with the CPU as %s. = 电脑采用 %s 的习惯：攻击、移动、护盾、受身和边缘动作。训练将重新开始，电脑使用%s。

@@ -34,7 +34,7 @@ constexpr size_t kMaxJson = 32000, kMaxPic = 44000;   // as the server's checkSt
 constexpr int kMostInstalled = 32;              // the game lists this many from its library folder (SB_IMPORT_MAX)
 const char* kHosts[5] = {"battlefield", "finaldestination", "dreamland", "yoshistory", "fountain"};
 // The base files of Stage Builder kit 56ae9ba9: a kit change needs its own release tag and digests here.
-constexpr const char* kBasesUrl = "https://github.com/Hero88go/melee-unlocked/releases/download/parts-1.1.11/";
+constexpr const char* kBasesUrl = "https://github.com/Hero88go/melee-unlocked/releases/download/parts-1.1.17/";
 struct Base { const char* host; const char* sha; };
 const Base kBases[3] = {{"dreamland", "332d9b891fbe227e3429ab8ab87d31d593f31795b5408148866410361b3c6243"},
                         {"yoshistory", "815d225ef0e1deb2e6a6aace67ea172ba615ec0fe6d664fb4f83e4b159055b35"},
@@ -87,6 +87,7 @@ bool write_file(const fs::path& p, const std::string& bytes) {   // beside it fi
 const std::string& listing() {
   static const std::string s = [] {
     const char* t = std::getenv("MELEE_LAUNCHER_TEST") ? std::getenv("MELEE_LAUNCHER_TEST_STAGES") : nullptr;   // test runs: a private listing
+    if (!t && std::getenv("MELEE_LAUNCHER_TEST")) t = std::getenv("MELEE_LAUNCHER_TEST_STAGES_LISTING");          // or another public one, to see the page open by itself
     return std::string(t ? t : "melee-unlocked-stages");
   }();
   return s;
@@ -427,7 +428,40 @@ bool read_sbstage(const std::string& b, std::string* stage_json) {   // the game
   return false;
 }
 
-void start(Hooks hooks) { std::lock_guard<std::mutex> lock(g_mx); g_hooks = std::move(hooks); g_index_read = false; }
+namespace {
+std::atomic<bool> g_listed{false};              // the listing is public (or was, when YouGame last answered)
+fs::path listed_file() { return library() / "listing.txt"; }
+// Only a clear yes or no changes what is known: no internet, or a problem at YouGame's side, leaves the page as it was.
+void look_for_listing() {
+  for (int turn = 0;; ++turn) {
+    std::string body;
+    const int st = http(L"GET", "/oauth/game-client?game=" + listing(), {}, {}, {}, &body);
+    const bool yes = st == 200 && !text_of(json::parse(body, nullptr, false), "client_id").empty();
+    if ((yes || st == 404) && yes != g_listed.exchange(yes)) {
+      note(yes ? "the listing is public: the page is shown" : "the listing is not public: the page is hidden");
+      std::error_code ec;
+      if (yes) write_file(listed_file(), listing() + "\n"); else fs::remove(listed_file(), ec);
+      std::function<void()> opened; { std::lock_guard<std::mutex> lock(g_mx); opened = g_hooks.opened; }
+      if (yes && opened) opened();
+      changed();
+    }
+    if (yes) return;
+    std::this_thread::sleep_for(st == 404 ? std::chrono::minutes(30) : std::chrono::seconds(std::min(30 << std::min(turn, 6), 1800)));
+  }
+}
+}  // namespace
+bool offered() {
+  static const bool test = std::getenv("MELEE_LAUNCHER_TEST") && std::getenv("MELEE_LAUNCHER_TEST_STAGES");
+  return test || g_listed;
+}
+void start(Hooks hooks) {
+  { std::lock_guard<std::mutex> lock(g_mx); g_hooks = std::move(hooks); g_index_read = false; }
+  if (offered()) return;
+  std::error_code ec;
+  g_listed = fs::is_regular_file(listed_file(), ec);
+  static std::once_flag once;
+  std::call_once(once, [] { std::thread(look_for_listing).detach(); });
+}
 View view() {
   const auto a = launcher::yougame::account();
   std::lock_guard<std::mutex> lock(g_mx); View v = g_view; v.signed_in = a.signed_in && !a.app; return v;

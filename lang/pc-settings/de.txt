@@ -2865,3 +2865,7 @@ Search = Suche
 %s 1 time in 10. = %s: 1 von 10 Mal.
 %s %d times in 10. = %s: %d von 10 Mal.
 %d codes = %d Codes
+Download, about %.0f MB = Download, etwa %.0f MB
+Phillip's AI playing %s as %s, from %s's games and self-play. Training starts again with the CPU as %s. = Phillips KI spielt %s wie %s, aus Spielen von %s und eigenem Training. Das Training startet neu mit der CPU als %s.
+Plays %s the way %s does, learned from %s's own games. Training starts again with the CPU as %s. = Spielt %s so wie %s, gelernt aus Spielen von %s. Das Training startet neu mit der CPU als %s.
+%s's habits on the CPU: attacks, movement, shields, techs and ledge options. Training starts again with the CPU as %s. = Die Gewohnheiten von %s für die CPU: Angriffe, Bewegung, Schilde, Techs und Kantenoptionen. Das Training startet neu mit der CPU als %s.

@@ -2972,3 +2972,7 @@ Search = 검색
 %s 1 time in 10. = %s: 10번 중 1번.
 %s %d times in 10. = %s: 10번 중 %d번.
 %d codes = 코드 %d개
+Download, about %.0f MB = 다운로드, 약 %.0f MB
+Phillip's AI playing %s as %s, from %s's games and self-play. Training starts again with the CPU as %s. = Phillip의 AI가 %s 캐릭터를 %s처럼 플레이합니다. %s의 경기와 자가 대전으로 학습. CPU를 %s(으)로 바꿔 트레이닝을 다시 시작합니다.
+Plays %s the way %s does, learned from %s's own games. Training starts again with the CPU as %s. = %s 캐릭터를 %s처럼 플레이합니다. %s의 경기로 학습. CPU를 %s(으)로 바꿔 트레이닝을 다시 시작합니다.
+%s's habits on the CPU: attacks, movement, shields, techs and ledge options. Training starts again with the CPU as %s. = %s의 습관을 CPU에 적용: 공격, 이동, 실드, 낙법, 절벽 행동. CPU를 %s(으)로 바꿔 트레이닝을 다시 시작합니다.

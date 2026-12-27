@@ -486,7 +486,7 @@ void pip_apply(HWND h, int mode, bool mute, bool no_focus) {
 // Chat (hle/chat.h): Y or Enter opens a line to everyone, U one to the team, and while a line is open
 // every key is chat's (typing, Enter sends, Esc closes, Tab switches All / Team, Ctrl+V pastes, Ctrl+E the
 // emoji and fighter icons, Ctrl+M the mute list), never the game's. A key bound to a keyboard-fed fighter
-// opens nothing in a live match (it stays the fighter's). Shift+Enter stays YouGame's own overlay.
+// opens nothing, in a match or in the menus (it stays the fighter's). Shift+Enter stays YouGame's own overlay.
 static bool chat_window_key(HWND h, UINT m, WPARAM w, LPARAM l) {
   (void)l;
   if (m == WM_KEYDOWN) {

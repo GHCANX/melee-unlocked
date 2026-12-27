@@ -131,7 +131,7 @@ void open_url(const std::string& url) {
 void stages_init() {
   launcher::stages::start({[] { return std::filesystem::u8path(g_dir); }, [] { core::wake(); },
                            [](const std::wstring& s) { { std::lock_guard<std::mutex> lock(g_said_mutex); g_said = narrow(s); } core::wake(); },
-                           [](const std::string& line) { std::fprintf(stderr, "stages: %s\n", line.c_str()); }, run_game, to_jpeg, open_url, load_secret, save_secret});
+                           [](const std::string& line) { std::fprintf(stderr, "stages: %s\n", line.c_str()); }, run_game, to_jpeg, open_url, load_secret, save_secret, {}});
 }
 }  // namespace core::internal
 

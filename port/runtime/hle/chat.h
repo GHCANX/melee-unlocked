@@ -126,7 +126,7 @@ void set_scene(bool in_match);   // the online layer, once a frame: an online ma
 void set_main_menu(bool on);   // Melee's main menu is up (scene major 01)
 void set_lobby_page(bool open);  // Y opens chat on the beta page; on CSS it remains a game/menu button
 // The PC keyboard (window procedure). True when the key is chat's (it does not reach the game).
-// `bound_live`: the key is bound to a keyboard-fed fighter; in a live match it then opens nothing.
+// `bound_live`: the key is bound to a keyboard-fed fighter; it then opens nothing (menus too).
 bool key_down(int vk, bool shift, bool ctrl, bool alt, bool bound_live);
 bool char_in(uint32_t code_point);
 void paste(const std::string& utf8);

@@ -666,7 +666,7 @@ std::string top_of(const char* const* names, const uint8_t* group, int count) {
   for (int i = 0; i < count; ++i) if (group[i] && (best < 0 || group[i] > group[best])) best = i;
   if (best < 0) return "Never";
   char buf[64];
-  std::snprintf(buf, sizeof buf, "%s %d%%", names[best], share_of(group, count, best));
+  std::snprintf(buf, sizeof buf, "%s %d%%", tr(names[best]), share_of(group, count, best));
   return buf;
 }
 
@@ -678,9 +678,9 @@ std::string top_of_moves(const MuPcConfig& c, const char* const* names, const ch
   if (best < 0 && best2 < 0) return "Never";
   char buf[64];
   if (best2 >= 0 && (best < 0 || c.move2_odds[best2] > c.move_odds[best]))
-    std::snprintf(buf, sizeof buf, "%s %d%%", names2[best2], share_of(c.move2_odds, MU_PC_MOVE2_COUNT, best2, c.move_odds, MU_PC_MOVE_COUNT));
+    std::snprintf(buf, sizeof buf, "%s %d%%", tr(names2[best2]), share_of(c.move2_odds, MU_PC_MOVE2_COUNT, best2, c.move_odds, MU_PC_MOVE_COUNT));
   else
-    std::snprintf(buf, sizeof buf, "%s %d%%", names[best], share_of(c.move_odds, MU_PC_MOVE_COUNT, best, c.move2_odds, MU_PC_MOVE2_COUNT));
+    std::snprintf(buf, sizeof buf, "%s %d%%", tr(names[best]), share_of(c.move_odds, MU_PC_MOVE_COUNT, best, c.move2_odds, MU_PC_MOVE2_COUNT));
   return buf;
 }
 
@@ -1049,7 +1049,7 @@ std::vector<Row> rows_for(Page p) {
           char value[48], label[64];
           if (dl.downloading) std::snprintf(label, sizeof label, "Downloading %s", gh.name);
           else std::snprintf(label, sizeof label, "%s", gh.name);
-          std::snprintf(value, sizeof value, dl.downloading ? "..." : dl.failed ? "Try again" : "Download, about %.0f MB", dl.mb);
+          std::snprintf(value, sizeof value, dl.downloading ? "..." : dl.failed ? "Try again" : tr("Download, about %.0f MB"), dl.mb);
           std::snprintf(about, sizeof about, "Phillip's AI playing %s as %s. Pick him to download him (about %.0f MB, checked); "
                         "he is ready to pick when the download ends.%s", gh.character, gh.name, dl.mb,
                         dl.failed ? " The last try did not finish." : "");
@@ -1057,14 +1057,14 @@ std::vector<Row> rows_for(Page p) {
           continue;
         }
         if (neural && phillip_ai::available((unsigned)i))
-          std::snprintf(about, sizeof about, "Phillip's AI playing %s as %s, from %s's games and self-play. "
-                        "Training starts again with the CPU as %s.", gh.character, gh.name, gh.name, gh.character);
+          std::snprintf(about, sizeof about, tr("Phillip's AI playing %s as %s, from %s's games and self-play. "
+                        "Training starts again with the CPU as %s."), tr(gh.character), gh.name, gh.name, tr(gh.character));
         else if (neural)
-          std::snprintf(about, sizeof about, "Plays %s the way %s does, learned from %s's own games. "
-                        "Training starts again with the CPU as %s.", gh.character, gh.name, gh.name, gh.character);
+          std::snprintf(about, sizeof about, tr("Plays %s the way %s does, learned from %s's own games. "
+                        "Training starts again with the CPU as %s."), tr(gh.character), gh.name, gh.name, tr(gh.character));
         else
-          std::snprintf(about, sizeof about, "%s's habits on the CPU: attacks, movement, shields, techs and ledge "
-                        "options. Training starts again with the CPU as %s.", gh.name, gh.character);
+          std::snprintf(about, sizeof about, tr("%s's habits on the CPU: attacks, movement, shields, techs and ledge "
+                        "options. Training starts again with the CPU as %s."), gh.name, tr(gh.character));
         rows.push_back(action_row(gh.name, kActGhost + i, gh.character, about));
       }
       if (neural && stronger_offered(-1)) {

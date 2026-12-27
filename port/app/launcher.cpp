@@ -125,6 +125,7 @@ const UINT WM_APP_BUILD_DONE = WM_APP + 2;
 const UINT WM_APP_GAME_DONE = WM_APP + 3;
 const UINT WM_APP_CACHE_WARM_DONE = WM_APP + 4;
 const UINT WM_APP_YOUGAME = WM_APP + 52;
+const UINT WM_APP_STAGES_OPEN = WM_APP + 62;   // the Stages page is (or may be) offered: "Enable Custom Stages" takes its default
 const UINT WM_APP_YOUGAME_WEB = WM_APP + 53;   // YouGame's sign-in window is done: wParam signed in, lParam heap std::string* why not
 const UINT WM_APP_YOUGAME_CONNECT = WM_APP + 54;   // test runs only (MELEE_LAUNCHER_TEST_YG_CONNECT_MS): YouGame's Connect pressed
 const UINT WM_APP_YOUGAME_OPEN_CONNECT = WM_APP + 55;   // the game's YouGame row asked for Connect (muOpenConnect)
@@ -3818,6 +3819,13 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_APP + 41: place_play_children(); capture_test_client(hwnd, "launcher-capture.bmp"); return 0;
     case WM_APP + 73: { std::unique_ptr<std::string> name((std::string*)lp); capture_test_client(hwnd, name->c_str()); return 0; }   // script: capture
     case WM_APP + 74: apply_look((int)wp); return 0;   // script: look
+    case WM_APP_STAGES_OPEN:
+      if (!g_custom_stages_chosen && g_custom_stages != custom_stages_default()) {
+        g_custom_stages = custom_stages_default();
+        if (g_sb_downloads_btn) set_text(g_sb_downloads_btn, launcher::custom_stages::value(g_custom_stages));
+        launcher::skin::set_custom_stages(g_custom_stages);
+      }
+      return 0;
     case WM_APP + 79: {   // script: settings (which program it would open, and its version check)
       g_game_exe = game_exe();
       if (!game_exe_version_mismatch(g_game_exe)) test_action(("settings opens " + g_game_exe.substr(g_game_exe.find_last_of("\\/") + 1)).c_str());
@@ -4696,7 +4704,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int show) {
   launcher::pad::init(hwnd);   // a GameCube controller (or XInput pad) moves Melee's hand around the launcher
   launcher::stages::start({[] { return std::filesystem::u8path(narrow(widen(work_dir()))); }, [] { launcher::skin::repaint(); },
                            [](const std::wstring& say) { launcher::skin::toast_from_worker(say); }, [](const std::string& line) { log_line("stages: %s", line.c_str()); }, stage_picture::run_game, stage_picture::to_jpeg,
-                           stage_picture::open_url, stage_picture::load_secret, stage_picture::save_secret});
+                           stage_picture::open_url, stage_picture::load_secret, stage_picture::save_secret,
+                           [] { PostMessageW(g_main, WM_APP_STAGES_OPEN, 0, 0); }});
+  PostMessageW(hwnd, WM_APP_STAGES_OPEN, 0, 0);
   launcher::skin::init(hwnd, {[] { start_game(); },
                               [](int page) { HoldDrawing hold; if (page < 0) { show_skin(); return; } if (page == 0) { g_tab = -1; select_tab(0); } else if (page == 1) { g_tab = -1; select_tab(3); refresh_replays(); } else if (page == 2) mod_manager::open(); else { g_tab = -1; select_tab(1); } launcher::skin::compact(page + 2); },
                               [] { if (test_scripted()) test_action("settings"); open_settings(); }, [] { show_look_menu(); },

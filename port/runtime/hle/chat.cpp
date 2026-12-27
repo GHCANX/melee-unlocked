@@ -886,7 +886,9 @@ bool key_down(int vk, bool shift, bool ctrl, bool alt, bool bound_live) {
   std::lock_guard<std::mutex> lk(g_mu);
   if (!g_kb.open && ctrl && !alt && vk == 'H' && can_fold_locked()) { fold_locked(); return true; }   // Ctrl+H: chat on the select, hide / show
   if (!g_kb.open) {
-    if (ctrl || alt || (bound_live && g_in_match) || !available_locked()) return false;
+    // A key the keyboard-fed player plays with opens nothing, in a match or in the menus: there it opened a line, the
+    // next game keys were typed into it and Start (Enter) sent them to everyone (launcher chat, 12-22 to 12-24).
+    if (ctrl || alt || bound_live || !available_locked()) return false;
     // Owner 12-17: Enter picks things in the menus and opened the chat too; only Y (and U for the team) open it.
     if (vk != 'Y' && vk != 'U') return false;
     if (vk == 'U' && g_in_match && !g_room && (!g_session.teams || g_session.local_team >= wire::kPorts)) {

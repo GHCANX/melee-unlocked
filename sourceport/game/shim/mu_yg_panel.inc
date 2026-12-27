@@ -252,13 +252,13 @@ static const char* yg_beta_line(int row)
         if (yg_area == 2) return "Up: Join.  Type a name or code, or paste a link \x81\x69" "Ctrl\x81\x7B" "V\x81\x6A.";
         if (yg_area == 3) return "Up " YG_SL " Down: players, A: join, B: close";
         if (yg_area == 4) return "A: everyone online, B: back";
-        return "X: lobbies and Join, Y: chat";
+        return "X: lobbies and Join, Y: chat, Z: Slippi";
     }
     if (yg_area == 5) return "A: type a code, Down: friends, Y: chat";   /* START joins from inside the mini keyboard */
     if (yg_area == 3) return "Up " YG_SL " Down: players, A: invite, B: close";
     if (yg_area == 4) return "A: everyone online, Down: Join, B: back";
     if (yg_area == 1) return yg_img[3].ok ? "Left " YG_SL " Right: friends, Up: Join, A: join" : "Up: Join, A: join, B: back";
-    if (mu_slippi_menu_option(row) == MU_SLP_MODE_UNRANKED && yg_area == 0) return "X: friends and rooms, Y: chat";
+    if (mu_slippi_menu_option(row) == MU_SLP_MODE_UNRANKED && yg_area == 0) return "X: friends and rooms, Y: chat, Z: Slippi";
     return "L " YG_SL " R: All " YG_BAR " Friends rooms, A: join, Y: chat";
 }
 

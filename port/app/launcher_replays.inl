@@ -817,7 +817,10 @@ VideoExportState g_export;
 bool video_export_busy() { return g_export.rendering||g_export.muxing.load(); }
 bool video_export_rendering() { return g_export.rendering; }
 // Videos\Melee Unlocked in the player's own Videos folder, else Videos beside the replays.
+// Test runs only (MELEE_LAUNCHER_TEST_VIDEOS=<folder>): videos go there and no Explorer window opens.
+const char* video_export_test_folder() { return g_launcher_test?std::getenv("MELEE_LAUNCHER_TEST_VIDEOS"):nullptr; }
 std::filesystem::path video_export_folder() {
+  if(const char* test=video_export_test_folder()) return std::filesystem::u8path(test);
   PWSTR known=nullptr;
   std::filesystem::path folder;
   if(SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Videos,0,nullptr,&known))&&known) folder=std::filesystem::path(known)/L"Melee Unlocked";
@@ -924,11 +927,11 @@ void video_export_message(WPARAM what,LPARAM message) {
     }
     replay_status("Saved "+std::to_string(g_export_queue_total)+" videos in "+video_export_folder().u8string()+".");
     g_export_queue_total=g_export_queue_done=0;
-    ShellExecuteW(g_main,L"open",video_export_folder().wstring().c_str(),nullptr,nullptr,SW_SHOWNORMAL);
+    if(!video_export_test_folder()) ShellExecuteW(g_main,L"open",video_export_folder().wstring().c_str(),nullptr,nullptr,SW_SHOWNORMAL);
     replay_buttons();
     return;
   }
-  if(what==101) {   // show the new file, as Show in folder does for a replay
+  if(what==101&&!video_export_test_folder()) {   // show the new file, as Show in folder does for a replay
     const std::wstring args=L"/select,\""+g_export.out+L"\"";
     ShellExecuteW(g_main,L"open",L"explorer.exe",args.c_str(),nullptr,SW_SHOWNORMAL);
   }

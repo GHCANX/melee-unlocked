@@ -2972,3 +2972,7 @@ Search = 検索
 %s 1 time in 10. = %s: 10回に1回。
 %s %d times in 10. = %s: 10回に%d回。
 %d codes = コード %d件
+Download, about %.0f MB = ダウンロード、約%.0f MB
+Phillip's AI playing %s as %s, from %s's games and self-play. Training starts again with the CPU as %s. = PhillipのAIが%sを%s風に使います。%sの試合と自己対戦から学習。CPUを%sにしてトレーニングをやり直します。
+Plays %s the way %s does, learned from %s's own games. Training starts again with the CPU as %s. = %sを%sのように使います。%sの試合から学習。CPUを%sにしてトレーニングをやり直します。
+%s's habits on the CPU: attacks, movement, shields, techs and ledge options. Training starts again with the CPU as %s. = %sのクセをCPUに反映：攻撃、移動、シールド、受け身、崖の行動。CPUを%sにしてトレーニングをやり直します。
