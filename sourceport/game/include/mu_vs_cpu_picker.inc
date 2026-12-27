@@ -7,6 +7,7 @@ static struct {
     HSD_Text* names[4];
     int drawn[4];
     int door, owner, choice, repeat;
+    int lobby;      /* the list is a Friends room's: no Human and no 20XX CPU there */
     float box[4];
 } mu_vs_cpu = { .door = -1 };
 
@@ -30,6 +31,18 @@ static const int mu_vs_cpu_characters[MU_VS_CPU_ROWS] = {
 unsigned char mu_vs_cpu_plain = 0;   /* bit per port: "CPU" picked, the game's own CPU (read by shim/mu_20xx_ai.c) */
 int mu_20xx_ai_enabled(void);
 
+/* The rows the list shows, and a row's place among them. */
+static int mu_vs_cpu_row_ok(int row)
+{
+    return !mu_vs_cpu.lobby || (row != 0 && row != MU_VS_CPU_ROW_20XX);
+}
+static int mu_vs_cpu_place(int row)
+{
+    int i, n = 0;
+    for (i = 0; i < row; ++i) n += mu_vs_cpu_row_ok(i);
+    return n;
+}
+
 static int mu_vs_cpu_read(unsigned char* pros)
 {
     unsigned int size = 0;
@@ -44,6 +57,7 @@ static void mu_vs_cpu_reset(void)
     int port;
     mu_vs_cpu.menu = NULL;
     mu_vs_cpu.door = -1;
+    mu_vs_cpu.lobby = 0;
     mu_vs_cpu.repeat = 0;
     mu_rui_note_css_type_menu(-1, 0, 0, 0, NULL);   /* the Redesigned UI draws this list too */
     for (port = 0; port < 4; ++port) {
@@ -67,7 +81,7 @@ static void mu_vs_cpu_backdrop(void* object)
     mu_f4_caption_quad(mu_vs_cpu.box, 0.0f, edge);
     mu_f4_caption_quad(mu_vs_cpu.box, 0.15f, panel);
     memcpy(row, mu_vs_cpu.box, sizeof row);
-    row[1] -= 1.7f + 1.65f * mu_vs_cpu.choice;
+    row[1] -= 1.7f + 1.65f * mu_vs_cpu_place(mu_vs_cpu.choice);
     row[3] = row[1] - 1.6f;
     mu_f4_caption_quad(row, 0.2f, selected);
 }
@@ -89,18 +103,24 @@ static void mu_vs_cpu_menu(void)
         text->render_callback = mu_vs_cpu_backdrop;
         HSD_SisLib_803A6B98(text, 0, 0, "PLAYER TYPE");
         for (row = 0; row < MU_VS_CPU_ROWS; ++row)
-            HSD_SisLib_803A6B98(text, 0, 38.0f + row * 36.7f, "%s", mu_vs_cpu_names[row]);
+            if (mu_vs_cpu_row_ok(row))
+                HSD_SisLib_803A6B98(text, 0, 38.0f + mu_vs_cpu_place(row) * 36.7f, "%s", mu_vs_cpu_names[row]);
     }
     text->pos_x = left;
     text->pos_y = -top;
     text->hidden = 0;
     for (row = 0; row < MU_VS_CPU_ROWS; ++row)
-        HSD_SisLib_803A74F0(text, row + 1, row == mu_vs_cpu.choice ? &gold : &white);
+        if (mu_vs_cpu_row_ok(row))
+            HSD_SisLib_803A74F0(text, mu_vs_cpu_place(row) + 1, row == mu_vs_cpu.choice ? &gold : &white);
     {   /* the Redesigned UI's list holds 8 rows: the 8 around the choice */
-        int first = mu_vs_cpu.choice - 4;
-        if (first > MU_VS_CPU_ROWS - 8) first = MU_VS_CPU_ROWS - 8;
+        const char* names[MU_VS_CPU_ROWS];
+        const int rows = mu_vs_cpu_place(MU_VS_CPU_ROWS), at = mu_vs_cpu_place(mu_vs_cpu.choice);
+        int first = at - 4;
+        for (row = 0; row < MU_VS_CPU_ROWS; ++row)
+            if (mu_vs_cpu_row_ok(row)) names[mu_vs_cpu_place(row)] = mu_vs_cpu_names[row];
+        if (first > rows - 8) first = rows - 8;
         if (first < 0) first = 0;
-        mu_rui_note_css_type_menu(mu_vs_cpu.door, mu_vs_cpu.owner, mu_vs_cpu.choice - first, 8, mu_vs_cpu_names + first);
+        mu_rui_note_css_type_menu(mu_vs_cpu.door, mu_vs_cpu.owner, at - first, 8, names + first);
     }
 }
 
@@ -175,15 +195,83 @@ static void mu_vs_cpu_choose(void)
     mu_vs_cpu_labels();
 }
 
+/* A Friends room (owner 12-26: the pros with a friend, Teams too): the host's list on an open or CPU door. The door
+ * changes as the host's own press would (mu_f4_host_doors sends the seat, its level and the coin); which pro it plays as
+ * goes to the room's games with MU_LOBBY_OP_PRO. A person's PC plays each pro, so the room only sees a CPU. */
+static int mu_vs_cpu_lobby_door(int port)
+{
+    return port >= 0 && port < mu_f4_doors_open() && port != mu_f4_mine() &&
+           (mu_f4.view.seats[port].kind == MU_LOBBY_KIND_OPEN || mu_f4.view.seats[port].kind == MU_LOBBY_KIND_CPU);
+}
+static int mu_vs_cpu_lobby(void)
+{
+    return mu_lobby_css() && mu_f4_host() && !mu_f4_doubles() && mu_f4_doors_built() == 4 && (mu_f4.view.flags & MU_LOBBY_F_KNOWN) &&
+           !(mu_f4.view.mode & (MU_LOBBY_M_SQUAD | MU_LOBBY_M_MELEEVS));
+}
+static void mu_vs_cpu_close(void)
+{
+    mu_vs_cpu.door = -1;
+    if (mu_vs_cpu.menu != NULL) mu_vs_cpu.menu->hidden = 1;
+    mu_rui_note_css_type_menu(-1, 0, 0, 0, NULL);
+}
+static void mu_vs_cpu_lobby_choose(void)
+{
+    const int port = mu_vs_cpu.door, choice = mu_vs_cpu.choice, pro = mu_vs_cpu_pros[choice];
+    CSSData* css = mnCharSel_804D6CB0;
+    CSSDoor* door = &mnCharSel_803F0DFC.doors[port];
+    PlayerInitData* p = &css->vs.start.players[port];
+    const unsigned char kind = choice == MU_VS_CPU_ROW_CLOSED ? Gm_PKind_NA : Gm_PKind_Cpu;
+    const int was_pro = mu_lobby_seat_pro(mu_f4.view.seats[port].flags);
+    unsigned char request[3];
+    request[0] = MU_LOBBY_OP_PRO;
+    request[1] = (unsigned char) port;
+    request[2] = pro < 0 ? MU_LOBBY_NONE : (unsigned char) pro;
+    if (!mu_f4_send(request, sizeof request)) { lbAudioAx_80024030(3); mu_vs_cpu_close(); return; }
+    /* Melee's own door update: a CPU's level slider comes out (again, at the new level), a closed door's goes in */
+    door->p_kind_prev = kind == Gm_PKind_Cpu && door->p_kind == Gm_PKind_Cpu ? Gm_PKind_NA : door->p_kind;
+    door->p_kind = kind;
+    p->slot_type = kind;
+    mu_f4.kind_seen[port] = kind;
+    if (pro >= 0) p->cpu_level = 9;   /* a pro's level is its reaction: 9 is its own */
+    mnCharSel_8025DB34((u8) port);
+    if (pro >= 0) {
+        MuLobbySeat s;   /* the coin goes down on the pro's fighter, as a pick from the room is drawn */
+        memset(&s, 0, sizeof s);
+        s.kind = MU_LOBBY_KIND_CPU;
+        s.flags = MU_LOBBY_S_PICKED;
+        s.pick_ch = (unsigned char) mu_vs_cpu_characters[choice];
+        if (pro == 7) s.pick_ch = CKind_Seak;   /* Jmook plays Sheik */
+        s.pick_team = mu_f4_u8(door->team, MU_LOBBY_TEAM_MAX);
+        mu_f4_draw(css, port, &s);
+        door->selected_since_load = 1;
+    } else if (kind == Gm_PKind_Cpu && was_pro < 0 && mu_f4.view.seats[port].kind != MU_LOBBY_KIND_CPU) {
+        /* Melee's own switch: no name tag, and the CPU's coin comes out for a fighter */
+        p->nametag = 0x78;
+        mnCharSel_803F0E8C[port].data->use_tag = 0;
+        if (door->selected_since_load == 0) mnCharSel_8025FB50((u8) port, 1);
+    }
+    mu_f4.hold[port] = MU_F4_HOLD;
+    sfxForward();
+    OSReport("friends lobby: door %d is %s\n", port + 1, mu_vs_cpu_names[choice]);
+    mu_vs_cpu_close();
+}
+
 static int mu_vs_cpu_hand(struct CSSCursorData* cursor)
 {
     int port, row, direction = 0;
     u32 trigger;
     float dx, dy;
-    if (mnCharSel_804D6CB0->match_type != VS_MELEE || mnCharSel_804D6CF5 != 4 ||
-        mu_lobby_css() || mu_slippi_css_online()) return 0;
-    if (cursor->x4 == 0) mu_vs_cpu_labels();
-    if (cursor->x4 == 0 && mu_vs_cpu.door < 0) {   /* MELEE_TEST_VS_CPU_PICK=<door>,<row> (tests only): once, 30 frames in */
+    if (mu_lobby_css()) {
+        mu_vs_cpu.lobby = 1;
+        if (!mu_vs_cpu_lobby() || (mu_vs_cpu.door >= 0 && !mu_vs_cpu_lobby_door(mu_vs_cpu.door))) {
+            if (mu_vs_cpu.door >= 0) mu_vs_cpu_close();   /* a friend sat down there, or the room has another host */
+            return 0;
+        }
+        if (cursor->x4 != mu_f4_mine() || mu_lobby_menu_door() >= 0) return 0;   /* everyone else's hand moves as always */
+    } else if (mnCharSel_804D6CB0->match_type != VS_MELEE || mnCharSel_804D6CF5 != 4 ||
+        mu_slippi_css_online()) return 0;
+    if (cursor->x4 == 0 && !mu_vs_cpu.lobby) mu_vs_cpu_labels();
+    if (cursor->x4 == 0 && mu_vs_cpu.door < 0 && !mu_vs_cpu.lobby) {   /* MELEE_TEST_VS_CPU_PICK=<door>,<row> (tests only): once, 30 frames in */
         static int test_frames;
         const char* v = mu_test_getenv("MELEE_TEST_VS_CPU_PICK");
         if (v && v[0] >= '0' && v[0] <= '3' && v[1] == ',' && ++test_frames == 30) {
@@ -201,13 +289,19 @@ static int mu_vs_cpu_hand(struct CSSCursorData* cursor)
         for (port = 0; port < 4; ++port) {
             CSSDoor* door = &mnCharSel_803F0DFC.doors[port];
             if (cursor->xC <= door->togglebtn_left || cursor->xC >= door->togglebtn_right) continue;
+            if (mu_vs_cpu.lobby && !mu_vs_cpu_lobby_door(port)) continue;
             mu_vs_cpu.door = port;
             mu_vs_cpu.owner = cursor->x4;
             {   /* the row the slot is on now: its pro, else CPU or 20XX CPU as that port plays */
                 unsigned char pros[4];
                 int r;
                 mu_vs_cpu.choice = door->p_kind == 3 ? MU_VS_CPU_ROW_CLOSED : 0;
-                if (door->p_kind == 1) {
+                if (mu_vs_cpu.lobby) {   /* an open door starts on CPU, the first row */
+                    const int pro = mu_lobby_seat_pro(mu_f4.view.seats[port].flags);
+                    mu_vs_cpu.choice = MU_VS_CPU_ROW_CPU;
+                    for (r = MU_VS_CPU_ROW_20XX + 1; r < MU_VS_CPU_ROW_CLOSED; ++r)
+                        if (pro >= 0 && pro == mu_vs_cpu_pros[r]) mu_vs_cpu.choice = r;
+                } else if (door->p_kind == 1) {
                     mu_vs_cpu.choice = (mu_vs_cpu_plain >> port & 1) || !mu_20xx_ai_enabled() ? MU_VS_CPU_ROW_CPU
                                                                                               : MU_VS_CPU_ROW_20XX;
                     if (mu_vs_cpu_read(pros))
@@ -221,7 +315,7 @@ static int mu_vs_cpu_hand(struct CSSCursorData* cursor)
             if (mu_vs_cpu.box[0] < -31.5f) mu_vs_cpu.box[0] = -31.5f;   /* door 1: keep it on a 4:3 screen */
             mu_vs_cpu.box[1] = 12.0f;
             mu_vs_cpu.box[2] = mu_vs_cpu.box[0] + 14.5f;
-            mu_vs_cpu.box[3] = -2.1f - 1.65f * 4;   /* CPU, and the three later pros */
+            mu_vs_cpu.box[3] = mu_vs_cpu.box[1] - 2.55f - 1.65f * mu_vs_cpu_place(MU_VS_CPU_ROWS);
             mu_vs_cpu_menu();
             return 1;
         }
@@ -243,12 +337,13 @@ static int mu_vs_cpu_hand(struct CSSCursorData* cursor)
     else if (dy < -0.2f) direction = 1;
     if (!direction) mu_vs_cpu.repeat = 0;
     else if (mu_vs_cpu.repeat == 0 || ++mu_vs_cpu.repeat >= 12) {
-        mu_vs_cpu.choice = (mu_vs_cpu.choice + direction + MU_VS_CPU_ROWS) % MU_VS_CPU_ROWS;
+        do mu_vs_cpu.choice = (mu_vs_cpu.choice + direction + MU_VS_CPU_ROWS) % MU_VS_CPU_ROWS;
+        while (!mu_vs_cpu_row_ok(mu_vs_cpu.choice));
         mu_vs_cpu.repeat = 1;
         mu_vs_cpu_menu();
         sfxMove();
     }
-    if (trigger & HSD_PAD_A) mu_vs_cpu_choose();
+    if (trigger & HSD_PAD_A) { if (mu_vs_cpu.lobby) mu_vs_cpu_lobby_choose(); else mu_vs_cpu_choose(); }
     for (row = 0; row < 4; ++row)
         HSD_PadCopyStatus[row].trigger &= ~(HSD_PAD_A | HSD_PAD_B | HSD_PAD_START);
     return 1;

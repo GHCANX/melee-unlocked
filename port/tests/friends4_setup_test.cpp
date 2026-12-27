@@ -375,6 +375,71 @@ int main() {
     fin = finish_report(p6, w);
     CHECK(fin["ranking"] == json({"h1", "h3", "cpu:5", "h0", "h2", "cpu:4"}));
   }
+  // ---- pro AIs on CPU seats (owner 12-26): each pro is a person's PC's second port, the same match on every machine ----
+  {
+    const auto frame = [](bool teams, bool connections) {
+      json seats = json::array();
+      const auto person = [&](int seat, int port, const char* id, int team) {
+        json s = {{"seat", seat}, {"port", port}, {"kind", "human"}, {"id", id}, {"name", id}, {"char", 2}, {"color", 0}, {"team", teams ? team : 0}};
+        if (connections) s["connectionId"] = std::string("conn-") + id;
+        seats.push_back(s);
+      };
+      const auto cpu = [&](int seat, int port, int ch, int level, int team) {
+        seats.push_back({{"seat", seat}, {"port", port}, {"kind", "cpu"}, {"id", "cpu:" + std::to_string(seat)}, {"name", "CPU"},
+                         {"char", ch}, {"color", 1}, {"team", teams ? team : 0}, {"level", level}});
+      };
+      person(0, 0, "a", 0); person(2, 1, "b", 0); cpu(1, 2, 2, 9, 1); cpu(3, 3, 18, 7, 1);
+      return json{{"t", "yg.mu.lobby"}, {"v", 1}, {"op", "setup"}, {"mode", teams ? "teams" : "ffa"}, {"rev", 12}, {"matchId", "m"}, {"seed", 7}, {"seats", seats},
+                  {"rules", {{"teams", teams}, {"friendlyFire", true}, {"mode", "stock"}, {"stocks", 4}, {"minutes", 8}, {"pause", false}}}, {"stage", 31}};
+    };
+    for (int connections = 0; connections < 2; ++connections) {
+      ProSeats pros = kNoPros; pros[1] = 3; pros[3] = 7;   // Cody Schwab, Jmook: two people against two pros
+      Setup s = setup_of(frame(true, connections != 0));
+      CHECK(seat_pros(&s, pros));
+      Plan a = plan(s, "a"), b = plan(s, "b");
+      name_pro_results(&a); name_pro_results(&b);
+      CHECK(a.ok && b.ok && a.ports == 4 && a.humans == 4 && a.machines == 2);
+      CHECK(a.local_port == 0 && a.second_local_port == 1 && b.local_port == 2 && b.second_local_port == 3);
+      CHECK(a.port[1].pro == 3 && a.port[1].level == 9 && a.port[1].local_index == 1 && a.port[1].name == "Cody Schwab");
+      CHECK(a.port[3].pro == 7 && a.port[3].level == 7 && a.port[3].pick.ch == 19 && a.port[3].name == "Jmook");   // starts as Sheik
+      CHECK(a.port[0].pick.team == 0 && a.port[2].pick.team == 0 && a.port[1].pick.team == 1 && a.port[3].pick.team == 1);
+      CHECK((a.ids == std::vector<std::string>{"a", "cpu:1", "b", "cpu:3"}) && a.ids == b.ids);   // Rooms' own ids
+      std::vector<uint8_t> x(kBlock, 0x11), y(kBlock, 0x11);
+      CHECK(apply(a, x.data(), x.size()) && apply(b, y.data(), y.size()) && x == y);
+      for (int port = 0; port < 4; ++port) CHECK(rec(x, port)[1] == 0);        // every port is played from pads
+      CHECK(rec(x, 0)[9] == 0 && rec(x, 1)[9] == 1 && rec(x, 2)[9] == 0 && rec(x, 3)[9] == 1);
+      CHECK(setup_digest(a) == setup_digest(b) && inputs_hash(a) == inputs_hash(b));
+      // the room's own setup is untouched in the result, and a game that seated the pros otherwise is another match
+      CHECK(a.frozen == setup_of(frame(true, connections != 0)).frozen);
+      ProSeats other = pros; other[3] = -1;
+      Setup t = setup_of(frame(true, connections != 0));
+      CHECK(seat_pros(&t, other));
+      Plan c = plan(t, "a"); name_pro_results(&c);
+      CHECK(c.ok && c.second_local_port == 1 && c.humans == 3 && c.port[3].kind == Kind::Cpu && c.port[3].pro < 0);
+      CHECK((c.ids == std::vector<std::string>{"a", "cpu:1", "b", "cpu:3"}) && setup_digest(c) != setup_digest(a));
+      const json people = json::array({{{"id", "a"}, {"connectionId", "conn-a"}, {"localIndex", 0}}, {{"id", "b"}, {"connectionId", "conn-b"}, {"localIndex", 0}}});
+      const json roster = match_roster(people, a);
+      CHECK(roster.size() == 2 && roster[0]["slot"] == 0 && roster[1]["slot"] == 2);
+      Outcome o; o.winner = 1; o.end_method = 2;
+      json fin = finish_report(a, o);
+      CHECK(!fin.value("void", false) && fin["ranking"] == json({"cpu:1", "cpu:3", "a", "b"}));   // the pros' team won
+    }
+    // a free-for-all of three with one pro, then what can't be played
+    ProSeats one = kNoPros; one[1] = 4;
+    json f3 = frame(false, true); f3["seats"].erase(3);
+    Setup s3 = setup_of(f3);
+    CHECK(seat_pros(&s3, one));
+    Plan p3 = plan(s3, "b");
+    CHECK(p3.ok && p3.ports == 3 && p3.machines == 2 && p3.local_port == 2 && p3.second_local_port == -1 && p3.port[1].pro == 4);
+    Setup plain = setup_of(frame(false, true)), before = plain;
+    CHECK(seat_pros(&plain, kNoPros) && plan(plain, "a").ids == plan(before, "a").ids && setup_digest(plan(plain, "a")) == setup_digest(plan(before, "a")));
+    ProSeats on_people = kNoPros; on_people[0] = 3;          // a mark on a person's seat is nothing
+    CHECK(seat_pros(&plain, on_people) && plan(plain, "a").port[1].id == "b");
+    json f1 = frame(false, true); f1["seats"].erase(1);        // one person, two pros: each PC plays one
+    for (int i = 0; i < 3; ++i) f1["seats"][i]["port"] = i;
+    Setup s1 = setup_of(f1); ProSeats two = kNoPros; two[1] = 3; two[3] = 0;
+    CHECK(!seat_pros(&s1, two));
+  }
   std::printf("ok\n");
   return 0;
 }

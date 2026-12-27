@@ -57,6 +57,9 @@ inline unsigned block_hint(const Control::View& v, bool armed) {
     case StartBlock::Searching: return MU_LOBBY_HINT_SEARCHING;
     case StartBlock::RankedHumans: return MU_LOBBY_HINT_RANKED_HUMANS;
     case StartBlock::RulesSync: return MU_LOBBY_HINT_RULES_SYNC;
+    case StartBlock::ProUpdate: return MU_LOBBY_HINT_PRO_UPDATE;
+    case StartBlock::ProPeople: return MU_LOBBY_HINT_PRO_PEOPLE;
+    case StartBlock::ProSeats: return MU_LOBBY_HINT_PRO_SEATS;
   }
   return MU_LOBBY_HINT_NONE;
 }
@@ -171,6 +174,7 @@ inline MuLobbyView screen_view(const Control::View& v, const ScreenFlags& f) {
     }
     d.level = s.kind == Kind::Cpu ? (unsigned char)s.level : 0;
     d.flags = (s.hovering ? MU_LOBBY_S_HOVERING : 0) | (s.picked ? MU_LOBBY_S_PICKED : 0) | (s.ready ? MU_LOBBY_S_READY : 0);
+    if (s.kind == Kind::Cpu && mu_lobby_pro_ok(v.pros[(size_t)i])) d.flags |= (unsigned char)((v.pros[(size_t)i] + 1) << MU_LOBBY_S_PRO_SHIFT);
     d.hover_ch = s.hovering ? (unsigned char)s.hover.ch : MU_LOBBY_NONE;
     d.hover_color = s.hovering ? (unsigned char)s.hover.color : 0;
     d.hover_team = s.hovering ? (unsigned char)s.hover.team : 0;

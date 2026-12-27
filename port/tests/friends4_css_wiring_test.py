@@ -858,7 +858,10 @@ struct {
     u8 rxb[600]{}, predicted_write[3]{}, predicted_read[3]{}, predicted_early[3][10]{}, predicted[3][10][12]{};
     int local_index = 0, console_active = 0, delay = 2, game_over = 0, early_used = 0;
     int player_predicting[3]{}, player_savestate_frame[3]{}, savestate_predicting = 0, savestate_frame = 0, finalized = 0;
+    int used_frame[16]{};
+    u8 used_pads[16][4][12]{};   // the pads each frame used the first time (mu_online.c)
 } mu_online;
+static int used_slot(int frame) { return frame % 16; }
 uint32_t be32(const u8* p) { return slippi::PortInputs::u32(p); }
 // mu_online.c's reply readers as a four-port match has them (Triples adds remotes 4 and 5 after Slippi's layout).
 static int online_ports() { return 4; }
@@ -894,6 +897,12 @@ int main() {
         assert(!(predicted & 1) && pads[1].wire[0] == frame && pads[1].wire[1] == 77);
         assert(!mu_online.player_predicting[0] && !early_calls[0]);
     }
+    // The longest rollback replays eight frames and the reply holds seven pads: the oldest one is the pad it used at first.
+    std::memset(mu_online.rxb + RXB_OPNT_INPUTS + 7*12, 0, 12);
+    mu_online.used_frame[used_slot(119)] = 119;
+    std::memcpy(mu_online.used_pads[used_slot(119)][1], bank.pads[1][7]->buf, 12);
+    load_opponent_inputs(pads,119,1,&predicted);
+    assert(!(predicted & 1) && pads[1].wire[0] == 119 && pads[1].wire[1] == 77);
 }
 '''.replace('PREDICTOR', predictor)
         with tempfile.TemporaryDirectory(prefix='local-partner-replay-') as d:
@@ -1057,6 +1066,48 @@ class StageSounds(unittest.TestCase):
         self.assertLess(watch.index('"friends lobby: the stage select ended, back to the select\\n"'), sound)
         self.assertLess(sound, watch.index('lobby.watching = 2;'))
         self.assertEqual(watch.count('sfxForward();'), 1)   # once: watching is 2 from then on
+
+
+class FriendsPros(unittest.TestCase):
+    """Pro AIs on a Friends room's doors (owner 12-26): the VS player type list for the host, a CPU for the room."""
+    def setUp(self):
+        self.picker = read('sourceport/game/include/mu_vs_cpu_picker.inc')
+        self.css = read('sourceport/game/include/mu_friends4_css.inc')
+
+    def test_only_the_host_opens_it_on_an_open_or_cpu_door(self):
+        lobby = body(self.picker, 'static int mu_vs_cpu_lobby(void)')
+        for word in ('mu_f4_host()', '!mu_f4_doubles()', 'mu_f4_doors_built() == 4', 'MU_LOBBY_M_SQUAD | MU_LOBBY_M_MELEEVS'):
+            self.assertIn(word, lobby)
+        door = body(self.picker, 'static int mu_vs_cpu_lobby_door(int port)')
+        self.assertIn('port != mu_f4_mine()', door)
+        self.assertIn('MU_LOBBY_KIND_OPEN', door)
+        self.assertIn('MU_LOBBY_KIND_CPU', door)
+        self.assertNotIn('MU_LOBBY_KIND_HUMAN', door)
+
+    def test_the_rooms_list_has_no_human_and_no_20xx_cpu(self):
+        self.assertIn('return !mu_vs_cpu.lobby || (row != 0 && row != MU_VS_CPU_ROW_20XX);', self.picker)
+        self.assertIn('mu_vs_cpu.lobby = 0;', body(self.picker, 'static void mu_vs_cpu_reset(void)'))
+
+    def test_the_pros_are_the_same_on_both_sides(self):
+        names = re.search(r'mu_vs_cpu_names\[MU_VS_CPU_ROWS\] = \{(.*?)\};', self.picker, re.S).group(1)
+        pros = re.search(r'mu_vs_cpu_pros\[MU_VS_CPU_ROWS\] = \{(.*?)\};', self.picker, re.S).group(1)
+        rows = dict(zip([int(x) for x in pros.split(',')], re.findall(r'"([^"]*)"', names)))
+        wire = re.search(r'names\[MU_LOBBY_PRO_MAX \+ 1\] = \{(.*?)\};', read('port/runtime/abi/mu_lobby_wire.h'), re.S).group(1)
+        for number, name in enumerate(re.findall(r'"([^"]*)"', wire)):
+            self.assertEqual(rows.get(number, ''), name)
+
+    def test_a_pro_keeps_its_fighter_and_its_name_is_on_the_door(self):
+        self.assertIn('mu_lobby_seat_pro(mu_f4.view.seats[door].flags) >= 0) return 1;', body(self.css, 'static int mu_friends4_coin_locked(u8 door)'))
+        self.assertIn('mu_lobby_pro_name(mu_lobby_seat_pro(s->flags))', self.css)
+
+    def test_zelda_and_sheik_share_their_icon_on_every_door(self):
+        self.assertIn('ch == CKind_Zelda || ch == CKind_Seak', body(self.css, 'static int mu_f4_icon_of(unsigned ch)'))
+
+    def test_a_pcs_second_pad_survives_the_longest_rollback(self):
+        predictor = body(read('sourceport/game/shim/mu_online_prediction.inc'), 'static int load_opponent_inputs(')
+        past = predictor.index('latest - frame >= RXB_INPUTS_COUNT')
+        self.assertLess(past, predictor.index('src = slots + (latest - frame) * PAD_SIZE;'))
+        self.assertIn('src = mu_online.used_pads[used_slot(frame)][remote_port];', predictor)
 
 
 if __name__ == '__main__':

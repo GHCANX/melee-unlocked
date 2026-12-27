@@ -160,7 +160,7 @@ int main() {
   CHECK(refusal_hint("meleevs_two_players", "start") == MU_LOBBY_HINT_MELEEVS_TWO);
   CHECK(refusal_hint("meleevs_unavailable", "start") == MU_LOBBY_HINT_MELEEVS_UNAVAILABLE);
   CHECK(std::string(mu_lobby_hint_text(MU_LOBBY_HINT_MELEEVS_TWO)).find("2 players") != std::string::npos);
-  CHECK(MU_LOBBY_HINT_COUNT == 36);
+  CHECK(MU_LOBBY_HINT_COUNT == 39);
   // A guest never cycles.
   { Session guest(options("b")); guest.receive(room(Rules{}, "ffa")); frames(guest); CHECK(!guest.cycle_mode()); }
   std::puts("friends meleevs lobby: ok");

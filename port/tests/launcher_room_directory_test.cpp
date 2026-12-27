@@ -136,6 +136,13 @@ int main() {
            rs::make_open("roomaaaa1234", 5000, "ranked", 6, 1).empty());
     assert(!rs::parse_open(json::parse(R"(["roomaaaa1234",1e300,"ffa",6,1,""])"), 5000, &r));
     assert(!rs::parse_open(json::parse(R"(["roomaaaa1234",5000,"ffa",6,1,"not a home"])"), 5000, &r));
+    // a password room's mark leads from the host's own room code to the room they are in
+    rs::LockedRoom l;
+    assert(rs::parse_lock(rs::make_lock("roomaaaa1234", 5000, home), 5100, &l) && l.code == "roomaaaa1234" && l.home == home);
+    assert(rs::parse_lock(json::array({"roomaaaa1234", 5000}), 5100, &l) && l.home.empty());              // before 1.1.16
+    assert(rs::make_lock("roomaaaa1234", 5000).size() == 2 && rs::make_lock(home, 5000, home).size() == 2 && rs::make_lock("bad code", 5000, home).empty());
+    assert(rs::parse_lock(json::array({"roomaaaa1234", 5000, "not a home"}), 5100, &l) && l.home.empty());
+    assert(!rs::parse_lock(rs::make_lock("roomaaaa1234", 5000, home), 5700, &l) && !rs::parse_lock(json::array(), 5000, &l));
     const auto rows = rs::unlisted({{"ROOMAAAA1234", "ffa", "", 6, 1}, {"roombbbb1234", "ffa", "", 6, 1}, {"roombbbb1234", "ffa", "", 6, 2}}, {"roomaaaa1234"});
     assert(rows.size() == 1 && rows[0].code == "roombbbb1234");   // YouGame's row wins, and one row a room
   }

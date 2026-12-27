@@ -269,7 +269,7 @@ int main() {
       const unsigned char open_req[] = {MU_LOBBY_OP_STAGE_SELECT, 1}, wrong[] = {MU_LOBBY_OP_STAGE_SELECT, 2};
       CHECK(mu_lobby_request_ok(open_req, 2) && !mu_lobby_request_ok(wrong, 2) && !mu_lobby_request_ok(open_req, 1));
     }
-    CHECK(MU_LOBBY_CHARS == 26 && MU_LOBBY_OP_SIT_OUT == 29 && MU_LOBBY_OP_SET_GAMES == 30 && MU_LOBBY_OP_COUNT == 31 && mu_lobby_request_ok(req, sizeof req));
+    CHECK(MU_LOBBY_CHARS == 26 && MU_LOBBY_OP_SIT_OUT == 29 && MU_LOBBY_OP_SET_GAMES == 30 && MU_LOBBY_OP_PRO == 31 && MU_LOBBY_OP_COUNT == 32 && mu_lobby_request_ok(req, sizeof req));
     {   // Friends sets: the length rides above the damage ratio, and a build before sets refuses such rules (ratio over 20)
       unsigned char x[MU_LOBBY_RULES_X_SIZE] = {0xFF, 0, 0, 0, 0, 0, 0, 0, 0, 10, MU_ROOM_PERSONAL};
       CHECK(mu_lobby_rules_x_ok(x) && mu_lobby_rules_x_set(x) == 0 && mu_lobby_set_length(0) == 0);

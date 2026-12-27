@@ -425,6 +425,11 @@ struct State {
   bool ranked = false, ranked_shown = false;
   bool stage_select = false;   // Friends: the host is on the stage select (absent = no)
 };
+// The pros on a Friends room's CPU doors, by room seat: the pro's number (abi/mu_lobby_wire.h mu_lobby_pro_name), -1 none.
+using ProSeats = std::array<int8_t, kSeatsMax>;
+inline constexpr ProSeats kNoPros{{-1, -1, -1, -1, -1, -1}};
+inline constexpr int kProFighters = 4;   // the model plays ports 1 to 4
+inline bool any_pro(const ProSeats& pros) { for (int8_t p : pros) if (p >= 0) return true; return false; }
 struct SetupSeat {
   int seat = 0, port = 0;
   Kind kind = Kind::Human;

@@ -109,7 +109,11 @@
 /* Friends sets (owner 12-03 pick E, 12-20): how many games the started match's set has, 0 a single game. Answers one
  * byte, the count itself (3 or 5), for two people on two machines; the select then goes to Ranked's ban screens. {op} */
 #define MU_LOBBY_OP_SET_GAMES 30
-#define MU_LOBBY_OP_COUNT 31
+/* The host's CPU door plays as a pro (owner 12-26) {op, seat, pro}: pro as the VS player type list numbers them
+ * (include/mu_vs_cpu_picker.inc), MU_LOBBY_NONE a plain CPU. The room itself only knows the CPU. */
+#define MU_LOBBY_OP_PRO 31
+#define MU_LOBBY_PRO_MAX 7
+#define MU_LOBBY_OP_COUNT 32
 #define MU_LOBBY_RULES_X_SIZE 11
 
 #define MU_LOBBY_SEATS 6            /* the most a Friends room seats (Triples); a v1 room has 4 */
@@ -158,6 +162,18 @@
 #define MU_LOBBY_S_HOVERING 0x01
 #define MU_LOBBY_S_PICKED 0x02
 #define MU_LOBBY_S_READY 0x04
+/* A CPU's door that plays as a pro: the pro's number + 1 in these bits, 0 a plain CPU. */
+#define MU_LOBBY_S_PRO_SHIFT 3
+#define MU_LOBBY_S_PRO_MASK 0x78
+static inline int mu_lobby_seat_pro(unsigned flags) { return (int) ((flags & MU_LOBBY_S_PRO_MASK) >> MU_LOBBY_S_PRO_SHIFT) - 1; }
+static inline const char* mu_lobby_pro_name(int pro)
+{
+    static const char* const names[MU_LOBBY_PRO_MAX + 1] = {
+        "Mang0", "Zain", "", "Cody Schwab", "aMSa", "Wizzrobe", "RapMonster", "Jmook"
+    };
+    return pro >= 0 && pro <= MU_LOBBY_PRO_MAX ? names[pro] : "";
+}
+static inline int mu_lobby_pro_ok(int pro) { return mu_lobby_pro_name(pro)[0] != 0; }
 
 /* a seat's link (the desktop app's direct link to that player): nothing until it is up */
 #define MU_LOBBY_ROUTE_NONE 0
@@ -203,7 +219,10 @@
 #define MU_LOBBY_HINT_MELEEVS_TWO 33    /* MeleeVS: 2 people and 2 CPU assists, one of each per team */
 #define MU_LOBBY_HINT_MELEEVS_UNAVAILABLE 34   /* MeleeVS: this room or a player's game can't play it */
 #define MU_LOBBY_HINT_REMOVED 35        /* the host kicked this player: B goes back */
-#define MU_LOBBY_HINT_COUNT 36          /* the view's reader refuses any hint from here on */
+#define MU_LOBBY_HINT_PRO_UPDATE 36     /* pros: someone's game can't play them */
+#define MU_LOBBY_HINT_PRO_PEOPLE 37     /* pros: more of them than people (each person's PC plays one) */
+#define MU_LOBBY_HINT_PRO_SEATS 38      /* pros: more than 4 fighters */
+#define MU_LOBBY_HINT_COUNT 39          /* the view's reader refuses any hint from here on */
 /* The room is over for this player, whichever of the two says why. */
 #define MU_LOBBY_HINT_IS_OVER(h) ((h) == MU_LOBBY_HINT_CLOSED || (h) == MU_LOBBY_HINT_REMOVED)
 
@@ -258,6 +277,9 @@ static inline const char* mu_lobby_hint_text(unsigned hint)
     case MU_LOBBY_HINT_SQUAD_UNAVAILABLE: return "Squad Strike isn't available in this room yet.";
     case MU_LOBBY_HINT_MELEEVS_TWO: return "MeleeVS needs 2 players. Each gets a CPU assist.";
     case MU_LOBBY_HINT_MELEEVS_UNAVAILABLE: return "Everyone needs the latest update for MeleeVS.";
+    case MU_LOBBY_HINT_PRO_UPDATE: return "Everyone needs the latest update for pros";
+    case MU_LOBBY_HINT_PRO_PEOPLE: return "One pro for each player in the room";
+    case MU_LOBBY_HINT_PRO_SEATS: return "Pros play in matches of up to 4";
     case MU_LOBBY_HINT_OPENING: return "Opening the lobby...";
     case MU_LOBBY_HINT_PRESS_START: return "Press START to pick a stage";
     case MU_LOBBY_HINT_WAIT_HOST: return "Waiting for the host to start";
@@ -320,7 +342,7 @@ static inline size_t mu_lobby_request_size(unsigned op)
     case MU_LOBBY_OP_SETTINGS: return 10;
     case MU_LOBBY_OP_INVITE_LINK: case MU_LOBBY_OP_SIT_OUT: case MU_LOBBY_OP_SET_GAMES: return 1;
     case MU_LOBBY_OP_INVITE_FRIEND: return 2;
-    case MU_LOBBY_OP_DOOR_MENU: return 3;
+    case MU_LOBBY_OP_DOOR_MENU: case MU_LOBBY_OP_PRO: return 3;
     case MU_LOBBY_OP_COSTUMES: return 1 + MU_LOBBY_CHARS;
     default: return 0;
     }
@@ -396,6 +418,7 @@ static inline int mu_lobby_request_ok(const unsigned char* p, size_t n)
     case MU_LOBBY_OP_RULES: return mu_lobby_rules_ok(p + 1);
     case MU_LOBBY_OP_RULES_X: return mu_lobby_rules_x_ok(p + 1);
     case MU_LOBBY_OP_SEAT: return p[1] < MU_LOBBY_SEATS && p[2] <= 9;
+    case MU_LOBBY_OP_PRO: return p[1] < MU_LOBBY_SEATS && (p[2] == MU_LOBBY_NONE || mu_lobby_pro_ok(p[2]));
     case MU_LOBBY_OP_CPU_PICK:
         return p[1] < MU_LOBBY_SEATS && (p[2] == MU_LOBBY_NONE || mu_lobby_pick_ok(p[2], p[3], p[4]));
     case MU_LOBBY_OP_START: return mu_lobby_stage_ok(p[1]);
@@ -500,6 +523,7 @@ static inline int mu_lobby_view_decode(const unsigned char* b, size_t n, MuLobby
         if (s->kind > MU_LOBBY_KIND_LOCAL || s->route > MU_LOBBY_ROUTE_UNKNOWN) return 0;
         if (s->kind == MU_LOBBY_KIND_LOCAL && (!(v->mode & MU_LOBBY_M_DOUBLES) || i != 1)) return 0;
         if (i >= v->seat_count && s->kind != MU_LOBBY_KIND_OPEN) return 0;
+        if ((s->flags & MU_LOBBY_S_PRO_MASK) && (s->kind != MU_LOBBY_KIND_CPU || !mu_lobby_pro_ok(mu_lobby_seat_pro(s->flags)))) return 0;
     }
     if ((v->mode & MU_LOBBY_M_LOCAL_OWNER) && v->seats[1].kind != MU_LOBBY_KIND_LOCAL) return 0;
     return 1;

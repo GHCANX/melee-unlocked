@@ -4182,7 +4182,8 @@ inline void draw_css(ImDrawList* dl, const theme::Fonts& fonts, assets::DiscAsse
   // Player-type list (sourceport/game/include/mu_vs_cpu_picker.inc): A on a door's HMN/CPU toggle
   // opens it over that door; the owner's stick moves the highlight, A picks, B closes. Without it the
   // list was open but unseen: the hand seemed stuck, and the next A picked a row nobody saw.
-  if (!snap.css_is_online && snap.css_type_menu_door >= 0 && snap.css_type_menu_door < show_doors &&
+  // A Friends room's host has it too (12-26), so it shows online as well; it is only ever open where the select opened it.
+  if (snap.css_type_menu_door >= 0 && snap.css_type_menu_door < show_doors &&
       snap.css_type_menu_count > 0) {
     const int door = snap.css_type_menu_door;
     const int cnt = std::min<int>(snap.css_type_menu_count, 8);

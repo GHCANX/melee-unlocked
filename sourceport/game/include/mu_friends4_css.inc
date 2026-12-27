@@ -223,6 +223,7 @@ static int mu_friends4_coin_locked(u8 door)
     if (mu_f4_searching()) return 1;   /* Doubles: Rooms refuses every change while it searches */
     if (door == mu_f4_mine()) return 0;
     if (door == 1 && mu_lobby_local_owned(&mu_f4.view)) return 0;
+    if (mu_f4.view_ok && door < MU_LOBBY_SEATS && mu_lobby_seat_pro(mu_f4.view.seats[door].flags) >= 0) return 1;   /* a pro keeps its own fighter */
     return !(mu_f4_host() && door < mu_f4_doors_open() && mu_f4.view.seats[door].kind == MU_LOBBY_KIND_CPU);
 }
 
@@ -1019,6 +1020,10 @@ static int mu_f4_icon_of(unsigned ch)
     int j;
     for (j = 0; j < CSS_NONE; ++j)
         if (icons[j].char_kind == ch) return j;
+    /* Zelda and Sheik share an icon, which picks the one this player's own selector is on: a friend's (or a CPU's) other one
+     * found no icon, so their door stayed empty and the host's START did nothing (12-26). */
+    for (j = 0; (ch == CKind_Zelda || ch == CKind_Seak) && j < CSS_NONE; ++j)
+        if (icons[j].char_kind == CKind_Zelda || icons[j].char_kind == CKind_Seak) return j;
     return CSS_NONE;
 }
 
@@ -1045,7 +1050,8 @@ static int mu_f4_door_shows(CSSData* css, int i, const MuLobbySeat* s)
     if (s->kind == MU_LOBBY_KIND_CPU && p->cpu_level != s->level) return 0;
     if (s->kind == MU_LOBBY_KIND_OPEN) return 1;
     if (s->flags & MU_LOBBY_S_PICKED)
-        return coin && coin->x5 == 0 && (unsigned) p->ckind == s->pick_ch &&
+        return coin && coin->x5 == 0 && mu_f4_icon_of(s->pick_ch) < CSS_NONE &&
+               (int) p->ckind == (int) icons[mu_f4_icon_of(s->pick_ch)].char_kind &&
                door->costume == mu_f4_color(s->pick_ch, s->pick_color) && door->team == s->pick_team;
     return s->kind == MU_LOBBY_KIND_CPU && (unsigned) p->ckind > MU_LOBBY_CHAR_MAX;
 }
@@ -1080,8 +1086,9 @@ static void mu_f4_draw(CSSData* css, int i, const MuLobbySeat* s)
     if (s->kind != MU_LOBBY_KIND_OPEN && (s->flags & MU_LOBBY_S_PICKED) && mu_f4_icon_of(s->pick_ch) < CSS_NONE) {
         /* The coin goes down on the fighter, as the player's own drop does (Melee's B-return helper). */
         if (hand->x5 == 1 && hand->x6 == i) hand->x5 = 2;
-        const int same_fighter = p->ckind == (s8) s->pick_ch;   /* a color change: the fighter stays */
-        p->ckind = (s8) s->pick_ch;
+        const s8 shown = (s8) icons[mu_f4_icon_of(s->pick_ch)].char_kind;
+        const int same_fighter = p->ckind == shown;   /* a color change: the fighter stays */
+        p->ckind = shown;
         p->team = door->team = s->pick_team;
         {
             /* Redrawing the room's picks when the screen is built isn't anyone picking: no pick sounds or name
@@ -2713,7 +2720,8 @@ static void mu_f4_texts(int mine)
             if (s->kind == MU_LOBBY_KIND_OPEN)
                 sprintf(buf, "%s", i == mu_f4_inviting_door(v, mine) ? "Inviting..." : (v->flags & MU_LOBBY_F_BETA) ? "" : "Join by code");   /* the beta: IV2 by the host; else A opens the code entry (12-07) */
             else if (s->kind == MU_LOBBY_KIND_CPU)
-                sprintf(buf, "CPU Lv %u", (unsigned) s->level);
+                if (mu_lobby_seat_pro(s->flags) >= 0) sprintf(buf, "%s", mu_lobby_pro_name(mu_lobby_seat_pro(s->flags)));
+                else sprintf(buf, "CPU Lv %u", (unsigned) s->level);
             else if (s->kind == MU_LOBBY_KIND_HUMAN && (v->flags & MU_LOBBY_F_BETA))   /* the beta (KP2): Message, X opens its menu */
                 sprintf(buf, "%s", (v->flags & MU_LOBBY_F_HOST) && i != mine ? "X  Kick" : "Message");   /* 12-23: nobody found the host's Kick */
             else if (s->route != MU_LOBBY_ROUTE_NONE)   /* a person's link, only once it is up */
@@ -2725,7 +2733,7 @@ static void mu_f4_texts(int mine)
         mu_f4_line(2 + i, buf);
         if (mu_f4.text != NULL && v && (v->flags & MU_LOBBY_F_BETA) && mu_f4_doors_built() == 4)
             /* "CPU Lv 9" (a digit last) drew 4 px right of its box's middle where "Message" sat in it (measured) */
-            HSD_SisLib_803A746C(mu_f4.text, mu_f4.line[2 + i], -236.6f + 157.8f * i - (buf[0] == 'C' ? 2.0f : 0.0f), 198.0f);
+            HSD_SisLib_803A746C(mu_f4.text, mu_f4.line[2 + i], -236.6f + 157.8f * i - (buf[0] == 'C' && buf[1] == 'P' ? 2.0f : 0.0f), 198.0f);
         if (mu_f4.text != NULL) {
             static const GXColor pz_gold = { 0xF8, 0xD8, 0x1C, 0xFF }, pz_white = { 0xFF, 0xFF, 0xFF, 0xFF };
             HSD_SisLib_803A74F0(mu_f4.text, mu_f4.line[2 + i], i == mine && buf[0] == 'Z' ? &pz_gold : &pz_white);
@@ -3149,6 +3157,14 @@ static void mu_friends4_css_frame(void)
         if (test_humans != NULL && *test_humans && humans < test_humans[0] - '0') test_stage = NULL;
         /* MELEE_TEST_LOBBY_MELEEVS (the host's hook, slippi_online): and only once the room's mode is MeleeVS. */
         if (mu_test_getenv("MELEE_TEST_LOBBY_MELEEVS") != NULL && !(mu_f4.view.mode & MU_LOBBY_M_MELEEVS)) test_stage = NULL;
+        {   /* MELEE_TEST_LOBBY_PROS (slippi_online): and only once every pro it names sits on its door. */
+            const char* pros = mu_test_getenv("MELEE_TEST_LOBBY_PROS");
+            int want = 0;
+            if (pros != NULL && *pros) for (want = 1; *pros && *pros != ';'; ++pros) want += *pros == ',';
+            for (s = 0; mu_f4.view_ok && s < mu_f4.view.seat_count && s < MU_LOBBY_SEATS; ++s)
+                want -= mu_lobby_seat_pro(mu_f4.view.seats[s].flags) >= 0;
+            if (want > 0) test_stage = NULL;
+        }
         {   /* tests: why the host's START is not offered, each time it changes */
             static int said = -1;
             if (test_stage != NULL && mu_f4.view_ok && mu_f4_host() && (int) mu_f4.view.block_hint != said) {

@@ -6313,6 +6313,7 @@ Match find_match(const Search& search_in, const std::function<bool()>& cancel_re
                 o.room_size = std::exchange(g_create_size, 0); o.password = std::exchange(g_create_password, std::string());
               }
             }
+            o.plays_pros = !slippi::online::local_build().static_engine;   // the model plays inside the Source Port's game code
             lobby_session = std::make_unique<lobby::Session>(o);
           }
         }
@@ -6635,7 +6636,12 @@ Match find_match(const Search& search_in, const std::function<bool()>& cancel_re
       if (!lobby_plan && lobby_session->has_setup()) {
         // MeleeVS rotation: the match this player sits out is never planned again (it waits for the state without it).
         if (!meleevs_waiting_match.empty() && lobby_session->setup().match_id == meleevs_waiting_match) {} else {
-        auto built = std::make_shared<lobby::Plan>(lobby::plan(lobby_session->setup(), lobby_me, lobby_settings, lobby_card, lobby_profile, lobby_session->squad_budget()));
+        lobby::Setup setup = lobby_session->setup();   // a pro's CPU seat becomes a person's PC's second port, the same on every machine
+        const lobby::ProSeats pros = queued_room ? lobby::kNoPros : lobby_session->pros_for_setup();
+        const bool pros_ok = lobby::seat_pros(&setup, pros);
+        auto built = std::make_shared<lobby::Plan>(!pros_ok ? lobby::refuse("pros") :
+            lobby::plan(setup, lobby_me, lobby_settings, lobby_card, lobby_profile, lobby_session->squad_budget()));
+        lobby::name_pro_results(built.get());
         if (!built->ok && built->why == lobby::kMeleeVsBenched) {
           // MeleeVS rotation (owner 12-14): this player waits for the next game on the green team. They stay in the room
           // and on the select while the others play; the room's state without the setup brings the next match.
@@ -6658,6 +6664,10 @@ Match find_match(const Search& search_in, const std::function<bool()>& cancel_re
         if (built->match_id.empty()) return fail(lobby::kSetupUnusable);
         host::log("%s (%d players, %d CPUs, stage %d)", queued_room ? "doubles: the match room froze the setup" : "friends lobby: the host started the match",
                   built->humans, built->ports - built->humans, built->stage);
+        for (int port = 0; port < built->ports; ++port)
+          if (!queued_room && built->port[port].pro >= 0)
+            host::log("friends lobby: port %d is %s, level %d, played by %s", port + 1, built->port[port].name.c_str(), built->port[port].level,
+                      port == built->second_local_port ? "this PC" : "the player on the port before it");
         lobby_plan = built;
         lobby_session->planned();
         // The select shows Starting (the home's pump publishes it; the home itself never gets a setup).

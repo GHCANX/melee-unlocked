@@ -46,7 +46,7 @@ inline constexpr int kMaxResends = 3;
 // shows `ready` on any seat (a room before hello never does).
 enum class StartBlock { None, NotSeated, NotHost, MatchActive, PickRequired, PlayersRequired, NotReady, TeamsRequired,
                         HumansRequired, Searching, SquadTwoPlayers, SquadCapability, SquadBudget, RankedHumans, RulesSync,
-                        MeleeVsTwoPlayers, MeleeVsUnavailable };
+                        MeleeVsTwoPlayers, MeleeVsUnavailable, ProUpdate, ProPeople, ProSeats };
 
 // The cross-team digest_mismatch (Rooms' teams-search-error, broadcast to the home after its search
 // found opponents on another version): the session's own name for it, so the screen tells it apart from
@@ -86,6 +86,7 @@ class Session {
     // code: {"t":"setting","pass"}, sent once as host; empty: none).
     int room_size = 0;
     std::string password;
+    bool plays_pros = true;             // this game can play a pro's seat (the Source Port; the Static Recomp can't)
   };
   explicit Session(Options o) : opt_(std::move(o)) {
     pending_call_off_ = opt_.call_off_id;
@@ -120,13 +121,19 @@ class Session {
       local_hover_pending_ = false; local_hover_sent_at_ = now;
     }
     if (rules_x_want_ok_ && is_host() && lobby_open() && !rules_x_frozen_ok_) set_rules_x(rules_x_want_);
+    if (pros_dirty_ && is_host() && lobby_open() && !rules_x_frozen_ok_) { pros_dirty_ = false; if (rules_x_mine_ok_) rules_x_changed(); }
     // The host's items and damage go before anything queued with them (a Start right after a change), and
     // again every few seconds so a player who joins later has them before the next Start.
     if (!doubles() && is_host() && rules_x_mine_ok_ && lobby_open() && (rules_x_sent_at_ == 0 || now >= rules_x_sent_at_ + kRulesXMs)) {
       json x = json::array();
       for (uint8_t b : rules_x_mine_) x.push_back(b);
-      out.push_back({{"t", "msg"}, {"d", {{"kind", "mu-rules-x"}, {"v", kRulesXProtocol}, {"id", opt_.me},
-                                              {"rev", rules_x_revision_}, {"x", std::move(x)}}}});
+      json d = {{"kind", "mu-rules-x"}, {"v", kRulesXProtocol}, {"id", opt_.me}, {"rev", rules_x_revision_}, {"x", std::move(x)}};
+      if (any_pro(pros_mine_)) {   // an older game takes the settings without them: its answer doesn't say "pros", and Start waits
+        json p = json::array();
+        for (int8_t v : pros_mine_) p.push_back(v < 0 ? 255 : (int)v);
+        d["pros"] = std::move(p);
+      }
+      out.push_back({{"t", "msg"}, {"d", std::move(d)}});
       rules_x_sent_at_ = now ? now : 1;
     }
     for (auto& f : queue_) out.push_back(std::move(f));
@@ -153,6 +160,8 @@ class Session {
     rules_x_acks_.clear();
     rules_x_frozen_ok_ = false;
     rules_x_from_.clear();
+    pros_ = pros_mine_ = kNoPros;
+    pros_dirty_ = false;
   }
 
   // Match each server-authored room connection to its participant before accepting messages that
@@ -321,7 +330,7 @@ class Session {
   static constexpr uint64_t kRulesXMs = 3000;
   static constexpr int kRulesXProtocol = 2;
   using RulesX = std::array<uint8_t, kRulesX>;
-  struct RulesXAck { std::string id; int64_t rev = 0; };
+  struct RulesXAck { std::string id; int64_t rev = 0; bool pros = false; };
   struct RoomParticipant { std::string connection, id; };
   static bool rules_x_valid(const RulesX& x) { return mu_lobby_rules_x_ok(x.data()); }
   bool set_rules_x(const RulesX& x) {
@@ -333,12 +342,27 @@ class Session {
     if (rules_x_mine_ok_ && x == rules_x_mine_) return true;
     rules_x_mine_ = x;
     rules_x_mine_ok_ = true;
-    rules_x_revision_ = rules_x_revision_ == INT64_MAX ? 1 : rules_x_revision_ + 1;
-    rules_x_acks_.clear();
-    rules_x_frozen_ok_ = false;
-    rules_x_sent_at_ = 0;   // out with the next frames
+    rules_x_changed();
     return true;
   }
+  // ---- the pros on the room's CPU doors (yougame_lobby_setup.h seat_pros): the host's, sent and acknowledged with its
+  // item settings under one revision, frozen with them. Rooms only knows the CPUs. ----
+  bool set_pro(int seat, int pro) {
+    if (doubles() || !is_host() || seat < 0 || seat >= kSeatsMax || (pro >= 0 && !mu_lobby_pro_ok(pro))) return false;
+    if (pros_mine_[(size_t)seat] == (pro < 0 ? -1 : pro)) return true;
+    pros_mine_[(size_t)seat] = (int8_t)(pro < 0 ? -1 : pro);
+    pros_dirty_ = true;   // out with the next frames (due), once the lobby is open
+    return true;
+  }
+  // The pro a seat plays as now, -1 none: only a CPU's, and never in Squad Strike or MeleeVS.
+  int seat_pro(int seat) const {
+    if (seat < 0 || seat >= kSeatsMax || doubles() || state_.rules.squad || state_.rules.meleevs ||
+        state_.seats[(size_t)seat].kind != Kind::Cpu) return -1;
+    const ProSeats& p = rules_x_frozen_ok_ ? pros_frozen_ : is_host() ? pros_mine_ : pros_;
+    return p[(size_t)seat];
+  }
+  int pro_count() const { int n = 0; for (int i = 0; i < kSeatsMax; ++i) n += seat_pro(i) >= 0; return n; }
+  ProSeats pros_for_setup() const { return rules_x_frozen_ok_ && !doubles() ? pros_frozen_ : kNoPros; }
   unsigned room_modifiers() const {
     if (doubles()) return 0;
     return rules_x_frozen_ok_ ? rules_x_frozen_[10] :
@@ -361,6 +385,15 @@ class Session {
       if (!participant || participant->connection == host_connection_) return false;
       const auto ack = rules_x_acks_.find(participant->connection);
       if (ack == rules_x_acks_.end() || ack->second.id != seat.id || ack->second.rev != rules_x_revision_) return false;
+    }
+    return !pros_dirty_;
+  }
+  // Every other person's game said it plays pros (with the settings it acknowledged).
+  bool pros_acknowledged() const {
+    for (const auto& seat : state_.seats) {
+      if (seat.kind != Kind::Human || seat.id == opt_.me) continue;
+      const auto ack = std::find_if(rules_x_acks_.begin(), rules_x_acks_.end(), [&](const auto& a) { return a.second.id == seat.id; });
+      if (ack == rules_x_acks_.end() || !ack->second.pros) return false;
     }
     return true;
   }
@@ -570,7 +603,11 @@ class Session {
     if (ready_seen_)
       for (const auto& s : state_.seats) if (s.kind == Kind::Human && !s.ready) return StartBlock::NotReady;
     if (state_.rules.teams && one_team) return StartBlock::TeamsRequired;
+    const int pros = pro_count();
+    if (pros > humans) return StartBlock::ProPeople;
+    if (pros && filled > kProFighters) return StartBlock::ProSeats;
     if (!rules_x_synced()) return StartBlock::RulesSync;
+    if (pros && (!opt_.plays_pros || !pros_acknowledged())) return StartBlock::ProUpdate;
     return StartBlock::None;
   }
   // The last refusal Rooms sent this player (error, action), until the next one; refusal_count() goes up
@@ -743,6 +780,9 @@ class Session {
     }
     if (state_.rules.squad != s.rules.squad) { last_lineup_ = json(); lineup_resends_ = 0; }
     if (state_.squad_protocol != s.squad_protocol) squad_hello_ = false;
+    // A pro's CPU that left its seat (opened, or a person sat down) takes the pro with it.
+    for (int i = 0; i < kSeatsMax; ++i)
+      if (pros_mine_[(size_t)i] >= 0 && state_.seats[(size_t)i].kind == Kind::Cpu && s.seats[(size_t)i].kind != Kind::Cpu) set_pro(i, -1);
     state_ = s;
     state_.error.clear(); state_.action.clear(); state_.has_refused_seat = false;
     known_ = true;
@@ -886,11 +926,18 @@ class Session {
     if (push(hello)) { hello_seat_ = seat; squad_hello_ = squad; }
   }
   bool host_can() const { return is_host() && lobby_open(); }
+  void rules_x_changed() {   // a new revision of the host's settings and pros: everyone acknowledges it again
+    rules_x_revision_ = rules_x_revision_ == INT64_MAX ? 1 : rules_x_revision_ + 1;
+    rules_x_acks_.clear();
+    rules_x_frozen_ok_ = false;
+    rules_x_sent_at_ = 0;   // out with the next frames
+  }
   bool freeze_rules_x() {
     if (doubles()) return false;
     if (is_host()) {
       if (!rules_x_synced()) return false;
       rules_x_frozen_ = rules_x_mine_;
+      pros_frozen_ = pros_mine_;
       rules_x_frozen_revision_ = rules_x_revision_;
       rules_x_frozen_ok_ = true;
       return true;
@@ -900,6 +947,7 @@ class Session {
         state_.seats[(size_t)h].kind != Kind::Human || state_.seats[(size_t)h].id.empty() ||
         state_.seats[(size_t)h].id != rules_x_from_) return false;
     rules_x_frozen_ = rules_x_;
+    pros_frozen_ = pros_;
     rules_x_frozen_revision_ = rules_x_revision_;
     rules_x_frozen_ok_ = true;
     return true;
@@ -939,7 +987,7 @@ class Session {
       return s.kind == Kind::Human && s.id == id->get_ref<const std::string&>();
     });
     if (seat == end) return true;
-    rules_x_acks_[source->connection] = RulesXAck{source->id, rev->get<int64_t>()};
+    rules_x_acks_[source->connection] = RulesXAck{source->id, rev->get<int64_t>(), integer_at(d, "pros", 1, 1)};
     return true;
   }
   // A room message with the host's items and damage; take_rules_x authenticates it against the server's `from`.
@@ -961,11 +1009,24 @@ class Session {
     RulesX r{};
     for (size_t i = 0; i < kRulesX; ++i) { if (!integer((*x)[i], 0, 255)) return true; r[i] = (uint8_t)(*x)[i].get<int64_t>(); }
     if (!rules_x_valid(r) || from == opt_.connection_id || rules_x_frozen_ok_) return true;
+    ProSeats pros = kNoPros;
+    if (const auto p = d.find("pros"); p != d.end()) {
+      if (!p->is_array() || p->size() != (size_t)kSeatsMax) return true;
+      for (size_t i = 0; i < (size_t)kSeatsMax; ++i) {
+        if (!integer((*p)[i], 0, 255)) return true;
+        const int v = (int)(*p)[i].get<int64_t>();
+        if (v != 255 && !mu_lobby_pro_ok(v)) return true;
+        pros[i] = (int8_t)(v == 255 ? -1 : v);
+      }
+    }
     const int64_t incoming_rev = rev->get<int64_t>();
     if (rules_x_ok_ && incoming_rev < rules_x_revision_) return true;
-    if (rules_x_ok_ && incoming_rev == rules_x_revision_ && r != rules_x_) return true;
+    if (rules_x_ok_ && incoming_rev == rules_x_revision_ && (r != rules_x_ || pros != pros_)) return true;
+    pros_ = pros;
     rules_x_ = r; rules_x_ok_ = true; rules_x_revision_ = incoming_rev; rules_x_from_ = id->get<std::string>();
-    queue_.push_back({{"t", "msg"}, {"d", {{"kind", "mu-rules-x-ack"}, {"v", 1}, {"id", opt_.me}, {"rev", incoming_rev}}}});
+    json ack = {{"kind", "mu-rules-x-ack"}, {"v", 1}, {"id", opt_.me}, {"rev", incoming_rev}};
+    if (opt_.plays_pros) ack["pros"] = 1;
+    queue_.push_back({{"t", "msg"}, {"d", std::move(ack)}});
     return true;
   }
   bool take_chat(const json& m) {
@@ -1002,6 +1063,8 @@ class Session {
   bool rules_x_ok_ = false, rules_x_mine_ok_ = false, rules_x_frozen_ok_ = false;
   int64_t rules_x_revision_ = 0, rules_x_frozen_revision_ = 0;
   std::map<std::string, RulesXAck> rules_x_acks_;
+  ProSeats pros_ = kNoPros, pros_mine_ = kNoPros, pros_frozen_ = kNoPros;
+  bool pros_dirty_ = false;   // the host's pros changed since they last went out
   std::string rules_x_from_, host_connection_;
   uint64_t rules_x_sent_at_ = 0;
   std::string squad_budget_;
@@ -1079,6 +1142,7 @@ class Control {
     bool known = false, host = false, started = false, unsupported = false;
     bool owns_local = false;
     unsigned room_modifiers = 0, room_set = 0;
+    ProSeats pros = kNoPros;               // by seat: the pro a CPU's door plays as
     bool squad_available = false;
     bool meleevs_available = false;   // Session::meleevs_available
     std::string squad_budget;
@@ -1105,6 +1169,7 @@ class Control {
     for (auto& f : todo) f(s);
     View v;
     v.room_modifiers = s.room_modifiers(); v.room_set = s.room_set();
+    for (int i = 0; i < kSeatsMax; ++i) v.pros[(size_t)i] = (int8_t)s.seat_pro(i);
     v.known = s.known(); v.host = s.is_host(); v.unsupported = s.unsupported();
     v.squad_available = s.squad_available(); v.squad_budget = s.squad_budget();
     v.meleevs_available = s.meleevs_available();

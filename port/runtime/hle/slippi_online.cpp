@@ -4683,7 +4683,7 @@ FriendsRoomView friends_room_view() {
                     seat.kind == yougame::lobby::Kind::Local ? "local" : "human";
       member.name = seat.name;
       if (member.name.empty())
-        member.name = member.kind == "cpu" ? "CPU" : member.kind == "local" ? "Local player" : "Player";
+        member.name = view.pros[(size_t)i] >= 0 ? mu_lobby_pro_name(view.pros[(size_t)i]) : member.kind == "cpu" ? "CPU" : member.kind == "local" ? "Local player" : "Player";
       member.ready = seat.ready;
       member.picked = seat.picked;
       out.members.push_back(std::move(member));
@@ -5225,6 +5225,35 @@ static bool lobby_command(const uint8_t* p, uint32_t n, std::vector<uint8_t>& q)
         }
       });
     }
+    // Tests only (MELEE_TEST_LOBBY_PROS=<pro>@<char>:<team>,...[;teams]): once two people have picked, the host seats those
+    // pros on the open doors, a step per room revision (hidden Friends room runs; the list itself is the select's).
+    static const char* test_pros = host::test_env::getenv("MELEE_TEST_LOBBY_PROS");
+    if (op == MU_LOBBY_OP_READ && test_pros && *test_pros && lobby.control) {
+      lobby.control->post([](lb::Session& s) {
+        static int64_t acted = -1;
+        if (!s.is_host() || !s.lobby_open() || s.rev() == acted) return;
+        const auto& st = s.state();
+        int people = 0;
+        for (const auto& x : st.seats) people += x.kind == lb::Kind::Human && x.picked;
+        if (people < 2) return;
+        if (std::strstr(test_pros, ";teams") && !st.rules.teams) {
+          lb::Rules r = st.rules; r.teams = true;
+          acted = s.rev(); if (s.set_rules(r)) host::log("friends lobby test: Teams"); return;
+        }
+        int seat = 0;
+        for (const char* p = test_pros; p && *p && *p != ';'; p = std::strchr(p, ',') ? std::strchr(p, ',') + 1 : nullptr, ++seat) {
+          int pro = -1, ch = 0, team = 0;
+          if (std::sscanf(p, "%d@%d:%d", &pro, &ch, &team) != 3) return;
+          while (seat < 4 && st.seats[(size_t)seat].kind == lb::Kind::Human) ++seat;
+          if (seat >= 4) return;
+          const auto& x = st.seats[(size_t)seat];
+          s.set_pro(seat, pro);
+          if (x.kind != lb::Kind::Cpu) { acted = s.rev(); s.set_cpu(seat, 9); host::log("friends lobby test: pro %d on seat %d", pro, seat + 1); return; }
+          const lb::Pick want{ch, 0, st.rules.teams ? team : 0};
+          if (!x.picked || x.pick != want) { acted = s.rev(); s.cpu_pick(seat, want); return; }
+        }
+      });
+    }
     // Tests only: a test host without CPU assists (MELEE_TEST_FRIENDS_LOBBY, no MELEE_TEST_LOBBY_MELEEVS) opens CPU
     // seats an earlier run left in its kept room, one a revision, so a people-only test starts from people only.
     static const bool test_people_only = host::test_env::getenv("MELEE_TEST_FRIENDS_LOBBY") && !(test_meleevs && *test_meleevs);
@@ -5397,6 +5426,11 @@ static bool lobby_command(const uint8_t* p, uint32_t n, std::vector<uint8_t>& q)
         post([seat, level](lb::Session& s) {
           if (!(level ? s.set_cpu(seat, level) : s.open_seat(seat))) host::log("friends lobby: seat %d %s refused by the room", seat, level ? "cpu" : "open");
         });
+        break;
+      }
+      case MU_LOBBY_OP_PRO: {   // the player type list's pro (or a plain CPU) on a CPU's door
+        const int seat = p[1], pro = p[2] == MU_LOBBY_NONE ? -1 : (int)p[2];
+        post([seat, pro](lb::Session& s) { s.set_pro(seat, pro); });
         break;
       }
       case MU_LOBBY_OP_CPU_PICK: {

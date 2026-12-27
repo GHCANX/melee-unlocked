@@ -276,6 +276,7 @@ bool lobby_now_public(const std::string& code);
 bool lobby_now_locked();
 // Password rooms (12-11): the rooms known to need one (lock:<user> world entries, invites that say so), folded codes.
 std::set<std::string> g_locked_rooms, g_locked_local;
+std::map<std::string, std::string> g_locked_homes;   // a host's own room code -> the password room they are in now
 int lobby_now_attributes(const std::string& code);
 int room_member_join_seats(const std::string& code) {
   std::lock_guard<std::mutex> lock(g_mains_mx);
@@ -596,12 +597,12 @@ bool visit_mains_world(bool staging, const std::string& version) {
           // code only: never the password. A mark that is not theirs only makes a join ask for a password.
         const long long unix_s = (long long)world_now();
         std::set<std::string> locked;
+        std::map<std::string, std::string> homes;
         if (st.is_object()) for (auto e = st.begin(); e != st.end(); ++e) {
-          if (e.key().rfind("lock:", 0) != 0 || !e.value().is_array() || e.value().size() < 2) continue;
-          if (!e.value()[0].is_string() || !e.value()[1].is_number_integer()) continue;
-          const std::string code = e.value()[0].get<std::string>();
-          const long long at = e.value()[1].get<long long>();
-          if (launcher::room_sharing::valid_code(code) && unix_s - at < 600 && at - unix_s < 60) locked.insert(lobby_code::fold(code));
+          launcher::room_sharing::LockedRoom room;
+          if (e.key().rfind("lock:", 0) != 0 || !launcher::room_sharing::parse_lock(e.value(), unix_s, &room)) continue;
+          locked.insert(lobby_code::fold(room.code));
+          if (!room.home.empty()) homes[room.home] = room.code;
         }
         if (!me.empty()) {
           // The game's locked room, else the launcher room this player hosts with a password (owner 12-13).
@@ -609,7 +610,9 @@ bool visit_mains_world(bool staging, const std::string& version) {
           const bool game_locked = !game_room.empty() && lobby_now_locked();
           const std::string room = game_locked ? game_room : launcher_room, key = "lock:" + me;
           const bool mine = !room.empty() && launcher::room_sharing::valid_code(room) && (game_locked || !launcher_room.empty());
-          const json want = mine ? json::array({room, unix_s}) : json::array();
+          const std::string mine_code = launcher::yougame::account().code;
+          const json want = mine ? launcher::room_sharing::make_lock(room, unix_s, game_locked && !mine_code.empty() ? ::yougame::friends_room_contract::home_room(mine_code) : std::string())
+                                 : json::array();
           const json have = st.is_object() && st.count(key) ? st[key] : json();
           const bool stale = have.is_array() && have.size() >= 2 && have[1].is_number_integer() && unix_s - have[1].get<long long>() > 60;
           // TheOP 12-16 (1.0.91 crash at every start, reading address 0): want is empty when no locked room is hosted.
@@ -622,7 +625,7 @@ bool visit_mains_world(bool staging, const std::string& version) {
           }
           if (mine) locked.insert(lobby_code::fold(room));
         }
-        std::lock_guard<std::mutex> lock(g_mains_mx); g_locked_rooms = std::move(locked);
+        std::lock_guard<std::mutex> lock(g_mains_mx); g_locked_rooms = std::move(locked); g_locked_homes = std::move(homes);
       }
       {   // Reactions on public chat lines (owner 12-13, as Discord): react:<message id>:<user> = [emoji..., unix s], each
           // player's own key (at most 3 emoji a message, their 20 newest messages kept). Everyone's are read into counts.
@@ -3215,6 +3218,13 @@ bool ask_room_password(std::string* out) {
 static void queue_room_join(std::string code, int players, void (*feedback)(const std::wstring&)) {
   if (repeat_press()) return;
   std::string pass;
+  {   // the host's player code, and they are in a password room: that room (it has a code of its own)
+    std::lock_guard<std::mutex> lock(g_mains_mx);
+    if (const auto it = g_locked_homes.find(code); it != g_locked_homes.end()) {
+      trace("join: the host is in a room with a password; joining that one");
+      code = it->second;
+    }
+  }
   // A room with a password (its host's mark, or the invite said so): the launcher asks first (owner 12-11), so the
   // game goes straight in with it.
   if (room_locked(code)) {
