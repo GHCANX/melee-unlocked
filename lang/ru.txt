@@ -716,3 +716,14 @@ lobby.alone = Поиск игроков. Другие появятся, когд
 @Teal = Бирюзовый
 @Violet = Фиолетовый
 @Could not change the desktop icon. = Не удалось изменить значок на рабочем столе.
+# "Enable Custom Stages" (Play page, sidebar)
+@Enable Custom Stages = Включить пользовательские арены
+@Direct Matches = Матчи Direct
+@Matches + Replays = Матчи + повторы
+@Disable = Отключить
+@Matches = Матчи
+@Disabled = Отключено
+@Custom stages: applies from the next game start. = Пользовательские арены: применится при следующем запуске игры.
+@Custom stages from other players are off. = Пользовательские арены других игроков отключены.
+@Custom stages load in online matches, and from replays and broadcasts you watch. = Пользовательские арены загружаются в сетевых матчах, а также из повторов и трансляций, которые вы смотрите.
+@Custom stages load in online matches, not from replays or broadcasts. = Пользовательские арены загружаются в сетевых матчах, но не из повторов и трансляций.

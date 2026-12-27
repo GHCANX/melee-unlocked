@@ -716,3 +716,14 @@ lobby.alone = プレイヤーを検索中です。相手もオンラインにす
 @Teal = 青緑
 @Violet = 紫
 @Could not change the desktop icon. = デスクトップのアイコンを変更できませんでした。
+# "Enable Custom Stages" (Play page, sidebar)
+@Enable Custom Stages = カスタムステージを有効化
+@Direct Matches = Direct対戦
+@Matches + Replays = 対戦 + リプレイ
+@Disable = 無効にする
+@Matches = 対戦
+@Disabled = 無効
+@Custom stages: applies from the next game start. = カスタムステージ：次回のゲーム起動から適用されます。
+@Custom stages from other players are off. = 他のプレイヤーのカスタムステージは無効です。
+@Custom stages load in online matches, and from replays and broadcasts you watch. = カスタムステージをオンライン対戦と、視聴するリプレイや配信から読み込みます。
+@Custom stages load in online matches, not from replays or broadcasts. = カスタムステージをオンライン対戦で読み込みます。リプレイや配信からは読み込みません。

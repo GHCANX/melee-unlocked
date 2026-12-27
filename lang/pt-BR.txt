@@ -716,3 +716,14 @@ lobby.alone = Procurando jogadores. Os outros aparecem quando também ficam onli
 @Teal = Turquesa
 @Violet = Violeta
 @Could not change the desktop icon. = Não foi possível mudar o ícone da área de trabalho.
+# "Enable Custom Stages" (Play page, sidebar)
+@Enable Custom Stages = Ativar estágios personalizados
+@Direct Matches = Partidas Direct
+@Matches + Replays = Partidas + replays
+@Disable = Desativar
+@Matches = Partidas
+@Disabled = Desativado
+@Custom stages: applies from the next game start. = Estágios personalizados: vale a partir do próximo início do jogo.
+@Custom stages from other players are off. = Os estágios personalizados de outros jogadores estão desativados.
+@Custom stages load in online matches, and from replays and broadcasts you watch. = Os estágios personalizados são carregados nas partidas online e nos replays e transmissões que você assistir.
+@Custom stages load in online matches, not from replays or broadcasts. = Os estágios personalizados são carregados nas partidas online, não em replays ou transmissões.

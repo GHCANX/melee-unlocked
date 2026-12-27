@@ -10,7 +10,7 @@
 #include <vector>
 
 namespace launcher::stages {
-// The page is offered once its YouGame listing exists. Until then no launcher shows it, "Opponent stages" stays off
+// The page is offered once its YouGame listing exists. Until then no launcher shows it, "Enable Custom Stages" stays off
 // unless the player turns it on, and nothing is asked of a listing or a release file that is not there. The page's own
 // test runs (MELEE_LAUNCHER_TEST with MELEE_LAUNCHER_TEST_STAGES) always have it.
 inline constexpr bool kListed = false;
