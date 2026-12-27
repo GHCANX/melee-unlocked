@@ -12,7 +12,8 @@ set -euo pipefail
 zip=$(realpath "$1"); release=$2; out=$(realpath -m "${3:-release}")
 root=$(cd "$(dirname "$0")/.." && pwd)
 command -v makensis >/dev/null || { echo "makensis not found (apt install nsis)" >&2; exit 1; }
-[[ $release =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "release must look like 1.0.78, not $release" >&2; exit 1; }
+[[ $release =~ ^[0-9]+(\.[0-9]+){2,3}$ ]] || { echo "release must look like 1.0.78 or 1.0.78.1, not $release" >&2; exit 1; }
+file_version=$release.0; [[ $release == *.*.*.* ]] && file_version=$release   # Windows wants four numbers
 
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 unzip -q "$zip" -d "$work/unpacked"
@@ -35,7 +36,7 @@ kb=$(du -sk "$folder" | cut -f1)
 mkdir -p "$out"
 exe="$out/MeleeUnlocked-$release-win64.exe"
 makensis -V2 -NOCD \
-  "-DPAYLOAD=$folder" "-DFORK_VERSION=$release" "-DGAME_VERSION=$game" "-DOUTFILE=$exe" \
+  "-DPAYLOAD=$folder" "-DFORK_VERSION=$release" "-DFILE_VERSION=$file_version" "-DGAME_VERSION=$game" "-DOUTFILE=$exe" \
   "-DICON=$root/port/app/launcher.ico" "-DEMPTY_DIRS=$work/empty-dirs.nsh" "-DPAYLOAD_FILES=$work/payload-files.nsh" "-DPAYLOAD_KB=$kb" \
   "$root/port/windows/onefile/MeleeUnlocked.nsi"
 echo "$exe ($(du -m "$exe" | cut -f1) MB): release $release, game $game, $(find "$folder" -type f | wc -l) files"
