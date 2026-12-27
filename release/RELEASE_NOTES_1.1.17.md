@@ -15,7 +15,7 @@ Linux: download `MeleeUnlocked-1.1.17-linux-x86_64.tar.gz`, extract it, and run 
 ## Fixes
 
 - **Chat opening by accident on keyboard:** a key you play with no longer opens the chat in the menus.
-- **Pixel fighter icons:** on Windows, "Fighter icons: Pixel" now also works on the Replays page, in the Slippi lobby and when you pick a character for Direct.
+- **Pixel fighter icons:** on Windows, "Fighter icons: Pixel" now also works on the Replays page.
 - **Finding Slippi:** in the lobby Beta, the YouGame page now says "Z: Slippi", so Slippi Direct and Unranked are easy to find.
 - **Linux launcher:** letters like p, g and y are no longer cut off, and the sidebar matches Windows.
 - **Launcher in other languages:** more of its text is translated.
