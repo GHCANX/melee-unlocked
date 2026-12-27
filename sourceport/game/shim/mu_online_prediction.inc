@@ -2,6 +2,7 @@
  * Slippi policy stays on its original branches; console compares every controller field. */
 /* Section 10. *predicted_players gets a bit per remote index whose pad for this frame was kept as a
  * prediction (REG_PREDICTED_PLAYERS, for section 11). */
+static int used_slot(int frame);
 static int load_opponent_inputs(PADStatus* stat, int frame, int predicting_allowed, unsigned int* predicted_players)
 {
     int count, remote_port = 0, have_all = 1;
@@ -15,7 +16,15 @@ static int load_opponent_inputs(PADStatus* stat, int frame, int predicting_allow
             remote_port++;
         }
         latest = (int) be32(RX_FRAME_NUM(count));
-        if (latest - frame >= 0) {
+        if (latest - frame >= RXB_INPUTS_COUNT && !mu_online.console_active && remote_port < online_ports() &&
+            mu_online.used_frame[used_slot(frame)] == frame)
+        {
+            /* This machine's own second pad (a Pro AI's seat, Player 2's, a couch player's) is never late, so on the
+             * oldest frame of the longest rollback it is one past the reply's seven and read as whatever lay behind them:
+             * that seat stood still for a frame here only, a desync after a long stall (12-26). It is never predicted
+             * either, so the pad this frame used the first time is the right one. */
+            src = mu_online.used_pads[used_slot(frame)][remote_port];
+        } else if (latest - frame >= 0) {
             src = slots + (latest - frame) * PAD_SIZE;
         } else if (predicting_allowed && (mu_online.console_active || frame >= START_SYNC_FRAME - mu_online.delay) &&
                    !mu_online.game_over)
@@ -353,17 +362,10 @@ static int check_predictions(int frame)
             if (mu_online.console_active) differ = pads_differ(actual, predicted);
             mu_online.predictions++;
             if (mu_online.predicted_early[count][mu_online.predicted_read[count]]) {
-                mu_online.early_scored[count]++;
-                if (differ) {
-                    mu_online.early_missed[count]++;
-                }
-                /* Honest play: at most 3.3% wrong in every run with 32 or more scored guesses (32 runs,
-                 * 10-23); a peer sending made-up pads is 100% wrong. 24 guesses, over half wrong. */
-                if (!mu_online.early_distrusted[count] && mu_online.early_scored[count] >= 24 &&
-                    mu_online.early_missed[count] * 2 > mu_online.early_scored[count]) {
-                    mu_online.early_distrusted[count] = 1;
-                    logf_("online: remote %d early pads ignored for this match (%u of %u early guesses wrong)",
-                          count, mu_online.early_missed[count], mu_online.early_scored[count]);
+                if (offset + 1 < RXB_INPUTS_COUNT) {   /* the pad of the frame before is still in the reply */
+                    const int before_wrong = pads_differ(actual, actual + PAD_SIZE);
+                    if (before_wrong && !differ) mu_online.early_gained++;
+                    if (!before_wrong && differ) mu_online.early_lost++;
                 }
                 if (differ) {
                     mu_online.early_wrong++;

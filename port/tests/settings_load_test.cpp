@@ -17,6 +17,7 @@
 #ifdef GX_DLSS5
 #include "gx/gx_dlss5.h"
 #endif
+#include <cmath>
 #include <algorithm>
 #include <cstdio>
 #include <filesystem>
@@ -187,6 +188,18 @@ int main() {
   CHECK(gx::presented_aspect(aspect_options, 1920, 1080) == 16.0f / 9.0f);
   aspect_options.true_widescreen = true;
   CHECK(gx::presented_aspect(aspect_options, 1920, 1080) == 16.0f / 9.0f);
+
+  {   // Fill my screen on a 32:9 monitor: a match fills it, a menu stops at 64:27; nothing narrower changes.
+    gx::RenderOptions wide;
+    wide.true_widescreen = true; wide.true_aspect = gx::TrueAspect::FitWindow;
+    gx::RenderOptions::live_wide_menu() = false;
+    CHECK(std::fabs(gx::presented_aspect(wide, 7680, 2160) - 32.0f / 9.0f) < 1e-4f);
+    CHECK(std::fabs(gx::presented_aspect(wide, 8000, 1000) - 32.0f / 9.0f) < 1e-4f);
+    CHECK(std::fabs(gx::presented_aspect(wide, 3440, 1440) - 64.0f / 27.0f) < 0.02f);
+    gx::RenderOptions::live_wide_menu() = true;
+    CHECK(std::fabs(gx::presented_aspect(wide, 5120, 1440) - 64.0f / 27.0f) < 1e-4f);
+    CHECK(gx::presented_aspect(wide, 1920, 1080) == 1920.0f / 1080.0f);
+  }
 
   const fs::path path = test_dir() / "melee_unlocked_settings_load_test.ini";
   {
@@ -622,7 +635,7 @@ int main() {
       f << "fps 144\nscale 3\nfullscreen 1\nexclusivefullscreen 0\nvsync 0\nwidescreen 0\n"
            "fodreflections 0\ntruewidescreen 1\naspect 4\nwindow 1440x1080\nvolume 80\n"
            "performance 1\nshowfps 1\nshowvram 0\nshowping 1\nreflex 1\nreflexstats 1\nreflexflash 1\n"
-           "pathtracing 1\nrayreconstruction 1\ninputoverlay 1\ninputoverlayports 3\nlabview 1\nlabskipscene 0\n"
+           "pathtracing 1\nrayreconstruction 1\ninputoverlay 1\ninputoverlayports 3\ninputoverlaystyle 1\nlabview 1\nlabskipscene 0\n"
            "dumptextures 1\nnoscreenshake 1\nte_options 30\nte_options2 2100\noverlaystyle 3\n";
     }
     gx::RenderOptions o;
@@ -635,7 +648,7 @@ int main() {
     CHECK(o.performance_overlay && o.show_fps && o.show_ping && o.reflex_mode == 1 && o.reflex_stats && o.reflex_flash);
     CHECK(o.path_tracing == gx::RenderOptions::kPathTracingAvailable &&
           o.ray_reconstruction == gx::RenderOptions::kPathTracingAvailable);   // loaded as before
-    CHECK(o.input_overlay && o.input_overlay_ports == 3 && o.lab_view && !o.lab_skip_scene && o.dump_textures);
+    CHECK(o.input_overlay && o.input_overlay_ports == 3 && o.input_overlay_style == 1 && o.lab_view && !o.lab_skip_scene && o.dump_textures);
     // 0x8000: the D-pad save states' lab bit, on by default (no "practicedpad" in this older file).
     CHECK(gecko::option_no_screen_shake && o.te_options == 0x8030u && o.te_options2 == 0x2100u && o.overlay_style == 3);
     CHECK(gx::save_pc_settings(o, vol));
@@ -643,7 +656,7 @@ int main() {
     for (const char* key : {"fps", "scale", "fullscreen", "exclusivefullscreen", "vsync", "widescreen", "fodreflections",
                             "truewidescreen", "aspect", "window", "volume", "performance", "showfps", "showvram",
                             "showping", "reflex", "reflexstats", "reflexflash", "pathtracing", "rayreconstruction",
-                            "inputoverlay", "inputoverlayports", "labview", "labskipscene", "dumptextures",
+                            "inputoverlay", "inputoverlayports", "inputoverlaystyle", "labview", "labskipscene", "dumptextures",
                             "noscreenshake", "te_options", "te_options2", "overlaystyle"})
       CHECK(has_key_line(written, key));
     CHECK(written.find("\npracticedpad 1\n") != std::string::npos);
@@ -656,7 +669,7 @@ int main() {
           again.widescreen == o.widescreen && again.true_widescreen == o.true_widescreen && again.aspect == o.aspect);
     CHECK(again.reflex_flash == o.reflex_flash && again.reflex_stats == o.reflex_stats &&
           again.dump_textures == o.dump_textures && again.lab_skip_scene == o.lab_skip_scene &&
-          again.input_overlay == o.input_overlay && again.fod_reflections == o.fod_reflections &&
+          again.input_overlay == o.input_overlay && again.input_overlay_style == o.input_overlay_style && again.fod_reflections == o.fod_reflections &&
           again.te_options == o.te_options && again.te_options2 == o.te_options2);
     std::error_code ec;
     fs::remove(old_path, ec);

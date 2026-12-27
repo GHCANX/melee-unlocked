@@ -50,6 +50,15 @@ void set_replay_path(const std::string& path);
 void set_start_frame(int32_t frame);
 void set_end_frame(int32_t frame);
 int32_t end_frame();
+// --replay-start / --replay-end: the clip. Playback jumps to a little before the start frame
+// (simulated, not drawn), frames from the start to the end count as inside the clip
+// (gx/render_out.h), and the game exits once the end frame was shown. Replay frame numbers as the
+// log prints them (the first is -123). Without them the clip is the whole replay.
+void set_clip_start(int32_t frame);
+// The replay has no frame after the one just simulated: with --replay-after-end the frames the match
+// scene still shows count as inside the clip (gx/render_out.h tail).
+void replay_ran_out();
+void set_clip_end(int32_t frame);
 
 // The match starts (or starts again after a restart): replay frames first_frame..last_frame.
 void begin(int32_t first_frame, int32_t last_frame, const Engine& engine);

@@ -110,6 +110,26 @@ inline bool parse_open(const json& value, int64_t now, OpenRoom* out) {
   *out = room;
   return true;
 }
+// A room with a password (owner 12-11: the launcher asks before the game starts). lock:<user> = [code, unix s, home]: never
+// the password. home (12-26, versions before 1.1.16 leave it out and ignore it) is the host's own room code: a password room
+// gets a new code each time, so a friend who types the host's player code is taken to it, and asked for the password.
+inline json make_lock(const std::string& code, int64_t now, const std::string& home = {}) {
+  if (!valid_code(code)) return json::array();
+  json out = json::array({code, now});
+  if (::yougame::friends_room_contract::is_home_room(home) && home != code) out.push_back(home);
+  return out;
+}
+struct LockedRoom { std::string code, home; };
+inline bool parse_lock(const json& value, int64_t now, LockedRoom* out) {
+  if (!out || !value.is_array() || value.size() < 2 || !value[0].is_string() || !value[1].is_number_integer()) return false;
+  const std::string code = value[0].get<std::string>();
+  const double at = value[1].get<double>();
+  if (!valid_code(code) || (double)now - at >= 600 || at - (double)now >= 60) return false;
+  out->code = code;
+  out->home = value.size() >= 3 && value[2].is_string() && ::yougame::friends_room_contract::is_home_room(value[2].get<std::string>())
+      ? value[2].get<std::string>() : std::string();
+  return true;
+}
 // The launcher's own room (8 seats) whose game opened a public room: both are on YouGame's list, two rows for one lobby (TheOP
 // 12-22). The host adds the launcher room's code to its lobby:<user> entry; a launcher that knows it shows the game's row
 // only. Versions before 1.1.8 ignore the extra field. attributes keep their place (-1: none).

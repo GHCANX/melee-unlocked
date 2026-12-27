@@ -1,9 +1,9 @@
-// Native Melee port entry point.
+﻿// Native Melee port entry point.
 // SPDX-License-Identifier: GPL-2.0-or-later
 #define NOMINMAX
 #include "controls.h"   // hidden test runs: the control options test switch
 #include "test_env.h"
-#include "../runtime/gx/pc_settings_lang.h"   // the launcher's language, for the settings and Game language
+#include "../runtime/gx/pc_settings_lang.h"   // the launcher's language, for the text the game draws itself
 #include <functional>
 #include <windows.h>
 #include <dbghelp.h>
@@ -32,6 +32,7 @@
 #include "ram_translator.h"
 #include "gecko_data.h"
 #include "render_observer.h"
+#include "render_out.h"     // --render-out: the clip gate the renderer and the audio dump read
 #ifdef MELEE_NO_SLIPPI
 #include "netplay_state.h"   // the same names, answered from the neutral netplay state
 #include "source_p2p.h"      // --p2p-*: a peer-to-peer match from the command line
@@ -784,7 +785,8 @@ static void usage() {
               "                               5 save timeout, 6 unsupported backend, 64 usage\n"
               "           [--sys-dir folder] [--user-dir folder] [--sysgen-data-dir writable-data-folder]\n"
               "           [--settings-path file --load-settings --import-cosmetic file|--scan-disc-skins mod.iso|--select-cosmetic id|--deselect-cosmetic slot|--enable-project-effects|--restore-vanilla-cosmetics|--cosmetic-status]\n"
-              "           [--capture out.ppm --capture-frame N] [--trace-calls] [--quiet]\n");
+              "           [--capture out.ppm --capture-frame N] [--trace-calls] [--quiet]\n"
+              "           [--render-out file|pipe --render-size WxH --render-format yuv420p|bgra] [--replay-start N] [--replay-end N] [--replay-after-end N]\n");
 #undef USAGE_EXE
 #ifdef MELEE_NO_SLIPPI
   std::printf("           [--lobby-status-file path] [--card-self-test <new scratch directory>]\n"
@@ -2121,6 +2123,13 @@ static int melee_main(int argc, char** argv) {
   if (!settings_window_only) yougame::start_channel(automated);
   // YouGame's start hook, before the game window exists (its window must never sit behind ours).
   if (!settings_window_only) yougame::start_hook_at_boot(automated);
+#ifdef _WIN32
+  // The monitor's own pixels, whatever its scale in Windows: without this Windows told the game a smaller screen and
+  // stretched its picture (SecretSchizoid95 12-25: 5120x1440 on a 7680x2160 monitor at 150 percent). The settings window says so
+  // itself; in the YouGame app's box the app's own setting rules.
+  if (!settings_window_only && !yougame::embedded() && !SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2))
+    host::log("window: the display scale is Windows' to apply (%lu)", (unsigned long)GetLastError());
+#endif
   gfx.pc_settings = !automated;
   // In YouGame's player box the app reports a stop from the exit code; a dialog there only kept the
   // process alive behind the frozen picture (yougame_mode_policy.h). The report files are still written.
@@ -2434,6 +2443,13 @@ static int melee_main(int argc, char** argv) {
     else if (a == "--flicker-scan") gfx.flicker_scan = true;
     else if (a == "--pin-phase") gfx.pin_phase = std::atof(next());
     else if (a == "--capture") gfx.capture_path = next();
+    // Render to a file (gx/render_out.h): every replay frame of the clip as raw yuv420p or BGRA, no window swap.
+    else if (a == "--render-out") { gfx.render_out = next(); gfx.vsync = false; gx::render_out::enabled.store(true); }
+    else if (a == "--render-size") { if (std::sscanf(next(), "%dx%d", &gfx.render_w, &gfx.render_h) != 2 || gfx.render_w < 16 || gfx.render_h < 16) { usage(); return 2; } }
+    else if (a == "--render-format") { const std::string v = next(); if (v != "yuv420p" && v != "bgra") { usage(); return 2; } gfx.render_yuv = v == "yuv420p"; }
+    else if (a == "--replay-after-end") { gx::render_out::tail_frames.store(std::max(0, std::atoi(next()))); gx::render_out::enabled.store(true); }
+    else if (a == "--replay-start") replay_control::set_clip_start((int32_t)std::strtol(next(), nullptr, 10));
+    else if (a == "--replay-end") replay_control::set_clip_end((int32_t)std::strtol(next(), nullptr, 10));
     else if (a == "--capture-frame") gfx.capture_frame = (uint32_t)std::strtoul(next(), nullptr, 0);
     else if (a == "--capture-every") gfx.capture_every = (uint32_t)std::strtoul(next(), nullptr, 0);
     else if (a == "--capture-burst") gfx.capture_burst = (uint32_t)std::strtoul(next(), nullptr, 0);
@@ -2566,7 +2582,7 @@ static int melee_main(int argc, char** argv) {
     else if (a == "--no-music") slippi::jukebox::set_user_volume(0);
     else if (a == "--widescreen") { gfx.widescreen = true; gfx.true_widescreen = false; }
     else if (a == "--pal-stock-icons") gecko::option_pal_stock_icons = true;
-    else if (a == "--language") {   // japanese | english: forces the game's language (otherwise the launcher's picker decides)
+    else if (a == "--language") {   // game | japanese | english: the Game tab's language choice
       const std::string value = next();
       host::g_game_language.store(value == "japanese" ? 1 : value == "english" ? 2 : 0);
     }
@@ -2687,6 +2703,14 @@ static int melee_main(int argc, char** argv) {
     else { usage(); return 2; }
   }
 #ifdef MELEE_NO_SLIPPI
+#ifdef _WIN32
+  // --render-out is written by Vulkan here: on Direct3D, the default, the file stayed empty and the run ended as if all was well.
+  if (!gfx.render_out.empty() && gfx.api != gx::RenderApi::Vulkan) {
+    gfx.api = gx::RenderApi::Vulkan;
+    std::fprintf(stderr, "render: Direct3D cannot render to a file; Vulkan does it\n");
+    host::log("render: Direct3D cannot render to a file; Vulkan does it");
+  }
+#endif
   // Retail menus and the game's own music stream; the code set and the training packs follow the
   // same switches as in the normal build (--vanilla-game turns them off).
   (void)allow_matchmaking;
@@ -2980,6 +3004,13 @@ static int melee_main(int argc, char** argv) {
     // Tests only (MELEE_TEST_WINDOW_PLACE=1): a hidden run's window does it too, so a hidden test can check it.
     if (!headless && !dump_hidden && (!hidden || host::test_env::getenv("MELEE_TEST_WINDOW_PLACE")))
       host::window_remember_place(gfx.settings_path);
+#ifdef _WIN32
+    // No size picked: the window opens as large on the screen as it did when Windows scaled it (a picked size is in pixels).
+    if (const UINT dpi = GetDpiForSystem(); !hidden && !headless && !gfx.window_pinned && !yougame::embedded() && dpi > 96) {
+      gfx.window_w = MulDiv(gfx.window_w, (int)dpi, 96); gfx.window_h = MulDiv(gfx.window_h, (int)dpi, 96);
+      host::log("window: display scale %u percent; the window opens at %dx%d", dpi * 100 / 96, gfx.window_w, gfx.window_h);
+    }
+#endif
     if (!headless && threaded) {
       backend = gx::create_threaded_backend(gfx, !hidden);
     } else if (!headless) {
@@ -3204,7 +3235,7 @@ static int melee_main(int argc, char** argv) {
   // Hidden runs are test automation (players never start hidden): they use the player's Auto memory
   // but never save to it, so a loaded test machine cannot raise the player's buffer.
   host::audio_set_remember(!hidden);
-  host::audio_open(o.volume, o.audio_dump.c_str(), !headless);
+  host::audio_open(o.volume, o.audio_dump.c_str(), !headless && gfx.render_out.empty());   // a render to a file plays nothing
   arm_test_crash(automated);   // no-op unless MELEE_TEST_CRASH is set on a hidden run
   // The settings that decide how a match feels, in one line, so a report on stutter or lag says them.
   {
@@ -3407,6 +3438,7 @@ static int melee_main(int argc, char** argv) {
   install_css_background_hook();
   host::install_audio_pacing();
   host::install_preload_room();
+  host::install_player_guard();
   host::install_console_clock();
   host::install_language_override();
   host::install_low_poly_fighters();

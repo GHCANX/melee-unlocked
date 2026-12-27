@@ -290,7 +290,7 @@ int main() {
     CHECK(got[0] == 0 && got[3] == 0);
   }
 
-  // A match on a custom stage (fork, sb_replay_stage.h): the stage.json reaches the watcher's file whole and once, with
+  // A match on a custom stage (sb_replay_stage.h): the stage.json reaches the watcher's file whole and once, with
   // both fighters sending, and Slippi's parser still reads the match around it.
   {
     std::vector<uint8_t> json(8157);

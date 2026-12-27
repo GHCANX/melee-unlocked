@@ -42,7 +42,7 @@ struct Info {
   std::filesystem::path path;
   std::string start_at, stage, version, played_on;  // played_on: "Dolphin", "Nintendont", "Console" or ""
   int stage_id=-1;
-  // Stage Builder (fork): the custom stage the match was played on, "" for none (stage then reads
+  // Stage Builder: the custom stage the match was played on, "" for none (stage then reads
   // "<custom stage> (<host stage>)"); the game finds it again by its key (sb_replay.c).
   std::string custom_stage;
   int last_frame=-123;

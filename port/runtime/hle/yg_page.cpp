@@ -229,6 +229,14 @@ uint32_t poll(bool main_menu) {
   }
   return g_serial;
 }
+bool top_row(float* left, float* right) {
+  if (!on() || now_ms() - g_asked_ms.load() > 200) return false;
+  std::lock_guard<std::mutex> lock(g_mx);
+  if (g_model.layout != 0 || g_img[2].gx.empty()) return false;
+  *left = g_img[1].gx.empty() ? 108.0f : yg_panel::top_line_end(g_model);
+  *right = yg_panel::party_start(g_model);
+  return true;
+}
 uint32_t carousel_serial() { std::lock_guard<std::mutex> lock(g_mx); return g_car.gx.empty() ? 0 : g_car_serial; }
 int area() { std::lock_guard<std::mutex> lock(g_mx); return g_model.area; }
 int panel_enter() {
@@ -674,7 +682,7 @@ Hit hit_at(const yg_panel::Model& m, bool panel_shown, bool top_shown, float cx,
       { h.kind = kHitRoom; h.index = room.focus; break; }
   if (h.kind == kHitPanel && layout.rows.empty() && m.known && ty >= 252 && ty < 284 && tx >= 6 && tx < 260)
     { h.kind = kHitRoom; h.index = -2; }   // the Create a room pill (yg_panel: L + 6, kNfRoomTop + 48)
-  if (h.kind == kHitPanel && layout.join_room >= 0 && tx >= 395 && tx < 467 &&
+  if (h.kind == kHitPanel && layout.join_room >= 0 && tx >= 389 && tx < 467 &&
       ty >= layout.join_button_y && ty < layout.join_button_y + 23)
     { h.kind = kHitJoinCard; h.index = layout.join_room; }
   return h;

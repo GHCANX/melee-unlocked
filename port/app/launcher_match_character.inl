@@ -19,7 +19,7 @@ LRESULT CALLBACK match_picker_proc(HWND w,UINT message,WPARAM wp,LPARAM lp) {
       RECT cell=LR(20+(i%9)*46,84+(i/9)*52,40,44);
       bool active=choice&&choice->selected==i;
       round_rect(dc,cell,7,active?C_ACC_HI:C_BTN,active?C_ACC_LO:C_BTN,active?NO_FILL:C_BTN_BORDER);
-      HICON icon=(HICON)LoadImageW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(100+i),IMAGE_ICON,S(30),S(30),LR_SHARED);
+      HICON icon=launcher::yglobby::fighter_icon(i,S(30));
       if(icon) DrawIconEx(dc,cell.left+S(5),cell.top+S(7),icon,S(30),S(30),0,nullptr,DI_NORMAL);
     }
     draw_text(dc,L"Click a character to start. Your opponent's code is filled in automatically.",

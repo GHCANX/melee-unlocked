@@ -180,6 +180,80 @@ int main() {
     CHECK(chat.size() == 1 && chat[0].id == "a" && chat[0].name == "a" && chat[0].bytes[0] == 65);
   }
 
+  // ---- pros on the room's CPU doors (owner 12-26): told with the item settings, played only when every game says it can ----
+  {
+    const json participants = json::array({
+        {{"id", "a"}, {"connectionId", "conn-a"}, {"localIndex", 0}},
+        {{"id", "b"}, {"connectionId", "conn-b"}, {"localIndex", 0}},
+    });
+    const auto room = [&](int64_t rev, json third, json fourth) {
+      return state(rev, 0, {seat_human(0, "a", true, 0), seat_human(1, "b", true, 0), std::move(third), std::move(fourth)}, true);
+    };
+    const json st = room(4, seat_cpu(2, 9, true, 1), seat_cpu(3, 9, true, 1));
+    Session::Options ho = opts("a", false); ho.connection_id = "conn-a";
+    Session::Options go = opts("b", false); go.connection_id = "conn-b";
+    Session host(ho), guest(go);
+    for (Session* s : {&host, &guest}) { s->receive(st); s->set_host_connection("conn-a"); s->set_room_participants(participants); }
+    const auto relay = [](Session& from, const char* conn, Session& to, uint64_t t) {
+      for (json f : from.due(t)) if (f.value("t", "") == "msg") { f["from"] = conn; to.receive(f); }
+    };
+    CHECK(host.set_rules_x(Session::RulesX{{0xFF, 0, 0, 0, 0, 0, 0, 0, 0, 10, 0}}));
+    relay(host, "conn-a", guest, now); relay(guest, "conn-b", host, now);
+    CHECK(host.can_start() == StartBlock::None && host.pro_count() == 0);
+    CHECK(!guest.set_pro(2, 3) && !host.set_pro(2, 2) && !host.set_pro(9, 3));   // the host's alone, a pro that exists, a seat
+    CHECK(host.set_pro(2, 3) && host.set_pro(3, 7) && host.seat_pro(2) == 3 && host.seat_pro(1) == -1);
+    CHECK(host.can_start() == StartBlock::RulesSync);                             // not told yet
+    relay(host, "conn-a", guest, now + 10);
+    CHECK(guest.seat_pro(2) == 3 && guest.seat_pro(3) == 7);
+    CHECK(host.can_start() == StartBlock::RulesSync);
+    relay(guest, "conn-b", host, now + 10);
+    CHECK(host.can_start() == StartBlock::None);
+    // a CPU that leaves its seat takes its pro with it; the other stays
+    const json opened = room(5, seat_open(2), seat_cpu(3, 9, true, 1));
+    host.receive(opened); guest.receive(opened);
+    CHECK(host.seat_pro(2) == -1 && host.pro_count() == 1);
+    const json again = room(6, seat_cpu(2, 3, true, 1), seat_cpu(3, 9, true, 1));
+    host.receive(again); guest.receive(again);
+    CHECK(host.seat_pro(2) == -1 && host.seat_pro(3) == 7);
+    relay(host, "conn-a", guest, now + 20); relay(guest, "conn-b", host, now + 20);
+    CHECK(guest.seat_pro(2) == -1 && guest.seat_pro(3) == 7 && host.can_start() == StartBlock::None);
+    // frozen with Start on both sides
+    CHECK(host.start(31) && host.pros_for_setup()[3] == 7 && host.pros_for_setup()[2] == -1);
+    CHECK(!any_pro(guest.pros_for_setup()));                                       // before the setup arrives
+    // a game from before pros acknowledges the settings and never says so: Start waits with its own words
+    Session older_host(ho);
+    older_host.receive(st); older_host.set_host_connection("conn-a"); older_host.set_room_participants(participants);
+    older_host.set_rules_x(Session::RulesX{{0xFF, 0, 0, 0, 0, 0, 0, 0, 0, 10, 0}});
+    older_host.set_pro(2, 3);
+    json sent;
+    for (const json& f : older_host.due(now)) if (f.value("t", "") == "msg") sent = f["d"];
+    CHECK(sent["pros"] == json({255, 255, 3, 255, 255, 255}));
+    older_host.receive({{"t", "msg"}, {"from", "conn-b"}, {"d", {{"kind", "mu-rules-x-ack"}, {"v", 1}, {"id", "b"}, {"rev", sent["rev"]}}}});
+    CHECK(older_host.can_start() == StartBlock::ProUpdate && !older_host.start(31));
+    older_host.set_pro(2, -1);
+    for (const json& f : older_host.due(now + 10)) if (f.value("t", "") == "msg") sent = f["d"];
+    CHECK(!sent.count("pros"));                                                    // the same message as before pros
+    older_host.receive({{"t", "msg"}, {"from", "conn-b"}, {"d", {{"kind", "mu-rules-x-ack"}, {"v", 1}, {"id", "b"}, {"rev", sent["rev"]}}}});
+    CHECK(older_host.can_start() == StartBlock::None);
+    // the Static Recomp can't play a pro's seat: it doesn't say it can, and can't host them
+    Session::Options so = go; so.plays_pros = false;
+    Session recomp(so);
+    recomp.receive(st); recomp.set_host_connection("conn-a"); recomp.set_room_participants(participants);
+    older_host.set_pro(2, 3);
+    relay(older_host, "conn-a", recomp, now + 20);
+    json said;
+    for (const json& f : recomp.due(now + 20)) if (f.value("t", "") == "msg") said = f["d"];
+    CHECK(said["kind"] == "mu-rules-x-ack" && !said.count("pros"));
+    // three pros for two people
+    Session many(ho);
+    many.receive(state(4, 0, {seat_human(0, "a", true), seat_cpu(1, 9, true), seat_cpu(2, 9, true), seat_human(3, "b", true)}));
+    many.set_host_connection("conn-a"); many.set_room_participants(participants);
+    many.set_pro(1, 3); many.set_pro(2, 0);
+    CHECK(many.can_start() == StartBlock::RulesSync);
+    many.receive(state(5, 0, {seat_human(0, "a", true), seat_cpu(1, 9, true), seat_cpu(2, 9, true), seat_open(3)}));
+    CHECK(many.can_start() == StartBlock::HumansRequired);
+  }
+
   // ---- item settings use a numbered host snapshot, acknowledged by every remote seat before Start ----
   {
     Session::Options host_opts = opts("a", false); host_opts.connection_id = "conn-a";

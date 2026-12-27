@@ -1,6 +1,6 @@
 // The arena room in the side bars (see arena_panel.h).
 //
-// Drawn to the room sheet Chandler picked (the combined look and its four options), measured in the
+// Drawn to the room sheet the owner picked (the combined look and its four options), measured in the
 // sheet's pixels: a bar there is 152 pixels wide, and everything scales with the real bar. The
 // sheet's lettering is Arial Black (corner titles, records, tags), a heavy sans for names and
 // Bahnschrift for the small print; each font's size here is the sheet's CSS size times the font's
@@ -125,10 +125,11 @@ const char* switch_label(slippi::arena::Ring k) {
   return k == slippi::arena::Ring::Singles ? "Back to singles" : k == slippi::arena::Ring::Doubles ? "Doubles"
          : k == slippi::arena::Ring::Teams ? "Teams" : "Free-for-all";
 }
+std::string tr(const std::string& s);   // below: in the player's language
 // The ring's kind before the mode, in the gold capitals ("DOUBLES  WINNER STAYS").
 std::string kind_caps(const slippi::arena::Room& r) {
-  return r.kind == slippi::arena::Ring::Doubles ? "DOUBLES  " : r.kind == slippi::arena::Ring::Ffa ? "FFA  "
-         : r.kind == slippi::arena::Ring::Teams ? "TEAMS  " : "";
+  return r.kind == slippi::arena::Ring::Doubles ? tr("DOUBLES") + "  " : r.kind == slippi::arena::Ring::Ffa ? tr("FFA") + "  "
+         : r.kind == slippi::arena::Ring::Teams ? tr("TEAMS") + "  " : "";
 }
 // The ring shown as a row of fighters (a free-for-all, and Teams, whose colours on the select make the teams).
 bool listed(const slippi::arena::Room& r) { return slippi::arena::ffa(r) || slippi::arena::teams(r); }
@@ -385,8 +386,8 @@ std::string fit(const Ink& k, const std::string& in, float w) {
   if (text_w(k, s) <= w) return s;
   std::string t = s;
   while (!t.empty() && text_w(k, t + ".") > w) {
-    t.pop_back();
-    while (!t.empty() && utf8_tail(t.back())) t.pop_back();   // never half a character
+    while (!t.empty() && utf8_tail(t.back())) t.pop_back();   // a whole character, however many bytes
+    if (!t.empty()) t.pop_back();
   }
   return t + ".";
 }
@@ -395,6 +396,12 @@ std::string fit_name(Ink& k, const std::string& s, float w) {
   const float full = k.css;
   while (text_w(k, s) > w && k.css > full * 0.7f) k.css -= full * 0.05f;
   return fit(k, s, w);
+}
+// The same for a line drawn with a shared Ink: that Ink keeps its size, and the text is shortened only after it was
+// tried without its letter spacing.
+std::string fit_small(Ink& k, const std::string& s, float w) {
+  if (text_w(k, s) > w) k.spacing = 0;
+  return fit_name(k, s, w);
 }
 
 // Colours of the vertices drawn since `start`, from `top` at y0 to `bottom` at y1 (the sheet's
@@ -1472,8 +1479,9 @@ float corner(float x0, float x1, float y0, bool red, const View& v, int side, bo
   else dl()->AddRectFilled(ImVec2(x0, y0), ImVec2(x0 + px(3), y1), solo ? kGold2 : kBlue);
   const Ground ground = solo ? Ground::Slate : red ? Ground::Red : Ground::Blue;
   float y = y0 + px(12);
-  const Ink title{Face::Title, 15, kWhite, true, 2};
-  text_center(title, cx, line_top(title, y, 15), ar::teams(r) ? "TEAMS" : ar::ffa(r) ? "FREE-FOR-ALL" : red ? "RED CORNER" : "BLUE CORNER");
+  Ink title{Face::Title, 15, kWhite, true, 2};
+  const std::string heading = fit_name(title, tr(ar::teams(r) ? "TEAMS" : ar::ffa(r) ? "FREE-FOR-ALL" : red ? "RED CORNER" : "BLUE CORNER"), x1 - x0 - px(12));
+  text_center(title, cx, line_top(title, y, 15), heading);
   y += px(15 + 11);
   const Member* m[2] = {nullptr, nullptr};
   for (int k = 0; k < fighters; ++k) m[k] = ar::find(r, r.ring[pair ? side * 2 + k : side]);
@@ -1698,8 +1706,8 @@ void draw_combined(const Bars& b, const View& v, bool corners_look) {
   if (g.side == 2 && !r.switch_pending && (uint8_t)next_kind(r) < ar::kRingKinds) right.push_back({'R', switch_label(next_kind(r))});
   if (g.side == 2) right.push_back({'B', "Close"});
   float rfoot = legend(b.rx0 + pad, rw - pad * 2, bottom, right);
-  const Ink cap{Face::Body, 10, kGold, false, 0, false, 1.5f};
-  text(cap, b.rx0 + pad, rfoot - px(6) - px(12), fit(cap, kind_caps(r) + kModeNames[(int)r.mode], rw - pad * 2));
+  Ink cap{Face::Body, 10, kGold, false, 0, false, 1.5f};
+  text(cap, b.rx0 + pad, rfoot - px(6) - px(12), fit_small(cap, kind_caps(r) + tr(kModeNames[(int)r.mode]), rw - pad * 2));
   if (prompt && !prompt_left) {
     std::vector<std::string> l, o;
     const float w = rw - pad * 2;
@@ -1727,7 +1735,7 @@ float mode_block(float x, float y, float w, const char* small_caps, const View& 
   const Ink sm{Face::Body, 10, kGold, false, 0, false, 1.5f};
   const Ink md{Face::Title, 15, kWhite, true, 2};
   text(sm, x, y, fit(sm, small_caps, w));
-  const std::string mode = kind_caps(v.room) + kModeNames[(int)v.room.mode];
+  const std::string mode = kind_caps(v.room) + tr(kModeNames[(int)v.room.mode]);
   float yy = y + px(13);
   if (text_w(md, mode) <= w) { text(md, x, line_top(md, yy, 16), mode); return px(13 + 16); }
   std::string first = mode, rest;
@@ -2185,6 +2193,11 @@ void frame(const Frame& f) {
     }
   }
   const View v = ar::view();
+  if (settings_lang::code() != "en") {   // members' names stay as they wrote them (pc_settings_lang.h)
+    std::vector<std::string> names;
+    if (v.active) for (const Member& m : v.room.members) names.push_back(m.name);
+    settings_lang::set_player_words("arena", std::move(names));
+  }
   draw_toast(f, v);
   g_warmup_view = slippi::native_practice::snapshot().warmup;
   // The room reaches four people: one quiet line, once, that doubles and a free-for-all are on offer.

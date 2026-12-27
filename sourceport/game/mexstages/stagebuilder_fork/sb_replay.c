@@ -1,4 +1,4 @@
-/* Custom stages in replays (this fork only).
+/* Custom stages in replays.
  *
  * A Slippi replay records only the stage id, so a match played on a custom stage (the Custom stage tile offline,
  * or an agreed online match, sb_play.c / sb_online.c) was played back on the plain host stage: the launcher's

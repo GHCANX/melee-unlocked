@@ -14,6 +14,7 @@
 #include "practice_menu.h"
 #include "pc_settings_lang.h"
 #include "host_skin.h"
+#include "ui_text.h"
 
 #include "host.h"
 #include "practice_cpu.h"
@@ -476,8 +477,7 @@ void text(ImDrawList* dl, float x, float y, float px, uint32_t color, const char
 void center_char(ImDrawList* dl, float cx, float cy, float px, uint32_t color, char c) {
   const char s[2] = {c, 0};
   if (!font_ready() || g_font.glyph[(unsigned char)c].index < 0) {
-    const ImVec2 sz = ImGui::GetFont()->CalcTextSizeA(px * 0.82f, FLT_MAX, 0, s);
-    dl->AddText(nullptr, px * 0.82f, ImVec2(cx - sz.x * 0.5f, cy - sz.y * 0.5f), color, s);
+    gx::ui_text::draw_centred(dl, ImGui::GetFont(), px * 0.82f, ImVec2(cx, cy), color, s);
     return;
   }
   const Glyph& g = g_font.glyph[(unsigned char)c];
@@ -666,7 +666,7 @@ std::string top_of(const char* const* names, const uint8_t* group, int count) {
   for (int i = 0; i < count; ++i) if (group[i] && (best < 0 || group[i] > group[best])) best = i;
   if (best < 0) return "Never";
   char buf[64];
-  std::snprintf(buf, sizeof buf, "%s %d%%", names[best], share_of(group, count, best));
+  std::snprintf(buf, sizeof buf, "%s %d%%", tr(names[best]), share_of(group, count, best));
   return buf;
 }
 
@@ -678,9 +678,9 @@ std::string top_of_moves(const MuPcConfig& c, const char* const* names, const ch
   if (best < 0 && best2 < 0) return "Never";
   char buf[64];
   if (best2 >= 0 && (best < 0 || c.move2_odds[best2] > c.move_odds[best]))
-    std::snprintf(buf, sizeof buf, "%s %d%%", names2[best2], share_of(c.move2_odds, MU_PC_MOVE2_COUNT, best2, c.move_odds, MU_PC_MOVE_COUNT));
+    std::snprintf(buf, sizeof buf, "%s %d%%", tr(names2[best2]), share_of(c.move2_odds, MU_PC_MOVE2_COUNT, best2, c.move_odds, MU_PC_MOVE_COUNT));
   else
-    std::snprintf(buf, sizeof buf, "%s %d%%", names[best], share_of(c.move_odds, MU_PC_MOVE_COUNT, best, c.move2_odds, MU_PC_MOVE2_COUNT));
+    std::snprintf(buf, sizeof buf, "%s %d%%", tr(names[best]), share_of(c.move_odds, MU_PC_MOVE_COUNT, best, c.move2_odds, MU_PC_MOVE2_COUNT));
   return buf;
 }
 
@@ -714,12 +714,13 @@ Row odds_row(const char* label, uint8_t* group, int count, int index, const uint
   r.group2 = group2; r.group2_count = count2;
   r.low = 0; r.high = 100; r.step = 5;
   const int share = share_of(group, count, index, group2, count2);
-  char buf[96];
-  if (!group[index]) std::snprintf(buf, sizeof buf, "%s: never.", label);
-  else if (share >= 100) std::snprintf(buf, sizeof buf, "%s every time.", label);
+  char buf[256];   // translations take up to three bytes a letter
+  if (!group[index]) std::snprintf(buf, sizeof buf, tr("%s: never."), tr(label));
+  else if (share >= 100) std::snprintf(buf, sizeof buf, tr("%s every time."), tr(label));
   else {
     const int n = std::max(1, (share + 5) / 10);
-    std::snprintf(buf, sizeof buf, n == 1 ? "%s 1 time in 10." : "%s %d times in 10.", label, n);
+    if (n == 1) std::snprintf(buf, sizeof buf, tr("%s 1 time in 10."), tr(label));
+    else std::snprintf(buf, sizeof buf, tr("%s %d times in 10."), tr(label), n);
   }
   r.about = buf;
   return r;
@@ -861,7 +862,7 @@ std::vector<Row> rows_for(Page p) {
         rows.push_back(action_row("Teams", kActTeams, g_last_teams, "Two against two: all four enter the same connect code."));
         int n = 0;
         for (const std::string& code : slippi::online::config().blocked_codes) n += code.empty() ? 0 : 1;
-        char b[24]; std::snprintf(b, sizeof b, n ? "%d codes" : "None", n);
+        char b[64]; std::snprintf(b, sizeof b, tr(n ? "%d codes" : "None"), n);
         rows.push_back(page_row("Blocklist", Page::Blocked, b, "Codes you do not want to play in Unranked, on Slippi and YouGame."));
       }
       break;
@@ -1048,7 +1049,7 @@ std::vector<Row> rows_for(Page p) {
           char value[48], label[64];
           if (dl.downloading) std::snprintf(label, sizeof label, "Downloading %s", gh.name);
           else std::snprintf(label, sizeof label, "%s", gh.name);
-          std::snprintf(value, sizeof value, dl.downloading ? "..." : dl.failed ? "Try again" : "Download, about %.0f MB", dl.mb);
+          std::snprintf(value, sizeof value, dl.downloading ? "..." : dl.failed ? "Try again" : tr("Download, about %.0f MB"), dl.mb);
           std::snprintf(about, sizeof about, "Phillip's AI playing %s as %s. Pick him to download him (about %.0f MB, checked); "
                         "he is ready to pick when the download ends.%s", gh.character, gh.name, dl.mb,
                         dl.failed ? " The last try did not finish." : "");
@@ -1056,14 +1057,14 @@ std::vector<Row> rows_for(Page p) {
           continue;
         }
         if (neural && phillip_ai::available((unsigned)i))
-          std::snprintf(about, sizeof about, "Phillip's AI playing %s as %s, from %s's games and self-play. "
-                        "Training starts again with the CPU as %s.", gh.character, gh.name, gh.name, gh.character);
+          std::snprintf(about, sizeof about, tr("Phillip's AI playing %s as %s, from %s's games and self-play. "
+                        "Training starts again with the CPU as %s."), tr(gh.character), gh.name, gh.name, tr(gh.character));
         else if (neural)
-          std::snprintf(about, sizeof about, "Plays %s the way %s does, learned from %s's own games. "
-                        "Training starts again with the CPU as %s.", gh.character, gh.name, gh.name, gh.character);
+          std::snprintf(about, sizeof about, tr("Plays %s the way %s does, learned from %s's own games. "
+                        "Training starts again with the CPU as %s."), tr(gh.character), gh.name, gh.name, tr(gh.character));
         else
-          std::snprintf(about, sizeof about, "%s's habits on the CPU: attacks, movement, shields, techs and ledge "
-                        "options. Training starts again with the CPU as %s.", gh.name, gh.character);
+          std::snprintf(about, sizeof about, tr("%s's habits on the CPU: attacks, movement, shields, techs and ledge "
+                        "options. Training starts again with the CPU as %s."), gh.name, tr(gh.character));
         rows.push_back(action_row(gh.name, kActGhost + i, gh.character, about));
       }
       if (neural && stronger_offered(-1)) {
@@ -2409,7 +2410,7 @@ void rail_status(ImDrawList* dl, float x, float y, float w, float u, const Frame
   }
   int n = 0;
   for (const std::string& code : slippi::online::config().blocked_codes) n += code.empty() ? 0 : 1;
-  char b[24]; std::snprintf(b, sizeof b, n ? "%d codes" : "None", n);
+  char b[64]; std::snprintf(b, sizeof b, tr(n ? "%d codes" : "None"), n);
   y += rail_card(dl, x, y, w, u, "Blocklist", b, false, true, a) + 9 * u;
   const practice_cpu::Status st = practice_cpu::status();
   y += rail_card(dl, x, y, w, u, "CPU now", !g_c.enabled ? "Off" : (st.driving ? plan_text(st.plan) : "Waiting"), false, true, a) + 9 * u;
@@ -3122,7 +3123,42 @@ void tabular_text(ImDrawList* dl, float right, float cy, float px, ImU32 col, co
 // own ink, text_y_centered); the edge to the dot equals the timer to the edge, and the dot to the words
 // equals the words to the slot. Found: the rim and dot turn green, OPPONENT FOUND, the countdown in the
 // slot.
+// On the online menu it is one of three in a row (owner 12-24: "it looks bad how the pill is in between party and the
+// online, not uniform"): the Party box's own height, corners, gold edge and lettering, on its line, with the same gap to
+// the players-online line and to the Party box. Places are those pictures' (mu_yg_panel.inc), in a 1440 x 1080 capture.
+void look_row(ImDrawList* dl, const Geo& g, const SearchBanner& b) {
+  const bool found = b.stage == 2;
+  const float k = g.h / 1080.0f, mid = (g.x0 + g.x1) * 0.5f;
+  const auto X = [&](float v) { return mid + (v - 720.0f) * k; };
+  const std::string what = found ? std::string("Opponent found") : b.service + (b.service.empty() ? "" : " ") + (b.mode.empty() ? std::string("Unranked") : b.mode);
+  const std::string slot = found ? (b.countdown_ms > 0 ? std::to_string((b.countdown_ms + 999) / 1000) : std::string()) : clock_text(b.elapsed_ms);
+  std::string doing = found ? std::string() : std::string("Searching");
+  float px = 22.0f * k;
+  const float pad = 16.0f * k, dot = 13.0f * k, gap = 12.0f * k, room = (b.row_right - b.row_left - 2 * 18.0f) * k;
+  const auto width = [&] { return pad + dot + gap + text_width(px, what.c_str()) + (doing.empty() ? 0.0f : gap + text_width(px, doing.c_str())) + gap + tabular_slot(px) + pad; };
+  if (width() > room) doing.clear();           // a long name or a full party: the dot and the clock already say it searches
+  while (width() > room && px > 13.0f * k) px -= 0.5f * k;
+  const float w = width(), in = banner_in(b), a = clamp01(in * 1.4f);
+  const float h = 47.0f * k, rest = g.y0 + 27.8f * k, y0 = rest - (rest + h + 4.0f) * (1.0f - in), cy = y0 + h * 0.5f;
+  const float x0 = (X(b.row_left) + X(b.row_right) - w) * 0.5f, x1 = x0 + w, r = 7.2f * k;
+  const float f = found ? smooth01((float)b.found_ms / 250.0f) : 0.0f;
+  const ImU32 gold = IM_COL32(255, 200, 60, 255), green = IM_COL32(127, 224, 140, 255);
+  dl->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y0 + h), with_alpha(IM_COL32(26, 20, 51, 217), a), r);
+  dl->AddRect(ImVec2(x0, y0), ImVec2(x1, y0 + h), with_alpha(mix(gold, green, f), a), r, 0, std::max(1.0f, 2.3f * k));
+  const float pulse = found ? 1.0f : 0.5f + 0.5f * std::sin((float)b.clock_ms * 0.0063f);
+  const ImVec2 dc(x0 + pad + dot * 0.5f, cy);
+  dl->AddCircleFilled(dc, dot * (0.62f + 0.16f * pulse), with_alpha((green & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 70), a), 20);
+  dl->AddCircleFilled(dc, dot * 0.42f, with_alpha(green, a), 18);
+  float x = x0 + pad + dot + gap;
+  text(dl, x, text_y_centered(cy, px), px, with_alpha(mix(gold, green, f), a), what.c_str(), 0.0f, true);
+  x += text_width(px, what.c_str()) + gap;
+  if (!doing.empty()) text(dl, x, text_y_centered(cy, px), px, with_alpha(IM_COL32(210, 203, 240, 255), a), doing.c_str(), 0.0f, true);
+  if (!slot.empty()) tabular_text(dl, x1 - pad, cy, px, with_alpha(kWhite, a), slot);
+  if (b.hold > 0.0f) hold_bar(dl, x0 + r, x1 - r, y0 + h + 3.0f * g.u, g.u, b.hold, a);
+}
+
 void look_pill(ImDrawList* dl, const Geo& g, const SearchBanner& b) {
+  if (b.row_right > b.row_left + 200.0f) { look_row(dl, g, b); return; }
   const bool found = b.stage == 2;
   const std::string words = found ? std::string("OPPONENT FOUND") : banner_mode(b) + "  SEARCHING";
   const std::string search_words = banner_mode(b) + "  SEARCHING";
@@ -3399,12 +3435,33 @@ void draw_keep_ask(const KeepAsk& k, float dw, float dh, float x0, float y0, flo
   if (k.look == 1) {
     // Asked as the player starts to leave while searching: the banner's plate over the select.
     if (!k.asking) return;
-    Notice n;
-    n.title = "KEEP SEARCHING WHILE YOU PLAY?";
-    n.detail = "HOLD L AND R ANYWHERE TO GO BACK TO IT";
-    n.keys = "A:Yes, keep my place|B:No, stop searching";
-    n.shown_ms = k.shown_ms;
-    notice_plate(dl, g, n, 0.40f);
+    // A question to answer, in the lobby panel's look (owner 12-24: the small squashed plate over the fighters "looks
+    // bad"): the select dimmed behind it, a card in the middle, its two answers as buttons.
+    const float s = g.h / 1080.0f, a = clamp01(in * 1.4f), mid = (g.x0 + g.x1) * 0.5f;
+    dl->AddRectFilled(ImVec2(g.x0, g.y0), ImVec2(g.x1, g.y1), with_alpha(IM_COL32(5, 4, 14, 150), a));
+    const char* title = "Keep searching while you play?";
+    const char* detail = "Your place in the queue stays. Hold L and R anywhere to come back.";
+    const char* answers[2] = {"A:Yes, keep my place", "B:No, stop searching"};
+    const float tpx = 38 * s, dpx = 23 * s, hu = 1.32f * s, bh = 62 * s, bpad = 24 * s, gap = 20 * s, pad = 38 * s;
+    const float bw = std::max(hints(dl, 0, 0, hu, answers[0], 1, false), hints(dl, 0, 0, hu, answers[1], 1, false)) - 16 * hu + 2 * bpad;
+    const float tw = text_width(tpx, title), dw2 = text_width(dpx, detail);
+    const float w = std::max({tw, dw2, 2 * bw + gap}) + 2 * pad, h = 226 * s;
+    const float cx0 = mid - w * 0.5f, cy0 = g.y0 + (g.h - h) * 0.46f + (1.0f - in) * 18 * s, r = 11 * s;
+    dl->AddRectFilled(ImVec2(cx0 + 3 * s, cy0 + 5 * s), ImVec2(cx0 + w + 3 * s, cy0 + h + 5 * s), with_alpha(IM_COL32(0, 0, 0, 110), a), r);
+    const int v0 = dl->VtxBuffer.Size;
+    dl->AddRectFilled(ImVec2(cx0, cy0), ImVec2(cx0 + w, cy0 + h), with_alpha(IM_COL32(255, 255, 255, 255), a), r);
+    ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, v0, dl->VtxBuffer.Size, ImVec2(0, cy0), ImVec2(0, cy0 + h), IM_COL32(0x36, 0x29, 0x60, 255), IM_COL32(0x22, 0x1B, 0x3D, 255));
+    dl->AddRect(ImVec2(cx0, cy0), ImVec2(cx0 + w, cy0 + h), with_alpha(IM_COL32(0x77, 0x6A, 0xD4, 255), a), r, 0, std::max(1.5f, 3.4f * s));
+    text(dl, mid - tw * 0.5f, text_y_centered(cy0 + 46 * s, tpx), tpx, with_alpha(IM_COL32(255, 200, 60, 255), a), title, 0.0f, true);
+    text(dl, mid - dw2 * 0.5f, text_y_centered(cy0 + 92 * s, dpx), dpx, with_alpha(IM_COL32(210, 203, 240, 255), a), detail, 0.0f, true);
+    for (int i = 0; i < 2; ++i) {
+      const float bx = i ? mid + gap * 0.5f : mid - gap * 0.5f - bw, by = cy0 + h - pad * 0.75f - bh, br = 9 * s;
+      if (i == 0) dl->AddRectFilled(ImVec2(bx, by), ImVec2(bx + bw, by + bh), with_alpha(IM_COL32(0x6C, 0x5B, 0xD6, 255), a), br);
+      else dl->AddRectFilled(ImVec2(bx, by), ImVec2(bx + bw, by + bh), with_alpha(IM_COL32(0x3A, 0x2C, 0x66, 255), a), br);
+      dl->AddRect(ImVec2(bx, by), ImVec2(bx + bw, by + bh), with_alpha(IM_COL32(0x8F, 0x80, 0xFF, 255), a), br, 0, std::max(1.0f, 2.2f * s));
+      const float hw = hints(dl, 0, 0, hu, answers[i], 1, false) - 16 * hu;
+      hints(dl, bx + (bw - hw) * 0.5f, by + bh * 0.5f, hu, answers[i], a);
+    }
     return;
   }
   if (k.look == 2) {

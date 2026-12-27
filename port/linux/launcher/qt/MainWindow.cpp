@@ -20,6 +20,7 @@
 #include "pages/ReplaysPage.h"
 #include "pages/ModsPage.h"
 #include "pages/LeaderboardPage.h"
+#include "pages/StagesPage.h"
 
 #include <QApplication>
 #include <QCursor>
@@ -157,6 +158,12 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
   canvas_->pages()->addWidget(scrolled(build_));
   leaderboard_ = new pages::LeaderboardPage;
   canvas_->pages()->addWidget(scrolled(leaderboard_));   // nav 6, the sidebar's Leaderboard
+  stages_ = new pages::StagesPage;
+  stages_->on_play = [this] { act(skin::A_PLAY_OFFLINE, 0); };
+  stages_->on_connect = [] { core::yougame::connect_code(); };
+  stages_->on_opponents = [this] { act(skin::A_SB_DOWNLOADS, 0); stages_->update(); };
+  stages_->on_say = [this](const QString& s) { toast(s); };
+  canvas_->pages()->addWidget(stages_);   // nav 7, the sidebar's Stages
   canvas_->set_on_act([this](int a, int arg) { act(a, arg); });
   setCentralWidget(canvas_);
 #ifdef __APPLE__
@@ -202,7 +209,7 @@ void MainWindow::refresh_state(bool status) {
   s.me.code = QString::fromStdString(yg.code);
   s.me.message = QString::fromStdString(yg.message);
   // The lobby: polled while its pages are on screen (the worker asks YouGame only then, as on Windows).
-  const bool view = (s.nav == 0 || s.nav == 1 || s.nav == 6) && isVisible() && !isMinimized();   // 6: the ladder
+  const bool view = (s.nav == 0 || s.nav == 1 || s.nav == 6 || s.nav == skin::kNavStages) && isVisible() && !isMinimized();   // 6: the ladder; Stages has the rail
   if (view != lobby_view_) { lobby_view_ = view; core::yglobby::set_view(view); }
   s.lobby = core::yglobby::current();
 #ifdef __APPLE__
@@ -236,6 +243,7 @@ void MainWindow::refresh_state(bool status) {
 #endif
   }
   if (const std::string said = core::yglobby::take_feedback(); !said.empty()) toast(QString::fromStdString(said));
+  if (const std::string said = core::stages::take_said(); !said.empty()) toast(L10(QString::fromStdString(said)));
   s.toast = QDateTime::currentMSecsSinceEpoch() < toast_until_ ? toast_ : QString();
   if (status) {   // the parts that read files: every few ticks
     const auto slippi = core::slippi::account();
@@ -260,6 +268,7 @@ void MainWindow::refresh_state(bool status) {
   }
   canvas_->set_state(s);
   if (s.nav == 6) leaderboard_->set_data(s.lobby);
+  if (s.nav == skin::kNavStages) stages_->refresh();
   if (status) refresh_pages();
 }
 
@@ -366,6 +375,7 @@ void MainWindow::act(int a, int arg) {
       canvas_->set_state(s);
       if (arg == 3) replays_->shown();
       if (arg == 4) mods_->shown();
+      if (arg == skin::kNavStages) stages_->shown();
       break;
     case skin::A_BETA: {   // a changed lobby_beta restarts the launcher (core asks; tick() quits)
       auto o = core::settings::options();
@@ -373,21 +383,10 @@ void MainWindow::act(int a, int arg) {
       core::settings::set_options(o);
       break;
     }
-    case skin::A_SB_DOWNLOADS: {   // "Enable Custom Stages": saved at once; the game reads it when it starts
+    case skin::A_SB_DOWNLOADS: {   // "Opponents' stages", a switch: saved at once; the game reads it when it starts
       namespace cs = launcher::custom_stages;
       auto o = core::settings::options();
-      QMenu menu(this);
-      menu.addAction(L10(QString::fromLatin1(cs::kTitle)))->setEnabled(false);
-      for (const int c : cs::kMenu) {
-        QAction* a = menu.addAction(L10(QString::fromLatin1(cs::option(c))));
-        a->setCheckable(true);
-        a->setChecked(c == o.custom_stages);
-        a->setData(c);
-      }
-      const QAction* picked = menu.exec(QCursor::pos());
-      if (!picked || picked->data().toInt() == o.custom_stages) break;
-      o = core::settings::options();   // the menu was open for a while
-      o.custom_stages = picked->data().toInt();
+      o.custom_stages = cs::flipped(o.custom_stages);
       core::settings::set_options(o);
       toast(L10(QString::fromLatin1(cs::changed(o.custom_stages, core::game::playing()))));
       break;
@@ -409,6 +408,7 @@ void MainWindow::act(int a, int arg) {
       else if (arg == 3) QDesktopServices::openUrl(QUrl(QStringLiteral("https://discord.gg/nw9h5uj4K9")));
       else if (arg == 1) look_menu();
       else if (arg == skin::kToolLeaderboard) { act(skin::A_NAV, 6); return; }
+      else if (arg == skin::kToolStages) { act(skin::A_NAV, skin::kNavStages); return; }
       else if (arg == skin::kToolFriends) {   // the rail's Friends list, on the Play page
         s.nav = 0;
         s.rail_tab = 1;
@@ -689,7 +689,7 @@ void MainWindow::look_menu() {
 #endif
   // Windows' Look menu "Chats" (owner 12-05), with the Beta lobby's chat: windows docked along the bottom, or tabs in
   // the rail; the lines' times.
-  QAction* chat_windows = nullptr; QAction* chat_tabs = nullptr; QAction* chat_times = nullptr;
+  QAction* chat_windows = nullptr; QAction* chat_tabs = nullptr; QAction* chat_times = nullptr; QAction* pixels = nullptr;
   if (swift_chat::available() && canvas_->state().beta) {
     menu.addSeparator();
     header(L10(QStringLiteral("Chats")));
@@ -702,6 +702,8 @@ void MainWindow::look_menu() {
     chat_times->setCheckable(true); chat_times->setChecked(core::settings::ini_value("chattimes") != "0");
   }
   menu.addSeparator();
+  pixels = menu.addAction(L10(QStringLiteral("Pixel fighter icons")));
+  pixels->setCheckable(true); pixels->setChecked(core::settings::ini_value("pixelicons") == "1");
   QAction* color = menu.addAction(L10(QStringLiteral("Launcher color")));
   QMenu* langs = menu.addMenu(L10(QStringLiteral("Language")));
   add_languages(langs);
@@ -719,6 +721,12 @@ void MainWindow::look_menu() {
 #endif
   if (picked && (picked == chat_windows || picked == chat_tabs)) {
     core::settings::set_ini_value("dmstyle", picked == chat_tabs ? "1" : "");
+    refresh_state(false);
+    return;
+  }
+  if (picked && picked == pixels) {
+    core::settings::set_ini_value("pixelicons", core::settings::ini_value("pixelicons") == "1" ? "" : "1");
+    update(); for (QWidget* w : findChildren<QWidget*>()) w->update();
     refresh_state(false);
     return;
   }

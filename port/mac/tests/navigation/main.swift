@@ -147,15 +147,16 @@ func testSidebar() {
     window.setContentSize(NSSize(width: 1040 + size * 12, height: 620 + size * 5))
     window.appearance = NSAppearance(named: size % 2 == 0 ? .aqua : .darkAqua)
     settle(0.03)
-    for step in 1..<pages.count {
-      for _ in pages {
-        let from = store.page
-        let to = pages[(pages.firstIndex(of: from)! + step) % pages.count]
-        click(to, [0.08,0.5,0.92][(size + step) % 3])
+    // Every page to every other one, whatever their number (a fixed stride only reaches them all when it is prime).
+    for (i, from) in pages.enumerated() {
+      for (j, to) in pages.enumerated() where i != j {
+        if store.page != from { click(from, 0.5) }
+        click(to, [0.08,0.5,0.92][(size + i + j) % 3])
+        precondition(store.page == to, "A click did not open its page")
         cases.insert("\(size)-\(from.rawValue)-\(to.rawValue)")
       }
     }
-    precondition(cases.count == (size+1)*42)
+    precondition(cases.count == (size + 1) * pages.count * (pages.count - 1))
     print("PASS", cases.count, "distinct navigation cases")
   }
   print("TOTAL", clicks, "native button actions", cases.count, "unique size and page transitions")

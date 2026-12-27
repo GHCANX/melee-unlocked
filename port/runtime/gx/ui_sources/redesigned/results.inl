@@ -57,7 +57,7 @@ inline void format_player_name(char* out, size_t n, const MuRuiResultsPlayer& p)
     std::snprintf(out, n, "%s", theme::fighter_info(p.char_kind).upper_name);
     return;
   }
-  std::snprintf(out, n, "PLAYER %d", (int)p.port + 1);
+  std::snprintf(out, n, theme::ui_text("PLAYER %d"), (int)p.port + 1);
 }
 
 inline void draw_stock_row(ImDrawList* dl, assets::DiscAssetBank& bank,
@@ -235,11 +235,11 @@ inline void draw_results(ImDrawList* dl, const theme::Fonts& fonts, assets::Disc
     const uint32_t mins = cs / 6000u;
     const uint32_t secs = (cs / 100u) % 60u;
     const uint32_t rem_cs = cs % 100u;
-    char meta[128];
+    char meta[256];
     std::snprintf(meta, sizeof meta, "%s  |  %s  |  %02u:%02u.%02u  |  %s",
-                  no_contest ? "NO CONTEST" : "GAME SET", st_name,
+                  theme::ui_text(no_contest ? "NO CONTEST" : "GAME SET"), theme::ui_text(st_name),
                   (unsigned)mins, (unsigned)secs, (unsigned)rem_cs,
-                  match_mode_label(res.match_mode));
+                  theme::ui_text(match_mode_label(res.match_mode)));
     const Type mt = theme::role(fonts, Role::Mono, u, 18.0f);
     theme::draw_text(dl, mt, ImVec2(g.ux(48.0f) + slide_dx, g.uy(58.0f)),
                      no_contest ? tok::haze(content_a) : tok::void_(0.78f * content_a), meta);
@@ -346,8 +346,8 @@ inline void draw_results(ImDrawList* dl, const theme::Fonts& fonts, assets::Disc
     float ux = rx0;
     if (snap.set_best_of > 0) {
       const int to_win = (int)(snap.set_best_of / 2) + 1;
-      char set_lbl[32];
-      std::snprintf(set_lbl, sizeof set_lbl, "BEST OF %d", (int)snap.set_best_of);
+      char set_lbl[64];
+      std::snprintf(set_lbl, sizeof set_lbl, theme::ui_text("BEST OF %d"), (int)snap.set_best_of);
       ux += theme::draw_chip(dl, fonts, set_lbl, ImVec2(ux, ry + 32.0f * u), u,
                              tok::ink700(content_a), tok::mist(content_a), 32.0f, 18.0f) + 12.0f * u;
       for (int side = 0; side < 2; ++side) {
@@ -389,8 +389,11 @@ inline void draw_results(ImDrawList* dl, const theme::Fonts& fonts, assets::Disc
     Type ht = theme::role(fonts, Role::DisplayXL, u, g.is_narrow ? 68.0f : 86.0f);
     ht.font = theme::pick_font(fonts.bc900);
     const float hbase = ry + 64.0f * u;
-    theme::draw_text(dl, ht, ImVec2(rx0 + 5.0f * u, hbase + 5.0f * u), tok::void_(0.55f * content_a), "RESULTS");
-    theme::draw_text(dl, ht, ImVec2(rx0, hbase), tok::paper(content_a), "RESULTS");
+    // Clear of the two tabs beside it (132 and 122 wide, 8 between them) in every language.
+    char fitted[128];
+    ht.px = theme::fit_text(ht, "RESULTS", TextOpts{}, rx1 - rx0 - 286.0f * u, fitted, sizeof fitted);
+    theme::draw_text(dl, ht, ImVec2(rx0 + 5.0f * u, hbase + 5.0f * u), tok::void_(0.55f * content_a), fitted);
+    theme::draw_text(dl, ht, ImVec2(rx0, hbase), tok::paper(content_a), fitted);
 
     // Tab pills on the right
     const float tab_h = 34.0f * u;
@@ -500,7 +503,7 @@ inline void draw_results(ImDrawList* dl, const theme::Fonts& fonts, assets::Disc
       // at b.x - 260u): "MR. GAME & WATCH" or a long tag otherwise runs under the stats in a 4:3 column.
       const float name_w = (b.x - 260.0f * u - 44.0f * u) - nx;
       auto draw_fit = [&](const Type& t, const char* s, float y, ImU32 col) {
-        char fit[64];
+        char fit[128];
         Type tf = t;
         tf.px = theme::fit_text(t, s, TextOpts{}, name_w, fit, sizeof fit);
         tf.tracking = t.tracking * tf.px / t.px;

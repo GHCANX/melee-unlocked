@@ -1,4 +1,4 @@
-// A Stage Builder custom stage inside a replay and its live copies (this fork only), so a viewer needs no stage file.
+// A Stage Builder custom stage inside a replay and its live copies, so a viewer needs no stage file.
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // A match on a custom stage names it in Game Start (sourceport/game/mexstages/stagebuilder_fork/sb_replay.c). Its

@@ -182,7 +182,7 @@ Info inspect(const std::filesystem::path& path,bool with_stats) {
     if(command==0x36 && length>=0x241) {
       info.valid=true; info.version=std::to_string(event[1])+"."+std::to_string(event[2])+"."+std::to_string(event[3]);
       info.stage_id=int(be16(event+0x13)); info.stage=stage_name(info.stage_id);
-      // Stage Builder (fork): a match on a custom stage names it in the Game Info block's callback
+      // Stage Builder: a match on a custom stage names it in the Game Info block's callback
       // slots, 0x40..0x5B of the block at event+5 (sourceport/game/mexstages/stagebuilder_fork/sb_replay.c).
       if(const uint8_t* sb=event+5+0x40;sb[0]=='S' && sb[1]=='B' && sb[2]>=1 && sb[2]<=3 && (sb[3]==31 || sb[3]==32 || sb[3]==28 || sb[3]==8 || sb[3]==2)) {
         for(int c=0;c<16 && sb[12+c];++c) info.custom_stage+=sb[12+c]>=0x20 && sb[12+c]<0x7f?char(sb[12+c]):'_';

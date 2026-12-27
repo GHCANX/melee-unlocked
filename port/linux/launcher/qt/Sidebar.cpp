@@ -5,6 +5,7 @@
 #include "SkinPaint.h"
 #include "LobbyPaint.h"
 #include "Theme.h"
+#include "launcher_stages.h"
 #include "launcher_custom_stages.h"
 
 #include <QPainter>
@@ -68,16 +69,18 @@ void paint_sidebar(Paint& c, const State& s, double sw, bool compact, const QIma
   // Windows sidebar(): the pages, then Leaderboard and Friends, then the lobby Beta and Enable Custom Stages under
   // them. A short window packs the rows closer (the account card and the tools keep their room at the bottom).
   const double start = c.H < 530 ? 43 : 52.5;
-  const double switches_h = (s.beta_switch ? 42 : 0) + 56;
-  const double step = std::max(26.0, std::min(40.0, (c.H - 94 - start - switches_h - 10) / 9.6));
+  const double quiet = 28, switches_h = 4 + (s.beta_switch ? s.beta ? quiet : 42 : 0);   // launcher_skin.cpp sidebar()
+  const double room = c.H - 94 - start - switches_h - 10;
+  const double step = std::max(26.0, launcher::stages::offered() ? std::min(40.0, room / 9.9) - 3 : std::min(40.0, room / 9.6));   // one row more with Stages
   static const Icon icons[6] = {I_PLAY, I_EYE, I_RULES, I_FILM, I_MODS, I_BUILD};
   static const char* names[6] = {"Play", "Spectate", "Game", "Replays", "Mods", "Build"};
   auto selected_box = [&](double y, double h) {
     fill_box(p, 12, y, 191 + o, h, 7, P.raised);
     melee_text::frame(p, QRectF(12, y, 191 + o, h), P.raised, P.raised, P.accent);
   };
+  const int stages_row = launcher::stages::offered() ? 1 : 0;   // right under Mods (owner 12-27); no row before its listing exists
   for (int i = 0; i < 6; ++i) {
-    const double y = start + step * i;
+    const double y = start + step * (i + (i == 5 ? stages_row : 0));
     const QRectF r(12, y, 191 + o, step);
     const bool sel = i == s.nav;
     if (sel) selected_box(y, step);
@@ -89,30 +92,32 @@ void paint_sidebar(Paint& c, const State& s, double sw, bool compact, const QIma
       tx(p, QString::number(s.lobby.live.size()), 150 + o, y + step / 2 - 8, font(Face::F12), P.dim, 41, Qt::AlignRight);
   }
   // Leaderboard (its own page here; Windows opens it in the settings hub) and Friends (the rail's Friends list).
-  const double tools_y = start + step * 6 + 10, row = step * .9;
-  static const char* links[2] = {"Leaderboard", "Friends"};
-  static const int link_acts[2] = {kToolLeaderboard, kToolFriends};
-  static const Icon link_icons[2] = {I_PERSON, I_FRIEND};
-  for (int i = 0; i < 2; ++i) {
-    const double y = tools_y + row * i;
-    const bool sel = i == 0 && s.nav == 6;
+  // One list with the pages, the same size and look, as Windows (owner 12-14, 12-15).
+  const double tools_y = start + step * (6 + stages_row), row = step;
+  static const char* links[3] = {"Stages", "Leaderboard", "Friends"};
+  static const int link_acts[3] = {kToolStages, kToolLeaderboard, kToolFriends};
+  static const Icon link_icons[3] = {I_GLOBE, I_PERSON, I_FRIEND};
+  for (int i = 1 - stages_row; i < 3; ++i) {
+    const double y = i == 0 ? start + step * 5 : tools_y + row * (i - 1);
+    const bool sel = (i == 0 && s.nav == kNavStages) || (i == 1 && s.nav == 6);
     if (sel) selected_box(y, row);
     else if (c.hot(A_TOOL, link_acts[i])) fill_box(p, 12, y, 191 + o, row, 7, P.raised);
-    icon(p, link_icons[i], 24, y + row / 2 - 9, 17, sel ? QColor(Qt::white) : P.text2);
-    melee_text::draw(p, QString::fromLatin1(links[i]), 56, y + row / 2 - 8, 18, sel ? QColor(Qt::white) : P.text, 140 + o);
+    icon(p, link_icons[i], 24, y + row / 2 - 10, 20, sel ? QColor(Qt::white) : P.text2);
+    melee_text::draw(p, QString::fromLatin1(links[i]), 56, y + row / 2 - 8.2, 21, sel ? QColor(Qt::white) : QColor(201, 201, 201), 140 + o);
     c.hit(QRectF(12, y, 191 + o, row), A_TOOL, link_acts[i]);
   }
   const double switches_y = tools_y + row * 2 + 10;
-  double beta_h = 0;
-  if (s.beta_switch) {
-    frame_button(c, 12, switches_y, 191 + o, 34, s.beta ? QStringLiteral("Leave the lobby Beta") : QStringLiteral("Try the lobby Beta"), 16, A_BETA);
-    beta_h = 34 + 8;
+  const double beta_h = switches_h;
+  {
+    double y = switches_y + 4; const double edge = 191 + o; const QFont f13 = font(Face::F13);
+    const auto lit = [&](int act) { const bool hot = c.hot(act, 0); if (hot) fill_box(p, 12, y, 191 + o, quiet, 7, P.raised); c.hit(QRectF(12, y, 191 + o, quiet), act); return hot; };
+    if (s.beta_switch && !s.beta) { frame_button(c, 12, switches_y, 191 + o, 34, QStringLiteral("Try the lobby Beta"), 16, A_BETA); y += 38; }
+    else hline(p, 24, switches_y - 3, edge - 24, P.soft_shell);
+    if (s.beta_switch && s.beta) {   // the same switch as Elo's
+      const bool hot = lit(A_BETA); tx(p, L10(QStringLiteral("Lobby Beta")), 24, y + 5.5, f13, hot ? P.text : P.text2, edge - 24 - 40);
+      fill_box(p, edge - 28, y + 6, 28, 16, 8, P.accent); dot(p, edge - 8, y + 14, 12, Qt::white); y += quiet;
+    }
   }
-  // "Enable Custom Stages", under the Beta button: its name, then a button with the choice (Windows: launcher_skin.cpp).
-  tx(p, QString::fromLatin1(launcher::custom_stages::kTitle), 12, switches_y + beta_h - 3, font(Face::F12), P.dim, 191 + o, Qt::AlignHCenter);
-  frame_button(c, 12, switches_y + beta_h + 14, 191 + o, 34,
-               QString::fromLatin1(launcher::custom_stages::value(s.custom_stages)), 16, A_SB_DOWNLOADS);
-  beta_h += 14 + 34 + 8;
 
   const double my = c.H - 88.5;   // your card
   // Bailey (or the player's picture) above the card, centred, never past her own pixels.
