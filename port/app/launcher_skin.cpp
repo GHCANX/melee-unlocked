@@ -260,7 +260,13 @@ void palette() {
 // ---------------------------------------------------------------- drawing
 HFONT g_f13 = nullptr, g_f12 = nullptr, g_f13b = nullptr, g_f15 = nullptr, g_f30 = nullptr, g_f11 = nullptr, g_f11b = nullptr; int g_font_dpi = 0;
 HFONT g_chat_name = nullptr;
-HFONT font(double px, int weight, const wchar_t* face = L"Segoe UI") { LOGFONTW lf{}; lf.lfHeight = -X(px); lf.lfWeight = weight; lf.lfQuality = CLEARTYPE_QUALITY; wcscpy_s(lf.lfFaceName, face); return CreateFontIndirectW(&lf); }
+// The launcher's language has a face of its own for Japanese, Chinese and Korean (launcher_lang.h); else Segoe UI.
+const std::wstring& text_face() {
+  static std::string code = "?"; static std::wstring face;
+  if (const std::string now = launcher::lang::current(); now != code) { code = now; face = launcher::lang::ui_face(); if (face.empty()) face = L"Segoe UI"; }
+  return face;
+}
+HFONT font(double px, int weight, const wchar_t* face = nullptr) { if (!face) face = text_face().c_str(); LOGFONTW lf{}; lf.lfHeight = -X(px); lf.lfWeight = weight; lf.lfQuality = CLEARTYPE_QUALITY; wcscpy_s(lf.lfFaceName, face); return CreateFontIndirectW(&lf); }
 // The face for a line Melee's own letters cannot draw. Segoe UI has no Japanese, Chinese or Korean, and what Windows puts
 // in its place at these sizes is an old bitmap font.
 const wchar_t* face_of(const std::wstring& s) {
@@ -270,10 +276,14 @@ const wchar_t* face_of(const std::wstring& s) {
     if (c >= 0xAC00 && c <= 0xD7AF) return L"Malgun Gothic";
     han = han || (c >= 0x3400 && c <= 0x9FFF);
   }
-  return !han ? L"Segoe UI" : launcher::lang::current() == "ja" ? L"Yu Gothic UI" : L"Microsoft YaHei UI";
+  return !han ? nullptr : launcher::lang::current() == "ja" ? L"Yu Gothic UI" : L"Microsoft YaHei UI";
 }
+// Such a line at Melee's size n. Those scripts are unreadable under 12 px.
+HFONT plain_font(double n, const std::wstring& s) { const wchar_t* f = face_of(s); return font(f ? std::max(12.0, n * 0.62) : n * 0.62, FW_SEMIBOLD, f); }
 void fonts() {
-  if (g_font_dpi == dpi()) return;
+  static std::wstring made_for;
+  if (g_font_dpi == dpi() && made_for == text_face()) return;
+  made_for = text_face();
   for (HFONT f : {g_f13, g_f12, g_f13b, g_f15, g_f30, g_f11, g_f11b, g_chat_name}) if (f) DeleteObject(f);
   g_font_dpi = dpi();
   g_f13 = font(13, FW_NORMAL); g_f12 = font(12, FW_NORMAL); g_f13b = font(13, FW_SEMIBOLD); g_f15 = font(15, FW_NORMAL);
@@ -346,7 +356,7 @@ int cell_of(double n) { return std::max(6, X(n * 0.78)); }
 int mw(HDC dc, const std::wstring& s0, double n) {
   const std::wstring s = L10(s0);
   const int w = launcher::melee_look::width_cell(s, cell_of(n)); if (w >= 0) return w;
-  HFONT f = font(n * 0.62, FW_SEMIBOLD, face_of(s)); const int v = text_w(dc, f, s); DeleteObject(f); return v;
+  HFONT f = plain_font(n, s); const int v = text_w(dc, f, s); DeleteObject(f); return v;
 }
 void mt(HDC dc, const std::wstring& s0, double x, double y, double n, COLORREF c, double maxw = 0, double skew = 0, UINT align = DT_LEFT) {
   const std::wstring s = L10(s0);
@@ -359,7 +369,7 @@ void mt(HDC dc, const std::wstring& s0, double x, double y, double n, COLORREF c
   const int cell = cell_of(n);
   RECT r{X(x), X(y), maxw > 0 ? X(x + maxw) : X(x) + mw(dc, s, n) + X(2), X(y) + cell};
   if (launcher::melee_look::text_cell(dc, s, r, cell, c, align | DT_TOP | DT_SINGLELINE | DT_END_ELLIPSIS, skew)) return;
-  HFONT f = font(n * 0.62, FW_SEMIBOLD, face_of(s)); HGDIOBJ o = SelectObject(dc, f); SetBkMode(dc, TRANSPARENT); SetTextColor(dc, c);
+  HFONT f = plain_font(n, s); HGDIOBJ o = SelectObject(dc, f); SetBkMode(dc, TRANSPARENT); SetTextColor(dc, c);
   DrawTextW(dc, s.c_str(), -1, &r, align | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS); SelectObject(dc, o); DeleteObject(f);
 }
 void hit(RECT r, int act, int arg = 0) { g_hits.push_back({r, act, arg}); }
