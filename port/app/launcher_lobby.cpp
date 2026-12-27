@@ -9,6 +9,7 @@
 #include <commdlg.h>
 #include <nlohmann/json.hpp>
 #include "launcher_lobby.h"
+#include "launcher_yglobby.h"
 #include "launcher_lobby_p2p.h"
 #include "launcher_theme.h"
 #include "launcher_lang.h"
@@ -1400,7 +1401,7 @@ LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp) {
     lobby_tips=tips;
     for(int i=0;i<26;++i) {
       stock_names[i]=wide(characters[i]); control(CHARACTER_FIRST+i,L"BUTTON",stock_names[i].c_str());
-      stock_icons[i]=(HICON)LoadImageW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(100+i),IMAGE_ICON,U(24),U(24),LR_DEFAULTCOLOR);
+      stock_icons[i]=CopyIcon(launcher::yglobby::fighter_icon(i,U(24)));
       stock_icon_offsets[i]=visible_icon_offset(stock_icons[i]);
       TOOLINFOW tip{sizeof tip}; tip.uFlags=TTF_IDISHWND|TTF_SUBCLASS; tip.hwnd=w; tip.uId=(UINT_PTR)GetDlgItem(w,CHARACTER_FIRST+i); tip.lpszText=stock_names[i].data(); SendMessageW(tips,TTM_ADDTOOLW,0,(LPARAM)&tip);
     }

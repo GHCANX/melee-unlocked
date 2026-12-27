@@ -123,7 +123,7 @@ void shade(HDC dc,RECT r,COLORREF c,BYTE alpha) {
 }
 // The player's own costume (12-08: a green Falcon showed in his first colours): the disc's stock icon the game wrote
 // beside the launcher (host write_stock_icon_cache, User\StockIcons\<character>-<costume>.rgba); else the built-in icon.
-struct CostumeIcon { HBITMAP bitmap=nullptr; int w=0,h=0; bool tried=false; };
+struct CostumeIcon { HBITMAP bitmap=nullptr; int w=0,h=0; bool tried=false; std::vector<uint32_t> art; std::map<int,HICON> sharp; };
 bool costume_icon(HDC dc,int character,int costume,int x,int y,int size) {
   if(character<0||character>=26||costume<1||costume>5) return false;   // costume 0: the built-in icon is that one
   static CostumeIcon cache[26][6];
@@ -149,12 +149,19 @@ bool costume_icon(HDC dc,int character,int costume,int x,int y,int size) {
               d[i]=uint8_t(rgba[i+2]*a/255); d[i+1]=uint8_t(rgba[i+1]*a/255); d[i+2]=uint8_t(rgba[i]*a/255); d[i+3]=uint8_t(a);
             }
             c.bitmap=bm; c.w=int(wh[0]); c.h=int(wh[1]);
+            if(c.w==24&&c.h==24) for(size_t i=0;i<rgba.size();i+=4)
+              c.art.push_back(uint32_t(rgba[i+3])<<24|uint32_t(rgba[i])<<16|uint32_t(rgba[i+1])<<8|rgba[i+2]);
           }
         }
       }
     }
   }
   if(!c.bitmap) return false;
+  if(launcher::yglobby::pixel_icons()&&!c.art.empty()) {   // Fighter icons: Pixel
+    HICON& icon=c.sharp[size];
+    if(!icon) icon=launcher::yglobby::sharp_icon(c.art.data(),size);
+    if(icon) return DrawIconEx(dc,x,y,icon,size,size,0,nullptr,DI_NORMAL)!=FALSE;
+  }
   HDC md=CreateCompatibleDC(dc); HGDIOBJ old=SelectObject(md,c.bitmap);
   SetStretchBltMode(dc,HALFTONE);
   BLENDFUNCTION f{AC_SRC_OVER,0,255,AC_SRC_ALPHA};
@@ -165,7 +172,7 @@ bool costume_icon(HDC dc,int character,int costume,int x,int y,int size) {
 void char_icon(HDC dc,int character,int x,int y,int size,int costume=0) {
   if(character<0||character>=26) return;
   if(costume_icon(dc,character,costume,x,y,size)) return;
-  HICON icon=(HICON)LoadImageW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(100+character),IMAGE_ICON,size,size,LR_SHARED);
+  HICON icon=launcher::yglobby::fighter_icon(character,size);
   if(icon) DrawIconEx(dc,x,y,icon,size,size,0,nullptr,DI_NORMAL);
 }
 int text_width(HDC dc,const std::wstring& s,HFONT f) {
