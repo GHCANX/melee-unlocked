@@ -58,8 +58,8 @@
       "host": "battlefield",
       "description": "Ten wooden planks strung between two cliffs. The bridge sags under weight, bounces fighters off, snaps under a heavy crowd and reels itself back.",
       "file": "stages/rope_bridge.sbstage",
-      "sha256": "948ab74dda1df1b05e527da1d74f6fa432279a9073af41ee5ec7b5fb0f040fe0",
-      "size": 4435
+      "sha256": "9430cf6b4323a722e4926dd0cc02083449f0d24650ecea80fe5795ffa43ef083",
+      "size": 4447
     },
     {
       "id": "topple_towers",
@@ -78,8 +78,8 @@
       "host": "battlefield",
       "description": "A deck over a pit with two pairs of portals. Touch any part of one and come out of its partner with your speed, turned to match.",
       "file": "stages/portal_gap.sbstage",
-      "sha256": "662691728277f777200555cce38d1105bd7780ada36e96c5db8b99cd560c7d71",
-      "size": 5363
+      "sha256": "6ff086e9bd54377b0623107cc94da5177c2a300dd3698fe4d5818f19e795898e",
+      "size": 5316
     },
     {
       "id": "vine_swing",
@@ -118,8 +118,8 @@
       "host": "battlefield",
       "description": "Jumps and landings dent the ground; spikes, meteors and hard landings dig craters. Items are buried along the way. Hit the switch to fill it all back in.",
       "file": "stages/crater_field.sbstage",
-      "sha256": "ec8c01f19d2f0e6ed13e21bd99721887eb6566e3c1bf2b239b1dfd956a806426",
-      "size": 1801
+      "sha256": "bd3fd542989c275775f4e26138d9c337918a12a84d4b6b2eceae6027edec107e",
+      "size": 1712
     },
     {
       "id": "gravity_flip",
@@ -130,6 +130,66 @@
       "file": "stages/gravity_flip.sbstage",
       "sha256": "1d16ae9cd664322d541742aa704cb8f3f66775d414811d89147a82de5b5aabc9",
       "size": 2033
+    },
+    {
+      "id": "moonlit_pier",
+      "name": "Moonlit Pier",
+      "author": "GHCANX",
+      "host": "battlefield",
+      "description": "A quiet pier at night: one deck, two low platforms, no hazards.",
+      "file": "stages/moonlit_pier.sbstage",
+      "sha256": "8fe6899102b4ad797390d26f1cf6cbcf1bc97ecaca62dff4209336581c8e475f",
+      "size": 6314
+    },
+    {
+      "id": "night_express",
+      "name": "Night Express",
+      "author": "GHCANX",
+      "host": "battlefield",
+      "description": "Fight along the roofs of a moving train while platforms fly past overhead.",
+      "file": "stages/night_express.sbstage",
+      "sha256": "a1d6ffed0bc426630f6211ee3da19e7eee277978f8164a99f3dbf7f9e17cfd3f",
+      "size": 9210
+    },
+    {
+      "id": "clockwork_tower",
+      "name": "Clockwork Tower",
+      "author": "GHCANX",
+      "host": "battlefield",
+      "description": "The hands of a great clock are platforms, turning all match long.",
+      "file": "stages/clockwork_tower.sbstage",
+      "sha256": "fec3071814d664337df732f1c5ff624989f4782125bf7f09feb6963363354448",
+      "size": 9253
+    },
+    {
+      "id": "mushroom_hollow",
+      "name": "Mushroom Hollow",
+      "author": "GHCANX",
+      "host": "battlefield",
+      "description": "A forest island with bouncy blue mushrooms off each side to launch you back up.",
+      "file": "stages/mushroom_hollow.sbstage",
+      "sha256": "66907918cebb3cbc5d95cc98713af2a86d1cc7b0851e5fbf8780f045f1c2a0a8",
+      "size": 8476
+    },
+    {
+      "id": "foundry_line",
+      "name": "Foundry Line",
+      "author": "GHCANX",
+      "host": "battlefield",
+      "description": "Conveyor floors carry you toward the edges while a platform swings overhead.",
+      "file": "stages/foundry_line.sbstage",
+      "sha256": "c6925b2878319517a3c327697d93695027719f88e1dc3469d975a92f2b33b847",
+      "size": 6524
+    },
+    {
+      "id": "castle_gate",
+      "name": "Castle Gate",
+      "author": "GHCANX",
+      "host": "battlefield",
+      "description": "A wooden gate splits the courtyard until someone breaks it. Barrels below fire you back up.",
+      "file": "stages/castle_gate.sbstage",
+      "sha256": "1341d8aab7d75118d903f4c66cf13dae65cfafcea180b3d4216a9635d818a8f3",
+      "size": 6686
     }
   ]
 }
