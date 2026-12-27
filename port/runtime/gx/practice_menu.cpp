@@ -714,12 +714,13 @@ Row odds_row(const char* label, uint8_t* group, int count, int index, const uint
   r.group2 = group2; r.group2_count = count2;
   r.low = 0; r.high = 100; r.step = 5;
   const int share = share_of(group, count, index, group2, count2);
-  char buf[96];
-  if (!group[index]) std::snprintf(buf, sizeof buf, "%s: never.", label);
-  else if (share >= 100) std::snprintf(buf, sizeof buf, "%s every time.", label);
+  char buf[256];   // translations take up to three bytes a letter
+  if (!group[index]) std::snprintf(buf, sizeof buf, tr("%s: never."), tr(label));
+  else if (share >= 100) std::snprintf(buf, sizeof buf, tr("%s every time."), tr(label));
   else {
     const int n = std::max(1, (share + 5) / 10);
-    std::snprintf(buf, sizeof buf, n == 1 ? "%s 1 time in 10." : "%s %d times in 10.", label, n);
+    if (n == 1) std::snprintf(buf, sizeof buf, tr("%s 1 time in 10."), tr(label));
+    else std::snprintf(buf, sizeof buf, tr("%s %d times in 10."), tr(label), n);
   }
   r.about = buf;
   return r;
@@ -861,7 +862,7 @@ std::vector<Row> rows_for(Page p) {
         rows.push_back(action_row("Teams", kActTeams, g_last_teams, "Two against two: all four enter the same connect code."));
         int n = 0;
         for (const std::string& code : slippi::online::config().blocked_codes) n += code.empty() ? 0 : 1;
-        char b[24]; std::snprintf(b, sizeof b, n ? "%d codes" : "None", n);
+        char b[64]; std::snprintf(b, sizeof b, tr(n ? "%d codes" : "None"), n);
         rows.push_back(page_row("Blocklist", Page::Blocked, b, "Codes you do not want to play in Unranked, on Slippi and YouGame."));
       }
       break;
@@ -2409,7 +2410,7 @@ void rail_status(ImDrawList* dl, float x, float y, float w, float u, const Frame
   }
   int n = 0;
   for (const std::string& code : slippi::online::config().blocked_codes) n += code.empty() ? 0 : 1;
-  char b[24]; std::snprintf(b, sizeof b, n ? "%d codes" : "None", n);
+  char b[64]; std::snprintf(b, sizeof b, tr(n ? "%d codes" : "None"), n);
   y += rail_card(dl, x, y, w, u, "Blocklist", b, false, true, a) + 9 * u;
   const practice_cpu::Status st = practice_cpu::status();
   y += rail_card(dl, x, y, w, u, "CPU now", !g_c.enabled ? "Off" : (st.driving ? plan_text(st.plan) : "Waiting"), false, true, a) + 9 * u;
