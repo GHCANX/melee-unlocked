@@ -517,8 +517,8 @@ void sidebar(HDC dc, const launcher::yglobby::Data& d, int H, double sw = 216) {
     draw_art(dc, g_logo, g_logo_w, g_logo_h, X((sw - lw) / 2), X(11), X(lw), X(lh));
     start = 98;
   } else mt(dc, L"Melee Unlocked", 22, 17, 25, RGB(242, 242, 242), g_compact ? 152 : 0);   // clear of the edge beside a page
-  // The Beta switch and "Enable Custom Stages" sit under the pages, 42 each and 14 for its name.
-  const double beta_h = (g_beta_toggle ? 42 : 0) + (g_custom_stages_pick ? 56 : 0);
+  // Under the pages: "Try the lobby Beta" as a button; once on, one quiet row with a switch (owner 12-27).
+  const double quiet = 28, beta_h = 4 + (g_beta_toggle ? g_beta ? quiet : 42 : 0);
   // Reserve the account and footer first. The four secondary rows use 90% spacing.
   const double room = height - 94 - start - beta_h - 10;
   const double step = launcher::stages::offered() ? std::min(40., room / 9.9) - 3 : std::min(40., room / 9.6);   // one row more with Stages
@@ -580,12 +580,15 @@ void sidebar(HDC dc, const launcher::yglobby::Data& d, int H, double sw = 216) {
     if (!fresh.empty()) toast(fresh.size() == 1 ? fresh[0] : fresh[0] + L" (+" + std::to_wstring(fresh.size() - 1) + L" more)");
   }
   const double switches_y = tools_y + row * 2 + 10;   // under Leaderboard and Friends
-  if (g_beta_toggle) frame_button(dc, 12, switches_y, 191 + o, 34, g_beta ? L"Leave the lobby Beta" : L"Try the lobby Beta", 16, A_BETA);
-  const auto words = [](const std::string& s) { return std::wstring(s.begin(), s.end()); };   // plain ASCII
-  if (g_custom_stages_pick) {   // "Enable Custom Stages", under the Beta's: its name, then a button with the choice
-    const double y = switches_y + (g_beta_toggle ? 42 : 0);
-    tx(dc, words(launcher::custom_stages::kTitle), 12, y - 3, g_f12, P.dim, 191 + o, DT_CENTER);
-    frame_button(dc, 12, y + 14, 191 + o, 34, words(launcher::custom_stages::value(g_custom_stages)), 16, A_SB_DOWNLOADS);
+  {
+    double y = switches_y + 4; const double edge = 191 + o;   // its right edge, as the pages' names end
+    if (g_beta_toggle && !g_beta) { frame_button(dc, 12, switches_y, 191 + o, 34, L"Try the lobby Beta", 16, A_BETA); y += 38; }
+    else hline(dc, 24, switches_y - 3, edge - 24, P.soft_shell);
+    if (g_beta_toggle && g_beta) {   // the same switch as Elo's
+      const bool hot = is_hot(A_BETA, 0); if (hot) fill_box(dc, 12, y, 191 + o, quiet, 7, P.raised);   // it lights up as the pages do
+      hit(R(12, y, 191 + o, quiet), A_BETA); tx(dc, L"Lobby Beta", 24, y + 5.5, g_f13, hot ? P.text : P.text2, edge - 24 - 40);
+      fill_box(dc, edge - 28, y + 6, 28, 16, 8, P.accent); dot(dc, edge - 8, y + 14, 12, RGB(255, 255, 255)); y += quiet;
+    }
   }
   // you, then the tools row
   const double my = (H * 96.0 / dpi()) - 88.5;   // 622.5 in a 711 px window
@@ -959,8 +962,8 @@ void status_line_bar(HDC dc, double bottom) {
     mods = s.mods_on ? std::to_wstring(count) + L" on" : std::wstring(L"0");
     if (width_of(mods) > mods_room) mods.clear();
   }
-  part(2, true, s.mods_on ? kOk : P.dim, L"Mods", mods, P.text2, mods_limit);
-  part(3, false, 0, L"", s.version, P.text2);
+  if (!mods.empty()) part(2, true, s.mods_on ? kOk : P.dim, L"Mods", mods, P.text2, mods_limit);   // no room for the number: no word alone against the next one
+  if (content_right - x >= version_width - 12) part(3, false, 0, L"", s.version, P.text2);
   const bool extension_hot = is_hot(A_STATUS, 6);
   const auto clear_of_dms = [&](double x0, double x1) { return !dm || x1 < dm_l - 8 || x0 > dm_r + 8; };
   if (clear_of_dms(extension_x - 4, extension_x + extension_width)) {

@@ -161,6 +161,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
   stages_ = new pages::StagesPage;
   stages_->on_play = [this] { act(skin::A_PLAY_OFFLINE, 0); };
   stages_->on_connect = [] { core::yougame::connect_code(); };
+  stages_->on_opponents = [this] { act(skin::A_SB_DOWNLOADS, 0); stages_->update(); };
   stages_->on_say = [this](const QString& s) { toast(s); };
   canvas_->pages()->addWidget(stages_);   // nav 7, the sidebar's Stages
   canvas_->set_on_act([this](int a, int arg) { act(a, arg); });

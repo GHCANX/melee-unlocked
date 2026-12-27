@@ -283,6 +283,11 @@ bool g_auto_update = false;
 bool g_lobby_beta_saved = false;   // the ini's line, kept while this build does not offer the beta
 int custom_stages_default() { return launcher::stages::offered() ? launcher::custom_stages::kMatches : launcher::custom_stages::kOff; }   // on by itself only once the Stages page is open
 int g_custom_stages = custom_stages_default();   // launcher.ini sbdownloads=: "Enable Custom Stages"
+std::wstring custom_stages_label() {   // "Opponents' stages: On", in the player's language
+  std::wstring s = launcher::lang::txw(L"Opponents' stages: {}"); const std::string v = launcher::custom_stages::value(g_custom_stages);
+  if (const size_t p = s.find(L"{}"); p != std::wstring::npos) s.replace(p, 2, launcher::lang::txw(std::wstring(v.begin(), v.end())));
+  return s;
+}
 bool g_custom_stages_chosen = false;   // read from launcher.ini or picked: only then saved, so a player's own Disable stays when the default changes
 HWND g_sb_downloads_btn = nullptr;
 bool g_lobby_beta = launcher::beta::kShips;   // on by default (owner 12-13); launcher.ini lobbybeta=0: the player left it
@@ -1688,8 +1693,6 @@ void place_play_children() {
 
 void paint_play(HDC dc) {
   place_play_children();
-  if (!g_lobby_beta && !launcher::skin::shown()) draw_text(dc, widen(launcher::custom_stages::kTitle).c_str(), LR(404, 4, 144, 17), g_font_small, C_DIM,
-            DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
   draw_text(dc, L"MELEE NTSC 1.02 DISC IMAGE", LR(CX, 32, CW, 18), g_font_label, C_FAINT,
             DT_LEFT | DT_SINGLELINE | DT_VCENTER, S(1));
   round_rect(dc, LR(CX, 58, 274, 34), 7, C_FIELD, C_FIELD, C_FIELD_BORDER);
@@ -3360,7 +3363,7 @@ void pick_custom_stages() {
   g_custom_stages_chosen = true;
   save_ini();
   log_line("stage builder: custom stages: %s", cs::value(g_custom_stages));
-  if (g_sb_downloads_btn) set_text(g_sb_downloads_btn, cs::value(g_custom_stages));
+  if (g_sb_downloads_btn) SetWindowTextW(g_sb_downloads_btn, custom_stages_label().c_str());
   launcher::skin::set_custom_stages(g_custom_stages);
   launcher::skin::toast_text(launcher::lang::txw(widen(cs::changed(g_custom_stages, g_playing))));
 }
@@ -3508,8 +3511,8 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       // The lobby beta's switch on this look's Play page too (owner 12-08: "it needs to be very obvious"); the beta itself
       // always shows the sidebar look, whose button reads Leave the Beta.
       g_play[i++] = launcher::beta::kShips ? make(L"BUTTON", L"Try the lobby Beta", BS_OWNERDRAW, 554, 22, 144, 28, ID_BETA_SWITCH) : nullptr;
-      // "Enable Custom Stages" beside the Beta's (Classic look); its name is painted above it.
-      g_play[i++] = g_sb_downloads_btn = make(L"BUTTON", widen(launcher::custom_stages::value(g_custom_stages)).c_str(), BS_OWNERDRAW, 404, 22, 144, 28, ID_SB_DOWNLOADS);
+      // "Opponents' stages" beside the Beta's (Classic look; the sidebar look has it on the Stages page).
+      g_play[i++] = g_sb_downloads_btn = make(L"BUTTON", custom_stages_label().c_str(), BS_OWNERDRAW, 404, 22, 144, 28, ID_SB_DOWNLOADS);
       g_play[i++] = make(L"BUTTON", L"Wii Setup", BS_OWNERDRAW, 602, 58, 96, 34, ID_WII_SETUP);
       {
         HWND tips=CreateWindowExW(WS_EX_TOPMOST,TOOLTIPS_CLASSW,nullptr,WS_POPUP|TTS_ALWAYSTIP,
@@ -3822,7 +3825,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_APP_STAGES_OPEN:
       if (!g_custom_stages_chosen && g_custom_stages != custom_stages_default()) {
         g_custom_stages = custom_stages_default();
-        if (g_sb_downloads_btn) set_text(g_sb_downloads_btn, launcher::custom_stages::value(g_custom_stages));
+        if (g_sb_downloads_btn) SetWindowTextW(g_sb_downloads_btn, custom_stages_label().c_str());
         launcher::skin::set_custom_stages(g_custom_stages);
       }
       return 0;

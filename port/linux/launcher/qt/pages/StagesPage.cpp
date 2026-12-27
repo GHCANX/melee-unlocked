@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "StagesPage.h"
+#include "launcher_custom_stages.h"
 #include "../MeleeText.h"
 #include "../SkinPaint.h"
 #include "../Theme.h"
@@ -21,7 +22,7 @@ namespace stages = launcher::stages;
 
 namespace {
 enum Act { S_TAB, S_CARD, S_GET, S_BUTTON, S_STAR, S_PICK, S_KEEP };
-enum Button { B_BACK, B_PLAY, B_UNINSTALL, B_REPORT, B_TAKE_DOWN, B_UPLOAD, B_UP_CANCEL, B_UP_GO, B_RETRY, B_GET, B_CONNECT, B_APPROVE };
+enum Button { B_BACK, B_PLAY, B_UNINSTALL, B_REPORT, B_TAKE_DOWN, B_UPLOAD, B_UP_CANCEL, B_UP_GO, B_RETRY, B_GET, B_CONNECT, B_APPROVE, B_OPPONENTS };
 QString q(const std::wstring& s) { return QString::fromStdWString(s); }
 QString L(const char* english) { return L10(QString::fromUtf8(english)); }
 QString fill(const char* english, const QString& a) { return L(english).replace(QStringLiteral("{}"), a); }
@@ -228,6 +229,12 @@ void StagesPage::paintEvent(QPaintEvent*) {
   if (v.open && !up_open_) { place(search_, {}, false); area_ = {}; detail(p, v, W, H); return; }
   melee_text::draw(p, L("Stages"), 28, 24.1, 46, Qt::white, 0, 12);
   frame_button(p, QRectF(right - 190, 21, 190, 44), L("Upload a stage"), 24, S_BUTTON, B_UPLOAD);
+  {   // whether the game loads the custom stage an opponent picks (launcher_skin_stages.inl)
+    const QString words = fill("Opponents' stages: {}", L10(QString::fromLatin1(launcher::custom_stages::value(core::settings::options().custom_stages)))) + QStringLiteral("  \u25BE");
+    const QFont f13 = theme::font(Face::F13); const double w = text_width(f13, words) + 26, x = right - 202 - w; const bool on = hot(S_BUTTON, B_OPPONENTS);
+    if (on) fill_box(p, x, 28, w, 30, 15, P.raised); line_box(p, x, 28, w, 30, 15, P.line_strong);
+    tx(p, words, x, 34, f13, on ? P.text : P.text2, w, Qt::AlignHCenter); hit(QRectF(x, 28, w, 30), S_BUTTON, B_OPPONENTS);
+  }
   static const char* tabs[] = {"Popular", "New", "Top rated", "Mine", "Reported"}; double x = 28;
   for (int i = 0; i < (v.moderator ? 5 : 4); ++i) {
     const double w = text_width(theme::font(Face::F13b), L(tabs[i])) + 26; const bool on = i == tab_;
@@ -282,6 +289,7 @@ void StagesPage::trigger(int act, int arg) {
     case B_RETRY: load(); break;
     case B_APPROVE: stages::approve(); break;
     case B_CONNECT: if (on_connect) on_connect(); break;
+    case B_OPPONENTS: if (on_opponents) on_opponents(); break;
     case B_UPLOAD:
       if (!v.signed_in) { say("Connect YouGame to upload a stage."); if (on_connect) on_connect(); break; }
       if (v.needs_approval) { stages::approve(); break; }

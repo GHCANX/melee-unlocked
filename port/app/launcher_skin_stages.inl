@@ -172,6 +172,13 @@ void stages_page(HDC dc, double bottom) {
   if (v.open && !g_st_up_open) { stages_hide_edits(); g_st_area = RECT{}; stage_detail(dc, v, bottom); return; }
   mt(dc, L"Stages", 244, 24.1, 46, RGB(255, 255, 255), 0, 12);
   frame_button(dc, right - 190, 21, 190, 44, L"Upload a stage", 24, A_ST_BUTTON, SB_UPLOAD);
+  if (g_custom_stages_pick) {   // whether the game loads the custom stage an opponent picks: said and changed here, where stages are
+    const std::string on = launcher::custom_stages::value(g_custom_stages);
+    const std::wstring words = fill(L"Opponents' stages: {}", L10(std::wstring(on.begin(), on.end()))) + L"  \u25BE";
+    const double w = text_w(dc, g_f13, words) * 96.0 / dpi() + 26, x = right - 202 - w; const bool hot = is_hot(A_SB_DOWNLOADS, 0);
+    if (hot) fill_box(dc, x, 28, w, 30, 15, P.raised); line_box(dc, x, 28, w, 30, 15, P.line_strong);
+    tx(dc, words, x, 34, g_f13, hot ? P.text : P.text2, w, DT_CENTER); hit(R(x, 28, w, 30), A_SB_DOWNLOADS);
+  }
   const wchar_t* tabs[] = {L"Popular", L"New", L"Top rated", L"Mine", L"Reported"}; double x = 244;
   for (int i = 0; i < (v.moderator ? 5 : 4); ++i) {
     const double w = text_w(dc, g_f13b, tabs[i]) * 96.0 / dpi() + 26; const bool on = i == g_st_tab;

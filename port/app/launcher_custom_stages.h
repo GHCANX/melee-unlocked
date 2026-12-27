@@ -1,4 +1,4 @@
-// "Enable Custom Stages": which custom stages from other players the game loads. One choice, shared by the Windows and
+// "Opponents' stages": which custom stages from other players the game loads. One choice, shared by the Windows and
 // Linux launchers (launcher.ini sbdownloads=), passed to each game they start in two variables. The player's own stage
 // files are not affected by it.
 // SPDX-License-Identifier: GPL-2.0-or-later
@@ -10,17 +10,18 @@ constexpr int kOff = 0;       // none (the default: no line in launcher.ini, or 
 constexpr int kMatches = 1;   // the opponents' in online matches
 constexpr int kReplays = 2;   // and the one a replay or broadcast carries
 
-constexpr const char* kTitle = "Enable Custom Stages";
+// The owner did not know what a button reading "Matches" was (12-27): the words say what it does.
+constexpr const char* kTitle = "Opponents' stages";
 constexpr int kMenu[] = {kMatches, kReplays, kOff};   // the order the menu lists them in
 
 inline int valid(int choice) { return choice >= kOff && choice <= kReplays ? choice : kOff; }
 // In the menu.
 inline const char* option(int choice) {
-  return choice == kOff ? "Disable" : choice == kReplays ? "Matches + Replays" : "Direct Matches";
+  return choice == kOff ? "Off" : choice == kReplays ? "On in matches and replays" : "On in matches";
 }
-// On the button, once chosen.
+// On the button, after its name.
 inline const char* value(int choice) {
-  return choice == kOff ? "Disabled" : choice == kReplays ? "Matches + Replays" : "Matches";
+  return choice == kOff ? "Off" : choice == kReplays ? "On + replays" : "On";
 }
 // Said when it changes. The game reads it when it starts.
 inline const char* changed(int choice, bool playing) {

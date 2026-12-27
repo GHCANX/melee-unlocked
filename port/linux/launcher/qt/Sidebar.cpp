@@ -69,7 +69,7 @@ void paint_sidebar(Paint& c, const State& s, double sw, bool compact, const QIma
   // Windows sidebar(): the pages, then Leaderboard and Friends, then the lobby Beta and Enable Custom Stages under
   // them. A short window packs the rows closer (the account card and the tools keep their room at the bottom).
   const double start = c.H < 530 ? 43 : 52.5;
-  const double switches_h = (s.beta_switch ? 42 : 0) + 56;
+  const double quiet = 28, switches_h = 4 + (s.beta_switch ? s.beta ? quiet : 42 : 0);   // launcher_skin.cpp sidebar()
   const double room = c.H - 94 - start - switches_h - 10;
   const double step = std::max(26.0, launcher::stages::offered() ? std::min(40.0, room / 9.9) - 3 : std::min(40.0, room / 9.6));   // one row more with Stages
   static const Icon icons[6] = {I_PLAY, I_EYE, I_RULES, I_FILM, I_MODS, I_BUILD};
@@ -107,16 +107,17 @@ void paint_sidebar(Paint& c, const State& s, double sw, bool compact, const QIma
     c.hit(QRectF(12, y, 191 + o, row), A_TOOL, link_acts[i]);
   }
   const double switches_y = tools_y + row * 2 + 10;
-  double beta_h = 0;
-  if (s.beta_switch) {
-    frame_button(c, 12, switches_y, 191 + o, 34, s.beta ? QStringLiteral("Leave the lobby Beta") : QStringLiteral("Try the lobby Beta"), 16, A_BETA);
-    beta_h = 34 + 8;
+  const double beta_h = switches_h;
+  {
+    double y = switches_y + 4; const double edge = 191 + o; const QFont f13 = font(Face::F13);
+    const auto lit = [&](int act) { const bool hot = c.hot(act, 0); if (hot) fill_box(p, 12, y, 191 + o, quiet, 7, P.raised); c.hit(QRectF(12, y, 191 + o, quiet), act); return hot; };
+    if (s.beta_switch && !s.beta) { frame_button(c, 12, switches_y, 191 + o, 34, QStringLiteral("Try the lobby Beta"), 16, A_BETA); y += 38; }
+    else hline(p, 24, switches_y - 3, edge - 24, P.soft_shell);
+    if (s.beta_switch && s.beta) {   // the same switch as Elo's
+      const bool hot = lit(A_BETA); tx(p, L10(QStringLiteral("Lobby Beta")), 24, y + 5.5, f13, hot ? P.text : P.text2, edge - 24 - 40);
+      fill_box(p, edge - 28, y + 6, 28, 16, 8, P.accent); dot(p, edge - 8, y + 14, 12, Qt::white); y += quiet;
+    }
   }
-  // "Enable Custom Stages", under the Beta button: its name, then a button with the choice (Windows: launcher_skin.cpp).
-  tx(p, QString::fromLatin1(launcher::custom_stages::kTitle), 12, switches_y + beta_h - 3, font(Face::F12), P.dim, 191 + o, Qt::AlignHCenter);
-  frame_button(c, 12, switches_y + beta_h + 14, 191 + o, 34,
-               QString::fromLatin1(launcher::custom_stages::value(s.custom_stages)), 16, A_SB_DOWNLOADS);
-  beta_h += 14 + 34 + 8;
 
   const double my = c.H - 88.5;   // your card
   // Bailey (or the player's picture) above the card, centred, never past her own pixels.

@@ -25,7 +25,7 @@ class StagesPage : public QWidget {
   Q_OBJECT
  public:
   explicit StagesPage(QWidget* parent = nullptr);
-  std::function<void()> on_play, on_connect;
+  std::function<void()> on_play, on_connect, on_opponents;   // on_opponents: the menu of "Opponents' stages"
   std::function<void(const QString&)> on_say;
   void shown();                       // the page was opened: the first time it loads the list
   void refresh();                     // the core woke the window: draw what changed
