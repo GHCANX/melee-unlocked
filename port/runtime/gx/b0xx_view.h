@@ -22,7 +22,7 @@ namespace gx::b0xx_view {
 struct Raw {
   uint16_t button = 0;   // GameCube button bits (0x0100 A ... 0x1000 Start)
   int8_t stick_x = 0, stick_y = 0, sub_x = 0, sub_y = 0;
-  uint8_t trig_r = 0;
+  uint8_t trig_l = 0, trig_r = 0;
 };
 
 // A stick reading at or past this many units (of 80) counts as that direction held. Melee's own dead zone ends at
@@ -76,15 +76,18 @@ inline View view_of(const Raw& pad) {
   // box sends (68, 42) for it, whose vertical 42 is no C-Up or C-Down press. A C diagonal is (42, 68) instead.
   if (std::abs((int)pad.sub_x) == host::box::kCModXSide.x && std::abs((int)pad.sub_y) == host::box::kCModXSide.y)
     v.c_up = v.c_down = false;
+  // A Frame1 tilts it less: (67, 25), whose 25 is no C-Up or C-Down press either.
+  if (std::abs((int)pad.sub_x) == 67 && std::abs((int)pad.sub_y) == 25) v.c_up = v.c_down = false;
   const int mod = modifier_of(std::abs((int)pad.stick_x), std::abs((int)pad.stick_y));
   v.mod_x = mod == 1; v.mod_y = mod == 2;
   v.a = (pad.button & 0x0100) != 0; v.b = (pad.button & 0x0200) != 0;
   v.x = (pad.button & 0x0400) != 0; v.y = (pad.button & 0x0800) != 0;
   v.z = (pad.button & 0x0010) != 0; v.start = (pad.button & 0x1000) != 0;
   v.l = (pad.button & 0x0040) != 0; v.r = (pad.button & 0x0020) != 0;
-  // The shield buttons press R that deep and no further; the click of R itself sends the full travel.
-  v.light_shield = !v.r && pad.trig_r == host::box::kLightShield;
-  v.mid_shield = !v.r && pad.trig_r == host::box::kMidShield;
+  // The shield buttons press R (a B0XX) or L (a Frame1) that deep and no further; the click itself sends the full travel.
+  const auto pressed = [&](uint8_t depth) { return (!v.r && pad.trig_r == depth) || (!v.l && pad.trig_l == depth); };
+  v.light_shield = pressed(host::box::kLightShield);
+  v.mid_shield = pressed(host::box::kMidShield);
   return v;
 }
 

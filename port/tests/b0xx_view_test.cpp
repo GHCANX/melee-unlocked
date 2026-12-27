@@ -42,6 +42,24 @@ void shields() {
   CHECK(!view_of(p).light_shield && !view_of(p).mid_shield);
 }
 
+// What a Frame1 sends where it differs from a B0XX: its shield buttons press L, and Mod X with a C button sideways
+// tilts the C-stick to (67, 25).
+void frame1() {
+  Raw p; p.trig_l = box::kLightShield;
+  CHECK(view_of(p).light_shield && !view_of(p).mid_shield);
+  p.trig_l = box::kMidShield;
+  CHECK(view_of(p).mid_shield && !view_of(p).light_shield);
+  p.trig_l = 140; p.button = 0x0040;   // the click of L
+  CHECK(!view_of(p).light_shield && !view_of(p).mid_shield && view_of(p).l);
+  Raw c; c.sub_x = -67; c.sub_y = -25; c.stick_x = 53;
+  const auto v = view_of(c);
+  CHECK(v.c_left && !v.c_right && !v.c_up && !v.c_down && v.mod_x && v.right);
+  c.sub_y = 25;
+  CHECK(!view_of(c).c_up && view_of(c).c_left);
+  Raw w; w.stick_x = 40; w.stick_y = -68;   // Mod Y on a shielded diagonal
+  CHECK(view_of(w).mod_y && !view_of(w).mod_x && view_of(w).right && view_of(w).down);
+}
+
 void sticks() {
   Raw p; p.stick_x = -80; p.stick_y = 80; p.sub_x = 80; p.sub_y = -80;
   auto v = view_of(p);
@@ -126,7 +144,7 @@ void modifier_tables() {
 }  // namespace
 
 int main() {
-  mod_x_c_tilt(); stick_values(); plain_buttons(); shields(); sticks(); every_combination(); modifier_tables();
+  mod_x_c_tilt(); stick_values(); plain_buttons(); shields(); frame1(); sticks(); every_combination(); modifier_tables();
   if (g_failures == 0) std::printf("b0xx_view_test: all passed\n");
   return g_failures == 0 ? 0 : 1;
 }

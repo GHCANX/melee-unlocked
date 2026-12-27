@@ -891,30 +891,51 @@ static std::string active_pad_buttons_label(uint16_t button) {
   return s.empty() ? std::string("-") : s;
 }
 
-// The overlay drawn as a B0XX box instead of a GameCube controller (Overlays > Controller overlay > Style): the twenty
-// round buttons where they sit on the real box (the default layout diagram on the SmashWiki B0XX page and the box's
-// own photo: the left hand's arc of L, Left, Down and Right with Mod X and Mod Y under it, Start in the middle, the
-// right hand's two rows with Up at the end, and A inside its diamond of C buttons), each lit while it is down. Read
-// from the same state as the GameCube picture (b0xx_view.h), so it follows any device. Laid out for 317 x 163 (179 with
-// the values) and scaled by `k`; `o` is its top left corner.
-static void draw_b0xx_pad(ImDrawList* dl, ImVec2 o, float k, const host::PadState& pad, bool values) {
+// The overlay drawn as a box controller instead of a GameCube one (Overlays > Controller overlay > Overlay look): the
+// twenty round buttons where they sit on the real box, each lit while it is down. Read from the same state as the
+// GameCube picture (b0xx_view.h), so it follows any device. B0XX: the default layout diagram on the SmashWiki B0XX page
+// (its pixels). Frame1: the maker's quick start guide, whose top view matches the Open Frame1 switch plate to about a
+// millimetre (its millimetres). `k` scales it and `o` is its top left corner.
+struct BoxLook {
+  float left, top, width, height;   // the case
+  float scale, radius;              // to the overlay's own size, 317 wide; a button's radius
+  ImVec2 at[20];                    // L Left Down Right ModX ModY Start | R Y LS MS | B X Z Up | C-Up C-Left C-Right A C-Down
+};
+static constexpr float kBoxPadWidth = 317.f;
+static const BoxLook& box_look(int style) {
+  static const BoxLook b0xx = {5, 135, 602, 305, 0.52f, 19.5f,
+      {{65, 250}, {107, 227}, {149, 222}, {190, 240}, {200, 342}, {235, 364}, {308, 242},
+       {427, 200}, {467, 183}, {508, 184}, {548, 211}, {425, 238}, {466, 221}, {509, 228}, {549, 250},
+       {417, 293}, {382, 319}, {452, 319}, {417, 341}, {382, 366}}};
+  static const BoxLook frame1 = {-144.5f, -110.5f, 357.5f, 160.5f, 0.8755f, 11.6f,
+      {{-127.5f, -50.3f}, {-102.3f, -66.6f}, {-73.9f, -69.4f}, {-47.3f, -57.6f}, {-40.4f, 9.6f}, {-17.7f, 25.3f}, {32.4f, -57.6f},
+       {111.5f, -85.6f}, {138.0f, -97.6f}, {166.3f, -94.6f}, {192.6f, -78.6f}, {111.5f, -58.0f}, {138.0f, -70.0f}, {166.3f, -67.0f}, {192.6f, -51.0f},
+       {104.5f, -21.6f}, {81.8f, -5.9f}, {127.1f, -5.9f}, {104.5f, 9.6f}, {81.8f, 25.3f}}};
+  return style == 2 ? frame1 : b0xx;
+}
+// Its height at the size above, with a row for the stick values under the case or without.
+static float box_pad_height(int style, bool values) {
+  const BoxLook& look = box_look(style);
+  return std::ceil(look.height * look.scale) + 4.f + (values ? 16.f : 0.f);
+}
+static void draw_box_pad(ImDrawList* dl, ImVec2 o, float k, const host::PadState& pad, bool values, int style) {
   gx::b0xx_view::Raw raw;
   raw.button = pad.button; raw.stick_x = pad.stick_x; raw.stick_y = pad.stick_y;
-  raw.sub_x = pad.sub_x; raw.sub_y = pad.sub_y; raw.trig_r = pad.trig_r;
+  raw.sub_x = pad.sub_x; raw.sub_y = pad.sub_y; raw.trig_l = pad.trig_l; raw.trig_r = pad.trig_r;
   const gx::b0xx_view::View v = gx::b0xx_view::view_of(raw);
+  const BoxLook& look = box_look(style);
   const ImU32 line = IM_COL32(255, 255, 255, 190), dim = IM_COL32(255, 255, 255, 70), dark = IM_COL32(20, 20, 20, 235);
   const ImU32 green = IM_COL32(120, 225, 150, 240), red = IM_COL32(235, 95, 95, 240), yellow = IM_COL32(245, 215, 65, 235);
   const ImU32 purple = IM_COL32(170, 130, 235, 240), blue = IM_COL32(110, 175, 245, 240);
-  // Authored in the pixels of the default layout diagram (case from 5,135 to 607,440), shrunk to fit the overlay.
-  constexpr float kScale = 0.52f, kRadius = 19.5f;   // the buttons nearly touch, as on the box
-  auto P = [&](float x, float y) { return ImVec2(o.x + ((x - 5.f) * kScale + 2.f) * k, o.y + ((y - 135.f) * kScale + 2.f) * k); };
+  auto P = [&](float x, float y) { return ImVec2(o.x + ((x - look.left) * look.scale + 2.f) * k, o.y + ((y - look.top) * look.scale + 2.f) * k); };
   // The box itself, so the buttons read as sitting on one.
-  dl->AddRect(P(5, 135), P(607, 440), dim, 12.f * k, 0, 1.5f);
+  dl->AddRect(P(look.left, look.top), P(look.left + look.width, look.top + look.height), dim, 12.f * k, 0, 1.5f);
   // One round button: an outline, filled in its colour while down, with its label (or the direction it points) inside.
   enum class Mark { Label, Left, Right, Up, Down };
-  auto key = [&](float x, float y, bool down, ImU32 colour, const char* label, Mark mark = Mark::Label) {
-    const ImVec2 c = P(x, y);
-    const float radius = kRadius * kScale * k;
+  int spot = 0;
+  auto key = [&](bool down, ImU32 colour, const char* label, Mark mark = Mark::Label) {
+    const ImVec2 at = look.at[spot++], c = P(at.x, at.y);
+    const float radius = look.radius * look.scale * k;
     // Up: a dark button, so its letter reads over any stage behind it.
     dl->AddCircleFilled(c, radius, down ? colour : IM_COL32(16, 16, 20, 165), 24);
     dl->AddCircle(c, radius, down ? colour : IM_COL32(255, 255, 255, 135), 24, 1.5f);
@@ -925,48 +946,29 @@ static void draw_b0xx_pad(ImDrawList* dl, ImVec2 o, float k, const host::PadStat
       case Mark::Right: dl->AddTriangleFilled(ImVec2(c.x + r, c.y), ImVec2(c.x - r, c.y - r), ImVec2(c.x - r, c.y + r), ink); break;
       case Mark::Up:    dl->AddTriangleFilled(ImVec2(c.x, c.y - r), ImVec2(c.x - r, c.y + r), ImVec2(c.x + r, c.y + r), ink); break;
       case Mark::Down:  dl->AddTriangleFilled(ImVec2(c.x, c.y + r), ImVec2(c.x - r, c.y - r), ImVec2(c.x + r, c.y - r), ink); break;
-      case Mark::Label: {
-        const char* text = settings_lang::text(label);
-        const float size = ImGui::GetFontSize() * k * 0.8f;
-        const ImVec2 extent = ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0.0f, text);
-        dl->AddText(ImGui::GetFont(), size, ImVec2(c.x - extent.x * 0.5f, c.y - extent.y * 0.5f), ink, text);
-        break;
-      }
+      case Mark::Label: gx::ui_text::draw_centred(dl, ImGui::GetFont(), ImGui::GetFontSize() * k * 0.8f, c, ink, label, radius * 1.7f); break;
     }
   };
-  // Left hand: an arc of L, Left, Down and Right, with Mod X and Mod Y for the thumb below it.
-  key(65, 250, v.l, line, "L");
-  key(107, 227, v.left, line, nullptr, Mark::Left);
-  key(149, 222, v.down, line, nullptr, Mark::Down);
-  key(190, 240, v.right, line, nullptr, Mark::Right);
-  key(200, 342, v.mod_x, blue, "MX");
-  key(235, 364, v.mod_y, blue, "MY");
-  // Between the hands: Start.
-  key(308, 242, v.start, line, "S");
-  // Right hand: R Y LS MS across the top, B X Z Up under them (Up is the low one at the end).
-  key(427, 200, v.r, line, "R");
-  key(467, 183, v.y, line, "Y");
-  key(508, 184, v.light_shield, line, "LS");
-  key(548, 211, v.mid_shield, line, "MS");
-  key(425, 238, v.b, red, "B");
-  key(466, 221, v.x, line, "X");
-  key(509, 228, v.z, purple, "Z");
-  key(549, 250, v.up, line, nullptr, Mark::Up);
-  // The C buttons in a diamond around A, under the right hand.
-  key(417, 293, v.c_up, yellow, nullptr, Mark::Up);
-  key(382, 319, v.c_left, yellow, nullptr, Mark::Left);
-  key(452, 319, v.c_right, yellow, nullptr, Mark::Right);
-  key(417, 341, v.a, green, "A");
-  key(382, 366, v.c_down, yellow, nullptr, Mark::Down);
+  // In the order of BoxLook::at. Left hand: an arc of L and three directions, Mod X and Mod Y for the thumb.
+  key(v.l, line, "L"); key(v.left, line, nullptr, Mark::Left); key(v.down, line, nullptr, Mark::Down); key(v.right, line, nullptr, Mark::Right);
+  key(v.mod_x, blue, "MX"); key(v.mod_y, blue, "MY");
+  key(v.start, line, "S");
+  // Right hand: two rows, Up at the end of the lower one.
+  key(v.r, line, "R"); key(v.y, line, "Y"); key(v.light_shield, line, "LS"); key(v.mid_shield, line, "MS");
+  key(v.b, red, "B"); key(v.x, line, "X"); key(v.z, purple, "Z"); key(v.up, line, nullptr, Mark::Up);
+  // The C buttons around A, under the right hand.
+  key(v.c_up, yellow, nullptr, Mark::Up); key(v.c_left, yellow, nullptr, Mark::Left); key(v.c_right, yellow, nullptr, Mark::Right);
+  key(v.a, green, "A"); key(v.c_down, yellow, nullptr, Mark::Down);
   // The values the game works with, the same as the GameCube picture: the control stick and the C-stick.
   if (values) {
-    auto text = [&](float x, int8_t sx, int8_t sy, ImU32 colour) {
+    auto text = [&](float across, int8_t sx, int8_t sy, ImU32 colour) {
       char s[32];
       gx::b0xx_view::stick_text(sx, sy, s, sizeof s);
-      dl->AddText(ImGui::GetFont(), ImGui::GetFontSize() * k, P(x, 447), colour, settings_lang::text(s));
+      const ImVec2 at = P(look.left + look.width * across, look.top + look.height);
+      dl->AddText(ImGui::GetFont(), ImGui::GetFontSize() * k, ImVec2(at.x, at.y + 4.f * k), colour, s);
     };
-    text(20, pad.stick_x, pad.stick_y, line);
-    text(340, pad.sub_x, pad.sub_y, yellow);
+    text(0.025f, pad.stick_x, pad.stick_y, line);
+    text(0.556f, pad.sub_x, pad.sub_y, yellow);
   }
 }
 
@@ -990,10 +992,10 @@ static void draw_input_overlay(int port, int row, bool lone, bool editable, bool
   const host::PadState& pad = pads[slot];
 
   // Taller with the stick values on, so the numbers get their own row under the sticks.
-  // A B0XX box is wider and taller than the GameCube picture: the whole box, not a controller's face.
-  const bool b0xx = style == 1;
-  const float pad_w = b0xx ? 317.f : 300.f, pad_h = b0xx ? (values ? 179.f : 163.f) : (values ? 150.f : 132.f);
-  const float first = b0xx ? 1.25f : 1.f;   // its size until the player drags it: twenty small buttons need the room
+  // A box is wider and taller than the GameCube picture: the whole box, not a controller's face.
+  const bool box = style != 0;
+  const float pad_w = box ? kBoxPadWidth : 300.f, pad_h = box ? box_pad_height(style, values) : (values ? 150.f : 132.f);
+  const float first = box ? 1.25f : 1.f;   // its size until the player drags it: twenty small buttons need the room
   // Named and placed by the port the player picked, not the one shown: with a lone port whose socket
   // went quiet for a moment, the overlay used to swap to another port's window and its own spot.
   const int home = port < 0 || port > 3 ? 0 : port;
@@ -1059,8 +1061,8 @@ static void draw_input_overlay(int port, int row, bool lone, bool editable, bool
   // Everything below is authored against a 300x132 controller and scaled to the current size.
   const ImVec2 avail = ImGui::GetContentRegionAvail();
   const float k = std::max(0.25f, std::min(avail.x / pad_w, avail.y / pad_h));
-  if (b0xx) {
-    draw_b0xx_pad(dl, o, k, pad, values);
+  if (box) {
+    draw_box_pad(dl, o, k, pad, values, style);
     ImGui::End();
     if (borderless) ImGui::PopStyleColor(3);
     ImGui::PopStyleVar(2);
@@ -2849,7 +2851,7 @@ void load_pc_settings(RenderOptions& options, int& volume) {
         host::g_xinput_stick_invert[key[4] - '0'] = (uint8_t)(std::stoi(value) & 15);
       if (key.size() == 6 && key.rfind("gcinv", 0) == 0 && key[5] >= '0' && key[5] <= '3')
         host::g_gc_stick_invert[key[5] - '0'] = (uint8_t)(std::stoi(value) & 15);
-      if (key == "inputoverlaystyle") options.input_overlay_style = std::clamp(std::atoi(value.c_str()), 0, 1);   // on its own (C1061)
+      if (key == "inputoverlaystyle") options.input_overlay_style = std::clamp(std::atoi(value.c_str()), 0, 2);   // on its own (C1061)
       if (key == "inputoverlaystick") options.input_overlay_stick = std::clamp(std::atoi(value.c_str()), 1, 10);
       else if (key.rfind("inputoverlayrect", 0) == 0 && key.size() == 17 && key[16] >= '0' && key[16] <= '3') {
         // x y width height, then the screen it was placed on (0.9.994); older lines have no screen.
@@ -14242,15 +14244,15 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
       changed |= settings_toggle("Show values", &options.input_overlay_values);
       if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", settings_lang::text("Each stick's position as the game reads it. A full press is 1.0000."));
       settings_same_line();
-      ImGui::BeginDisabled(options.input_overlay_style == 1);   // the B0XX picture has no stick knob
+      ImGui::BeginDisabled(options.input_overlay_style != 0);   // a box has no stick knob
       ImGui::SetNextItemWidth(110.0f);
       changed |= settings_slider("Stick size", &options.input_overlay_stick, 1, 10);
       ImGui::EndDisabled();
-      // What it draws: the GameCube controller, or a B0XX box (its twenty buttons, each lit while it is down).
-      static const char* const overlay_looks[] = {"GameCube controller", "B0XX box"};
+      // What it draws: the GameCube controller, or a box (its twenty buttons, each lit while it is down).
+      static const char* const overlay_looks[] = {"GameCube controller", "B0XX box", "Frame1"};
       ImGui::SetNextItemWidth(150.0f);
-      changed |= settings_combo("Overlay look", &options.input_overlay_style, overlay_looks, 2);
-      if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", settings_lang::text("A GameCube controller, or a B0XX box: the control stick's four directions, the C-stick's, Mod X and Mod Y,\nthe shields and the face buttons, each lit while it is down. Read from what the game gets, so it works\nwith any device. Mod X and Mod Y show only while a direction is held with them."));
+      changed |= settings_combo("Overlay look", &options.input_overlay_style, overlay_looks, 3);
+      if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", settings_lang::text("A GameCube controller, or a box (B0XX, Frame1): the control stick's four directions, the C-stick's, Mod X and Mod Y,\nthe shields and the face buttons, each lit while it is down. Read from what the game gets, so it works\nwith any device. Mod X and Mod Y show only while a direction is held with them."));
       // Several ports can be shown at once (doubles and crew streams want every player visible);
       // they stack upward from the bottom left corner. On a row of their own with Hide background:
       // on the one row above, that switch ran off the panel's right edge and could not be reached.
