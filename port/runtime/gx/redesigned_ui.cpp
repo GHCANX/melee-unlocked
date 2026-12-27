@@ -1058,6 +1058,22 @@ void draw(ImVec2 picture_min, ImVec2 picture_max, float dt) {
   snap.active_flags = screen_flags(snap, f);
   static TestSnapOverride test_override = parse_test_override();
   apply_test_override(test_override, snap);
+  if (settings_lang::code() != "en") {   // names stay as their players wrote them (pc_settings_lang.h)
+    std::vector<std::string> words;
+    const auto add = [&](const char* s, size_t room) { if (*s) words.emplace_back(s, strnlen(s, room)); };
+    for (const auto& p : snap.css_ports) add(p.nametag, sizeof p.nametag);
+    for (const auto& p : snap.hud_players) add(p.name, sizeof p.name);
+    for (const auto& p : snap.results.players) add(p.name, sizeof p.name);
+    for (const auto& p : snap.ranked_set.players) { add(p.name, sizeof p.name); add(p.code, sizeof p.code); }
+    for (const auto& name : snap.name_entry.saved_names) add(name, sizeof name);
+    for (const auto& p : snap.css_ports) for (const auto& name : p.tag_dropdown_entries) add(name, sizeof name);
+    add(redesigned::online_identity::parse(snap.menu_online_tag, snap.css_online_local_tag, "").name, 40);
+    add(snap.menu_online_tag, sizeof snap.menu_online_tag);
+    add(snap.css_online_opp_tag, sizeof snap.css_online_opp_tag);
+    add(snap.css_online_local_tag, sizeof snap.css_online_local_tag);
+    for (const auto& name : g_draw_names) if (!name.empty()) words.push_back(name);
+    settings_lang::set_player_words("redesigned", std::move(words));
+  }
   g_pause_on_screen.store(snap.screen == MU_RUI_SCREEN_MATCH && (snap.active_flags & MU_RUI_FLAG_PAUSE) &&
                               (snap.match_paused || snap.match_is_training_pause),
                           std::memory_order_relaxed);

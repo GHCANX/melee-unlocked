@@ -13,6 +13,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cstdlib>
 #include <cstring>
@@ -54,15 +55,32 @@ inline std::string normalize(std::string tag) {
   return "en";
 }
 
-// launcher.ini's language= line in `folder` ("" when there is none: the launcher then follows the system too).
+// The launcher's own folder, when the game runs from another one: the Windows launcher starts a game it keeps under
+// Versions\<version> in that folder, while launcher.ini stays beside the launcher. The game is told where through
+// --settings-path (port-settings.ini sits beside launcher.ini then), and main.cpp passes that file's folder here.
+inline std::string& launcher_folder() { static std::string folder; return folder; }
+inline void set_launcher_folder(const std::string& settings_file) {
+  const size_t slash = settings_file.find_last_of("\\/");
+  launcher_folder() = slash == std::string::npos ? std::string() : settings_file.substr(0, slash);
+}
+
+// launcher.ini's language= line in `folder` ("" when there is none: the launcher then follows the system too), or
+// in the launcher's folder when `folder` has no launcher.ini.
 inline std::string launcher_choice(const std::string& folder) {
-  std::ifstream in(folder.empty() ? std::string("launcher.ini") : folder + "/launcher.ini", std::ios::binary);
-  std::string line;
-  while (std::getline(in, line)) {
-    if (!line.empty() && line.back() == '\r') line.pop_back();
-    if (line.rfind("language=", 0) == 0) return trim(line.substr(9));
-  }
-  return {};
+  auto read = [](const std::string& dir, bool& found) -> std::string {
+    std::ifstream in(dir.empty() ? std::string("launcher.ini") : dir + "/launcher.ini", std::ios::binary);
+    found = (bool)in;
+    std::string line;
+    while (std::getline(in, line)) {
+      if (!line.empty() && line.back() == '\r') line.pop_back();
+      if (line.rfind("language=", 0) == 0) return trim(line.substr(9));
+    }
+    return {};
+  };
+  bool found = false;
+  std::string code = read(folder, found);
+  if (!found && !launcher_folder().empty() && launcher_folder() != folder) code = read(launcher_folder(), found);
+  return code;
 }
 
 inline std::string system_language() {
@@ -124,6 +142,11 @@ struct State {
   std::unordered_map<std::string, std::string> composed;   // "label##suffix" and "shown###label" forms, kept alive
   std::unordered_set<const char*> shown;   // every translation handed out: asking for one again returns it as it is
   bool loaded = false;
+  // What players wrote (names, codes, name tags), by who shows it: a player called "Ready" keeps that name.
+  std::mutex words_mutex;
+  std::unordered_map<std::string, std::vector<std::string>> words_of;
+  std::unordered_set<std::string> words;
+  std::atomic<bool> any_words{false};
 };
 inline State& state() { static State s; return s; }
 
@@ -139,10 +162,40 @@ inline void init(const std::string& folder = "") {
   if (code == "en") return;
   Table table;
   const std::string base = folder.empty() ? std::string("lang/pc-settings/") : folder + "/lang/pc-settings/";
-  if (!read_file(base + code + ".txt", table)) return;
+  if (!read_file(base + code + ".txt", table) &&
+      (!folder.empty() || launcher_folder().empty() ||
+       !read_file(launcher_folder() + "/lang/pc-settings/" + code + ".txt", table)))
+    return;
   s.code = code;
   s.table = std::move(table);
   for (const auto& entry : s.table) s.shown.insert(entry.second.c_str());
+}
+
+// The words players wrote that `who` ("arena", "redesigned") may draw now, as written and in capitals: text() leaves
+// them alone. Called each frame; only a change does any work, and nothing at all in English.
+inline void set_player_words(const char* who, std::vector<std::string> list) {
+  State& s = state();
+  if (s.table.empty()) return;
+  std::lock_guard<std::mutex> lock(s.words_mutex);
+  auto& kept = s.words_of[who];
+  if (kept == list) return;
+  kept = std::move(list);
+  s.words.clear();
+  for (const auto& entry : s.words_of)
+    for (const std::string& word : entry.second) {
+      if (word.empty()) continue;
+      s.words.insert(word);
+      std::string upper = word;
+      for (char& c : upper) if (c >= 'a' && c <= 'z') c = char(c - 32);
+      s.words.insert(upper);
+    }
+  s.any_words.store(!s.words.empty(), std::memory_order_release);
+}
+inline bool player_word(const char* text) {
+  State& s = state();
+  if (!s.any_words.load(std::memory_order_acquire)) return false;
+  std::lock_guard<std::mutex> lock(s.words_mutex);
+  return s.words.count(text) != 0;
 }
 
 inline const std::string& code() { return state().code; }
@@ -160,7 +213,7 @@ inline const char* text(const char* english) {
   const char* hash = std::strstr(english, "##");
   if (!hash) {
     const auto it = s.table.find(english);
-    return it != s.table.end() ? it->second.c_str() : english;
+    return it != s.table.end() && !player_word(english) ? it->second.c_str() : english;
   }
   if (hash == english) return english;   // an id only, nothing shown
   const auto it = s.table.find(std::string(english, hash));
