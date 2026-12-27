@@ -6,7 +6,7 @@ Linux: download `MeleeUnlocked-1.1.16-linux-x86_64.tar.gz`, extract it, and run 
 
 ## New
 
-- **Play the pro AIs with a friend:** in a YouGame Friends room, the host presses A on the N/A tab above an empty door and picks Cody Schwab, Mang0, Zain, aMSa, Wizzrobe, RapMonster or Jmook. It works in Free-for-all and in Teams, so you and a friend can take on two pros. Each player in the room can bring one pro, with up to 4 fighters in the match, and everyone needs 1.1.16. "CPU" in the same list is still Melee's own CPU.
+- **Play the pro AIs with a friend:** in a YouGame Friends room, the host presses A on the N/A tab above an empty door and picks one of the seven pros: Fox, Falco, Marth, Yoshi, Captain Falcon, Luigi or Sheik. It works in Free-for-all and in Teams, so you and a friend can take on two pros. Each player in the room can bring one pro, with up to 4 fighters in the match, and everyone needs 1.1.16. "CPU" in the same list is still Melee's own CPU.
 
 ## Fixes
 

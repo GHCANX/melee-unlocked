@@ -21,6 +21,7 @@
 #include "slippi_arena.h"   // the Lobby: a typed code under YouGame by code (note_direct_code)
 #include "yougame_lobby_setup.h"
 #include "yougame_added_fighters.h"
+#include "practice_ghosts.h"
 #include "sb_stage_wire.h"
 #include "yougame_lobby_screen.h"
 #include "../host/lobby_beta.h"
@@ -4683,7 +4684,7 @@ FriendsRoomView friends_room_view() {
                     seat.kind == yougame::lobby::Kind::Local ? "local" : "human";
       member.name = seat.name;
       if (member.name.empty())
-        member.name = view.pros[(size_t)i] >= 0 ? mu_lobby_pro_name(view.pros[(size_t)i]) : member.kind == "cpu" ? "CPU" : member.kind == "local" ? "Local player" : "Player";
+        member.name = view.pros[(size_t)i] >= 0 ? practice_ghosts::kGhosts[view.pros[(size_t)i]].name : member.kind == "cpu" ? "CPU" : member.kind == "local" ? "Local player" : "Player";
       member.ready = seat.ready;
       member.picked = seat.picked;
       out.members.push_back(std::move(member));

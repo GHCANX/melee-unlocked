@@ -1092,13 +1092,17 @@ class FriendsPros(unittest.TestCase):
         names = re.search(r'mu_vs_cpu_names\[MU_VS_CPU_ROWS\] = \{(.*?)\};', self.picker, re.S).group(1)
         pros = re.search(r'mu_vs_cpu_pros\[MU_VS_CPU_ROWS\] = \{(.*?)\};', self.picker, re.S).group(1)
         rows = dict(zip([int(x) for x in pros.split(',')], re.findall(r'"([^"]*)"', names)))
-        wire = re.search(r'names\[MU_LOBBY_PRO_MAX \+ 1\] = \{(.*?)\};', read('port/runtime/abi/mu_lobby_wire.h'), re.S).group(1)
-        for number, name in enumerate(re.findall(r'"([^"]*)"', wire)):
-            self.assertEqual(rows.get(number, ''), name)
+        roster = re.findall(r'^    \{"([^"]+)", "', read('port/runtime/hle/practice_ghosts.h'), re.M)
+        self.assertEqual(len(roster), 8)
+        for number, name in enumerate(roster):
+            if number != 2:   # no player there: never offered
+                self.assertEqual(rows[number], name)
+        self.assertNotIn(2, rows)
+        self.assertIn('pro <= MU_LOBBY_PRO_MAX && pro != 2;', read('port/runtime/abi/mu_lobby_wire.h'))
 
     def test_a_pro_keeps_its_fighter_and_its_name_is_on_the_door(self):
         self.assertIn('mu_lobby_seat_pro(mu_f4.view.seats[door].flags) >= 0) return 1;', body(self.css, 'static int mu_friends4_coin_locked(u8 door)'))
-        self.assertIn('mu_lobby_pro_name(mu_lobby_seat_pro(s->flags))', self.css)
+        self.assertIn('mu_vs_cpu_pro_name(mu_lobby_seat_pro(s->flags))', self.css)
 
     def test_zelda_and_sheik_share_their_icon_on_every_door(self):
         self.assertIn('ch == CKind_Zelda || ch == CKind_Seak', body(self.css, 'static int mu_f4_icon_of(unsigned ch)'))

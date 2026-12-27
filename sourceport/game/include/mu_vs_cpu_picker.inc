@@ -28,6 +28,13 @@ static const int mu_vs_cpu_characters[MU_VS_CPU_ROWS] = {
     CKind_Zelda,   /* Jmook: the select has no Sheik; his CPU starts as Sheik (mu_cpu_pro_plays_sheik) */
     -1
 };
+static const char* mu_vs_cpu_pro_name(int pro)
+{
+    int row;
+    for (row = 0; row < MU_VS_CPU_ROWS; ++row)
+        if (pro >= 0 && mu_vs_cpu_pros[row] == pro) return mu_vs_cpu_names[row];
+    return "";
+}
 unsigned char mu_vs_cpu_plain = 0;   /* bit per port: "CPU" picked, the game's own CPU (read by shim/mu_20xx_ai.c) */
 int mu_20xx_ai_enabled(void);
 
@@ -240,7 +247,7 @@ static void mu_vs_cpu_lobby_choose(void)
         s.kind = MU_LOBBY_KIND_CPU;
         s.flags = MU_LOBBY_S_PICKED;
         s.pick_ch = (unsigned char) mu_vs_cpu_characters[choice];
-        if (pro == 7) s.pick_ch = CKind_Seak;   /* Jmook plays Sheik */
+        if (pro == 7) s.pick_ch = CKind_Seak;   /* this pro plays Sheik */
         s.pick_team = mu_f4_u8(door->team, MU_LOBBY_TEAM_MAX);
         mu_f4_draw(css, port, &s);
         door->selected_since_load = 1;

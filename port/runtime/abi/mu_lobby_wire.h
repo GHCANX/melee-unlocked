@@ -166,14 +166,9 @@
 #define MU_LOBBY_S_PRO_SHIFT 3
 #define MU_LOBBY_S_PRO_MASK 0x78
 static inline int mu_lobby_seat_pro(unsigned flags) { return (int) ((flags & MU_LOBBY_S_PRO_MASK) >> MU_LOBBY_S_PRO_SHIFT) - 1; }
-static inline const char* mu_lobby_pro_name(int pro)
-{
-    static const char* const names[MU_LOBBY_PRO_MAX + 1] = {
-        "Mang0", "Zain", "", "Cody Schwab", "aMSa", "Wizzrobe", "RapMonster", "Jmook"
-    };
-    return pro >= 0 && pro <= MU_LOBBY_PRO_MAX ? names[pro] : "";
-}
-static inline int mu_lobby_pro_ok(int pro) { return mu_lobby_pro_name(pro)[0] != 0; }
+/* The numbers of the pros the VS player type list offers; 2 has no player. Their names: the list's own
+ * (include/mu_vs_cpu_picker.inc) and the runtime's roster (hle/practice_ghosts.h). */
+static inline int mu_lobby_pro_ok(int pro) { return pro >= 0 && pro <= MU_LOBBY_PRO_MAX && pro != 2; }
 
 /* a seat's link (the desktop app's direct link to that player): nothing until it is up */
 #define MU_LOBBY_ROUTE_NONE 0

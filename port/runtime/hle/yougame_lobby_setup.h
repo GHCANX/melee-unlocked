@@ -19,6 +19,7 @@
 // kRandomStages[seed % 6]). The game agrees queued selections before play.
 #pragma once
 #include "yougame_lobby_wire.h"
+#include "practice_ghosts.h"
 #if MU_SQUAD
 #include "../abi/mu_squad_wire.h"
 #endif
@@ -116,7 +117,8 @@ struct Plan {
 // pro becomes a Pro AI seat (as an Arena room's) of one person's PC, which plays it and sends its controller as that PC's
 // second one. One pro a PC: the first pro goes to the first person, the second to the second. The order is each person,
 // then their pro, then the plain CPUs. Results still name the seat's CPU.
-inline constexpr int kProJmook = 7;
+inline constexpr int kProSheik = 7;   // the one whose fighter the select shows as Zelda
+static_assert(sizeof practice_ghosts::kGhosts / sizeof practice_ghosts::kGhosts[0] == MU_LOBBY_PRO_MAX + 1, "one name per pro");
 // False: a match these pros can't play (Start never offers it, yougame_lobby.h can_start).
 inline bool seat_pros(Setup* s, const ProSeats& pros) {
   if (!s || !any_pro(pros) || s->rules.squad || s->rules.meleevs || s->mode == "doubles") return true;
@@ -139,8 +141,8 @@ inline bool seat_pros(Setup* s, const ProSeats& pros) {
     ai.connection_id = people[i].connection_id.empty() ? people[i].id : people[i].connection_id;
     ai.id = "proai:" + ai.connection_id;
     ai.pro = pros[(size_t)ai.seat];
-    ai.name = mu_lobby_pro_name(ai.pro);
-    if (ai.pro == kProJmook && ai.pick.ch == 18) ai.pick.ch = 19;   // the select's Zelda: Jmook starts as Sheik, as in VS
+    ai.name = practice_ghosts::kGhosts[ai.pro].name;
+    if (ai.pro == kProSheik && ai.pick.ch == 18) ai.pick.ch = 19;   // the select's Zelda: this pro starts as Sheik, as in VS
     out.push_back(std::move(ai));
   }
   for (auto& x : cpus) out.push_back(std::move(x));

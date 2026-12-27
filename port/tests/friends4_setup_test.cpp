@@ -393,15 +393,15 @@ int main() {
                   {"rules", {{"teams", teams}, {"friendlyFire", true}, {"mode", "stock"}, {"stocks", 4}, {"minutes", 8}, {"pause", false}}}, {"stage", 31}};
     };
     for (int connections = 0; connections < 2; ++connections) {
-      ProSeats pros = kNoPros; pros[1] = 3; pros[3] = 7;   // Cody Schwab, Jmook: two people against two pros
+      ProSeats pros = kNoPros; pros[1] = 3; pros[3] = 7;   // a Fox and a Sheik: two people against two pros
       Setup s = setup_of(frame(true, connections != 0));
       CHECK(seat_pros(&s, pros));
       Plan a = plan(s, "a"), b = plan(s, "b");
       name_pro_results(&a); name_pro_results(&b);
       CHECK(a.ok && b.ok && a.ports == 4 && a.humans == 4 && a.machines == 2);
       CHECK(a.local_port == 0 && a.second_local_port == 1 && b.local_port == 2 && b.second_local_port == 3);
-      CHECK(a.port[1].pro == 3 && a.port[1].level == 9 && a.port[1].local_index == 1 && a.port[1].name == "Cody Schwab");
-      CHECK(a.port[3].pro == 7 && a.port[3].level == 7 && a.port[3].pick.ch == 19 && a.port[3].name == "Jmook");   // starts as Sheik
+      CHECK(a.port[1].pro == 3 && a.port[1].level == 9 && a.port[1].local_index == 1 && a.port[1].name == practice_ghosts::kGhosts[3].name);
+      CHECK(a.port[3].pro == 7 && a.port[3].level == 7 && a.port[3].pick.ch == 19 && a.port[3].name == practice_ghosts::kGhosts[7].name);   // starts as Sheik
       CHECK(a.port[0].pick.team == 0 && a.port[2].pick.team == 0 && a.port[1].pick.team == 1 && a.port[3].pick.team == 1);
       CHECK((a.ids == std::vector<std::string>{"a", "cpu:1", "b", "cpu:3"}) && a.ids == b.ids);   // Rooms' own ids
       std::vector<uint8_t> x(kBlock, 0x11), y(kBlock, 0x11);

@@ -185,6 +185,7 @@ static void mu_friends4_css_build(void)
 }
 
 /* The doors this build of the select has: Melee's four, or six in a six-seat room (mncharsel.c mu_css6). */
+static const char* mu_vs_cpu_pro_name(int pro);   /* mu_vs_cpu_picker.inc */
 static int mu_f4_doors_built(void) { return MU_CSS_SIX_DOORS ? 6 : 4; }
 
 static int mu_f4_alone(void);           /* 12-07: the code entry (below, by mu_f4_invite) */
@@ -2720,7 +2721,7 @@ static void mu_f4_texts(int mine)
             if (s->kind == MU_LOBBY_KIND_OPEN)
                 sprintf(buf, "%s", i == mu_f4_inviting_door(v, mine) ? "Inviting..." : (v->flags & MU_LOBBY_F_BETA) ? "" : "Join by code");   /* the beta: IV2 by the host; else A opens the code entry (12-07) */
             else if (s->kind == MU_LOBBY_KIND_CPU)
-                if (mu_lobby_seat_pro(s->flags) >= 0) sprintf(buf, "%s", mu_lobby_pro_name(mu_lobby_seat_pro(s->flags)));
+                if (mu_lobby_seat_pro(s->flags) >= 0) sprintf(buf, "%s", mu_vs_cpu_pro_name(mu_lobby_seat_pro(s->flags)));
                 else sprintf(buf, "CPU Lv %u", (unsigned) s->level);
             else if (s->kind == MU_LOBBY_KIND_HUMAN && (v->flags & MU_LOBBY_F_BETA))   /* the beta (KP2): Message, X opens its menu */
                 sprintf(buf, "%s", (v->flags & MU_LOBBY_F_HOST) && i != mine ? "X  Kick" : "Message");   /* 12-23: nobody found the host's Kick */
