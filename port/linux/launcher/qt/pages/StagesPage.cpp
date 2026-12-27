@@ -108,60 +108,70 @@ void StagesPage::bar(QPainter& p, const QRectF& r, int percent) {
 }
 
 // The page's own left edge is the window's 244 on Windows: 28 here.
-void StagesPage::card(QPainter& p, const stages::Card& s, int i, double x, double y) {
-  const auto& P = pal(); const QRectF whole(x, y, 232, 250);
+// A card is as wide as its column (launcher_skin_stages.inl): the columns share the page's whole width.
+namespace {
+constexpr double kStageCard = 232, kStageGap = 12;
+double picture_h(double cw) { return (cw - 12) * 124 / 220; }
+double card_h(double cw) { return picture_h(cw) + 126; }
+}  // namespace
+void StagesPage::card(QPainter& p, const stages::Card& s, int i, double x, double y, double cw) {
+  const double ph = picture_h(cw), ch = card_h(cw), below = y + ph - 124;   // what is under the picture moves with it
+  const auto& P = pal(); const QRectF whole(x, y, cw, ch);
   if (!whole.intersects(area_)) return;
   auto place_hit = [&](const QRectF& r, int act) { hit(r.intersected(area_), act, i); };
-  fill_box(p, x, y, 232, 250, 10, P.raised); if (hot(S_CARD, i)) line_box(p, x, y, 232, 250, 10, P.accent);
+  fill_box(p, x, y, cw, ch, 10, P.raised); if (hot(S_CARD, i)) line_box(p, x, y, cw, ch, 10, P.accent);
   place_hit(whole, S_CARD);
-  picture_of(p, s, QRectF(x + 6, y + 6, 220, 124), 7);
+  picture_of(p, s, QRectF(x + 6, y + 6, cw - 12, ph), 7);
   const QString tag = L10(q(stages::host_name(s.host))); const double tw = text_width(theme::font(Face::F12), tag) + 14;
-  fill_box(p, x + 12, y + 106, tw, 18, 9, P.shell); tx(p, tag, x + 12, y + 107.5, theme::font(Face::F12), P.text2, tw, Qt::AlignHCenter);
-  melee_text::draw(p, q(s.name), x + 12, y + 139, 21, Qt::white, 208); tx(p, fill("by {}", q(s.by)), x + 12, y + 158, theme::font(Face::F12), P.dim, 208);
-  stars(p, x + 12, y + 180, 14, s.stars);
-  if (s.votes) tx(p, QString::number(s.stars, 'f', 1) + QStringLiteral(" (%1)").arg(grouped(s.votes)), x + 102, y + 179.5, theme::font(Face::F12), P.text2);
-  tx(p, s.reports ? fill("{} reports", grouped(s.reports)) : grouped(s.gets), x + 12, y + 179.5, theme::font(Face::F12), s.reports ? kLiveRed : P.dim, 208, Qt::AlignRight);
-  const QRectF b(x + 12, y + 207, 208, 32); const int moving = stages::progress(s.id);
+  fill_box(p, x + 12, below + 106, tw, 18, 9, P.shell); tx(p, tag, x + 12, below + 107.5, theme::font(Face::F12), P.text2, tw, Qt::AlignHCenter);
+  melee_text::draw(p, q(s.name), x + 12, below + 139, 21, Qt::white, cw - 24); tx(p, fill("by {}", q(s.by)), x + 12, below + 158, theme::font(Face::F12), P.dim, cw - 24);
+  stars(p, x + 12, below + 180, 14, s.stars);
+  if (s.votes) tx(p, QString::number(s.stars, 'f', 1) + QStringLiteral(" (%1)").arg(grouped(s.votes)), x + 102, below + 179.5, theme::font(Face::F12), P.text2);
+  tx(p, s.reports ? fill("{} reports", grouped(s.reports)) : QStringLiteral("↓ ") + grouped(s.gets), x + 12, below + 179.5, theme::font(Face::F12), s.reports ? kLiveRed : P.dim, cw - 24, Qt::AlignRight);
+  const QRectF b(x + 12, below + 207, cw - 24, 32); const int moving = stages::progress(s.id);
   if (moving >= 0) { bar(p, b, moving); return; }
   if (stages::installed(s.id)) outline_button(p, b, L("✓ Installed, play it"), true, S_GET, i);
   else frame_button(p, b, L("Get"), 20, S_GET, i);
   hits_.pop_back(); place_hit(b, S_GET);
 }
-void StagesPage::detail(QPainter& p, const stages::View& v, double, double H) {
+void StagesPage::detail(QPainter& p, const stages::View& v, double W, double H) {
   const auto& P = pal(); const auto& d = v.detail; const auto& s = d.card; const QFont f12 = theme::font(Face::F12), f13 = theme::font(Face::F13);
+  // A bigger window shows a bigger picture, as long as the two boxes under it still fit (launcher_skin_stages.inl).
+  const double pw = std::max(470.0, std::min({W - 28 - 28 - 250, (H - 306) * 470 / 264, 960.0})), ph = pw * 264 / 470, tw = pw + 250;
+  const double ix = 28 + pw + 14, ry = 80 + ph + 14, ay = ry + 110;   // the card beside the picture, Rate it, About
   outline_button(p, QRectF(28, 28, 74, 32), L("← Back"), false, S_BUTTON, B_BACK);
-  melee_text::draw(p, q(s.name), 118, 30, 36, Qt::white, 420, 12);
-  if (!v.open_problem.empty()) { tx(p, L10(q(v.open_problem)), 28, 100, theme::font(Face::F15), P.text2, 720); return; }
-  picture_of(p, s, QRectF(28, 80, 470, 264), 10);
-  fill_box(p, 512, 80, 236, 264, 10, P.raised);
-  tx(p, L("By"), 530, 94, f12, P.dim); melee_text::draw(p, q(s.by), 530, 111, 22, Qt::white, 200);
-  stars(p, 530, 142, 18, s.stars);
-  tx(p, s.votes ? QString::number(s.stars, 'f', 1) + QStringLiteral("  (%1)").arg(grouped(s.votes)) : L("No ratings yet"), 642, 143, f13, P.text2, 100);
-  tx(p, s.gets == 1 ? L("1 download") : fill("{} downloads", grouped(s.gets)), 530, 170, f13, P.text2);
-  tx(p, fill("Base: {}", L10(q(stages::host_name(s.host)))), 530, 189, f12, P.dim, 210);
+  melee_text::draw(p, q(s.name), 118, 30, 36, Qt::white, tw - 90, 12);
+  if (!v.open_problem.empty()) { tx(p, L10(q(v.open_problem)), 28, 100, theme::font(Face::F15), P.text2, tw); return; }
+  picture_of(p, s, QRectF(28, 80, pw, ph), 10);
+  fill_box(p, ix, 80, 236, ph, 10, P.raised);
+  tx(p, L("By"), ix + 18, 94, f12, P.dim); melee_text::draw(p, q(s.by), ix + 18, 111, 22, Qt::white, 200);
+  stars(p, ix + 18, 142, 18, s.stars);
+  tx(p, s.votes ? QString::number(s.stars, 'f', 1) + QStringLiteral("  (%1)").arg(grouped(s.votes)) : L("No ratings yet"), ix + 130, 143, f13, P.text2, 100);
+  tx(p, s.gets == 1 ? L("1 download") : fill("{} downloads", grouped(s.gets)), ix + 18, 170, f13, P.text2);
+  tx(p, fill("Base: {}", L10(q(stages::host_name(s.host)))), ix + 18, 189, f12, P.dim, 210);
   const bool have = stages::installed(s.id); const int moving = stages::progress(s.id);
-  if (moving >= 0) bar(p, QRectF(528, 218, 204, 40), moving);
-  else frame_button(p, QRectF(528, 218, 204, 40), have ? L("Play it") : L("Get"), 24, S_BUTTON, have ? B_PLAY : B_GET);
-  double bx = 528; const double bw = have ? 98 : 204;
+  if (moving >= 0) bar(p, QRectF(ix + 16, 218, 204, 40), moving);
+  else frame_button(p, QRectF(ix + 16, 218, 204, 40), have ? L("Play it") : L("Get"), 24, S_BUTTON, have ? B_PLAY : B_GET);
+  double bx = ix + 16; const double bw = have ? 98 : 204;
   if (have) { outline_button(p, QRectF(bx, 266, bw, 30), L("Remove"), false, S_BUTTON, B_UNINSTALL); bx += 106; }
   if (d.can_remove) outline_button(p, QRectF(bx, 266, bw, 30), sure_ == B_TAKE_DOWN ? L("Sure?") : L("Delete"), sure_ == B_TAKE_DOWN, S_BUTTON, B_TAKE_DOWN);
   else if (!v.open_loading) outline_button(p, QRectF(bx, 266, bw, 30), sure_ == B_REPORT ? L("Sure?") : L("Report"), sure_ == B_REPORT, S_BUTTON, B_REPORT);
-  if (sure_ == B_TAKE_DOWN && d.can_remove) tx(p, L("This deletes it for everyone."), 530, 311, f12, kAmber, 210);
-  else if (have) tx(p, L("✓ Installed. In the game: Custom stage."), 530, 311, f12, kOk, 210);
-  line_box(p, 28, 358, 720, 96, 10, P.line_strong);
-  melee_text::draw(p, L("Rate it"), 46, 374, 22, Qt::white);
+  if (sure_ == B_TAKE_DOWN && d.can_remove) tx(p, L("This deletes it for everyone."), ix + 18, 311, f12, kAmber, 210);
+  else if (have) tx(p, L("✓ Installed. In the game: Custom stage."), ix + 18, 311, f12, kOk, 210);
+  line_box(p, 28, ry, tw, 96, 10, P.line_strong);
+  melee_text::draw(p, L("Rate it"), 46, ry + 16, 22, Qt::white);
   const bool may = v.signed_in && have && !d.mine && !v.open_loading;
   int lit = d.my_rating; for (int i = 1; i <= 5; ++i) if (may && hot(S_STAR, i)) lit = i;
-  stars(p, 46, 404, 30, lit);
-  if (may) for (int i = 0; i < 5; ++i) hit(QRectF(46 + i * 33.0, 402, 33, 34), S_STAR, i + 1);
-  tx(p, d.my_rating ? fill("Your rating: {}", QString::number(d.my_rating)) : may ? L("Click a star.") : QString(), 224, 411, f13, P.text2, 180);
-  tx(p, d.mine ? L("This is your stage.") : !v.signed_in ? L("Connect YouGame to rate stages.") : v.approving ? L("Press Approve in your browser.") : !have ? L("Get it and play it, then rate it.") : v.needs_approval ? L("YouGame asks you to approve Stages once.") : L("You can change your rating any time."), 344, 411, f12, P.dim, 386, Qt::AlignRight);
-  const double h = std::max(96.0, H - 6 - 468);
-  line_box(p, 28, 468, 720, h, 10, P.line_strong);
-  melee_text::draw(p, L("About"), 46, 484, 22, Qt::white);
+  stars(p, 46, ry + 46, 30, lit);
+  if (may) for (int i = 0; i < 5; ++i) hit(QRectF(46 + i * 33.0, ry + 44, 33, 34), S_STAR, i + 1);
+  tx(p, d.my_rating ? fill("Your rating: {}", QString::number(d.my_rating)) : may ? L("Click a star.") : QString(), 224, ry + 53, f13, P.text2, 180);
+  tx(p, d.mine ? L("This is your stage.") : !v.signed_in ? L("Connect YouGame to rate stages.") : v.approving ? L("Press Approve in your browser.") : !have ? L("Get it and play it, then rate it.") : v.needs_approval ? L("YouGame asks you to approve Stages once.") : L("You can change your rating any time."), 344, ry + 53, f12, P.dim, tw - 334, Qt::AlignRight);
+  const double h = std::clamp(H - 6 - ay, 96.0, 190.0);
+  line_box(p, 28, ay, tw, h, 10, P.line_strong);
+  melee_text::draw(p, L("About"), 46, ay + 16, 22, Qt::white);
   const bool said = !d.about.empty();
-  paragraph(p, said ? q(d.about) : v.open_loading ? QString() : L("Its maker wrote nothing about it."), QRectF(46, 510, 684, 36), said ? P.text2 : P.dim);
-  if (h >= 104) paragraph(p, L("Online: if your opponent doesn't have this stage, their game gets it by itself before the match."), QRectF(46, 550, 684, h - 90), P.dim);
+  paragraph(p, said ? q(d.about) : v.open_loading ? QString() : L("Its maker wrote nothing about it."), QRectF(46, ay + 42, tw - 36, 36), said ? P.text2 : P.dim);
+  if (h >= 104) paragraph(p, L("Online: if your opponent doesn't have this stage, their game gets it by itself before the match."), QRectF(46, ay + 82, tw - 36, h - 90), P.dim);
 }
 void StagesPage::upload(QPainter& p, const stages::View& v, double W, double H) {
   const auto& P = pal(); const QFont f12 = theme::font(Face::F12), f13 = theme::font(Face::F13); const auto& up = v.upload; using Step = stages::Upload::Step;
@@ -227,8 +237,9 @@ void StagesPage::paintEvent(QPaintEvent*) {
   fill_box(p, right - 220, 82, 220, 30, 7, P.page); line_box(p, right - 220, 82, 220, 30, 7, P.line_strong); icon(p, I_SEARCH, right - 211, 89, 16, P.dim);
   place(search_, QRectF(right - 190, 85, 182, 24), !up_open_);
   const double top = 126, view_h = H - top; area_ = QRectF(26, top, right - 24, view_h);
-  const int cols = std::max(1, int((right - 28 + 12) / 244)), rows = (int(v.cards.size()) + cols - 1) / cols;
-  scroll_max_ = std::max(0.0, rows * 262.0 - 12 - view_h); scroll_ = std::clamp(scroll_, 0.0, scroll_max_);
+  const int cols = std::max(1, int((right - 28 + kStageGap) / (kStageCard + kStageGap))), rows = (int(v.cards.size()) + cols - 1) / cols;
+  const double cw = (right - 28 - (cols - 1) * kStageGap) / cols, pitch = card_h(cw) + kStageGap;
+  scroll_max_ = std::max(0.0, rows * pitch - kStageGap - view_h); scroll_ = std::clamp(scroll_, 0.0, scroll_max_);
   const bool mine = tab_ == int(stages::Tab::Mine);
   const QString middle = !v.problem.empty() ? L10(q(v.problem)) : !v.cards.empty() ? QString() : v.loading ? L("Loading stages...") :
       mine ? (!v.signed_in ? L("Connect YouGame to see your stages.") : v.approving ? L("Press Approve in your browser.") : v.needs_approval ? L("YouGame asks you to approve Stages once.") : L("You haven't uploaded a stage yet.")) : !v.query.empty() ? L("No stage with that name or creator.") : L("No stages here yet. Upload the first one.");
@@ -239,7 +250,7 @@ void StagesPage::paintEvent(QPaintEvent*) {
     else if (mine && v.needs_approval && !v.approving) outline_button(p, QRectF((28 + right) / 2 - 75, top + 122, 150, 32), L("Approve"), true, S_BUTTON, B_APPROVE);
   } else {
     p.save(); p.setClipRect(area_);
-    for (int i = 0; i < int(v.cards.size()); ++i) card(p, v.cards[i], i, 28 + (i % cols) * 244, top + (i / cols) * 262 - scroll_);
+    for (int i = 0; i < int(v.cards.size()); ++i) card(p, v.cards[i], i, 28 + (i % cols) * (cw + kStageGap), top + (i / cols) * pitch - scroll_, cw);
     p.restore();
     if (scroll_max_ > 0) { const double th = std::max(24.0, view_h * view_h / (scroll_max_ + view_h)); fill_box(p, right + 8, top, 4, view_h, 2, P.soft_shell); fill_box(p, right + 8, top + (view_h - th) * scroll_ / scroll_max_, 4, th, 2, P.dim); }
     if (!v.loading && int(v.cards.size()) < v.total && scroll_ > scroll_max_ - 300) QTimer::singleShot(0, this, [] { stages::more(); });

@@ -105,6 +105,7 @@ struct Glyph { int index = -1, left = 0, right = 0; };            // a cell in t
 struct MeleeArt {
   bool font_ok = false;
   Image font_sheet;                       // white with alpha
+  int font_rows = 32;                     // a glyph's rows in it: the disc's 32 and the tails under them
   Glyph glyph[128];                       // by ASCII code; index -1 = Melee has no glyph for it
   Image button_rim, button_fill;          // 48x32, white; empty without a 1.02 disc
   Image hand;                             // the character select hand, 56x80, white with soft edges

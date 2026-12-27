@@ -1688,7 +1688,7 @@ void place_play_children() {
 
 void paint_play(HDC dc) {
   place_play_children();
-  draw_text(dc, widen(launcher::custom_stages::kTitle).c_str(), LR(404, 4, 144, 17), g_font_small, C_DIM,
+  if (!g_lobby_beta && !launcher::skin::shown()) draw_text(dc, widen(launcher::custom_stages::kTitle).c_str(), LR(404, 4, 144, 17), g_font_small, C_DIM,
             DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
   draw_text(dc, L"MELEE NTSC 1.02 DISC IMAGE", LR(CX, 32, CW, 18), g_font_label, C_FAINT,
             DT_LEFT | DT_SINGLELINE | DT_VCENTER, S(1));
@@ -2401,7 +2401,7 @@ void select_tab(int idx) {
   g_tab = idx;
   for (HWND h : g_play) if (h && h != g_update_btn) {
     // The sidebar already owns the beta switch, including on the Game page.
-    const bool duplicate = GetDlgCtrlID(h) == ID_BETA_SWITCH && (g_lobby_beta || launcher::skin::shown());
+    const bool duplicate = (GetDlgCtrlID(h) == ID_BETA_SWITCH || GetDlgCtrlID(h) == ID_SB_DOWNLOADS) && (g_lobby_beta || launcher::skin::shown());
     ShowWindow(h, idx == 0 && !duplicate ? SW_SHOW : SW_HIDE);
   }
   for (HWND h : g_build) if (h) ShowWindow(h, idx == 1 ? SW_SHOW : SW_HIDE);

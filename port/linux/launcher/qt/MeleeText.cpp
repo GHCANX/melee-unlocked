@@ -135,8 +135,8 @@ void draw_literal(QPainter& p, const QString& s, double x, double y, double n, c
     const ushort u = ch.unicode();
     if (u != ' ') {
       const auto& g = a.glyph[u];
-      const QRectF src((g.index % 32) * 32 + g.left, (g.index / 32) * 32, 32 - g.left - g.right, 32);
-      p.drawImage(QRectF(gx, y, src.width() * cell / 32.0, cell), sh, src);
+      const QRectF src((g.index % 32) * 32 + g.left, (g.index / 32) * a.font_rows, 32 - g.left - g.right, a.font_rows);
+      p.drawImage(QRectF(gx, y, src.width() * cell / 32.0, cell * a.font_rows / 32.0), sh, src);
     }
     gx += advance(u, cell);
   }

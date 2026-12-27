@@ -60,59 +60,66 @@ int g_st_tab = 0;
 void stages_load() { stages::show((stages::Tab)g_st_tab, edit_text(g_st_search)); g_st_scroll = 0; }
 void stages_open_page() { g_page = 2; if (!g_st_asked) { g_st_asked = true; stages_load(); } }
 
-void stage_card(HDC dc, const stages::Card& s, int i, double cx, double cy) {
-  const double cw = 232, ch = 250;
+// A card is as wide as its column: the columns share the page's whole width, the picture keeps its 16:9.
+constexpr double kStageCard = 232, kStageGap = 12;
+double stage_picture_h(double cw) { return (cw - 12) * 124 / 220; }
+double stage_card_h(double cw) { return stage_picture_h(cw) + 126; }
+void stage_card(HDC dc, const stages::Card& s, int i, double cx, double cy, double cw) {
+  const double ph = stage_picture_h(cw), ch = stage_card_h(cw), below = cy + ph - 124;   // what is under the picture moves with it
   const RECT whole = R(cx, cy, cw, ch); RECT seen{};
   if (!IntersectRect(&seen, &whole, &g_st_area)) return;
   auto place = [&](RECT r, int act) { RECT v{}; if (IntersectRect(&v, &r, &g_st_area)) hit(v, act, i); };   // never under the tabs
   fill_box(dc, cx, cy, cw, ch, 10, P.raised); if (is_hot(A_ST_CARD, i)) line_box(dc, cx, cy, cw, ch, 10, P.accent);
   place(whole, A_ST_CARD);
-  stage_picture_of(dc, s, cx + 6, cy + 6, cw - 12, 124, 7);
+  stage_picture_of(dc, s, cx + 6, cy + 6, cw - 12, ph, 7);
   const std::wstring tag = stages::host_name(s.host);
-  const double tw = text_w(dc, g_f12, tag) * 96.0 / dpi() + 14; fill_box(dc, cx + 12, cy + 106, tw, 18, 9, P.shell); tx(dc, tag, cx + 12, cy + 107.5, g_f12, P.text2, tw, DT_CENTER);
-  mt(dc, s.name, cx + 12, cy + 139, 21, RGB(255, 255, 255), cw - 24); tx(dc, fill(L"by {}", s.by), cx + 12, cy + 158, g_f12, P.dim, cw - 24);
-  stars(dc, cx + 12, cy + 180, 14, s.stars); if (s.votes) tx(dc, one_digit(s.stars) + L" (" + grouped(s.votes) + L")", cx + 102, cy + 179.5, g_f12, P.text2);
-  tx(dc, s.reports ? fill(L"{} reports", grouped(s.reports)) : grouped(s.gets), cx + 12, cy + 179.5, g_f12, s.reports ? kLiveRed : P.dim, cw - 24, DT_RIGHT);
+  const double tw = text_w(dc, g_f12, tag) * 96.0 / dpi() + 14; fill_box(dc, cx + 12, below + 106, tw, 18, 9, P.shell); tx(dc, tag, cx + 12, below + 107.5, g_f12, P.text2, tw, DT_CENTER);
+  mt(dc, s.name, cx + 12, below + 139, 21, RGB(255, 255, 255), cw - 24); tx(dc, fill(L"by {}", s.by), cx + 12, below + 158, g_f12, P.dim, cw - 24);
+  stars(dc, cx + 12, below + 180, 14, s.stars); if (s.votes) tx(dc, one_digit(s.stars) + L" (" + grouped(s.votes) + L")", cx + 102, below + 179.5, g_f12, P.text2);
+  tx(dc, s.reports ? fill(L"{} reports", grouped(s.reports)) : L"\u2193 " + grouped(s.gets), cx + 12, below + 179.5, g_f12, s.reports ? kLiveRed : P.dim, cw - 24, DT_RIGHT);
   const int moving = stages::progress(s.id); const bool have = stages::installed(s.id);
-  const RECT b = R(cx + 12, cy + 207, cw - 24, 32);
-  if (moving >= 0) { fill_box(dc, cx + 12, cy + 207, cw - 24, 32, 6, P.page); if (moving) fill_box(dc, cx + 12, cy + 207, std::max(8.0, (cw - 24) * moving / 100.0), 32, 6, P.accent2); tx(dc, L"Getting it...", cx + 12, cy + 215, g_f13b, P.text, cw - 24, DT_CENTER); }
-  else if (have) { outline_button(dc, cx + 12, cy + 207, cw - 24, 32, L"\u2713 Installed, play it", true, false, -1, i); g_hits.pop_back(); place(b, A_ST_GET); if (is_hot(A_ST_GET, i)) line_box(dc, cx + 12, cy + 207, cw - 24, 32, 6, P.accent_hi); }
-  else { frame_button(dc, cx + 12, cy + 207, cw - 24, 32, L"Get", 20, A_ST_GET, i); g_hits.pop_back(); place(b, A_ST_GET); }
+  const RECT b = R(cx + 12, below + 207, cw - 24, 32);
+  if (moving >= 0) { fill_box(dc, cx + 12, below + 207, cw - 24, 32, 6, P.page); if (moving) fill_box(dc, cx + 12, below + 207, std::max(8.0, (cw - 24) * moving / 100.0), 32, 6, P.accent2); tx(dc, L"Getting it...", cx + 12, below + 215, g_f13b, P.text, cw - 24, DT_CENTER); }
+  else if (have) { outline_button(dc, cx + 12, below + 207, cw - 24, 32, L"\u2713 Installed, play it", true, false, -1, i); g_hits.pop_back(); place(b, A_ST_GET); if (is_hot(A_ST_GET, i)) line_box(dc, cx + 12, below + 207, cw - 24, 32, 6, P.accent_hi); }
+  else { frame_button(dc, cx + 12, below + 207, cw - 24, 32, L"Get", 20, A_ST_GET, i); g_hits.pop_back(); place(b, A_ST_GET); }
 }
 void stage_detail(HDC dc, const stages::View& v, double bottom) {
   const auto& d = v.detail; const auto& s = d.card;
+  // A bigger window shows a bigger picture, as long as the two boxes under it still fit: 470 x 264 in the smallest.
+  const double pw = std::max(470.0, std::min({page_right() - 244 - 250, (bottom - 350) * 470 / 264, 960.0})), ph = pw * 264 / 470, tw = pw + 250;
+  const double ix = 244 + pw + 14, ry = 80 + ph + 14, ay = ry + 110;   // the card beside the picture, Rate it, About
   outline_button(dc, 244, 28, 74, 32, L"\u2190 Back", false, false, A_ST_BUTTON, SB_BACK);
-  mt(dc, s.name, 334, 30, 36, RGB(255, 255, 255), 420, 12);
-  if (!v.open_problem.empty()) { tx(dc, v.open_problem, 244, 100, g_f15, P.text2, 720); return; }
-  stage_picture_of(dc, s, 244, 80, 470, 264, 10);
-  fill_box(dc, 728, 80, 236, 264, 10, P.raised);
-  tx(dc, L"By", 746, 94, g_f12, P.dim); mt(dc, s.by, 746, 111, 22, RGB(255, 255, 255), 200);
-  stars(dc, 746, 142, 18, s.stars); tx(dc, s.votes ? one_digit(s.stars) + L"  (" + grouped(s.votes) + L")" : L"No ratings yet", 858, 143, g_f13, P.text2, 100);
-  tx(dc, s.gets == 1 ? std::wstring(L"1 download") : fill(L"{} downloads", grouped(s.gets)), 746, 170, g_f13, P.text2);
-  tx(dc, fill(L"Base: {}", L10(stages::host_name(s.host))), 746, 189, g_f12, P.dim, 210);
+  mt(dc, s.name, 334, 30, 36, RGB(255, 255, 255), tw - 90, 12);
+  if (!v.open_problem.empty()) { tx(dc, v.open_problem, 244, 100, g_f15, P.text2, tw); return; }
+  stage_picture_of(dc, s, 244, 80, pw, ph, 10);
+  fill_box(dc, ix, 80, 236, ph, 10, P.raised);
+  tx(dc, L"By", ix + 18, 94, g_f12, P.dim); mt(dc, s.by, ix + 18, 111, 22, RGB(255, 255, 255), 200);
+  stars(dc, ix + 18, 142, 18, s.stars); tx(dc, s.votes ? one_digit(s.stars) + L"  (" + grouped(s.votes) + L")" : L"No ratings yet", ix + 130, 143, g_f13, P.text2, 100);
+  tx(dc, s.gets == 1 ? std::wstring(L"1 download") : fill(L"{} downloads", grouped(s.gets)), ix + 18, 170, g_f13, P.text2);
+  tx(dc, fill(L"Base: {}", L10(stages::host_name(s.host))), ix + 18, 189, g_f12, P.dim, 210);
   const bool have = stages::installed(s.id); const int moving = stages::progress(s.id);
-  if (moving >= 0) { fill_box(dc, 744, 218, 204, 40, 6, P.page); if (moving) fill_box(dc, 744, 218, std::max(8.0, 204 * moving / 100.0), 40, 6, P.accent2); tx(dc, L"Getting it...", 744, 230, g_f13b, P.text, 204, DT_CENTER); }
-  else frame_button(dc, 744, 218, 204, 40, have ? L"Play it" : L"Get", 24, A_ST_BUTTON, have ? SB_PLAY : SB_GET);
-  double bx = 744; const double bw = have ? 98 : 204;
+  if (moving >= 0) { fill_box(dc, ix + 16, 218, 204, 40, 6, P.page); if (moving) fill_box(dc, ix + 16, 218, std::max(8.0, 204 * moving / 100.0), 40, 6, P.accent2); tx(dc, L"Getting it...", ix + 16, 230, g_f13b, P.text, 204, DT_CENTER); }
+  else frame_button(dc, ix + 16, 218, 204, 40, have ? L"Play it" : L"Get", 24, A_ST_BUTTON, have ? SB_PLAY : SB_GET);
+  double bx = ix + 16; const double bw = have ? 98 : 204;
   if (have) { outline_button(dc, bx, 266, bw, 30, L"Remove", false, false, A_ST_BUTTON, SB_UNINSTALL); bx += 106; }
   if (d.can_remove) outline_button(dc, bx, 266, bw, 30, g_st_sure == SB_TAKE_DOWN ? L"Sure?" : L"Delete", g_st_sure == SB_TAKE_DOWN, false, A_ST_BUTTON, SB_TAKE_DOWN);
   else if (!v.open_loading) outline_button(dc, bx, 266, bw, 30, g_st_sure == SB_REPORT ? L"Sure?" : L"Report", g_st_sure == SB_REPORT, false, A_ST_BUTTON, SB_REPORT);
-  if (g_st_sure == SB_TAKE_DOWN && d.can_remove) tx(dc, L"This deletes it for everyone.", 746, 311, g_f12, kAmber, 210);
-  else if (have) tx(dc, L"\u2713 Installed. In the game: Custom stage.", 746, 311, g_f12, kOk, 210);
-  line_box(dc, 244, 358, 720, 96, 10, P.line_strong);
-  mt(dc, L"Rate it", 262, 374, 22, RGB(255, 255, 255));
+  if (g_st_sure == SB_TAKE_DOWN && d.can_remove) tx(dc, L"This deletes it for everyone.", ix + 18, 311, g_f12, kAmber, 210);
+  else if (have) tx(dc, L"\u2713 Installed. In the game: Custom stage.", ix + 18, 311, g_f12, kOk, 210);
+  line_box(dc, 244, ry, tw, 96, 10, P.line_strong);
+  mt(dc, L"Rate it", 262, ry + 16, 22, RGB(255, 255, 255));
   const bool named = v.signed_in && !v.needs_approval, may = v.signed_in && have && !d.mine && !v.open_loading;   // a star asks for the approval by itself
   int shown = d.my_rating; for (int i = 1; i <= 5; ++i) if (may && is_hot(A_ST_STAR, i)) shown = i;
-  stars(dc, 262, 404, 30, shown);
-  if (may) for (int i = 0; i < 5; ++i) hit(R(262 + i * 33.0, 402, 33, 34), A_ST_STAR, i + 1);
-  tx(dc, d.my_rating ? fill(L"Your rating: {}", std::to_wstring(d.my_rating)) : may ? std::wstring(L"Click a star.") : std::wstring(), 440, 411, g_f13, P.text2, 180);
-  tx(dc, d.mine ? L"This is your stage." : !v.signed_in ? L"Connect YouGame to rate stages." : v.approving ? L"Press Approve in your browser." : !have ? L"Get it and play it, then rate it." : named ? L"You can change your rating any time." : L"YouGame asks you to approve Stages once.", 560, 411, g_f12, P.dim, 386, DT_RIGHT);
-  const double h = std::max(96.0, bottom - 50 - 468);
-  line_box(dc, 244, 468, 720, h, 10, P.line_strong);
-  mt(dc, L"About", 262, 484, 22, RGB(255, 255, 255));
+  stars(dc, 262, ry + 46, 30, shown);
+  if (may) for (int i = 0; i < 5; ++i) hit(R(262 + i * 33.0, ry + 44, 33, 34), A_ST_STAR, i + 1);
+  tx(dc, d.my_rating ? fill(L"Your rating: {}", std::to_wstring(d.my_rating)) : may ? std::wstring(L"Click a star.") : std::wstring(), 440, ry + 53, g_f13, P.text2, 180);
+  tx(dc, d.mine ? L"This is your stage." : !v.signed_in ? L"Connect YouGame to rate stages." : v.approving ? L"Press Approve in your browser." : !have ? L"Get it and play it, then rate it." : named ? L"You can change your rating any time." : L"YouGame asks you to approve Stages once.", 560, ry + 53, g_f12, P.dim, tw - 334, DT_RIGHT);
+  const double h = std::clamp(bottom - 50 - ay, 96.0, 190.0);
+  line_box(dc, 244, ay, tw, h, 10, P.line_strong);
+  mt(dc, L"About", 262, ay + 16, 22, RGB(255, 255, 255));
   const bool said = !d.about.empty();
-  paragraph(dc, said ? d.about : v.open_loading ? L"" : L"Its maker wrote nothing about it.", R(262, 510, 684, 36), g_f13, said ? P.text2 : P.dim);
-  if (h >= 104) paragraph(dc, L"Online: if your opponent doesn't have this stage, their game gets it by itself before the match.", R(262, 550, 684, h - 90), g_f13, P.dim);
+  paragraph(dc, said ? d.about : v.open_loading ? L"" : L"Its maker wrote nothing about it.", R(262, ay + 42, tw - 36, 36), g_f13, said ? P.text2 : P.dim);
+  if (h >= 104) paragraph(dc, L"Online: if your opponent doesn't have this stage, their game gets it by itself before the match.", R(262, ay + 82, tw - 36, h - 90), g_f13, P.dim);
 }
 void stage_upload(HDC dc, const stages::View& v, double bottom) {
   const RECT all = RECT{X(216), 0, X(page_right() + 28), X(bottom)}; { Gdiplus::Graphics g(dc); Gdiplus::SolidBrush veil(Gdiplus::Color(170, 10, 6, 14)); g.FillRectangle(&veil, Gdiplus::Rect(all.left, all.top, all.right - all.left, all.bottom - all.top)); }
@@ -174,8 +181,9 @@ void stages_page(HDC dc, double bottom) {
   box(dc, right - 220, 82, 220, 30, 7, &P.page, &P.line_strong); icon(dc, I_SEARCH, right - 211, 89, 16, P.dim);
   if (g_st_up_open) stages_hide_edits(); else { for (HWND e : {g_st_name, g_st_about}) if (e && IsWindowVisible(e)) ShowWindow(e, SW_HIDE); place_edit(g_st_search, R(right - 188, 89, 180, 18)); }
   const double top = 126, view_h = bottom - 44 - top; g_st_area = RECT{X(244) - 2, X(top), X(right) + 2, X(top + view_h)};
-  const int cols = std::max(1, (int)((right - 244 + 12) / 244)), rows = ((int)v.cards.size() + cols - 1) / cols;
-  g_st_scroll_max = std::max(0.0, rows * 262.0 - 12 - view_h); g_st_scroll = std::clamp(g_st_scroll, 0.0, g_st_scroll_max);
+  const int cols = std::max(1, (int)((right - 244 + kStageGap) / (kStageCard + kStageGap))), rows = ((int)v.cards.size() + cols - 1) / cols;
+  const double cw = (right - 244 - (cols - 1) * kStageGap) / cols, pitch = stage_card_h(cw) + kStageGap;
+  g_st_scroll_max = std::max(0.0, rows * pitch - kStageGap - view_h); g_st_scroll = std::clamp(g_st_scroll, 0.0, g_st_scroll_max);
   const std::wstring middle = !v.problem.empty() ? v.problem : !v.cards.empty() ? L"" : v.loading ? L"Loading stages..." :
       g_st_tab == (int)stages::Tab::Mine ? (!v.signed_in ? L"Connect YouGame to see your stages." : v.approving ? L"Press Approve in your browser." : v.needs_approval ? L"YouGame asks you to approve Stages once." : L"You haven't uploaded a stage yet.") : !v.query.empty() ? L"No stage with that name or creator." : L"No stages here yet. Upload the first one.";
   if (!middle.empty()) {
@@ -185,7 +193,7 @@ void stages_page(HDC dc, double bottom) {
     else if (g_st_tab == (int)stages::Tab::Mine && v.needs_approval && !v.approving) outline_button(dc, (244 + right) / 2 - 75, top + 122, 150, 32, L"Approve", true, false, A_ST_BUTTON, SB_APPROVE);
   } else {
     const int saved = SaveDC(dc); IntersectClipRect(dc, g_st_area.left, g_st_area.top, g_st_area.right, g_st_area.bottom);
-    for (int i = 0; i < (int)v.cards.size(); ++i) stage_card(dc, v.cards[i], i, 244 + (i % cols) * 244, top + (i / cols) * 262 - g_st_scroll);
+    for (int i = 0; i < (int)v.cards.size(); ++i) stage_card(dc, v.cards[i], i, 244 + (i % cols) * (cw + kStageGap), top + (i / cols) * pitch - g_st_scroll, cw);
     RestoreDC(dc, saved);
     if (g_st_scroll_max > 0) { const double th = std::max(24.0, view_h * view_h / (g_st_scroll_max + view_h)); fill_box(dc, right + 8, top, 4, view_h, 2, P.soft_shell); fill_box(dc, right + 8, top + (view_h - th) * g_st_scroll / g_st_scroll_max, 4, th, 2, P.dim); }
     if (!v.loading && (int)v.cards.size() < v.total && g_st_scroll > g_st_scroll_max - 300) stages::more();

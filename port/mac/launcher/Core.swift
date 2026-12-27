@@ -129,7 +129,7 @@ enum Page: String, CaseIterable, Identifiable {
   case play, spectate, game, replays, mods, build, stages, report
   /// Stages shows once its YouGame listing exists (launcher_stages.h offered()).
   static var allCases: [Page] {
-    let all: [Page] = [.play, .spectate, .game, .replays, .mods, .build, .stages, .report]
+    let all: [Page] = [.play, .spectate, .game, .replays, .mods, .stages, .build, .report]
     return mu_stages_offered() != 0 ? all : all.filter { $0 != .stages }
   }
   var id: String { rawValue }

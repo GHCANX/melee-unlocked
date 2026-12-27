@@ -51,7 +51,7 @@ class StagesPage : public QWidget {
   bool picture(QPainter& p, const QString& key, const std::string& jpeg, const QRectF& r, double radius);
   void picture_of(QPainter& p, const launcher::stages::Card& c, const QRectF& r, double radius);
   void bar(QPainter& p, const QRectF& r, int percent);
-  void card(QPainter& p, const launcher::stages::Card& s, int i, double x, double y);
+  void card(QPainter& p, const launcher::stages::Card& s, int i, double x, double y, double cw);
   void detail(QPainter& p, const launcher::stages::View& v, double W, double H);
   void upload(QPainter& p, const launcher::stages::View& v, double W, double H);
   void pick(int n);

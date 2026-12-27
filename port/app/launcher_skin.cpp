@@ -261,6 +261,17 @@ void palette() {
 HFONT g_f13 = nullptr, g_f12 = nullptr, g_f13b = nullptr, g_f15 = nullptr, g_f30 = nullptr, g_f11 = nullptr, g_f11b = nullptr; int g_font_dpi = 0;
 HFONT g_chat_name = nullptr;
 HFONT font(double px, int weight, const wchar_t* face = L"Segoe UI") { LOGFONTW lf{}; lf.lfHeight = -X(px); lf.lfWeight = weight; lf.lfQuality = CLEARTYPE_QUALITY; wcscpy_s(lf.lfFaceName, face); return CreateFontIndirectW(&lf); }
+// The face for a line Melee's own letters cannot draw. Segoe UI has no Japanese, Chinese or Korean, and what Windows puts
+// in its place at these sizes is an old bitmap font.
+const wchar_t* face_of(const std::wstring& s) {
+  bool han = false;
+  for (const wchar_t c : s) {
+    if (c >= 0x3040 && c <= 0x30FF) return L"Yu Gothic UI";
+    if (c >= 0xAC00 && c <= 0xD7AF) return L"Malgun Gothic";
+    han = han || (c >= 0x3400 && c <= 0x9FFF);
+  }
+  return !han ? L"Segoe UI" : launcher::lang::current() == "ja" ? L"Yu Gothic UI" : L"Microsoft YaHei UI";
+}
 void fonts() {
   if (g_font_dpi == dpi()) return;
   for (HFONT f : {g_f13, g_f12, g_f13b, g_f15, g_f30, g_f11, g_f11b, g_chat_name}) if (f) DeleteObject(f);
@@ -335,7 +346,7 @@ int cell_of(double n) { return std::max(6, X(n * 0.78)); }
 int mw(HDC dc, const std::wstring& s0, double n) {
   const std::wstring s = L10(s0);
   const int w = launcher::melee_look::width_cell(s, cell_of(n)); if (w >= 0) return w;
-  HFONT f = font(n * 0.62, FW_SEMIBOLD); const int v = text_w(dc, f, s); DeleteObject(f); return v;
+  HFONT f = font(n * 0.62, FW_SEMIBOLD, face_of(s)); const int v = text_w(dc, f, s); DeleteObject(f); return v;
 }
 void mt(HDC dc, const std::wstring& s0, double x, double y, double n, COLORREF c, double maxw = 0, double skew = 0, UINT align = DT_LEFT) {
   const std::wstring s = L10(s0);
@@ -348,7 +359,7 @@ void mt(HDC dc, const std::wstring& s0, double x, double y, double n, COLORREF c
   const int cell = cell_of(n);
   RECT r{X(x), X(y), maxw > 0 ? X(x + maxw) : X(x) + mw(dc, s, n) + X(2), X(y) + cell};
   if (launcher::melee_look::text_cell(dc, s, r, cell, c, align | DT_TOP | DT_SINGLELINE | DT_END_ELLIPSIS, skew)) return;
-  HFONT f = font(n * 0.62, FW_SEMIBOLD); HGDIOBJ o = SelectObject(dc, f); SetBkMode(dc, TRANSPARENT); SetTextColor(dc, c);
+  HFONT f = font(n * 0.62, FW_SEMIBOLD, face_of(s)); HGDIOBJ o = SelectObject(dc, f); SetBkMode(dc, TRANSPARENT); SetTextColor(dc, c);
   DrawTextW(dc, s.c_str(), -1, &r, align | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS); SelectObject(dc, o); DeleteObject(f);
 }
 void hit(RECT r, int act, int arg = 0) { g_hits.push_back({r, act, arg}); }
@@ -503,8 +514,9 @@ void sidebar(HDC dc, const launcher::yglobby::Data& d, int H, double sw = 216) {
   const double step = launcher::stages::offered() ? std::min(40., room / 9.9) - 3 : std::min(40., room / 9.6);   // one row more with Stages
   const int icons[6] = {I_PLAY, I_EYE, I_RULES, I_FILM, I_MODS, I_BUILD};
   const wchar_t* names[6] = {L"Play", L"Spectate", L"Game", L"Replays", L"Mods", L"Build"};
+  const int stages_row = launcher::stages::offered() ? 1 : 0;   // people's custom stages, right under Mods (owner 12-27); no row before its listing exists
   for (int i = 0; i < 6; ++i) {
-    const double y = start + step * i; const RECT r = R(12, y, 191 + o, step);
+    const double y = start + step * (i + (i == 5 ? stages_row : 0)); const RECT r = R(12, y, 191 + o, step);
     const bool sel = g_over ? false : g_compact ? i == g_compact_nav : (i == 0 && g_page == 0) || (i == 1 && g_page == 1);
     if (sel) { fill_box(dc, 12, y, 191 + o, step, 7, P.raised); launcher::melee_look::button(dc, r, P.raised, P.raised, P.accent, true); nav_mark(dc, y, step); }
     else if (is_hot(A_NAV, i)) fill_box(dc, 12, y, 191 + o, step, 7, P.raised);
@@ -514,16 +526,15 @@ void sidebar(HDC dc, const launcher::yglobby::Data& d, int H, double sw = 216) {
     if (i == 1 && d.known && !d.live.empty()) tx(dc, std::to_wstring(d.live.size()), 150 + o, y + step/2 - 8, g_f12, P.dim, 41, DT_RIGHT);
   }
   // Owner 12-13: the pages, then Leaderboard and Friends, then the lobby Beta and Enable Custom Stages under them.
-  const double after_pages = start + step * 6;
+  const double after_pages = start + step * (6 + stages_row);
   const double tools_y = after_pages;   // owner 12-15: one list with the pages, no gap that set them apart
   const double row = step;   // owner 12-14: Leaderboard and Friends the same size and look as the pages above them
   // Match history moved to the Replays page (owner 12-12: one place for what you played).
   // Rulesets is hidden until it is finished (owner 12-12: it only opened Create room).
   const wchar_t* links[]={L"Stages",L"Leaderboard",L"Friends"};   // Stages: people's custom stages (owner 12-22)
   const int acts[]={11,10,7}, art[]={I_GLOBE,I_PERSON,I_FRIEND};
-  const int first = launcher::stages::offered() ? 0 : 1;   // no Stages row before its listing exists
-  for(int i=first;i<3;i++) {
-    const double y=tools_y+row*(i-first);
+  for(int i=1-stages_row;i<3;i++) {
+    const double y=i==0?start+step*5:tools_y+row*(i-1);
     const bool here = g_over ? acts[i]==g_over : i==0 && !g_compact && g_page==2;   // Leaderboard and Friends open beside this sidebar
     if(here) { fill_box(dc,12,y,191+o,row,7,P.raised); launcher::melee_look::button(dc, R(12,y,191+o,row), P.raised, P.raised, P.accent, true); nav_mark(dc, y, row); }
     if(!here && is_hot(A_TOOL,acts[i])) fill_box(dc,12,y,191+o,row,7,P.raised);
@@ -558,7 +569,7 @@ void sidebar(HDC dc, const launcher::yglobby::Data& d, int H, double sw = 216) {
     if (d.known) primed = true;   // the requests already waiting at start are counted by the bubble, not announced
     if (!fresh.empty()) toast(fresh.size() == 1 ? fresh[0] : fresh[0] + L" (+" + std::to_wstring(fresh.size() - 1) + L" more)");
   }
-  const double switches_y = tools_y + row * (3 - first) + 10;   // under Stages, Leaderboard and Friends
+  const double switches_y = tools_y + row * 2 + 10;   // under Leaderboard and Friends
   if (g_beta_toggle) frame_button(dc, 12, switches_y, 191 + o, 34, g_beta ? L"Leave the lobby Beta" : L"Try the lobby Beta", 16, A_BETA);
   const auto words = [](const std::string& s) { return std::wstring(s.begin(), s.end()); };   // plain ASCII
   if (g_custom_stages_pick) {   // "Enable Custom Stages", under the Beta's: its name, then a button with the choice
@@ -570,7 +581,7 @@ void sidebar(HDC dc, const launcher::yglobby::Data& d, int H, double sw = 216) {
   const double my = (H * 96.0 / dpi()) - 88.5;   // 622.5 in a 711 px window
   // Bailey between the pages and your card, whole, centred in that space (as on the Classic rail)
   if (g_art && g_art_w > 0 && g_art_h > 0) {
-    const double top = std::max(tools_y + (5 - first) * row, switches_y + beta_h + (logo ? 0 : -14)), bottom = my - 10, bw = 191 + o - 16, bh = bottom - 14 - top;   // she fits between the pages and the card
+    const double top = std::max(tools_y + 4 * row, switches_y + beta_h + (logo ? 0 : -14)), bottom = my - 10, bw = 191 + o - 16, bh = bottom - 14 - top;   // she fits between the pages and the card
     if (bh >= 50) {   // too little room (a short page): no Bailey rather than over the pages
       const double k = std::min(bw / g_art_w, bh / g_art_h) * dpi() / 96.0, k2 = std::min(k, 1.0);   // never larger than the picture as loaded (it would blur)
       const int dw = (int)std::lround(g_art_w * k2), dh = (int)std::lround(g_art_h * k2);

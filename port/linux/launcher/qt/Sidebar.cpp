@@ -78,8 +78,9 @@ void paint_sidebar(Paint& c, const State& s, double sw, bool compact, const QIma
     fill_box(p, 12, y, 191 + o, h, 7, P.raised);
     melee_text::frame(p, QRectF(12, y, 191 + o, h), P.raised, P.raised, P.accent);
   };
+  const int stages_row = launcher::stages::offered() ? 1 : 0;   // right under Mods (owner 12-27); no row before its listing exists
   for (int i = 0; i < 6; ++i) {
-    const double y = start + step * i;
+    const double y = start + step * (i + (i == 5 ? stages_row : 0));
     const QRectF r(12, y, 191 + o, step);
     const bool sel = i == s.nav;
     if (sel) selected_box(y, step);
@@ -91,21 +92,21 @@ void paint_sidebar(Paint& c, const State& s, double sw, bool compact, const QIma
       tx(p, QString::number(s.lobby.live.size()), 150 + o, y + step / 2 - 8, font(Face::F12), P.dim, 41, Qt::AlignRight);
   }
   // Leaderboard (its own page here; Windows opens it in the settings hub) and Friends (the rail's Friends list).
-  const double tools_y = start + step * 6 + 10, row = step * .9;
+  // One list with the pages, the same size and look, as Windows (owner 12-14, 12-15).
+  const double tools_y = start + step * (6 + stages_row), row = step;
   static const char* links[3] = {"Stages", "Leaderboard", "Friends"};
   static const int link_acts[3] = {kToolStages, kToolLeaderboard, kToolFriends};
   static const Icon link_icons[3] = {I_GLOBE, I_PERSON, I_FRIEND};
-  const int first = launcher::stages::offered() ? 0 : 1;   // no Stages row before its listing exists
-  for (int i = first; i < 3; ++i) {
-    const double y = tools_y + row * (i - first);
+  for (int i = 1 - stages_row; i < 3; ++i) {
+    const double y = i == 0 ? start + step * 5 : tools_y + row * (i - 1);
     const bool sel = (i == 0 && s.nav == kNavStages) || (i == 1 && s.nav == 6);
     if (sel) selected_box(y, row);
     else if (c.hot(A_TOOL, link_acts[i])) fill_box(p, 12, y, 191 + o, row, 7, P.raised);
-    icon(p, link_icons[i], 24, y + row / 2 - 9, 17, sel ? QColor(Qt::white) : P.text2);
-    melee_text::draw(p, QString::fromLatin1(links[i]), 56, y + row / 2 - 8, 18, sel ? QColor(Qt::white) : P.text, 140 + o);
+    icon(p, link_icons[i], 24, y + row / 2 - 10, 20, sel ? QColor(Qt::white) : P.text2);
+    melee_text::draw(p, QString::fromLatin1(links[i]), 56, y + row / 2 - 8.2, 21, sel ? QColor(Qt::white) : QColor(201, 201, 201), 140 + o);
     c.hit(QRectF(12, y, 191 + o, row), A_TOOL, link_acts[i]);
   }
-  const double switches_y = tools_y + row * (3 - first) + 10;
+  const double switches_y = tools_y + row * 2 + 10;
   double beta_h = 0;
   if (s.beta_switch) {
     frame_button(c, 12, switches_y, 191 + o, 34, s.beta ? QStringLiteral("Leave the lobby Beta") : QStringLiteral("Try the lobby Beta"), 16, A_BETA);
