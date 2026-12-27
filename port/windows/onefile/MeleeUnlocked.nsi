@@ -22,7 +22,7 @@
 ;   MeleeUnlocked-<release>-win64.exe --data-folder           open the folder in Explorer
 ;   MeleeUnlocked-<release>-win64.exe --reinstall --into=<folder>   the launcher updating its own copy
 ;
-; makensis -DPAYLOAD=<release folder> -DFORK_VERSION=1.0.78 -DGAME_VERSION=1.0.76 -DOUTFILE=<exe> -DICON=<ico>
+; makensis -DPAYLOAD=<release folder> -DFORK_VERSION=1.0.78 -DFILE_VERSION=1.0.78.0 -DGAME_VERSION=1.0.76 -DOUTFILE=<exe> -DICON=<ico>
 ;          [-DEMPTY_DIRS=<nsh with CreateDirectory lines>] MeleeUnlocked.nsi
 
 Unicode true
@@ -40,8 +40,8 @@ CRCCheck on
 !include TextFunc.nsh
 !include x64.nsh
 
-!ifndef PAYLOAD | FORK_VERSION | GAME_VERSION | OUTFILE | ICON
-  !error "define PAYLOAD, FORK_VERSION, GAME_VERSION, OUTFILE and ICON"
+!ifndef PAYLOAD | FORK_VERSION | FILE_VERSION | GAME_VERSION | OUTFILE | ICON
+  !error "define PAYLOAD, FORK_VERSION, FILE_VERSION, GAME_VERSION, OUTFILE and ICON"
 !endif
 
 !define LAUNCHER "MeleeUnlockedLauncher.exe"
@@ -63,8 +63,8 @@ ShowInstDetails nevershow
 AutoCloseWindow true
 InstallDir "$LOCALAPPDATA\MeleeUnlocked\Game"
 
-VIProductVersion "${FORK_VERSION}.0"
-VIFileVersion "${FORK_VERSION}.0"
+VIProductVersion "${FILE_VERSION}"
+VIFileVersion "${FILE_VERSION}"
 VIAddVersionKey "ProductName" "Melee Unlocked"
 VIAddVersionKey "ProductVersion" "${FORK_VERSION}"
 VIAddVersionKey "FileVersion" "${FORK_VERSION}"
