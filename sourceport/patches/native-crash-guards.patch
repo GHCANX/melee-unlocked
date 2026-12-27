@@ -93,3 +93,43 @@ diff --git a/src/melee/if/ifnametag.c b/src/melee/if/ifnametag.c
          un_804A1EF8[slot] =
              HSD_SisLib_803A6B98(un_804D6D78, -5000.0f, 0.0f, MVS_TAG_TEXT(slot));
          HSD_SisLib_803A7548(un_804D6D78, un_804A1EF8[slot],
+diff --git a/src/melee/ft/ftaction.c b/src/melee/ft/ftaction.c
+--- a/src/melee/ft/ftaction.c
++++ b/src/melee/ft/ftaction.c
+@@ -209,6 +209,13 @@
+     ftAction_80072B94, ftAction_80072BF4, ftAction_80072C6C, ftAction_80072CB0,
+     ftAction_80072CD8, ftAction_80072E4C, ftAction_80073008, ftAction_800730B8,
+     ftAction_80073118,
++#ifdef MU_NATIVE
++    /* Commands 59 to 63 are not the game's, but a disc mod's fighter can hold one (Training Mode CE + meleeout report,
++     * 1.1.15: command 63 called the number after this table). On the console the next table follows this one, so they
++     * step over 5, 5, 1, 1 and 1 words: the same here, and in the two tables below, where the console has no answer. */
++    ftAction_800711DC, ftAction_800715EC, ftAction_8007168C, ftAction_800716F8,
++    ftAction_80071774,
++#endif
+ };
+ 
+ static FtCmd ftAction_803C07AC[ARRAY_SIZE(ftAction_803C06E8)] = {
+@@ -225,6 +232,10 @@
+     ftAction_80072BE4, ftAction_80072C5C, ftAction_80072C6C, ftAction_80072CB0,
+     ftAction_80072E24, ftAction_80072FE0, ftAction_8007309C, ftAction_80073108,
+     ftAction_8007320C,
++#ifdef MU_NATIVE
++    ftAction_800711DC, ftAction_800715EC, ftAction_8007168C, ftAction_800716F8,
++    ftAction_80071774,
++#endif
+ };
+ 
+ #if MU_ROGUE  /* rogueMelee + Melee Maker */
+@@ -234,7 +245,10 @@
+ #endif
+     05, 05, 01, 01, 01, 01, 01, 03, 01, 01, 01, 01, 01, 01, 01, 01, 01,
+     01, 01, 01, 01, 01, 01, 01, 03, 01, 01, 01, 07, 04, 01, 01, 01, 01,
+-    01, 01, 01, 01, 01, 01, 01, 01, 01, 01, 03, 03, 02, 01, 04
++    01, 01, 01, 01, 01, 01, 01, 01, 01, 01, 03, 03, 02, 01, 04,
++#ifdef MU_NATIVE
++    05, 05, 01, 01, 01
++#endif
+ };
+ 
+ /*
