@@ -3345,21 +3345,11 @@ void show_changelog() {
 
 // The lobby beta switched (Choose version's item, and the sidebar's button: owner 12-08 "very obvious"): saved, then
 // the launcher starts again in that mode, as a language change does.
-// "Enable Custom Stages" (beside the Beta's button, on both looks): its menu. Saved at once; the game reads it when it
+// "Opponents' stages": a switch. Saved at once; the game reads it when it
 // starts, so a running game keeps the setting it started with.
 void pick_custom_stages() {
   namespace cs = launcher::custom_stages;
-  HMENU menu = CreatePopupMenu();
-  AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, launcher::lang::txw(widen(cs::kTitle)).c_str());
-  for (const int c : cs::kMenu)
-    AppendMenuW(menu, MF_STRING | (c == g_custom_stages ? MF_CHECKED : 0), 1 + c, launcher::lang::txw(widen(cs::option(c))).c_str());
-  POINT at{};
-  if (launcher::skin::shown() || !g_sb_downloads_btn) GetCursorPos(&at);
-  else { RECT r{}; GetWindowRect(g_sb_downloads_btn, &r); at = {r.left, r.bottom}; }
-  const int pick = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY, at.x, at.y, 0, g_main, nullptr);
-  DestroyMenu(menu);
-  if (pick <= 0 || pick - 1 == g_custom_stages) return;
-  g_custom_stages = cs::valid(pick - 1);
+  g_custom_stages = cs::flipped(g_custom_stages);
   g_custom_stages_chosen = true;
   save_ini();
   log_line("stage builder: custom stages: %s", cs::value(g_custom_stages));

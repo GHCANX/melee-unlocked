@@ -230,10 +230,12 @@ void StagesPage::paintEvent(QPaintEvent*) {
   melee_text::draw(p, L("Stages"), 28, 24.1, 46, Qt::white, 0, 12);
   frame_button(p, QRectF(right - 190, 21, 190, 44), L("Upload a stage"), 24, S_BUTTON, B_UPLOAD);
   {   // whether the game loads the custom stage an opponent picks (launcher_skin_stages.inl)
-    const QString words = fill("Opponents' stages: {}", L10(QString::fromLatin1(launcher::custom_stages::value(core::settings::options().custom_stages)))) + QStringLiteral("  \u25BE");
-    const QFont f13 = theme::font(Face::F13); const double w = text_width(f13, words) + 26, x = right - 202 - w; const bool on = hot(S_BUTTON, B_OPPONENTS);
-    if (on) fill_box(p, x, 28, w, 30, 15, P.raised); line_box(p, x, 28, w, 30, 15, P.line_strong);
-    tx(p, words, x, 34, f13, on ? P.text : P.text2, w, Qt::AlignHCenter); hit(QRectF(x, 28, w, 30), S_BUTTON, B_OPPONENTS);
+    const QString words = L("Opponents' stages"); const QFont f13 = theme::font(Face::F13);
+    const bool on = core::settings::options().custom_stages != launcher::custom_stages::kOff, lit = hot(S_BUTTON, B_OPPONENTS);
+    const double sx = right - 202 - 34, x = sx - 8 - text_width(f13, words);
+    tx(p, words, x, 34, f13, lit ? P.text : P.text2);
+    fill_box(p, sx, 35, 28, 16, 8, on ? P.accent : P.line_strong); theme::dot(p, sx + (on ? 20 : 8), 43, 12, Qt::white);
+    hit(QRectF(x - 6, 28, sx + 34 - x, 30), S_BUTTON, B_OPPONENTS);
   }
   static const char* tabs[] = {"Popular", "New", "Top rated", "Mine", "Reported"}; double x = 28;
   for (int i = 0; i < (v.moderator ? 5 : 4); ++i) {

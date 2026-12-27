@@ -55,10 +55,10 @@ Build stages inside the game and play them in local VS and online. The editor mo
   YouGame Friends rooms (2 to 6 players, teams too) and matchmade Doubles. A player who doesn't have the stage
   downloads it from the others during the match check. Only the stage data is sent, and it is size-checked and
   verified first. If anyone can't get it, everyone plays the normal stage. Unranked and Ranked 1v1 are unchanged.
-- **Opponents' stages** (on the launcher's Stages page): **On in matches** (the default) downloads opponents' stages in
-  online matches, **On in matches and replays** also loads the stage a replay or live broadcast carries, and **Off** does
-  neither and shows the plain stage. Your own stage files work with every choice. In `launcher.ini` it is
-  `sbdownloads=1`, `2` or `0`. A game started by hand takes `--sb-downloads` and `--sb-replays`.
+- **Opponents' stages** (a switch on the launcher's Stages page, on by itself): on, the game downloads opponents' stages in
+  online matches and loads the stage a replay or live broadcast carries; off, it shows the plain stage. Your own stage
+  files always work. In `launcher.ini` it is `sbdownloads=1` or `0`. A game started by hand takes `--sb-downloads` and
+  `--sb-replays`.
 - The editor's base stage is built by the game from the player's own disc and used only during Stage Builder
   sessions. Normal and online matches keep the retail stages, and nothing is written to `Mods/Files`.
 

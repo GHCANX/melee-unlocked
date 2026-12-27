@@ -383,21 +383,10 @@ void MainWindow::act(int a, int arg) {
       core::settings::set_options(o);
       break;
     }
-    case skin::A_SB_DOWNLOADS: {   // "Enable Custom Stages": saved at once; the game reads it when it starts
+    case skin::A_SB_DOWNLOADS: {   // "Opponents' stages", a switch: saved at once; the game reads it when it starts
       namespace cs = launcher::custom_stages;
       auto o = core::settings::options();
-      QMenu menu(this);
-      menu.addAction(L10(QString::fromLatin1(cs::kTitle)))->setEnabled(false);
-      for (const int c : cs::kMenu) {
-        QAction* a = menu.addAction(L10(QString::fromLatin1(cs::option(c))));
-        a->setCheckable(true);
-        a->setChecked(c == o.custom_stages);
-        a->setData(c);
-      }
-      const QAction* picked = menu.exec(QCursor::pos());
-      if (!picked || picked->data().toInt() == o.custom_stages) break;
-      o = core::settings::options();   // the menu was open for a while
-      o.custom_stages = picked->data().toInt();
+      o.custom_stages = cs::flipped(o.custom_stages);
       core::settings::set_options(o);
       toast(L10(QString::fromLatin1(cs::changed(o.custom_stages, core::game::playing()))));
       break;

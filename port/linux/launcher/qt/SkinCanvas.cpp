@@ -80,7 +80,17 @@ SkinCanvas::SkinCanvas(QWidget* parent) : QWidget(parent) {
   setAccessibleName(L10(QStringLiteral("Melee Unlocked")));
   setAttribute(Qt::WA_OpaquePaintEvent);
   reload_art();
+  struct ToastOver : QWidget {
+    SkinCanvas* canvas;
+    explicit ToastOver(SkinCanvas* c) : QWidget(c), canvas(c) { setAttribute(Qt::WA_TransparentForMouseEvents); setAttribute(Qt::WA_NoSystemBackground); hide(); }
+    void paintEvent(QPaintEvent*) override {
+      QPainter p(this); const double f = canvas->scale(); p.scale(f, f);
+      skin::Paint c{p, canvas->width() / f, canvas->height() / f, -1, 0, {}};
+      skin::paint_toast(c, canvas->state_.toast);
+    }
+  };
   pages_ = new QStackedWidget(this);
+  toast_over_ = new ToastOver(this);
   pages_->setAttribute(Qt::WA_TranslucentBackground);
   search_ = new QLineEdit(this);
   search_->setPlaceholderText(L10(QStringLiteral("Search players")));
@@ -175,6 +185,7 @@ void SkinCanvas::set_state(const skin::State& state) {
   state_.chat_scroll = chat_scroll;
   if (state_.nav >= 2) pages_->setCurrentIndex(state_.nav - 2);
   if (layout) place_children();
+  place_toast();
   update();
 }
 
@@ -250,7 +261,13 @@ void SkinCanvas::place_children() {
   }
 }
 
-void SkinCanvas::resizeEvent(QResizeEvent*) { place_children(); }
+void SkinCanvas::resizeEvent(QResizeEvent*) { place_children(); place_toast(); }
+
+void SkinCanvas::place_toast() {
+  const bool on = state_.nav == skin::kNavStages && !state_.toast.isEmpty();
+  if (on) { toast_over_->setGeometry(0, 0, width(), int(60 * scale())); toast_over_->raise(); toast_over_->update(); }
+  toast_over_->setVisible(on);
+}
 
 void SkinCanvas::paintEvent(QPaintEvent*) {
   QPainter p(this);
@@ -293,7 +310,7 @@ void SkinCanvas::paintEvent(QPaintEvent*) {
     if (code_box != code_box_ || chat_box != chat_box_) { code_box_ = code_box; chat_box_ = chat_box; place_children(); }
     skin::paint_status_line(c, state_, bottom);
     skin::paint_rail(c, state_);
-    skin::paint_toast(c, state_.toast);
+    if (state_.nav != skin::kNavStages) skin::paint_toast(c, state_.toast);
   }
   hits_ = c.hits;
   chat_area_ = c.chat_area;

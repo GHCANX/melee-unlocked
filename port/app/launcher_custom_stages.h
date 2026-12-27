@@ -7,28 +7,23 @@
 
 namespace launcher::custom_stages {
 constexpr int kOff = 0;       // none (the default: no line in launcher.ini, or a value this build does not know)
-constexpr int kMatches = 1;   // the opponents' in online matches
-constexpr int kReplays = 2;   // and the one a replay or broadcast carries
+constexpr int kMatches = 1;   // on: the opponents' in online matches, and the one a replay or broadcast carries
+constexpr int kReplays = 2;   // on too (a test build of 1.1.17 told the two apart; the owner wanted one switch, 12-27)
 
 // The owner did not know what a button reading "Matches" was (12-27): the words say what it does.
 constexpr const char* kTitle = "Opponents' stages";
-constexpr int kMenu[] = {kMatches, kReplays, kOff};   // the order the menu lists them in
 
 inline int valid(int choice) { return choice >= kOff && choice <= kReplays ? choice : kOff; }
-// In the menu.
-inline const char* option(int choice) {
-  return choice == kOff ? "Off" : choice == kReplays ? "On in matches and replays" : "On in matches";
-}
+inline int flipped(int choice) { return choice == kOff ? kMatches : kOff; }
 // On the button, after its name.
 inline const char* value(int choice) {
-  return choice == kOff ? "Off" : choice == kReplays ? "On + replays" : "On";
+  return choice == kOff ? "Off" : "On";
 }
 // Said when it changes. The game reads it when it starts.
 inline const char* changed(int choice, bool playing) {
   return playing              ? "Custom stages: applies from the next game start."
          : choice == kOff     ? "Custom stages from other players are off."
-         : choice == kReplays ? "Custom stages load in online matches, and from replays and broadcasts you watch."
-                              : "Custom stages load in online matches, not from replays or broadcasts.";
+                              : "Custom stages load in online matches, and from replays and broadcasts you watch.";
 }
 
 // launcher.ini. An older launcher wrote sbdownloads=1 for on and no line for off, so no line has to stay off.
@@ -43,5 +38,5 @@ inline std::string ini_line(int choice) { return "sbdownloads=" + std::to_string
 constexpr const char* kMatchEnv = "MELEE_SB_DOWNLOADS";
 constexpr const char* kReplayEnv = "MELEE_SB_REPLAYS";
 inline bool matches(int choice) { return choice != kOff; }
-inline bool replays(int choice) { return choice == kReplays; }
+inline bool replays(int choice) { return choice != kOff; }
 }  // namespace launcher::custom_stages

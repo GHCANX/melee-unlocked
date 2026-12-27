@@ -139,8 +139,8 @@ void test_ini_round_trip(const fs::path& dir) {
     CHECK(!cs::read_ini("sbdownloads=", c) && !cs::read_ini("sbdownloads=12", c) && !cs::read_ini("iso=1", c));
     CHECK(cs::read_ini("sbdownloads=7", c) && c == cs::kOff);   // a value this build does not know: the default
     CHECK(cs::read_ini("sbdownloads=1", c) && c == cs::kMatches);   // on, as an older launcher wrote it
-    CHECK(std::string(cs::value(cs::kMatches)) == "On" && std::string(cs::option(cs::kMatches)) == "On in matches");
-    CHECK(cs::matches(cs::kMatches) && !cs::replays(cs::kMatches) && cs::replays(cs::kReplays) && !cs::matches(cs::kOff));
+    CHECK(std::string(cs::value(cs::kMatches)) == "On" && cs::flipped(cs::kMatches) == cs::kOff && cs::flipped(cs::kOff) == cs::kMatches);
+    CHECK(cs::matches(cs::kMatches) && cs::replays(cs::kMatches) && cs::replays(cs::kReplays) && !cs::replays(cs::kOff) && !cs::matches(cs::kOff));
   }
 
   const auto lines = read_lines(dir / "launcher.ini");
