@@ -1347,9 +1347,6 @@ static std::atomic<bool> g_look_ahead_wanted{false};
 void set_look_ahead_wanted(bool wanted) { g_look_ahead_wanted.store(wanted, std::memory_order_relaxed); }
 bool look_ahead_wanted() { return g_look_ahead_wanted.load(std::memory_order_relaxed); }
 void hand_over_look_ahead() {
-#ifdef MU_AHEAD_TRACE
-  { static uint64_t n = 0; if (++n < 6 || n % 300 == 0) host::log("look ahead test: hand over %llu: scene %d from %d to %d joints %zu, frame %llu", (unsigned long long)n, g_ahead ? 1 : 0, g_ahead && g_ahead->has_shown, g_ahead && g_ahead->has_true, g_ahead ? g_ahead->joints.size() : 0, (unsigned long long)g_frame_sequence); }
-#endif
   if (g_ahead && g_ahead->has_shown && g_ahead->has_true) { g_ahead->shown_sequence = g_frame_sequence; hand_over_ahead(std::move(g_ahead)); }
   g_ahead.reset();
 }
@@ -1587,13 +1584,7 @@ std::function<void()> capture_boot_state() {
   };
 }
 
-#ifdef MU_AHEAD_TRACE
-Backend* trace_backend();
-#endif
 void init(Backend* backend) {
-#ifdef MU_AHEAD_TRACE
-  if (!backend && std::getenv("MELEE_TRUTH_TRACE")) backend = trace_backend();
-#endif
   g_vertex_decoder.join();
   g_backend = backend;
   std::memset(&g_bp, 0, sizeof g_bp);

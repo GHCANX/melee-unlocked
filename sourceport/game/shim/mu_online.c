@@ -1234,8 +1234,10 @@ void mu_online_look_ahead_after_render(void)
 static void look_ahead_begin(void)
 {
     const int frame = global_frame(), advance = mu_online.frame_advance;
-    mu_alarms_hold();   /* timers are hardware: whatever this frame does to them is undone (look_ahead_end) */
+    void mu_events_set_aside(void);
     mu_wg_flush();   /* the frame just drawn is complete: the renderer has it before what comes after it */
+    mu_alarms_hold();   /* timers are hardware: whatever this frame does to them is undone (look_ahead_end) */
+    mu_events_set_aside();
     look_ahead_command(2, frame, 0);   /* the state is kept, and time stands still from here */
     mu_native_pose_ahead_from(((HSD_CObj*) Camera_80030A50()->hsd_obj)->view_mtx);
     mu_online.ahead_seed_bits = mu_online.rng_seed_bits_history[(unsigned int) frame & (RNG_HISTORY_COUNT - 1)];
@@ -1950,6 +1952,7 @@ static void camera_tasks(void)
 /* End of a body, before anything of the loop's own: nonzero when that body ran in advance, and is taken back now. */
 int mu_online_look_ahead_end(void)
 {
+    void mu_events_put_back(void);
     int ok;
     if (!mu_online.ahead_now) {
         return 0;
@@ -1961,6 +1964,7 @@ int mu_online_look_ahead_end(void)
     }
     look_ahead_command(3, 0, ok);
     mu_alarms_release();
+    mu_events_put_back();
     mu_online.rng_seed_bits_history[(unsigned int) global_frame() & (RNG_HISTORY_COUNT - 1)] = mu_online.ahead_seed_bits;
     mu_online.ahead_now = 0;
     return 1;

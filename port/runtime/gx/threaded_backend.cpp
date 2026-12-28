@@ -1239,7 +1239,4 @@ class ThreadedBackend final : public Backend {
 std::unique_ptr<Backend> create_threaded_backend(const RenderOptions& options, bool visible) {
   return std::make_unique<ThreadedBackend>(options, visible);
 }
-#ifdef MU_AHEAD_TRACE
-#include "ahead_trace.inc"
-#endif
 }

@@ -10,7 +10,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
-#include <unordered_map>
 namespace gx {
 namespace {
 using NativeMelee::Matrix;
@@ -455,16 +454,6 @@ std::mutex g_ahead_mutex;
 std::shared_ptr<const CorrectedScene> g_ahead_scene;
 std::atomic<uint64_t> g_ahead_from{0};   // the frame it follows, 0 none
 }  // namespace
-#ifdef MU_AHEAD_TRACE
-// Test builds: the measuring thread may be frames behind on a loaded computer; nothing is lost to it.
-static std::unordered_map<uint64_t, std::shared_ptr<const CorrectedScene>> g_ahead_all;
-void hand_over_ahead(std::shared_ptr<const CorrectedScene> scene) { std::lock_guard<std::mutex> lock(g_ahead_mutex); g_ahead_all[scene->shown_sequence] = std::move(scene); }
-std::shared_ptr<const CorrectedScene> take_ahead(uint64_t shown) {
-  std::lock_guard<std::mutex> lock(g_ahead_mutex);
-  auto it = g_ahead_all.find(shown); if (it == g_ahead_all.end()) return nullptr;
-  auto scene = std::move(it->second); g_ahead_all.erase(it); return scene;
-}
-#else
 void hand_over_ahead(std::shared_ptr<const CorrectedScene> scene) {
   std::lock_guard<std::mutex> lock(g_ahead_mutex);
   g_ahead_scene = std::move(scene);
@@ -477,7 +466,6 @@ std::shared_ptr<const CorrectedScene> take_ahead(uint64_t shown) {
   g_ahead_from.store(0, std::memory_order_relaxed);
   return std::move(g_ahead_scene);
 }
-#endif
 
 bool rebase_ahead(const Frame* before, const Frame& shown, std::shared_ptr<const CorrectedScene> scene, Frame& ahead) {
   if (!scene || !scene->has_shown || !scene->has_true || scene->shown_sequence != shown.sequence) return false;

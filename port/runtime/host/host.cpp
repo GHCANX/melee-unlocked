@@ -3554,9 +3554,6 @@ bool latency_trace_enabled() {
 static TickTiming g_tick_timing;
 TickTiming& tick_timing() { return g_tick_timing; }
 bool perf_room_for_look_ahead(double seconds) {
-#ifdef MU_AHEAD_TRACE
-  return true;   // test builds measure the picture on a loaded computer too
-#endif
   const double due = g_tick_timing.target > 0.0 ? g_tick_timing.target + 1.0 / 59.94 : 0.0;
   return due > 0.0 && now_seconds() + seconds * 1.25 + 0.0015 < due;
 }

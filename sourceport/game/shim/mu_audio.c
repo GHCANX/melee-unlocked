@@ -132,9 +132,6 @@ void ARQPostRequest(struct ARQRequest* request, uintptr_t owner, u32 type, u32 p
     request->dest = dest;
     request->length = length;
     request->callback = callback;
-    int mu_online_look_ahead_active(void);
-    if (mu_online_look_ahead_active())
-        return;   /* as a disc read (mu_dvd.c) */
     /* type 0: main memory to ARAM; 1: ARAM to main memory. */
     if (type == 0)
         mu_host->aram_dma(1, mu_mem_ptr(source), dest, length);

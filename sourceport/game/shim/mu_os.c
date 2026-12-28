@@ -51,16 +51,30 @@ MU_EXPORT unsigned int mu_handoff_callbacks_pending_v1(void)
     return (unsigned int) mu_event_count + (mu_delivering != 0);
 }
 
-/* A frame simulated in advance (mu_online.c look ahead) is taken back whole. What it asks of the disc and the like is
- * never answered, and answers to what the game really asked wait until it is back: given to that frame, they were lost. */
-int mu_online_look_ahead_active(void);
+/* A frame simulated in advance (mu_online.c look ahead) is taken back whole. Answers to what the game asked before it
+ * wait until it is back: given to that frame, they would be lost. What that frame asks itself (Stadium reads its next
+ * shape at once and waits for it) is answered in it, and what is left of that is dropped with it. */
+static int mu_events_aside, mu_events_aside_head;
+
+void mu_events_set_aside(void)
+{
+    mu_events_aside_head = mu_event_head;
+    mu_events_aside = mu_event_count;
+    mu_event_head = (mu_event_head + mu_event_count) % MU_EVENT_MAX;
+    mu_event_count = 0;
+}
+
+void mu_events_put_back(void)
+{
+    mu_event_head = mu_events_aside_head;
+    mu_event_count = mu_events_aside;
+    mu_events_aside = 0;
+}
 
 void mu_post(MuEventFn fn, void* a, intptr_t b)
 {
     int slot;
-    if (mu_online_look_ahead_active())
-        return;
-    if (mu_event_count == MU_EVENT_MAX) {
+    if (mu_event_count + mu_events_aside == MU_EVENT_MAX) {
         mu_host->panic(__FILE__, __LINE__, "event queue full");
         return;
     }
@@ -74,7 +88,7 @@ void mu_post(MuEventFn fn, void* a, intptr_t b)
 static void mu_run_events(void)
 {
     int console_clock;
-    if (mu_delivering || mu_online_look_ahead_active())
+    if (mu_delivering)
         return;
     mu_delivering = 1;
     /* Deferred hardware callbacks retain their clock domain even when delivered after poll/VI
@@ -509,6 +523,8 @@ MU_EXCLUSIONS(os,
               MU_EXCLUDE(mu_events),
               MU_EXCLUDE(mu_event_head),
               MU_EXCLUDE(mu_event_count),
+              MU_EXCLUDE(mu_events_aside),
+              MU_EXCLUDE(mu_events_aside_head),
               MU_EXCLUDE(mu_delivering),
               MU_EXCLUDE(mu_handlers),
               MU_EXCLUDE(mu_main_thread),

@@ -11,9 +11,6 @@
 // unsupported draws at the latest pose. Guest object generations guard address reuse.
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
-#ifdef MU_AHEAD_TRACE
-#include <cstdio>
-#endif
 #include <cstdint>
 #include <functional>
 #include <unordered_map>
@@ -266,14 +263,6 @@ class SubFrameSolver {
   mutable bool ahead_used_ = false;            // by the build under way
   void ahead_choose() const;
   void ahead_rest(double t, std::vector<DrawMatrices>& out) const;
-#ifdef MU_AHEAD_TRACE
- public:
-  std::FILE* truth = nullptr;                  // the last present of a tick against where the game went (test builds)
- private:
-  void truth_trace() const;
-  mutable std::vector<DrawMatrices> truth_out_;
-  mutable double truth_t_ = -1; mutable uint64_t truth_sequence_ = 0; mutable bool truth_ahead_ = false; mutable std::vector<uint8_t> truth_routes_, truth_inner_; mutable int truth_lines_ = 0; mutable bool truth_fix_ = false, truth_settle_ = false; mutable AuthoredPose truth_from_, truth_to_;
-#endif
   mutable SubFrameStats stats_;
 };
 

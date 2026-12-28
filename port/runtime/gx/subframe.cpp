@@ -648,9 +648,6 @@ void SubFrameSolver::set_frames(const Frame* prev, const Frame* cur) {
     blended_vertices += cur->draws[i].vertex_count;
   }
   vertex_blend_.resize(blended_vertices);
-#ifdef MU_AHEAD_TRACE
-  if (truth && !truth_out_.empty()) { truth_trace(); truth_out_.clear(); }
-#endif
 }
 
 // Blends one draw's vertex stream between the two simulation frames. Sparks, shields, hit flashes
@@ -1605,93 +1602,6 @@ void SubFrameSolver::ahead_rest(double t, std::vector<DrawMatrices>& out) const 
   }
 }
 
-#ifdef MU_AHEAD_TRACE
-// How far the last present of a tick was from where the game really was at that moment: between that frame and the one
-// after it, both on the timeline that really happened. One line per kind of draw: sequence, 0 no rollback / 1 one that
-// changed nothing / 2 one that changed something, whether it was a look ahead, the group, and the mean and the largest
-// distance of its drawn vertices in world units, with the camera's part in (what the eye sees).
-void SubFrameSolver::truth_trace() const {
-  std::FILE* const f = truth;
-  if (!f || !prev_ || !cur_ || truth_sequence_ != prev_->sequence || truth_out_.size() != prev_->draws.size() || cur_->discontinuous || !frame_in_match(*cur_)) return;
-  SubFrameSolver real;
-  real.set_frames(prev_, cur_);
-  std::vector<DrawMatrices> was;
-  // The fraction of the tick, sampled between the two frames as Interpolate does.
-  real.build(std::min(truth_t_, 0.999), true, was, true);
-  if (truth_ahead_ && real.camera_previous_ && real.camera_current_) {
-    static std::FILE* cam = std::fopen("ahead_cam.txt", "w");
-    const auto put = [&](const char* n, bool q, const std::array<float,2>& s, const float* v) { std::fprintf(cam, " | %s q%d %.3f %.3f at %.3f %.3f %.3f turn %.4f %.4f", n, q, s[0], s[1], v[3], v[7], v[11], v[2], v[6]); };
-    std::fprintf(cam, "%llu kind %d fix %d settle %d", (unsigned long long)prev_->sequence, cur_->rebased ? cur_->rollback_moved ? 2 : 1 : 0, truth_fix_, truth_settle_);
-    put("shown", truth_from_.quake, truth_from_.quake_shift, truth_from_.view.data()); put("N", real.camera_previous_->quake, real.camera_previous_->quake_shift, real.camera_previous_->view.data());
-    put("ahead", truth_to_.quake, truth_to_.quake_shift, truth_to_.view.data()); put("N+1", real.camera_current_->quake, real.camera_current_->quake_shift, real.camera_current_->view.data()); std::fprintf(cam, "\n");
-  }
-  std::vector<int> at(prev_->draws.size(), -1);
-  for (size_t i = 0; i < real.pairs_.size(); ++i) if (real.pairs_[i].prev_draw >= 0) at[(size_t)real.pairs_[i].prev_draw] = at[(size_t)real.pairs_[i].prev_draw] == -1 ? (int)i : -2;
-  double sum[8] = {}, count[8] = {}, worst[8] = {};
-  for (size_t i = 0; i < at.size(); ++i) {
-    if (at[i] < 0) continue;
-    const DrawCall& a = prev_->draws[i]; const DrawCall& b = cur_->draws[(size_t)at[i]];
-    if (a.xf_regs[0x26] != 0 || a.vertex_count != b.vertex_count || !a.vertex_count) continue;
-    if (real.routes_[(size_t)at[i]] == 0 || real.routes_[(size_t)at[i]] > 4) continue;
-    const int g = a.owner_player < 6 ? a.owner_player : a.owner_player == 0xFF ? 6 : 7;
-    const Vertex* va = truth_out_[i].vertices ? nullptr : &prev_->vertices[a.first_vertex];
-    if (!va) continue;
-    const Vertex* vb = &cur_->vertices[b.first_vertex];
-    if (real.pairs_[(size_t)at[i]].blend_vertices) continue;
-    double part = 0, seen = 0;
-    const uint32_t step = std::max<uint32_t>(1, a.vertex_count / 12);
-    for (uint32_t v = 0; v < a.vertex_count; v += step) {
-      const int ra = (int)(((a.components & VB_HAS_POSMTXIDX) ? va[v].posmtx : a.matrix_index_a) & 63), rb = (int)(((b.components & VB_HAS_POSMTXIDX) ? vb[v].posmtx : b.matrix_index_a) & 63);
-      if (ra + 3 > 64 || rb + 3 > 64) continue;
-      const float* ma = &truth_out_[i].pos[(size_t)ra * 4]; const float* mb = &was[(size_t)at[i]].pos[(size_t)rb * 4];
-      double d2 = 0, sa[3], sb[3];
-      for (int c = 0; c < 3; ++c) {
-        const double pa = ma[c * 4] * va[v].pos[0] + ma[c * 4 + 1] * va[v].pos[1] + ma[c * 4 + 2] * va[v].pos[2] + ma[c * 4 + 3];
-        const double pb = mb[c * 4] * vb[v].pos[0] + mb[c * 4 + 1] * vb[v].pos[1] + mb[c * 4 + 2] * vb[v].pos[2] + mb[c * 4 + 3];
-        sa[c] = pa; sb[c] = pb;
-      }
-      if (sa[2] > -1 || sb[2] > -1) continue;
-      // Pixels of a 1080 line picture.
-      const double scale = 540.0 * *(const float*)&a.xf_regs[0x22];
-      for (int c = 0; c < 2; ++c) { const double e = (sa[c] / -sa[2] - sb[c] / -sb[2]) * scale; d2 += e * e; }
-      if (std::abs(sa[0] / -sa[2]) * scale > 1200 || std::abs(sa[1] / -sa[2]) * scale > 700) continue;   // off the screen
-      part += std::sqrt(d2); seen += 1;
-    }
-    if (!seen || !std::isfinite(part)) continue;
-    part /= seen;
-    if (truth_ahead_ && g >= 6 && part > 12.0 && truth_lines_ < 20000) {
-      ++truth_lines_;
-      static std::FILE* why = std::fopen("ahead_why.txt", "w");
-      const AuthoredPose* ap = a.authored_pose.get(); const AuthoredPose* bp = b.authored_pose.get();
-      std::fprintf(why, "%llu g%d err %.2f id %016llx verts %u route %d inner %d now_route %d pose %d joints %zu view %d shift %d same_as_camera %d posmtx %d gen %llx at %.1f %.1f %.1f\n", (unsigned long long)prev_->sequence, g, part, (unsigned long long)a.identity, a.vertex_count,
-        truth_routes_.size() > i ? truth_routes_[i] : -1, truth_inner_.size() > i ? truth_inner_[i] : -1, real.routes_[(size_t)at[i]], ap ? 1 : 0, ap && ap->chain ? ap->chain->joints.size() : 0, ap && ap->has_view, ap && ap->model_shift,
-        ap && real.camera_previous_ && ap->view == real.camera_previous_->view, (a.components & VB_HAS_POSMTXIDX) ? 1 : 0, (unsigned long long)a.object_generation, truth_out_[i].pos[(a.matrix_index_a & 63) * 4 + 3], truth_out_[i].pos[(a.matrix_index_a & 63) * 4 + 7], truth_out_[i].pos[(a.matrix_index_a & 63) * 4 + 11]);
-      (void)bp;
-      if (ap && ahead_ && ahead_->cur_ && ahead_->cur_->draws.size() > i && ahead_->cur_->draws[i].authored_pose && truth_inner_.size() > i && truth_inner_[i] != 1 && truth_inner_[i] != 4) {
-        const AuthoredPose& np = *ahead_->cur_->draws[i].authored_pose; float o[12], nn[9]; uint32_t was32[32]; for (int k = 0; k < 32; ++k) was32[k] = authored_stats().sample[k];
-        set_authored_interpolate(true); const uint32_t row = a.matrix_index_a & 63;
-        const bool good = sample_authored(*ap, np, 0.5, &ahead_->cur_->draws[i].posMatrices[row * 4], o, nn, &ahead_->cur_->draws[i].normalMatrices[0], nullptr); set_authored_interpolate(false);
-        { const float* mo = &truth_out_[i].pos[row * 4]; const float* mn = &a.posMatrices[row * 4]; const float* mx = &ahead_->cur_->draws[i].posMatrices[row * 4]; const float* m1 = &b.posMatrices[(b.matrix_index_a & 63) * 4]; const float* mr = &was[(size_t)at[i]].pos[(b.matrix_index_a & 63) * 4];
-          std::fprintf(why, "   POS N %.2f %.2f %.2f ahead %.2f %.2f %.2f N+1 %.2f %.2f %.2f | ours %.2f %.2f %.2f truth %.2f %.2f %.2f blendv %d prevfirst same %d\n", mn[3], mn[7], mn[11], mx[3], mx[7], mx[11], m1[3], m1[7], m1[11], mo[3], mo[7], mo[11], mr[3], mr[7], mr[11], real.pairs_[(size_t)at[i]].blend_vertices, 0); }
-        std::fprintf(why, "   SAMPLE %d", good); for (int k = 0; k < 32; ++k) if (authored_stats().sample[k] != was32[k]) std::fprintf(why, " s%d", k);
-        if (np.chain) for (size_t j = 0; j < np.chain->joints.size(); ++j) { const AuthoredJoint& x = np.chain->joints[j]; const AuthoredJoint& y = ap->chain->joints[j]; const AuthoredJoint* z = bp && bp->chain && bp->chain->joints.size() > j ? &bp->chain->joints[j] : nullptr;
-          std::fprintf(why, " [f%x/%x/%x af%x t%zu fr %.2f>%.2f/%.2f rate %.2f end %.1f rot %.3f %.3f %.3f > %.3f %.3f %.3f / %.3f %.3f %.3f]", y.flags, x.flags, z ? z->flags : 0, x.anim_flags, x.tracks.size(), y.frame, x.frame, z ? z->frame : 0, x.rate, x.end, y.rotation[0], y.rotation[1], y.rotation[2], x.rotation[0], x.rotation[1], x.rotation[2], z ? z->rotation[0] : 0, z ? z->rotation[1] : 0, z ? z->rotation[2] : 0); }
-        std::fprintf(why, "\n");
-      }
-      if (!ap && truth_lines_ % 7 == 1) {
-        const float* ma = &a.posMatrices[(a.matrix_index_a & 63) * 4]; const float* mb = &b.posMatrices[(b.matrix_index_a & 63) * 4];
-        std::fprintf(why, "   MA"); for (int k = 0; k < 12; ++k) std::fprintf(why, " %.3f", ma[k]); std::fprintf(why, "\n   MB"); for (int k = 0; k < 12; ++k) std::fprintf(why, " %.3f", mb[k]);
-        std::fprintf(why, "\n   V"); for (uint32_t v = 0; v < std::min<uint32_t>(4, a.vertex_count); ++v) std::fprintf(why, " (%.2f %.2f %.2f)", va[v].pos[0], va[v].pos[1], va[v].pos[2]);
-        std::fprintf(why, " proj %.3f %.3f %.3f %.3f cam %.3f %.3f %.3f\n", *(const float*)&a.xf_regs[0x20], *(const float*)&a.xf_regs[0x21], *(const float*)&a.xf_regs[0x22], *(const float*)&a.xf_regs[0x23], real.camera_previous_ ? real.camera_previous_->view[3] : 0, real.camera_previous_ ? real.camera_previous_->view[7] : 0, real.camera_previous_ ? real.camera_previous_->view[11] : 0);
-      }
-    }
-    sum[g] += part; count[g] += 1; worst[g] = std::max(worst[g], part);
-  }
-  for (int g = 0; g < 8; ++g)
-    if (count[g]) std::fprintf(f, "%llu %d %d %.3f %d %.4f %.4f %d\n", (unsigned long long)prev_->sequence, cur_->rebased ? cur_->rollback_moved ? 2 : 1 : 0, truth_ahead_ ? 1 : 0, truth_t_, g, sum[g] / count[g], worst[g], (int)count[g]);
-  if ((cur_->sequence & 63) == 0) std::fflush(f);
-}
-#endif
 
 bool SubFrameSolver::build(double t, bool interpolate, std::vector<DrawMatrices>& out, bool authored,
                            const std::function<bool()>* cancelled) const {
@@ -2534,9 +2444,6 @@ bool SubFrameSolver::build(double t, bool interpolate, std::vector<DrawMatrices>
     else { shown_.clear(); shown_xyz_.clear(); shown_game_.clear(); pending_shown_.clear(); pending_xyz_.clear(); pending_game_.clear(); shown_sequence_ = pending_sequence_ = 0; glide_sequence_ = 0; before_.clear(); before_game_.clear(); before_sequence_ = 0; }
     // MELEE_SUBFRAME_TRACE (tests): the frame as it goes out, glide included.
     if (const char* path = std::getenv("MELEE_SUBFRAME_TRACE"); path && *path && !menus) rollback_trace(path, t, out, continuing);
-#ifdef MU_AHEAD_TRACE
-    if (truth && !menus && !interpolate) { truth_out_ = out; truth_t_ = t; truth_sequence_ = cur_->sequence; truth_ahead_ = ahead_used_; truth_routes_ = routes_; truth_fix_ = camera_fix_on_; truth_settle_ = settle_; if (ahead_used_ && ahead_->camera_previous_) { truth_from_ = *ahead_->camera_previous_; truth_to_ = *ahead_->camera_current_; } if (ahead_used_) { truth_inner_ = ahead_->routes_; for (size_t i = 0; i < ahead_has_.size(); ++i) if (!ahead_has_[i]) truth_inner_[i] |= 128; } }
-#endif
     if (dump_sequence() && cur_->sequence == dump_sequence() && pair_reason_.size() == n) {
       if (FILE* f = std::fopen("subframe_dump.txt", "a")) {
         std::fprintf(f, "# sequence %llu phase %.3f interpolate %d camera_holds %d stage_carry %d: i identity gen verts posmtxidx reason route dist(out,prev) dist(out,cur) dist(prev,cur) tex0\n", (unsigned long long)cur_->sequence, t, (int)interpolate, (int)camera_holds, (int)have_stage_carry);

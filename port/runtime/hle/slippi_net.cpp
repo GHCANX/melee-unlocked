@@ -2790,20 +2790,7 @@ std::unique_ptr<RemotePadOutput> NetplayClient::GetSlippiRemotePad(int index, in
   }
   out->latest_frame = 0;
   int count = 0;
-#ifdef MU_AHEAD_TRACE
-  // Test build: MELEE_TEST_LAG_TICKS=N,J shows a pad N..N+J of this game's own frames after its frame, so a slow computer
-  // sees the same rollbacks as a fast one.
-  static const std::pair<int,int> lag_ticks = [] { int n=0,j=0; if (const char* v=std::getenv("MELEE_TEST_LAG_TICKS")) std::sscanf(v,"%d,%d",&n,&j); return std::make_pair(n,j); }();
-  static int32_t shown[8] = {}; int32_t newest = INT32_MAX;
-  if (lag_ticks.first && frame > 0 && frame != INT32_MAX) {
-    if (frame < 5) shown[index & 7] = 0;
-    shown[index & 7] = newest = std::max(shown[index & 7], frame - lag_ticks.first - (lag_ticks.second ? int((uint32_t(frame / 3) * 2654435761u >> 16) % uint32_t(lag_ticks.second + 1)) : 0));
-  }
-#endif
   for (auto it = port_inputs_->pads[port_inputs_->port(index)].rbegin(); it != port_inputs_->pads[port_inputs_->port(index)].rend(); ++it) {
-#ifdef MU_AHEAD_TRACE
-    if ((*it)->frame > newest && count) continue;
-#endif
     out->latest_frame = std::max(out->latest_frame, (*it)->frame);
     out->data.insert(out->data.begin(), (*it)->buf, (*it)->buf + PAD_FULL_SIZE);
     if (++count >= max_frame_count) break;
