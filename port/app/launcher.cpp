@@ -361,7 +361,13 @@ HWND running_game_window(bool source_only = false) {
 // updating itself during play", "it closed and showed the update"; a launcher opened while the game ran found no
 // window of it and installed under it). melee_source*.exe / melee_port*.exe whose file is in this install's folder or
 // any folder under it (Versions\\ included).
+// Not the launcher's own hidden settings window (settings_standby_start, the same program, started 1.5 s after the
+// launcher): counted as a game it held back every update, asked for or automatic, until the launcher was closed
+// (owner 12-27: still on 1.1.3 with automatic updates on). Once it is shown, with settings being changed, it counts.
+HANDLE g_settings_standby = nullptr;
+bool g_settings_standby_shown = false;
 bool game_process_running() {
+  const DWORD standby = g_settings_standby && !g_settings_standby_shown ? GetProcessId(g_settings_standby) : 0;
   HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
   if (snap == INVALID_HANDLE_VALUE) return false;
   std::wstring root = widen(g_dir);
@@ -373,6 +379,7 @@ bool game_process_running() {
     std::wstring exe = e.szExeFile;
     for (auto& c : exe) c = (wchar_t)towlower(c);
     if (exe.rfind(L"melee_source", 0) != 0 && exe.rfind(L"melee_port", 0) != 0) continue;
+    if (standby && e.th32ProcessID == standby) continue;
     HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, e.th32ProcessID);
     if (!h) continue;
     wchar_t path[MAX_PATH] = {}; DWORD n = MAX_PATH;
@@ -2540,7 +2547,7 @@ void report_launch_error(DWORD error, const std::string& exe, const std::string&
 // The settings window waits hidden in the background, fully started, so the Settings button only
 // has to show it: starting a process and a graphics device on the click took about a second behind
 // a black window. A fresh one is started after each use.
-HANDLE g_settings_standby = nullptr, g_settings_show = nullptr, g_settings_quit = nullptr;
+HANDLE g_settings_show = nullptr, g_settings_quit = nullptr;   // g_settings_standby: above game_process_running
 std::string g_settings_standby_exe;
 void settings_standby_stop() {
   if (!g_settings_standby) return;
@@ -2565,7 +2572,7 @@ void settings_standby_start() {
   PROCESS_INFORMATION pi{};
   if (launcher::start_process(widen(exe), widen(cmd), widen(work_dir()), 0, pi) != ERROR_SUCCESS) return;
   CloseHandle(pi.hThread);
-  g_settings_standby = pi.hProcess; g_settings_standby_exe = exe;
+  g_settings_standby = pi.hProcess; g_settings_standby_exe = exe; g_settings_standby_shown = false;
 }
 void choose_rail_image() {
   HMENU menu = CreatePopupMenu();

@@ -584,6 +584,7 @@ void tick(){
   if(!SetParent(panel,page)&&GetLastError()!=0){panel=nullptr;deadline=0;return;}
   resize();waiting=false;
   join_panel_input(panel);
+  g_settings_standby_shown=true;
   SetEvent(g_settings_show);repaint();
 }
 LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
