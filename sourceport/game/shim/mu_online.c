@@ -1119,16 +1119,24 @@ static const u8* early_pad(int count, int frame, int latest)
 
 #include "mu_online_prediction.inc"
 
-/* A resting stick (within two of neutral on both axes) reads as exactly zero, as Slippi sends it; anything else goes
- * out as the controller reported it. 1.1.4 to 1.1.17 also zeroed each axis inside Melee's deadzone and pulled the rim in
- * to 80, to save rollbacks. The game played the same, but every online replay then showed sticks jumping onto the axes, like a
- * controller that snaps or clamps its inputs (dark_triad and HiSeven, 12-27: an ordinary GameCube controller looked
- * modified). early_input_rules.h clean_stick does the same. */
+/* A stick as the game will read it, so a change the game ignores never costs the other side a rollback (12-21,
+ * Devenjuice at 100 ms: half of one opponent's frames differed from the one before). First the game's own clamp
+ * (HSD_PadClampCheck3 with gmMain's settings: radius 80, no shift), the same float steps: a stick wobbling at the
+ * rim comes out the same, and the game's clamp leaves the result as it is (inside the circle it changes
+ * nothing). Then each axis at or under 22 is zero: fighters zero an axis at or under 0.2875 of 80 (fighter.c,
+ * ftCommonData's stick deadzones), and the pause camera and menu, the only other readers, are not online. Both
+ * machines play the cleaned pad: the sender cleans it before using and sending it (early_input_rules.h
+ * clean_stick does the same steps). */
 static void clean_stick(s8* x, s8* y)
 {
-    if (*x >= -2 && *x <= 2 && *y >= -2 && *y <= 2) {
-        *x = *y = 0;
+    const f32 r = sqrtf(((f32) *x * (f32) *x) + ((f32) *y * (f32) *y));
+    if (r > 80.0F) {
+        const f32 nx = ((f32) *x * 80.0F) / r, ny = ((f32) *y * 80.0F) / r;
+        *x = (s8) nx;
+        *y = (s8) ny;
     }
+    if (*x >= -22 && *x <= 22) *x = 0;
+    if (*y >= -22 && *y <= 22) *y = 0;
 }
 
 static void clamp_stick_at_rest(PADStatus* pad)
