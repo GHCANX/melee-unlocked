@@ -1203,7 +1203,7 @@ static void look_ahead_pads(PADStatus* stat, int frame)
 static int look_ahead_command(int op, int frame, int ok)
 {
     unsigned char payload[6];
-    unsigned char response[4] = {0};
+    unsigned char response[4096];   /* the host refuses a smaller one (MU_SLIPPI_RESPONSE_CAPACITY) */
     unsigned int got = 0;
     payload[0] = (u8) op;
     put32(payload + 1, (u32) frame);
