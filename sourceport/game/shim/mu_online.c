@@ -325,7 +325,7 @@ typedef struct MuOnlineState {
 
     /* Look ahead (look_ahead_begin): asked for after the frame just drawn, running now, and this bookkeeping's own RNG
      * bits for that frame, put back after. */
-    u8 ahead_wanted, ahead_now, ahead_seed_bits;
+    u8 ahead_wanted, ahead_now, ahead_seed_bits, ahead_late;   /* late: given up, no time left */
 } MuOnlineState;
 
 static MuOnlineState mu_online;
@@ -1212,6 +1212,19 @@ static int look_ahead_command(int op, int frame, int ok)
                ? response[0] : 0;
 }
 
+/* Asked after each object of a frame that runs in advance (HSD_GObj_RunProcs): 1 when it has to stop so that the next
+ * real frame starts, and reads the controller, exactly when it would have. */
+int mu_online_look_ahead_late(void)
+{
+    if (!mu_online.ahead_now) {
+        return 0;
+    }
+    if (!mu_online.ahead_late) {
+        mu_online.ahead_late = look_ahead_command(4, 0, 0) == 1;
+    }
+    return mu_online.ahead_late;
+}
+
 /* Whether there is time for it now. A sound block that is due before it would be done goes first. */
 static int look_ahead_go(void)
 {
@@ -1552,6 +1565,7 @@ int mu_online_engine_gate(int* count)
         mu_online.ahead_wanted = 0;
         if (*count <= 0 && !mu_online.rollback_active && !mu_online.force_pad_renew && look_ahead_go()) {
             mu_online.ahead_now = 1;
+            mu_online.ahead_late = 0;
             *count = 1;
             return 1;
         }
@@ -1957,9 +1971,12 @@ int mu_online_look_ahead_end(void)
     if (!mu_online.ahead_now) {
         return 0;
     }
-    ok = mu_gm_engine_state()->unk_C == 0;
+    ok = mu_gm_engine_state()->unk_C == 0 && !mu_online_look_ahead_late();
     if (ok) {
         camera_tasks();
+        ok = !mu_online_look_ahead_late();
+    }
+    if (ok) {
         correction_send_poses(1);
     }
     look_ahead_command(3, 0, ok);

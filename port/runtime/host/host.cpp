@@ -3553,10 +3553,12 @@ bool latency_trace_enabled() {
 }
 static TickTiming g_tick_timing;
 TickTiming& tick_timing() { return g_tick_timing; }
+double next_tick_due() { return g_tick_timing.target > 0.0 ? g_tick_timing.target + 0.016667 / g_emulation_speed : 0.0; }
 bool perf_room_for_look_ahead(double seconds) {
-  const double due = g_tick_timing.target > 0.0 ? g_tick_timing.target + 1.0 / 59.94 : 0.0;
-  return due > 0.0 && now_seconds() + seconds * 1.25 + 0.0015 < due;
+  const double due = next_tick_due();
+  return due > 0.0 && now_seconds() + seconds * 1.25 + 0.002 < due;
 }
+bool look_ahead_late(double by) { return now_seconds() >= by; }
 int lagtest_flash_mode() {
   static const int mode = [] {
     const char* v = std::getenv("MELEE_LAGTEST_FLASH");

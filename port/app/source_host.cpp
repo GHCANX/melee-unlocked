@@ -2756,8 +2756,18 @@ constexpr int32_t kRedoBase = -900000;   // above the Lab's state, below any mat
 // game sent goes to the renderer when `ok`.
 uint8_t look_ahead(uint8_t op, bool ok) {
   static double began = 0.0, usual = 0.004, worst = 0.0, total = 0.0;
-  static uint64_t runs = 0, skipped = 0;
+  static double due = 0.0, back = 0.0015;   // when the next tick starts, and what going back to the state costs
+  static uint64_t runs = 0, skipped = 0, given_up = 0, overran = 0;
+  static int rest = 0;                      // ticks to leave it out after one ran short of time
+  if (op == 4) {
+    // The way back, and room for a hiccup, have to fit before the next tick.
+    const bool late = host::look_ahead_late(due - back * 1.5 - 0.0015);
+    if (late) { ++given_up; rest = 20; }
+    return late ? 1 : 0;
+  }
   if (op == 1) {
+    due = host::next_tick_due();
+    if (rest > 0) { --rest; ++skipped; return 0; }
     if (!gx::look_ahead_wanted() || g_resim || g_replaying || !g_savestates.active() || !host::perf_room_for_look_ahead(usual)) { ++skipped; return 0; }
     if (!ok && g_audio.running && g_audio.dma_length && !(g_audio.native_pcm && g_audio.awaiting_block) && host::seconds_until_console_time(g_audio.next_tb) < usual * 1.25 + 0.0005) return 2;
     return 1;
@@ -2769,15 +2779,19 @@ uint8_t look_ahead(uint8_t op, bool ok) {
     return 1;
   }
   if (op == 3) {
+    const double going_back = host::now_seconds();
     if (ok) gx::hand_over_look_ahead();   // before the state goes back: the renderer can start on it
     if (!g_savestates.load_keep(kLookAheadFrame)) host::die("online: the state kept for the look ahead is gone");
     g_resim = false;
-    const double took = host::now_seconds() - began;
+    const double done = host::now_seconds(), took = done - began;
+    back = std::max(done - going_back, back * 0.99);
+    if (done > due) { ++overran; rest = 120; }   // another program took the processor: leave it be for two seconds
     host::note_look_ahead_work(took);
     usual = std::max(took, usual * 0.98);
     worst = std::max(worst, took); total += took;
     if (++runs % 3600 == 0 || runs == 60)
-      host::log("online: look ahead %.2f ms on average, %.2f at most (%llu frames, %llu without)", total * 1000.0 / (double)runs, worst * 1000.0, (unsigned long long)runs, (unsigned long long)skipped);
+      host::log("online: look ahead %.2f ms on average, %.2f at most (%llu frames, %llu without, %llu given up for time, %llu past the next tick)", total * 1000.0 / (double)runs, worst * 1000.0,
+                (unsigned long long)runs, (unsigned long long)skipped, (unsigned long long)given_up, (unsigned long long)overran);
     return 1;
   }
   return 0;

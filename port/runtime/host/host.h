@@ -370,6 +370,8 @@ int lagtest_flash_report_fill(double* since = nullptr);   // -1 none yet; *since
 TickTiming& tick_timing();
 // Simulation thread: whether work of `seconds` still fits before the next tick is due, with room to spare (look ahead).
 bool perf_room_for_look_ahead(double seconds);
+double next_tick_due();                              // when the next tick is scheduled (now_seconds clock), 0 unknown
+bool look_ahead_late(double by);                     // that moment has come
 void note_look_ahead_work(double seconds);           // that work was done in the tick's spare time: the game's own does not count it
 double seconds_until_console_time(uint64_t tb);      // real time left until that moment of the console's clock in this frame, 1 when it is past the frame
 // Per-draw scopes run tens of thousands of times a frame, so they read the CPU time stamp counter
