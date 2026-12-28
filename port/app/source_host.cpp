@@ -2759,16 +2759,19 @@ uint8_t look_ahead(uint8_t op, bool ok) {
   static double due = 0.0, back = 0.0015;   // when the next tick starts, and what going back to the state costs
   static uint64_t runs = 0, skipped = 0, given_up = 0, overran = 0;
   static int rest = 0;                      // ticks to leave it out after one ran short of time
+  static const bool forced = [] { const char* v = std::getenv("MELEE_LOOK_AHEAD"); return v && *v == '1'; }();   // tests: always
   if (op == 4) {
     // The way back, and room for a hiccup, have to fit before the next tick.
-    const bool late = host::look_ahead_late(due - back * 1.5 - 0.0015);
+    const bool late = !forced && host::look_ahead_late(due - back * 1.5 - 0.0015);
     if (late) { ++given_up; rest = 20; }
     return late ? 1 : 0;
   }
   if (op == 1) {
     due = host::next_tick_due();
-    if (rest > 0) { --rest; ++skipped; return 0; }
-    if (!gx::look_ahead_wanted() || g_resim || g_replaying || !g_savestates.active() || !host::perf_room_for_look_ahead(usual)) { ++skipped; return 0; }
+    // Only on a computer that starts its ticks on time. Where other programs hold the processor, more work makes that worse.
+    if (host::tick_started_late() > 0.001) rest = std::max(rest, 60);
+    if (rest > 0 && !forced) { --rest; ++skipped; return 0; }
+    if (!gx::look_ahead_wanted() || g_resim || g_replaying || !g_savestates.active() || (!forced && !host::perf_room_for_look_ahead(usual))) { ++skipped; return 0; }
     if (!ok && g_audio.running && g_audio.dma_length && !(g_audio.native_pcm && g_audio.awaiting_block) && host::seconds_until_console_time(g_audio.next_tb) < usual * 1.25 + 0.0005) return 2;
     return 1;
   }

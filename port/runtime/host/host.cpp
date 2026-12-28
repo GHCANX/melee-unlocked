@@ -3553,6 +3553,7 @@ bool latency_trace_enabled() {
 }
 static TickTiming g_tick_timing;
 TickTiming& tick_timing() { return g_tick_timing; }
+double tick_started_late() { return g_tick_timing.target > 0.0 ? g_tick_timing.wake - g_tick_timing.target : 0.0; }
 double next_tick_due() { return g_tick_timing.target > 0.0 ? g_tick_timing.target + 0.016667 / g_emulation_speed : 0.0; }
 bool perf_room_for_look_ahead(double seconds) {
   const double due = next_tick_due();

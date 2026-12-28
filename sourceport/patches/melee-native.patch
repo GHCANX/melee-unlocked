@@ -215336,7 +215336,7 @@ index 6d5505e85..e6807fd4f 100644
      return gen;
  }
 diff --git a/src/sysdolphin/baselib/gobj.c b/src/sysdolphin/baselib/gobj.c
-index 8caeba264..10bb4d945 100644
+index 8caeba2..5094cf9 100644
 --- a/src/sysdolphin/baselib/gobj.c
 +++ b/src/sysdolphin/baselib/gobj.c
 @@ -1,18 +1,11 @@
@@ -215387,7 +215387,23 @@ index 8caeba264..10bb4d945 100644
  {
      s32 i;
      HSD_GObjProc* proc;
-@@ -147,12 +127,49 @@ u32 HSD_GObj_80390EB8(s32 i)
+@@ -137,6 +117,15 @@ void HSD_GObj_80390CFC(void)
+                 }
+             }
+             proc = HSD_GObj_NextInvokedProc;
++#ifdef MU_NATIVE
++            {
++                /* A frame simulated in advance is given up when its time runs out: it is taken back either way. */
++                int mu_online_look_ahead_late(void);
++                if (mu_online_look_ahead_late()) {
++                    return;
++                }
++            }
++#endif
+         }
+     }
+ }
+@@ -147,12 +136,49 @@ u32 HSD_GObj_80390EB8(s32 i)
      return HSD_GObj_804085F0[i];
  }
  
@@ -215437,7 +215453,7 @@ index 8caeba264..10bb4d945 100644
  }
  
  /// GObj_SetTextureCamera
-@@ -199,76 +216,6 @@ void HSD_GObj_80390FC0(void)
+@@ -199,76 +225,6 @@ void HSD_GObj_80390FC0(void)
      }
  }
  

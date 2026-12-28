@@ -370,6 +370,7 @@ int lagtest_flash_report_fill(double* since = nullptr);   // -1 none yet; *since
 TickTiming& tick_timing();
 // Simulation thread: whether work of `seconds` still fits before the next tick is due, with room to spare (look ahead).
 bool perf_room_for_look_ahead(double seconds);
+double tick_started_late();                          // how long after its scheduled time this tick started (seconds)
 double next_tick_due();                              // when the next tick is scheduled (now_seconds clock), 0 unknown
 bool look_ahead_late(double by);                     // that moment has come
 void note_look_ahead_work(double seconds);           // that work was done in the tick's spare time: the game's own does not count it
