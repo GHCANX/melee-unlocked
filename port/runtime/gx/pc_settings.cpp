@@ -5827,6 +5827,7 @@ static void draw_chat(RenderOptions& options) {
   }
   if (f.many_doors) {   // "Ready" on the cards (owner 12-05, as Brawl Online shows it)
     const auto room = slippi::online::friends_room_view();
+    f.team_doors = room.native_mode == "teams" || room.native_mode == "meleevs";
     for (const auto& m : room.members) {
       if (m.seat < 0 || m.seat >= 6 || m.local_index != 0) continue;
       // MeleeVS rotation (owner 12-14): a person on the green team sits this game out: "Next game" on their card.

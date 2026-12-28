@@ -1091,7 +1091,7 @@ void door_menu(const Frame& f) {
   auto X = [&](float x) { return select_left(f) + (x - 64.0f * 1280.0f / 1440.0f) * k; };   // its picture 1168 wide from x 56
   auto Y = [&](float y) { return f.game_y0 + (y + 15.6f) * k; };
   // Use the same capture-calibrated origin and spacing as the Controls and Invite badges.
-  const float left = f.six_doors ? 131.6f + 174.0f * door : 133.7f + 259.5f * door, w = f.six_doors ? 158.0f : 240.0f;
+  const float left = f.six_doors ? 131.6f + 170.8f * door : 133.7f + 256.7f * door, w = f.six_doors ? 158.0f : 240.0f;
   if (f.menu_own) {   // PC1 / CM9v1: this player's own controller panel, inside the door above the name plate
     // The owner's finalized pick PC1, at the generator's own numbers (mu991/friends-mockups/more1204.py card(1) + rows(), a
     // 1280 x 960 capture of six doors, 158 wide): five rows from y 566, 40 apart, 34 tall. Draw them
@@ -1262,7 +1262,7 @@ struct DoorFooter { float x0, y0, x1, y1; };
 static DoorFooter door_footer(const Frame& f, int door, float k) {
   auto X = [&](float x) { return select_left(f) + (x - 64.0f * 1280.0f / 1440.0f) * k; };
   auto Y = [&](float y) { return f.game_y0 + y * k; };
-  const float left = f.six_doors ? 131.6f + 174.0f * door : 133.7f + 259.5f * door;
+  const float left = f.six_doors ? 131.6f + 170.8f * door : 133.7f + 256.7f * door;
   const float width = f.six_doors ? 158.0f : 240.0f;
   return {X(left + 6), Y((f.six_doors ? 845.0f : 836.9f) + 15.6f),
           X(left + width - 6), Y((f.six_doors ? 876.0f : 867.9f) + 15.6f)};
@@ -1328,7 +1328,7 @@ void own_door_mark(const Frame& f) {
   // Owner 12-08 (Rivals 2's sit-out sign, top right of the door, beside HMN): Y on your door or a click on it sits out
   // and watches. The door's top is 336 units over its footer (1280 x 960 measure, capture 12-08).
   {
-    const float r = 18 * k * s6, ex = bar.x1 - 3 * k - r, ey = bar.y0 - 336 * k + 4 * k + r;
+    const float r = 18 * k * s6, ex = bar.x1 - 3 * k - r, ey = bar.y0 - 336 * k + (f.team_doors ? 58 : 4) * k + r;   // under the team colour (mu_friends4_css.inc mu_f4_over_eye)
     dl()->AddCircleFilled(ImVec2(ex, ey), r, IM_COL32(26, 22, 34, 235), 24);
     dl()->AddCircle(ImVec2(ex, ey), r, IM_COL32(205, 184, 255, 255), 24, 1.6f * k);
     const float ew = 11 * k * s6, eh = 6.5f * k * s6;
@@ -1371,7 +1371,7 @@ void door_ready(const Frame& f) {
   for (int door = 0; door < (f.six_doors ? 6 : 4); ++door) {
     if (!((f.door_ready | f.door_waiting) & (1u << door)) || (f.menu_own && f.menu_door == door)) continue;
     const char* word = (f.door_waiting & (1u << door)) ? "Next game" : "Ready";
-    const float left = f.six_doors ? 135.0f + 171.5f * door : 135.0f + 257.5f * door, w = f.six_doors ? 158.0f : 240.0f;
+    const float left = f.six_doors ? 135.0f + 170.8f * door : 135.0f + 256.7f * door, w = f.six_doors ? 158.0f : 240.0f;
     const float x0 = X(left + 4), x1 = X(left + w - 4), y0 = Y(640), y1 = Y(712);
     dl()->AddRectFilledMultiColor(ImVec2(x0, y0), ImVec2(x1, y1), IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 0),
                                   IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 0));

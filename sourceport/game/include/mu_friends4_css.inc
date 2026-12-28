@@ -38,6 +38,10 @@
 #define MU_F4_PANEL_WRAP 30  /* an error wraps at 30 letters, as Slippi's */
 #define MU_F4_SPIN_FRAMES 15 /* each spinner mark shows 15 frames */
 #define MU_F4_SHUT_MAX 160  /* doors 3 and 4's joints (54 in MnSlChr: 27 a door, before the name plate's) */
+#define MU_F4_STAR_DX (-4.3f)   /* the wins, from the bottom row to under the HMN tab */
+#define MU_F4_STAR6_DX (-2.9f)
+#define MU_F4_STAR_DY 15.3f
+#define MU_F4_STAR_MANY_DX (-1.2f)   /* 6 wins and more: one star and the count, which starts further right than five stars */
 #define MU_F4_SHUT_TEXTS 8  /* their KO count, name tag, name list and shield label */
 #define MU_F4_IDLE 0xFE  /* sent[0]: no hover or pick out, and nothing to take back */
 
@@ -1816,6 +1820,80 @@ static void mu_f4_settings(CSSData* css)
         }
     }
 }
+/* A room whose doors wear a team colour (Team Battle, MeleeVS): the colour's button has the door's top right corner. */
+static int mu_f4_team_doors(void)
+{
+    return !mu_f4_doubles() && (mu_f4.view.rules.teams || (mu_f4.view.mode & MU_LOBBY_M_MELEEVS) || mnCharSel_804D6CB0->vs.start.rules.is_teams);
+}
+/* The hand on this player's own eye. With team doors it is under the colour's button (whose box ends at -5.8,
+ * mncharsel.c cycleTeam): before, a press on the colour also sat the player out (player report 12-28). The host draws
+ * it at the same place (gx/chat_overlay.cpp own_door_mark). */
+static int mu_f4_over_eye(int mine, float x, float y)
+{
+    if (x <= mu_f4.toggle[mine][0] + (mu_f4_doors_built() == 6 ? 6.8f : 10.0f)) return 0;
+    return mu_f4_team_doors() ? y <= -5.8f && y > -8.4f : y > -7.6f;
+}
+
+/* The wins (a star and its count) sit in the door's bottom row, where a room also writes Controls, X Kick or a pro's
+ * name: they ran through each other. In a room they go to the free spot at the top left, under the HMN tab. The screen
+ * sets the count's x itself at each change, so a new x is moved and an old one left alone. */
+static void mu_f4_stars(void)
+{
+    static HSD_JObj* joint[MU_F4_DOORS];
+    static float y[MU_F4_DOORS], moved[MU_F4_DOORS], text_x[MU_F4_DOORS];
+    const int doors = mu_f4_doors_built();
+    int i;
+    if (mu_f4_doubles() || mnCharSel_804D6CC0 == NULL) return;
+#ifdef MU_NATIVE
+    {   /* tests: MELEE_TEST_F4_STARS=15,3,0,14 shows those counts */
+        extern const char* mu_test_getenv(const char* name);
+        static int set;
+        const char* t = mu_test_getenv("MELEE_TEST_F4_STARS");
+        if (t && !set && mnCharSel_804D6CB0->ko_counts != NULL) {
+            set = 1;
+            for (i = 0; i < doors && i < 4 && t; ++i) {
+                int n = 0;
+                while (*t >= '0' && *t <= '9') n = n * 10 + (*t++ - '0');
+                mnCharSel_804D6CB0->ko_counts[i] = n;
+                mnCharSel_8025D1C4((u8) i, 2);
+                t = strchr(t, ',');
+                if (t) ++t;
+            }
+        }
+    }
+#endif
+    for (i = 0; i < doors; ++i) {
+        HSD_JObj *j = NULL, *star;
+        HSD_Text* text = data2.ko_stars[i].text;
+        float dx = doors == 6 ? MU_F4_STAR6_DX : MU_F4_STAR_DX, stars_dx;
+        int many;
+        lb_80011E24(mnCharSel_804D6CC0, &j, data2.ko_stars[i].joint, -1);
+        if (j == NULL) continue;
+        many = mnCharSel_804D6CB0->ko_counts != NULL && mnCharSel_804D6CB0->ko_counts[i] >= 100;
+        if (text != NULL && !text->hidden && !many) dx += MU_F4_STAR_MANY_DX;
+        if (joint[i] != j || HSD_JObjGetTranslationY(j) != y[i]) {   /* a new screen (its joints can get the old ones' memory) */
+            joint[i] = j;
+            moved[i] = 0;
+            text_x[i] = 1.0e9f;
+            y[i] = HSD_JObjGetTranslationY(j) + MU_F4_STAR_DY;
+            HSD_JObjSetTranslateY(j, y[i]);
+            if (text != NULL) text->pos_y -= MU_F4_STAR_DY;
+        }
+        /* The stars themselves move, not the joint they hang on: the six-door layout puts that one back each frame
+         * (mncharsel.c mu_css6_hold). */
+        stars_dx = dx;
+        if (moved[i] != stars_dx) {
+            const float step = (stars_dx - moved[i]) / j->scale.x;
+            moved[i] = stars_dx;
+            for (star = HSD_JObjGetChild(j); star != NULL; star = HSD_JObjGetNext(star))
+                HSD_JObjSetTranslateX(star, HSD_JObjGetTranslationX(star) + step);
+        }
+        if (text != NULL && text->pos_x != text_x[i]) {
+            text_x[i] = text->pos_x + dx;
+            text->pos_x = text_x[i];
+        }
+    }
+}
 static void mu_f4_door_menu(int mine)
 {
     struct CSSCursorData* hand = mnCharSel_804A0BC0[mine];
@@ -1826,8 +1904,7 @@ static void mu_f4_door_menu(int mine)
     if ((mu_f4.view.flags & MU_LOBBY_F_BETA) && !(mu_f4.view.flags & MU_LOBBY_F_STARTED) && mine < mu_f4_doors_open() &&
         mu_f4.view.seats[mine].kind == MU_LOBBY_KIND_HUMAN && mu_f4_over_door(mine, hand->xC, hand->x10) != 0 &&
         ((HSD_PadCopyStatus[mine].trigger & HSD_PAD_Y) ||
-         ((HSD_PadCopyStatus[mine].trigger & HSD_PAD_A) && hand->x5 != 1 && hand->x10 > -7.6f &&
-          hand->xC > mu_f4.toggle[mine][0] + (mu_f4_doors_built() == 6 ? 6.8f : 10.0f)))) {
+         ((HSD_PadCopyStatus[mine].trigger & HSD_PAD_A) && hand->x5 != 1 && mu_f4_over_eye(mine, hand->xC, hand->x10)))) {
         extern void mu_slippi_css_request_back(void);
         const unsigned char op = MU_LOBBY_OP_SIT_OUT;
         if (mu_f4_send(&op, 1)) {
@@ -3086,6 +3163,7 @@ static void mu_friends4_css_frame(void)
         mu_f4.bounds_doors = mu_f4_doors_built();
     }
     mu_f4_log_a(mine);
+    mu_f4_stars();
     mu_f4_sync_mode(css, mine);
     mu_f4_bounds(mine);
     if (mu_f4.view_ok && (mu_f4.view.flags & MU_LOBBY_F_KNOWN) && mu_f4.view.my_seat < mu_f4_doors_built()) {

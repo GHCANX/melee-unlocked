@@ -30,6 +30,7 @@ struct Frame {
   std::vector<std::pair<std::string, std::string>> invite_friends;   // IN2: name, status     // it is this player's own door: the controller panel (PC1 / CM9v1)
   bool own_tap_off = false, own_rumble = true, own_tilt = false, own_locked = false;
   bool own_room_options = false;
+  bool team_doors = false;    // the doors wear a team colour: its button has the top right corner, so the eye goes under it
   unsigned own_movement = 0, room_modifiers = 0;   // its values; locked: vanilla
   // LS2: the Lobby settings panel while open (the select's bytes, chat_overlay.cpp), privacy and host from the room
   bool settings_open = false, settings_public = false, settings_host = false;
