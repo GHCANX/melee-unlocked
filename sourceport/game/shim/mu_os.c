@@ -51,9 +51,15 @@ MU_EXPORT unsigned int mu_handoff_callbacks_pending_v1(void)
     return (unsigned int) mu_event_count + (mu_delivering != 0);
 }
 
+/* A frame simulated in advance (mu_online.c look ahead) is taken back whole. What it asks of the disc and the like is
+ * never answered, and answers to what the game really asked wait until it is back: given to that frame, they were lost. */
+int mu_online_look_ahead_active(void);
+
 void mu_post(MuEventFn fn, void* a, intptr_t b)
 {
     int slot;
+    if (mu_online_look_ahead_active())
+        return;
     if (mu_event_count == MU_EVENT_MAX) {
         mu_host->panic(__FILE__, __LINE__, "event queue full");
         return;
@@ -68,7 +74,7 @@ void mu_post(MuEventFn fn, void* a, intptr_t b)
 static void mu_run_events(void)
 {
     int console_clock;
-    if (mu_delivering)
+    if (mu_delivering || mu_online_look_ahead_active())
         return;
     mu_delivering = 1;
     /* Deferred hardware callbacks retain their clock domain even when delivered after poll/VI
@@ -385,6 +391,15 @@ void mu_audio_idle(void)
         while (mu_host->vi_idle_step())
             mu_deliver_pending();
     }
+}
+
+/* One sound block at its time, for a wait that has something else to do between them (mu_online.c look ahead). */
+int mu_audio_idle_step(void)
+{
+    if (mu_host->version < 16 || mu_host->vi_idle_step == NULL || !mu_host->vi_idle_step())
+        return 0;
+    mu_deliver_pending();
+    return 1;
 }
 
 void OSWakeupThread(OSThreadQueue* queue) { (void) queue; }

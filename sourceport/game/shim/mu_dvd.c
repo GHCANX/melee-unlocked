@@ -113,6 +113,9 @@ BOOL DVDReadAsyncPrio(DVDFileInfo* fileInfo, void* addr, s32 length, s32 offset,
     fileInfo->cb.length = (u32) length;
     fileInfo->cb.offset = fileInfo->startAddr + (u32) offset;
     fileInfo->cb.transferredSize = 0;
+    int mu_online_look_ahead_active(void);
+    if (mu_online_look_ahead_active())
+        return 1;   /* the frame itself reads it when it comes; this one is taken back before anything could arrive */
     const int f = mu_dvd_sb_file(fileInfo);
     if (f >= 0) {
         const uint32_t size = s_sb_files[f].size;

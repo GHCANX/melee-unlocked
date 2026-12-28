@@ -108,6 +108,7 @@ bool g_hard_cut = false;        // the pending discontinuity includes one that w
 bool g_rollback_known = false;  // note_rollback_moved answered for the pending rollback
 uint8_t g_rollback_moved = 0;
 std::shared_ptr<CorrectedScene> g_correction;   // the pending rollback's (rollback_rebase.h)
+std::shared_ptr<CorrectedScene> g_ahead;        // the next frame, simulated in advance
 std::atomic<uint64_t> g_rollback_frames{0}, g_rollback_unchanged{0};
 std::atomic<int> g_stock_hud_scale{100}, g_damage_hud_scale{100};
 std::atomic<bool> g_hide_percents{false};   // Damage percents: Hidden (Source Port, bit 16 of hud_scales)
@@ -1342,6 +1343,16 @@ void note_rollback_moved(uint8_t moved) {
 RollbackPictureStats rollback_picture_stats() {
   return {g_rollback_frames.load(std::memory_order_relaxed), g_rollback_unchanged.load(std::memory_order_relaxed)};
 }
+static std::atomic<bool> g_look_ahead_wanted{false};
+void set_look_ahead_wanted(bool wanted) { g_look_ahead_wanted.store(wanted, std::memory_order_relaxed); }
+bool look_ahead_wanted() { return g_look_ahead_wanted.load(std::memory_order_relaxed); }
+void hand_over_look_ahead() {
+#ifdef MU_AHEAD_TRACE
+  { static uint64_t n = 0; if (++n < 6 || n % 300 == 0) host::log("look ahead test: hand over %llu: scene %d from %d to %d joints %zu, frame %llu", (unsigned long long)n, g_ahead ? 1 : 0, g_ahead && g_ahead->has_shown, g_ahead && g_ahead->has_true, g_ahead ? g_ahead->joints.size() : 0, (unsigned long long)g_frame_sequence); }
+#endif
+  if (g_ahead && g_ahead->has_shown && g_ahead->has_true) { g_ahead->shown_sequence = g_frame_sequence; hand_over_ahead(std::move(g_ahead)); }
+  g_ahead.reset();
+}
 static std::atomic<bool> g_subframes_active{false};
 void set_subframes_active(bool active) { g_subframes_active.store(active, std::memory_order_relaxed); }
 bool subframes_active() { return g_subframes_active.load(std::memory_order_relaxed); }
@@ -1576,7 +1587,13 @@ std::function<void()> capture_boot_state() {
   };
 }
 
+#ifdef MU_AHEAD_TRACE
+Backend* trace_backend();
+#endif
 void init(Backend* backend) {
+#ifdef MU_AHEAD_TRACE
+  if (!backend && std::getenv("MELEE_TRUTH_TRACE")) backend = trace_backend();
+#endif
   g_vertex_decoder.join();
   g_backend = backend;
   std::memset(&g_bp, 0, sizeof g_bp);
@@ -1662,6 +1679,11 @@ void native_pose_snapshot(const MuNativePoseSnapshot* snapshot) {
   if (snapshot->kind == MU_NATIVE_POSE_SHOWN_VIEW || snapshot->kind == MU_NATIVE_POSE_CORRECTED) {   // a rollback's, outside any draw
     if (snapshot->kind == MU_NATIVE_POSE_SHOWN_VIEW) g_correction = std::make_shared<CorrectedScene>();
     if (g_correction && !add_corrected_snapshot(*snapshot, *g_correction)) g_correction.reset();
+    return;
+  }
+  if (snapshot->kind == MU_NATIVE_POSE_AHEAD_FROM || snapshot->kind == MU_NATIVE_POSE_AHEAD) {
+    if (snapshot->kind == MU_NATIVE_POSE_AHEAD_FROM) g_ahead = std::make_shared<CorrectedScene>();
+    if (g_ahead && !add_corrected_snapshot(*snapshot, *g_ahead)) g_ahead.reset();
     return;
   }
   ++g_native_pose_stats.snapshots;

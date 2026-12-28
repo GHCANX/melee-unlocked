@@ -368,6 +368,10 @@ int lagtest_flash_mode();
 void lagtest_flash_report(int fill);        // adapter reader thread: 1 white, 0 black
 int lagtest_flash_report_fill(double* since = nullptr);   // -1 none yet; *since: when it last changed (now_seconds)
 TickTiming& tick_timing();
+// Simulation thread: whether work of `seconds` still fits before the next tick is due, with room to spare (look ahead).
+bool perf_room_for_look_ahead(double seconds);
+void note_look_ahead_work(double seconds);           // that work was done in the tick's spare time: the game's own does not count it
+double seconds_until_console_time(uint64_t tb);      // real time left until that moment of the console's clock in this frame, 1 when it is past the frame
 // Per-draw scopes run tens of thousands of times a frame, so they read the CPU time stamp counter
 // (one instruction) instead of QueryPerformanceCounter; tsc_seconds is calibrated once at startup.
 extern const double tsc_seconds;

@@ -11,6 +11,9 @@
 // unsupported draws at the latest pose. Guest object generations guard address reuse.
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
+#ifdef MU_AHEAD_TRACE
+#include <cstdio>
+#endif
 #include <cstdint>
 #include <functional>
 #include <unordered_map>
@@ -103,6 +106,11 @@ class SubFrameSolver {
   // incomplete and no diagnostics were updated; the caller drops the present.
   bool build(double t, bool interpolate, std::vector<DrawMatrices>& out, bool authored = false,
              const std::function<bool()>* cancelled = nullptr) const;
+  // Look ahead (rollback_rebase.h): `next` is the current frame as it will be one tick later, draw for draw. The rest of
+  // this tick's presents move toward it instead of on by the last tick's motion. It must stay alive until the next
+  // set_frames. What it does not know (particles, HUD text) goes on as before, seen through the same camera.
+  void set_ahead(const Frame* next);
+  bool has_ahead() const { return ahead_on_; }
   const SubFrameStats& stats() const { return stats_; }
   // Entries in the pairing table for the current frame (one per draw of `cur`). Diagnostic only.
   size_t pair_count() const { return pairs_.size(); }
@@ -251,6 +259,21 @@ class SubFrameSolver {
   void camera_settle_apply(std::vector<DrawMatrices>& out) const;
   uint64_t shown_rows(size_t i) const { return (rollback_continue_ || settle_) && i < rb_slots_.size() ? rb_slots_[i] : glide_rows(i); }
   bool menu_mode_ = false;
+  bool same_places_ = false;                   // the look ahead's pair: the same draws in the same places, the vertices only in the first
+  bool ahead_on_ = false;
+  std::unique_ptr<SubFrameSolver> ahead_;      // from the current frame to the one after it
+  mutable std::vector<uint8_t> ahead_has_;     // per draw: 1 placed by the look ahead
+  mutable bool ahead_used_ = false;            // by the build under way
+  void ahead_choose() const;
+  void ahead_rest(double t, std::vector<DrawMatrices>& out) const;
+#ifdef MU_AHEAD_TRACE
+ public:
+  std::FILE* truth = nullptr;                  // the last present of a tick against where the game went (test builds)
+ private:
+  void truth_trace() const;
+  mutable std::vector<DrawMatrices> truth_out_;
+  mutable double truth_t_ = -1; mutable uint64_t truth_sequence_ = 0; mutable bool truth_ahead_ = false; mutable std::vector<uint8_t> truth_routes_, truth_inner_; mutable int truth_lines_ = 0; mutable bool truth_fix_ = false, truth_settle_ = false; mutable AuthoredPose truth_from_, truth_to_;
+#endif
   mutable SubFrameStats stats_;
 };
 

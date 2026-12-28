@@ -135,6 +135,10 @@ int mu_replay_abi_stock_steal(int frame, int port)
 
 void mu_replay_abi_event(unsigned int command, const unsigned char* payload, unsigned int size)
 {
+    int mu_online_look_ahead_active(void);
+    if (mu_online_look_ahead_active()) {
+        return;   /* a frame simulated in advance is not part of the match */
+    }
     mu_host->replay_event((uint8_t) command, payload, size);
 }
 

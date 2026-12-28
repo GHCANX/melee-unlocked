@@ -406,6 +406,7 @@ struct PairPre { int prev = -1; bool ranges = false, same = false, drifted = fal
 void SubFrameSolver::set_frames(const Frame* prev, const Frame* cur) {
   if (prev && cur && cur->sequence != prev->sequence + 1) prev = nullptr;
   prev_ = prev; cur_ = cur;
+  ahead_on_ = ahead_used_ = false;
   pairs_.clear(); prev_index_.clear();
   last_posed_.clear(); last_build_phase_ = -1;
   // Roll the pairing record forward one simulation frame, so pair_flips compares like with like.
@@ -430,13 +431,19 @@ void SubFrameSolver::set_frames(const Frame* prev, const Frame* cur) {
     for (size_t i = begin; i < end; ++i) {
       const DrawCall& d = cur->draws[i];
       PairPre& q = pre[i];
-      auto it = std::lower_bound(prev_index_.begin(), prev_index_.end(), d.identity, [](const std::pair<uint64_t, int>& e, uint64_t id) { return e.first < id; });
-      if (it == prev_index_.end() || it->first != d.identity) continue;
-      q.prev = it->second;
-      const DrawCall& pd = prev->draws[it->second];
+      if (same_places_) {
+        if (!prev || i >= prev->draws.size() || prev->draws[i].identity != d.identity) continue;
+        q.prev = (int)i;
+      } else {
+        auto it = std::lower_bound(prev_index_.begin(), prev_index_.end(), d.identity, [](const std::pair<uint64_t, int>& e, uint64_t id) { return e.first < id; });
+        if (it == prev_index_.end() || it->first != d.identity) continue;
+        q.prev = it->second;
+      }
+      const DrawCall& pd = prev->draws[q.prev];
+      const VertexVector& cur_vertices = same_places_ ? prev->vertices : cur->vertices;
       q.ranges = pd.first_vertex <= prev->vertices.size() && pd.vertex_count <= prev->vertices.size() - pd.first_vertex &&
-          d.first_vertex <= cur->vertices.size() && d.vertex_count <= cur->vertices.size() - d.first_vertex;
-      q.same = q.ranges && d.vertex_count && pd.vertex_count == d.vertex_count &&
+          d.first_vertex <= cur_vertices.size() && d.vertex_count <= cur_vertices.size() - d.first_vertex;
+      q.same = same_places_ ? q.ranges && d.vertex_count : q.ranges && d.vertex_count && pd.vertex_count == d.vertex_count &&
           !std::memcmp(prev->vertices.data() + pd.first_vertex, cur->vertices.data() + d.first_vertex,
                        (size_t)d.vertex_count * sizeof(Vertex));
       if (!d.object_generation && q.ranges && pd.vertex_count == d.vertex_count && !q.same)
@@ -444,7 +451,7 @@ void SubFrameSolver::set_frames(const Frame* prev, const Frame* cur) {
       // Matrix slots the draw reads (used only if it pairs).
       if (d.components & VB_HAS_POSMTXIDX) {
         if (q.ranges) for (uint32_t v = 0; v < d.vertex_count; ++v) {
-          uint32_t idx = cur->vertices[d.first_vertex + v].posmtx;
+          uint32_t idx = cur_vertices[d.first_vertex + v].posmtx;
           if (idx < 64) q.pos |= 1ull << idx;
         }
       } else {
@@ -456,7 +463,7 @@ void SubFrameSolver::set_frames(const Frame* prev, const Frame* cur) {
         if (type >= 1 && type <= 3) continue; // emboss/colour generators do not read these matrices
         if (d.components & (VB_HAS_TEXMTXIDX0 << k)) {
           if (q.ranges) for (uint32_t v = 0; v < d.vertex_count; ++v) {
-            const uint32_t idx = cur->vertices[d.first_vertex + v].texmtx[k];
+            const uint32_t idx = cur_vertices[d.first_vertex + v].texmtx[k];
             if (idx < 64) q.tex |= 1ull << idx;
           }
         } else {
@@ -484,7 +491,7 @@ void SubFrameSolver::set_frames(const Frame* prev, const Frame* cur) {
       // they still describe the same primitive with the same layout.
       bool same_vertices = q.same;
       bool drifting = false;
-      if (!d.object_generation && vertex_ranges_valid && pd.vertex_count == d.vertex_count) {
+      if (!same_places_ && !d.object_generation && vertex_ranges_valid && pd.vertex_count == d.vertex_count) {
         auto was = drift_history_.find(d.identity);
         int score = was == drift_history_.end() ? 0 : was->second;
         if (!same_vertices) {
@@ -507,6 +514,7 @@ void SubFrameSolver::set_frames(const Frame* prev, const Frame* cur) {
       else if (!d.object_generation && !same_vertices && !drifting) { ++stats_.geometry; reason = 3; }
       else if (!vertex_ranges_valid || !d.vertex_count || pd.vertex_count != d.vertex_count ||
           pd.primitive != d.primitive || pd.components != d.components) { ++stats_.geometry; reason = 4; }
+      else if (same_places_) valid = true;   // the same draw
       // The shader identity is only compared for draws the observer did not see; an observed draw is
       // already identified by generation, pass and draw ordinal (see same_draw_state).
       else if (!same_draw_state(pd, d, stats_.state_register, !d.object_generation) ||
@@ -534,7 +542,7 @@ void SubFrameSolver::set_frames(const Frame* prev, const Frame* cur) {
       if (dump_sequence() && cur->sequence == dump_sequence()) pair_reason_[i] = reason;
       // Did this identity pair last frame? Flipping between held and re-posed is what the eye
       // reads as an object flashing; a steady hold is invisible.
-      {
+      if (!same_places_) {
         auto was = pair_history_.find(d.identity);
         if (was != pair_history_.end() && was->second != valid) ++stats_.pair_flips;
         pair_seen_[d.identity] = valid;
@@ -640,6 +648,9 @@ void SubFrameSolver::set_frames(const Frame* prev, const Frame* cur) {
     blended_vertices += cur->draws[i].vertex_count;
   }
   vertex_blend_.resize(blended_vertices);
+#ifdef MU_AHEAD_TRACE
+  if (truth && !truth_out_.empty()) { truth_trace(); truth_out_.clear(); }
+#endif
 }
 
 // Blends one draw's vertex stream between the two simulation frames. Sparks, shields, hit flashes
@@ -1032,7 +1043,19 @@ void SubFrameSolver::camera_settle(double t, std::vector<DrawMatrices>&) const {
   std::memcpy(cur.m, camera_current_->view.data(), sizeof cur.m);
   view = cur;
   bool stepped = false;
-  if (camera_previous_ && camera_previous_->has_view) {
+  const AuthoredPose* next = ahead_used_ && ahead_->camera_current_ && ahead_->camera_current_->has_view && ahead_->camera_previous_ &&
+                             ahead_->camera_previous_->view == camera_current_->view ? ahead_->camera_current_ : nullptr;
+  if (next) {   // the look ahead's camera: between this frame's and the next one's, and its own step
+    float carry[12], inverse[12]; bool has_inverse = false;
+    set_authored_interpolate(true);
+    Affine after{}, inv{}; std::memcpy(after.m, next->view.data(), sizeof after.m);
+    if (camera_sub_frame_carry(*camera_current_, *next, std::min(t, 0.9999), carry, inverse, has_inverse)) {
+      Affine c{}; std::memcpy(c.m, carry, sizeof c.m); view = mul(c, after);
+    } else view = after;
+    set_authored_interpolate(false);
+    still_view(after, *next); still_view(cur, *camera_current_);
+    if (invert(cur, inv)) { step = mul(after, inv); stepped = true; }
+  } else if (camera_previous_ && camera_previous_->has_view) {
     float carry[12], inverse[12]; bool has_inverse = false;
     if (camera_sub_frame_carry(*camera_previous_, *camera_current_, t, carry, inverse, has_inverse)) {
       Affine c{}; std::memcpy(c.m, carry, sizeof c.m); view = mul(c, cur);
@@ -1512,10 +1535,176 @@ bool SubFrameSolver::arrival_glide(const Frame& f, std::vector<DrawMatrices>& ou
   return true;
 }
 
+void SubFrameSolver::set_ahead(const Frame* next) {
+  ahead_on_ = false;
+  if (!next || !cur_ || menu_mode_ || cur_->hard_cut || next->draws.size() != cur_->draws.size()) return;
+  if (!ahead_) { ahead_ = std::make_unique<SubFrameSolver>(); ahead_->same_places_ = true; }
+  ahead_->set_frames(cur_, next);
+  ahead_on_ = true;
+}
+
+// Only where a matrix puts its draw goes through the camera's transform, not how the draw is turned.
+static constexpr uint8_t kPlaceRoute = 11;
+static void carry_place(const float by[12], float* m) {
+  const float p[3] = {m[3], m[7], m[11]};
+  float o[3];
+  for (int k = 0; k < 3; ++k) o[k] = by[k * 4] * p[0] + by[k * 4 + 1] * p[1] + by[k * 4 + 2] * p[2] + by[k * 4 + 3];
+  if (std::isfinite(o[0] + o[1] + o[2])) for (int k = 0; k < 3; ++k) m[k * 4 + 3] = o[k];
+}
+
+// The draws the look ahead places: those whose joints the game told of. Not the HUD, nor what has no pose of its own (a
+// fighter's part rides on its nearest bone, scenery goes with the camera, below; a sprite may not even be seen through it).
+void SubFrameSolver::ahead_choose() const {
+  const size_t n = cur_->draws.size();
+  ahead_has_.assign(n, 0);
+  for (size_t i = 0; i < n; ++i) {
+    const DrawCall& d = cur_->draws[i];
+    const uint8_t route = ahead_->routes_[i];
+    if (d.xf_regs[0x26] == 0 && ahead_->pairs_[i].prev_draw >= 0 && route >= 1 && route <= 4 && d.authored_pose) ahead_has_[i] = 1;
+  }
+}
+// What the look ahead does not know (particles, streaks) keeps its predicted motion, under the look ahead's camera.
+void SubFrameSolver::ahead_rest(double t, std::vector<DrawMatrices>& out) const {
+  const size_t n = out.size();
+  // From the camera the predicted picture has to the one the look ahead has.
+  Affine fix{{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0}}, fix_inverse = fix;
+  bool camera_differs = false;
+  const AuthoredPose* from = ahead_->camera_previous_; const AuthoredPose* to = ahead_->camera_current_;
+  if (from && to && camera_current_ && from->has_view && to->has_view) {
+    Affine guess{}, real{}, inverse_guess{};
+    std::memcpy(guess.m, camera_current_->view.data(), sizeof guess.m);
+    std::memcpy(real.m, to->view.data(), sizeof real.m);
+    float carry[12], inverse[12]; bool has_inverse = false;
+    if (camera_previous_ && camera_sub_frame_carry(*camera_previous_, *camera_current_, t, carry, inverse, has_inverse)) { Affine c{}; std::memcpy(c.m, carry, sizeof c.m); guess = mul(c, guess); }
+    set_authored_interpolate(true);
+    if (camera_sub_frame_carry(*from, *to, t, carry, inverse, has_inverse)) { Affine c{}; std::memcpy(c.m, carry, sizeof c.m); real = mul(c, real); }
+    set_authored_interpolate(false);
+    if (invert(guess, inverse_guess)) { fix = mul(real, inverse_guess); camera_differs = invert(fix, fix_inverse); }
+  }
+  const DrawCall* scene_draw = frame_scene_draw(*cur_);
+  for (size_t i = 0; i < n; ++i) {
+    const DrawCall& d = cur_->draws[i];
+    if (d.xf_regs[0x26] != 0 || ahead_has_[i]) continue;
+    if (d.owner_player < 6) { routes_[i] = 0; continue; }   // rides on the nearest bone that is placed (one fighter on one timeline)
+    // Only what the prediction moved with the match camera: a piece it held is on its own (background sprites, streaks).
+    const bool posed = d.authored_pose && d.authored_pose->has_view;
+    if (posed && !(camera_current_ && d.authored_pose->view == camera_current_->view)) continue;   // a camera of its own
+    if (routes_[i] != 4 && routes_[i] != 5 && routes_[i] != kPlaceRoute && !(posed && (routes_[i] == 1 || routes_[i] == 3))) continue;
+    if (!camera_differs) continue;
+    if (routes_[i] == kPlaceRoute) {
+      for (uint64_t r = pairs_[i].pos_slots; r; ) { unsigned long bit = 0; _BitScanForward64(&bit, r); r &= r - 1; carry_place(fix.m, &out[i].pos[(size_t)bit * 4]); }
+      continue;
+    }
+    if (!scene_draw || std::memcmp(&d.xf_regs[0x20], &scene_draw->xf_regs[0x20], 7 * sizeof(uint32_t)) != 0) continue;
+    uint64_t rows = pairs_[i].pos_slots;
+    if (!rows) {
+      if (d.components & VB_HAS_POSMTXIDX) for (uint32_t v = 0; v < d.vertex_count; ++v) { const uint32_t r = cur_->vertices[d.first_vertex + v].posmtx; if (r + 3 <= 64) rows |= 1ull << r; }
+      else rows = 1ull << (d.matrix_index_a & 63);
+    }
+    apply_carry(fix.m, fix_inverse.m, out[i].pos, out[i].nrm, rows, out[i].pos, out[i].nrm);
+  }
+}
+
+#ifdef MU_AHEAD_TRACE
+// How far the last present of a tick was from where the game really was at that moment: between that frame and the one
+// after it, both on the timeline that really happened. One line per kind of draw: sequence, 0 no rollback / 1 one that
+// changed nothing / 2 one that changed something, whether it was a look ahead, the group, and the mean and the largest
+// distance of its drawn vertices in world units, with the camera's part in (what the eye sees).
+void SubFrameSolver::truth_trace() const {
+  std::FILE* const f = truth;
+  if (!f || !prev_ || !cur_ || truth_sequence_ != prev_->sequence || truth_out_.size() != prev_->draws.size() || cur_->discontinuous || !frame_in_match(*cur_)) return;
+  SubFrameSolver real;
+  real.set_frames(prev_, cur_);
+  std::vector<DrawMatrices> was;
+  // The fraction of the tick, sampled between the two frames as Interpolate does.
+  real.build(std::min(truth_t_, 0.999), true, was, true);
+  if (truth_ahead_ && real.camera_previous_ && real.camera_current_) {
+    static std::FILE* cam = std::fopen("ahead_cam.txt", "w");
+    const auto put = [&](const char* n, bool q, const std::array<float,2>& s, const float* v) { std::fprintf(cam, " | %s q%d %.3f %.3f at %.3f %.3f %.3f turn %.4f %.4f", n, q, s[0], s[1], v[3], v[7], v[11], v[2], v[6]); };
+    std::fprintf(cam, "%llu kind %d fix %d settle %d", (unsigned long long)prev_->sequence, cur_->rebased ? cur_->rollback_moved ? 2 : 1 : 0, truth_fix_, truth_settle_);
+    put("shown", truth_from_.quake, truth_from_.quake_shift, truth_from_.view.data()); put("N", real.camera_previous_->quake, real.camera_previous_->quake_shift, real.camera_previous_->view.data());
+    put("ahead", truth_to_.quake, truth_to_.quake_shift, truth_to_.view.data()); put("N+1", real.camera_current_->quake, real.camera_current_->quake_shift, real.camera_current_->view.data()); std::fprintf(cam, "\n");
+  }
+  std::vector<int> at(prev_->draws.size(), -1);
+  for (size_t i = 0; i < real.pairs_.size(); ++i) if (real.pairs_[i].prev_draw >= 0) at[(size_t)real.pairs_[i].prev_draw] = at[(size_t)real.pairs_[i].prev_draw] == -1 ? (int)i : -2;
+  double sum[8] = {}, count[8] = {}, worst[8] = {};
+  for (size_t i = 0; i < at.size(); ++i) {
+    if (at[i] < 0) continue;
+    const DrawCall& a = prev_->draws[i]; const DrawCall& b = cur_->draws[(size_t)at[i]];
+    if (a.xf_regs[0x26] != 0 || a.vertex_count != b.vertex_count || !a.vertex_count) continue;
+    if (real.routes_[(size_t)at[i]] == 0 || real.routes_[(size_t)at[i]] > 4) continue;
+    const int g = a.owner_player < 6 ? a.owner_player : a.owner_player == 0xFF ? 6 : 7;
+    const Vertex* va = truth_out_[i].vertices ? nullptr : &prev_->vertices[a.first_vertex];
+    if (!va) continue;
+    const Vertex* vb = &cur_->vertices[b.first_vertex];
+    if (real.pairs_[(size_t)at[i]].blend_vertices) continue;
+    double part = 0, seen = 0;
+    const uint32_t step = std::max<uint32_t>(1, a.vertex_count / 12);
+    for (uint32_t v = 0; v < a.vertex_count; v += step) {
+      const int ra = (int)(((a.components & VB_HAS_POSMTXIDX) ? va[v].posmtx : a.matrix_index_a) & 63), rb = (int)(((b.components & VB_HAS_POSMTXIDX) ? vb[v].posmtx : b.matrix_index_a) & 63);
+      if (ra + 3 > 64 || rb + 3 > 64) continue;
+      const float* ma = &truth_out_[i].pos[(size_t)ra * 4]; const float* mb = &was[(size_t)at[i]].pos[(size_t)rb * 4];
+      double d2 = 0, sa[3], sb[3];
+      for (int c = 0; c < 3; ++c) {
+        const double pa = ma[c * 4] * va[v].pos[0] + ma[c * 4 + 1] * va[v].pos[1] + ma[c * 4 + 2] * va[v].pos[2] + ma[c * 4 + 3];
+        const double pb = mb[c * 4] * vb[v].pos[0] + mb[c * 4 + 1] * vb[v].pos[1] + mb[c * 4 + 2] * vb[v].pos[2] + mb[c * 4 + 3];
+        sa[c] = pa; sb[c] = pb;
+      }
+      if (sa[2] > -1 || sb[2] > -1) continue;
+      // Pixels of a 1080 line picture.
+      const double scale = 540.0 * *(const float*)&a.xf_regs[0x22];
+      for (int c = 0; c < 2; ++c) { const double e = (sa[c] / -sa[2] - sb[c] / -sb[2]) * scale; d2 += e * e; }
+      if (std::abs(sa[0] / -sa[2]) * scale > 1200 || std::abs(sa[1] / -sa[2]) * scale > 700) continue;   // off the screen
+      part += std::sqrt(d2); seen += 1;
+    }
+    if (!seen || !std::isfinite(part)) continue;
+    part /= seen;
+    if (truth_ahead_ && g >= 6 && part > 12.0 && truth_lines_ < 20000) {
+      ++truth_lines_;
+      static std::FILE* why = std::fopen("ahead_why.txt", "w");
+      const AuthoredPose* ap = a.authored_pose.get(); const AuthoredPose* bp = b.authored_pose.get();
+      std::fprintf(why, "%llu g%d err %.2f id %016llx verts %u route %d inner %d now_route %d pose %d joints %zu view %d shift %d same_as_camera %d posmtx %d gen %llx at %.1f %.1f %.1f\n", (unsigned long long)prev_->sequence, g, part, (unsigned long long)a.identity, a.vertex_count,
+        truth_routes_.size() > i ? truth_routes_[i] : -1, truth_inner_.size() > i ? truth_inner_[i] : -1, real.routes_[(size_t)at[i]], ap ? 1 : 0, ap && ap->chain ? ap->chain->joints.size() : 0, ap && ap->has_view, ap && ap->model_shift,
+        ap && real.camera_previous_ && ap->view == real.camera_previous_->view, (a.components & VB_HAS_POSMTXIDX) ? 1 : 0, (unsigned long long)a.object_generation, truth_out_[i].pos[(a.matrix_index_a & 63) * 4 + 3], truth_out_[i].pos[(a.matrix_index_a & 63) * 4 + 7], truth_out_[i].pos[(a.matrix_index_a & 63) * 4 + 11]);
+      (void)bp;
+      if (ap && ahead_ && ahead_->cur_ && ahead_->cur_->draws.size() > i && ahead_->cur_->draws[i].authored_pose && truth_inner_.size() > i && truth_inner_[i] != 1 && truth_inner_[i] != 4) {
+        const AuthoredPose& np = *ahead_->cur_->draws[i].authored_pose; float o[12], nn[9]; uint32_t was32[32]; for (int k = 0; k < 32; ++k) was32[k] = authored_stats().sample[k];
+        set_authored_interpolate(true); const uint32_t row = a.matrix_index_a & 63;
+        const bool good = sample_authored(*ap, np, 0.5, &ahead_->cur_->draws[i].posMatrices[row * 4], o, nn, &ahead_->cur_->draws[i].normalMatrices[0], nullptr); set_authored_interpolate(false);
+        { const float* mo = &truth_out_[i].pos[row * 4]; const float* mn = &a.posMatrices[row * 4]; const float* mx = &ahead_->cur_->draws[i].posMatrices[row * 4]; const float* m1 = &b.posMatrices[(b.matrix_index_a & 63) * 4]; const float* mr = &was[(size_t)at[i]].pos[(b.matrix_index_a & 63) * 4];
+          std::fprintf(why, "   POS N %.2f %.2f %.2f ahead %.2f %.2f %.2f N+1 %.2f %.2f %.2f | ours %.2f %.2f %.2f truth %.2f %.2f %.2f blendv %d prevfirst same %d\n", mn[3], mn[7], mn[11], mx[3], mx[7], mx[11], m1[3], m1[7], m1[11], mo[3], mo[7], mo[11], mr[3], mr[7], mr[11], real.pairs_[(size_t)at[i]].blend_vertices, 0); }
+        std::fprintf(why, "   SAMPLE %d", good); for (int k = 0; k < 32; ++k) if (authored_stats().sample[k] != was32[k]) std::fprintf(why, " s%d", k);
+        if (np.chain) for (size_t j = 0; j < np.chain->joints.size(); ++j) { const AuthoredJoint& x = np.chain->joints[j]; const AuthoredJoint& y = ap->chain->joints[j]; const AuthoredJoint* z = bp && bp->chain && bp->chain->joints.size() > j ? &bp->chain->joints[j] : nullptr;
+          std::fprintf(why, " [f%x/%x/%x af%x t%zu fr %.2f>%.2f/%.2f rate %.2f end %.1f rot %.3f %.3f %.3f > %.3f %.3f %.3f / %.3f %.3f %.3f]", y.flags, x.flags, z ? z->flags : 0, x.anim_flags, x.tracks.size(), y.frame, x.frame, z ? z->frame : 0, x.rate, x.end, y.rotation[0], y.rotation[1], y.rotation[2], x.rotation[0], x.rotation[1], x.rotation[2], z ? z->rotation[0] : 0, z ? z->rotation[1] : 0, z ? z->rotation[2] : 0); }
+        std::fprintf(why, "\n");
+      }
+      if (!ap && truth_lines_ % 7 == 1) {
+        const float* ma = &a.posMatrices[(a.matrix_index_a & 63) * 4]; const float* mb = &b.posMatrices[(b.matrix_index_a & 63) * 4];
+        std::fprintf(why, "   MA"); for (int k = 0; k < 12; ++k) std::fprintf(why, " %.3f", ma[k]); std::fprintf(why, "\n   MB"); for (int k = 0; k < 12; ++k) std::fprintf(why, " %.3f", mb[k]);
+        std::fprintf(why, "\n   V"); for (uint32_t v = 0; v < std::min<uint32_t>(4, a.vertex_count); ++v) std::fprintf(why, " (%.2f %.2f %.2f)", va[v].pos[0], va[v].pos[1], va[v].pos[2]);
+        std::fprintf(why, " proj %.3f %.3f %.3f %.3f cam %.3f %.3f %.3f\n", *(const float*)&a.xf_regs[0x20], *(const float*)&a.xf_regs[0x21], *(const float*)&a.xf_regs[0x22], *(const float*)&a.xf_regs[0x23], real.camera_previous_ ? real.camera_previous_->view[3] : 0, real.camera_previous_ ? real.camera_previous_->view[7] : 0, real.camera_previous_ ? real.camera_previous_->view[11] : 0);
+      }
+    }
+    sum[g] += part; count[g] += 1; worst[g] = std::max(worst[g], part);
+  }
+  for (int g = 0; g < 8; ++g)
+    if (count[g]) std::fprintf(f, "%llu %d %d %.3f %d %.4f %.4f %d\n", (unsigned long long)prev_->sequence, cur_->rebased ? cur_->rollback_moved ? 2 : 1 : 0, truth_ahead_ ? 1 : 0, truth_t_, g, sum[g] / count[g], worst[g], (int)count[g]);
+  if ((cur_->sequence & 63) == 0) std::fflush(f);
+}
+#endif
+
 bool SubFrameSolver::build(double t, bool interpolate, std::vector<DrawMatrices>& out, bool authored,
                            const std::function<bool()>* cancelled) const {
   out.resize(cur_ ? cur_->draws.size() : 0);
   if (!cur_) return true;
+  // First, and into the same output: it samples between two frames, and the rest of this build ahead of one. What it
+  // placed is left as it is below.
+  ahead_used_ = false;
+  if (ahead_on_ && authored && !interpolate && !menu_mode_ && std::isfinite(t)) {
+    if (!ahead_->build(std::min(t, 0.9999), true, out, true, cancelled)) return false;
+    ahead_used_ = out.size() == cur_->draws.size() && ahead_->routes_.size() == out.size();
+    if (ahead_used_) ahead_choose();
+  }
   std::atomic<bool> stop{false};
   for (size_t i = 0; i < out.size(); ++i) {
     DrawMatrices& o = out[i];
@@ -1630,9 +1819,15 @@ bool SubFrameSolver::build(double t, bool interpolate, std::vector<DrawMatrices>
         // Draws that cannot be sampled hold: at the current pose when predicting, at the previous
         // pose when interpolating, so every object stays on the same timeline.
         const DrawCall& hold = (interpolate && pd) ? *pd : d;
-        std::memcpy(o.pos, hold.posMatrices, sizeof o.pos);
-        std::memcpy(o.nrm, hold.normalMatrices, sizeof o.nrm);
+        const bool placed = ahead_used_ && ahead_has_[i];
+        if (!placed) {
+          std::memcpy(o.pos, hold.posMatrices, sizeof o.pos);
+          std::memcpy(o.nrm, hold.normalMatrices, sizeof o.nrm);
+        }
         o.vertices = nullptr;
+        if (!pd && same_places_) { routes_[i] = 5; continue; }
+        if (placed) routes_[i] = d.owner_player < 6 ? 1 : 4;
+        if (placed && !pd) continue;
         if (!pd) {
           // A player tag moves with its fighter on the same timeline: from this frame's pose (or the
           // previous one when interpolating) by the phase's share of the tag's own step this tick.
@@ -1815,6 +2010,7 @@ bool SubFrameSolver::build(double t, bool interpolate, std::vector<DrawMatrices>
             for (int k = 0; k < 12; ++k) o.pos[row * 4 + k] = base_row[k] + (float)t * (current_row[k] - previous_row[k]);
           }
         };
+        if (placed) { routes_[i] = d.owner_player < 6 ? 1 : 4; sample_textures(); continue; }
         // The stage, and everything else standing still in the world, moves on screen for one
         // reason only: the camera. Such a draw's model-view matrix changed by exactly the camera's
         // step this tick, which is what is tested here, row by row.
@@ -1969,7 +2165,12 @@ bool SubFrameSolver::build(double t, bool interpolate, std::vector<DrawMatrices>
           const bool world_projection = scene_draw && d.xf_regs[0x26] == 0 &&
               std::memcmp(&d.xf_regs[0x20], &scene_draw->xf_regs[0x20], 7 * sizeof(uint32_t)) == 0;
           if (!interpolate && have_camera_step && p.pos_slots && !menus && !(diag & 32) && (!cur_->discontinuous || cur_->rollback_known) && world_projection) {
-            bool static_in_world = true;
+            // One whose matrices did not change at all while the camera moved is fixed to the screen (a sky), not in the world.
+            bool static_in_world = std::memcmp(camera_previous_->view.data(), camera_current_->view.data(), sizeof camera_current_->view) == 0;
+            for (uint64_t rows = p.pos_slots; rows && !static_in_world; ) {
+              unsigned long bit = 0; _BitScanForward64(&bit, rows); rows &= rows - 1;
+              static_in_world = bit + 3 > 64 || std::memcmp(&prev_pos[(size_t)bit * 4], &d.posMatrices[(size_t)bit * 4], 12 * sizeof(float)) != 0;
+            }
             uint64_t rows = p.pos_slots;
             while (rows && static_in_world) {
               unsigned long bit = 0; _BitScanForward64(&bit, rows);
@@ -1999,6 +2200,28 @@ bool SubFrameSolver::build(double t, bool interpolate, std::vector<DrawMatrices>
                               p.pos_slots, o.pos, o.nrm))
                 ++carried;
               routes_[i] = 4;
+              sample_textures();
+              continue;
+            }
+            // A piece that always faces the camera (Dream Land's clouds and trees): it does not turn with the camera's
+            // step, but it stands in the world, and its place on screen moves with the camera like everything around it.
+            // Held at the latest pose it stepped once per tick, tens of pixels in a fast zoom, against a stage that glides.
+            bool stands = have_stage_carry && std::memcmp(camera_previous_->view.data(), camera_current_->view.data(), sizeof camera_current_->view) != 0;
+            for (uint64_t r = p.pos_slots; r && stands; ) {
+              unsigned long bit = 0; _BitScanForward64(&bit, r); r &= r - 1;
+              if (bit + 3 > 64) { stands = false; break; }
+              const float* was = &prev_pos[(size_t)bit * 4]; const float* now = &d.posMatrices[(size_t)bit * 4];
+              float own = 0, all = 0;
+              for (int k = 0; k < 3; ++k) {   // its own movement in the world, and all of it as the camera saw it
+                const float carried = camera_step.m[k * 4] * was[3] + camera_step.m[k * 4 + 1] * was[7] + camera_step.m[k * 4 + 2] * was[11] + camera_step.m[k * 4 + 3];
+                own += (now[k * 4 + 3] - carried) * (now[k * 4 + 3] - carried); all += (now[k * 4 + 3] - was[k * 4 + 3]) * (now[k * 4 + 3] - was[k * 4 + 3]);
+              }
+              stands = all > 0 && own < 0.25f * all;   // false for NaN
+            }
+            if (stands) {
+              for (uint64_t r = p.pos_slots; r; ) { unsigned long bit = 0; _BitScanForward64(&bit, r); r &= r - 1; carry_place(stage_carry, &o.pos[(size_t)bit * 4]); }
+              ++carried;
+              routes_[i] = kPlaceRoute;
               sample_textures();
               continue;
             }
@@ -2177,6 +2400,7 @@ bool SubFrameSolver::build(double t, bool interpolate, std::vector<DrawMatrices>
       }
       ++stats->menu_whole_held;
     }
+    if (ahead_used_) ahead_rest(t, out);
     // Predict: one fighter on one timeline. A draw of a fighter whose pose could not be sampled this
     // present (a bone chain whose animation was swapped, a part placed by the game's own matrix such as
     // Jigglypuff's bow or headband, a reconstruction that did not match) used to stay at the game's pose
@@ -2268,7 +2492,7 @@ bool SubFrameSolver::build(double t, bool interpolate, std::vector<DrawMatrices>
     last_build_phase_ = t;
     // Rollback continuation: each fighter group, held at this frame's pose above, moves on by the phase's share of its
     // motion over the last real tick, as one piece (one offset for every draw of it, as the glide moves it).
-    if (continuing) {
+    if (continuing && !ahead_used_) {
       for (size_t i = 0; i < n && i < rb_group_.size(); ++i) {
         const int g = rb_group_[i];
         if (g < 0 || !rb_ok_[g] || !cur_->rolled((uint8_t)g) || pairs_[i].prev_draw >= 0) continue;
@@ -2310,6 +2534,9 @@ bool SubFrameSolver::build(double t, bool interpolate, std::vector<DrawMatrices>
     else { shown_.clear(); shown_xyz_.clear(); shown_game_.clear(); pending_shown_.clear(); pending_xyz_.clear(); pending_game_.clear(); shown_sequence_ = pending_sequence_ = 0; glide_sequence_ = 0; before_.clear(); before_game_.clear(); before_sequence_ = 0; }
     // MELEE_SUBFRAME_TRACE (tests): the frame as it goes out, glide included.
     if (const char* path = std::getenv("MELEE_SUBFRAME_TRACE"); path && *path && !menus) rollback_trace(path, t, out, continuing);
+#ifdef MU_AHEAD_TRACE
+    if (truth && !menus && !interpolate) { truth_out_ = out; truth_t_ = t; truth_sequence_ = cur_->sequence; truth_ahead_ = ahead_used_; truth_routes_ = routes_; truth_fix_ = camera_fix_on_; truth_settle_ = settle_; if (ahead_used_ && ahead_->camera_previous_) { truth_from_ = *ahead_->camera_previous_; truth_to_ = *ahead_->camera_current_; } if (ahead_used_) { truth_inner_ = ahead_->routes_; for (size_t i = 0; i < ahead_has_.size(); ++i) if (!ahead_has_[i]) truth_inner_[i] |= 128; } }
+#endif
     if (dump_sequence() && cur_->sequence == dump_sequence() && pair_reason_.size() == n) {
       if (FILE* f = std::fopen("subframe_dump.txt", "a")) {
         std::fprintf(f, "# sequence %llu phase %.3f interpolate %d camera_holds %d stage_carry %d: i identity gen verts posmtxidx reason route dist(out,prev) dist(out,cur) dist(prev,cur) tex0\n", (unsigned long long)cur_->sequence, t, (int)interpolate, (int)camera_holds, (int)have_stage_carry);

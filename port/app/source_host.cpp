@@ -2483,7 +2483,8 @@ void friends_handoff_tick() {
 // The snapshot of an online match: the game's capture ranges (all of main memory and the image's
 // writable sections) minus its exclusions. They are fixed within a match, so the spans are computed
 // once, at online frame 1.
-void begin_native_savestates(int slots = slippi::ROLLBACK_MAX_FRAMES) {   // a replay viewer keeps more (replay_keep)
+// One more than a match needs: the look ahead's own (kLookAheadFrame). A replay viewer keeps more (replay_keep).
+void begin_native_savestates(int slots = slippi::ROLLBACK_MAX_FRAMES + 1) {
   std::vector<MuStateRegion> ranges(g_game.snapshot_ranges(nullptr, 0));
   g_game.snapshot_ranges(ranges.data(), (uint32_t)ranges.size());
   std::vector<MuStateRegion> exclusions(g_game.state_exclusions(nullptr, 0));
@@ -2747,7 +2748,67 @@ uint8_t replay_gate(int32_t frame, uint8_t phase);
 // tick's start). Going back drops the second: the re-run's own frame replaces it.
 constexpr uint8_t CMD_TICK_REDO = 0xC7;
 constexpr uint8_t CMD_ROLLBACK_MOVED = 0xCA;   // what a rollback changed of the frame on screen (shim/mu_online.c, gx::note_rollback_moved)
+constexpr uint8_t CMD_LOOK_AHEAD = 0xCB;   // the next frame simulated in advance, for the picture (shim/mu_online.c, look_ahead)
+constexpr int32_t kLookAheadFrame = -800000;   // the state kept for it: below any match frame, in a slot of its own
 constexpr int32_t kRedoBase = -900000;   // above the Lab's state, below any match frame
+#ifdef MU_AHEAD_TRACE
+// Test builds: what the state leaves out (the sound driver, the online bookkeeping, the bridges) is not put back after a
+// look ahead. Whatever of it that frame changed is told, by address (melee_game.map).
+bool g_look_ahead_body = false;
+void look_ahead_outside(bool after) {
+  static std::vector<MuStateRegion> regions; static std::vector<std::vector<uint8_t>> was; static std::map<uintptr_t, uint32_t> told;
+  if (regions.empty()) { regions.resize(g_game.state_exclusions(nullptr, 0)); g_game.state_exclusions(regions.data(), (uint32_t)regions.size()); append_sound_driver_exclusions(regions); was.resize(regions.size()); }
+  for (size_t i = 0; i < regions.size(); ++i) {
+    const uint8_t* p = (const uint8_t*)regions[i].address;
+    if (!after) { was[i].assign(p, p + regions[i].size); continue; }
+    if (!std::memcmp(p, was[i].data(), regions[i].size)) continue;
+    for (uint32_t k = 0; k < regions[i].size; k += 4)
+      if (std::memcmp(p + k, was[i].data() + k, std::min<uint32_t>(4, regions[i].size - k)) && told[(uintptr_t)(p + k)]++ == 0 && ++told[(uintptr_t)i + 1] <= 5)
+        host::log("look ahead test: outside state changed at %llX (region %llX +%X)", (unsigned long long)(uintptr_t)(p + k), (unsigned long long)(uintptr_t)regions[i].address, k);
+  }
+}
+#endif
+// Look ahead. op 1: is it wanted, and is there time for it before the next tick (answer 2: a sound block is due first;
+// `ok`: it was just played); 2: the state is kept and no time passes from here; 3: back to that state, and the scene the
+// game sent goes to the renderer when `ok`.
+uint8_t look_ahead(uint8_t op, bool ok) {
+  static double began = 0.0, usual = 0.004, worst = 0.0, total = 0.0;
+  static uint64_t runs = 0, skipped = 0;
+  if (op == 1) {
+    if (!gx::look_ahead_wanted() || g_resim || g_replaying || !g_savestates.active() || !host::perf_room_for_look_ahead(usual)) { ++skipped; return 0; }
+    if (!ok && g_audio.running && g_audio.dma_length && !(g_audio.native_pcm && g_audio.awaiting_block) && host::seconds_until_console_time(g_audio.next_tb) < usual * 1.25 + 0.0005) return 2;
+    return 1;
+  }
+  if (op == 2) {
+    began = host::now_seconds();
+#ifdef MU_AHEAD_TRACE
+    look_ahead_outside(false);
+#endif
+    g_savestates.capture(kLookAheadFrame);
+    g_resim = true;
+#ifdef MU_AHEAD_TRACE
+    g_look_ahead_body = true;
+#endif
+    return 1;
+  }
+  if (op == 3) {
+    if (ok) gx::hand_over_look_ahead();   // before the state goes back: the renderer can start on it
+    if (!g_savestates.load_keep(kLookAheadFrame)) host::die("online: the state kept for the look ahead is gone");
+    g_resim = false;
+#ifdef MU_AHEAD_TRACE
+    g_look_ahead_body = false;
+    look_ahead_outside(true);
+#endif
+    const double took = host::now_seconds() - began;
+    host::note_look_ahead_work(took);
+    usual = std::max(took, usual * 0.98);
+    worst = std::max(worst, took); total += took;
+    if (++runs % 3600 == 0 || runs == 60)
+      host::log("online: look ahead %.2f ms on average, %.2f at most (%llu frames, %llu without)", total * 1000.0 / (double)runs, worst * 1000.0, (unsigned long long)runs, (unsigned long long)skipped);
+    return 1;
+  }
+  return 0;
+}
 uint8_t tick_redo(uint8_t op) {
   static int32_t next_id = kRedoBase, start_id = 0, end_id = 0;   // 0: none kept
   static bool have_start = false, have_end = false;
@@ -3248,6 +3309,16 @@ int32_t h_slippi_command(uint8_t command, const uint8_t* payload, uint32_t paylo
   if (command == CMD_ROLLBACK_MOVED && payload && payload_size == 1) {
     if (response_size) *response_size = 0;
     gx::note_rollback_moved(payload[0]);
+    return 0;
+  }
+#ifdef MU_AHEAD_TRACE
+  if (g_look_ahead_body && command != CMD_LOOK_AHEAD) { static uint32_t seen[256]; if (!seen[command]++) host::log("look ahead test: command %02X asked in advance (%u bytes)", command, payload_size); }
+#endif
+  if (command == CMD_LOOK_AHEAD && payload && payload_size == 6) {
+    if (response_size) *response_size = 0;
+    if (console.match_active() || !response || response_capacity < 1) return 0;
+    response[0] = look_ahead(payload[0], payload[5] != 0);
+    if (response_size) *response_size = 1;
     return 0;
   }
   if (command == 0xE6 && payload_size == 1 && payload[0] == 10) {

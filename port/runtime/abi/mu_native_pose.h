@@ -40,7 +40,12 @@ enum {
      * and its `joints` (every joint the shown frame drew that still exists, each once; several snapshots if they do not
      * fit one). The host puts them in place of the mispredicted frame's (gx/rollback_rebase.h). */
     MU_NATIVE_POSE_SHOWN_VIEW = 3,
-    MU_NATIVE_POSE_CORRECTED = 4
+    MU_NATIVE_POSE_CORRECTED = 4,
+    /* Look ahead, outside any draw. FROM: the match camera of the frame just drawn. AHEAD: the frame after it, simulated in
+     * advance and taken back: its match camera and the joints of the drawn frame as they will be. The host moves the
+     * picture between the two (gx/rollback_rebase.h). */
+    MU_NATIVE_POSE_AHEAD_FROM = 5,
+    MU_NATIVE_POSE_AHEAD = 6
 };
 
 enum {

@@ -3553,6 +3553,13 @@ bool latency_trace_enabled() {
 }
 static TickTiming g_tick_timing;
 TickTiming& tick_timing() { return g_tick_timing; }
+bool perf_room_for_look_ahead(double seconds) {
+#ifdef MU_AHEAD_TRACE
+  return true;   // test builds measure the picture on a loaded computer too
+#endif
+  const double due = g_tick_timing.target > 0.0 ? g_tick_timing.target + 1.0 / 59.94 : 0.0;
+  return due > 0.0 && now_seconds() + seconds * 1.25 + 0.0015 < due;
+}
 int lagtest_flash_mode() {
   static const int mode = [] {
     const char* v = std::getenv("MELEE_LAGTEST_FLASH");
@@ -3973,6 +3980,13 @@ static void test_stack_depth(bool at_exit) {
   scene = now; least = SIZE_MAX;
 }
 
+void note_look_ahead_work(double seconds) { sim_cost_add(SIM_WAIT, seconds); }
+double seconds_until_console_time(uint64_t tb) {
+  if (options.fast || tb >= g_next_retrace_tb || g_next_retrace_tb - tb > TB_PER_FRAME) return 1.0;
+  const double into_frame = 1.0 - (double)(g_next_retrace_tb - tb) / (double)TB_PER_FRAME;
+  const auto deadline = g_next_frame + std::chrono::microseconds((long long)(into_frame * 16667.0 / g_emulation_speed));
+  return std::chrono::duration<double>(deadline - std::chrono::steady_clock::now()).count();
+}
 bool wait_until_console_time(uint64_t tb) {
   if (options.fast || tb >= g_next_retrace_tb || g_next_retrace_tb - tb > TB_PER_FRAME) return false;
   perf::Scope wait_cost(perf::Stage::Wait);

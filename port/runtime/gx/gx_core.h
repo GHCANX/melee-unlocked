@@ -825,6 +825,10 @@ void note_rollback_moved(uint8_t moved);
 struct RollbackPictureStats { uint64_t rollbacks = 0, unchanged = 0; };   // simulation thread writes, the log reads
 RollbackPictureStats rollback_picture_stats();
 void set_subframes_active(bool active);
+// Look ahead (rollback_rebase.h): the presentation thread draws ahead of the last frame and has use for the next one.
+void set_look_ahead_wanted(bool wanted);
+bool look_ahead_wanted();
+void hand_over_look_ahead();   // simulation thread: the scene the game sent (MU_NATIVE_POSE_AHEAD) is complete
 bool subframes_active();
 
 // Renderer interface shared by D3D12, D3D11, and future backends. The host calls

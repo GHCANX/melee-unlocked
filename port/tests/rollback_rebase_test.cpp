@@ -80,10 +80,10 @@ gx::Frame frame(uint64_t sequence, const State& s) {
   return f;
 }
 // What the game hands over: the shown camera, and the corrected frame's camera and joints (without one of them, `missing`).
-std::shared_ptr<gx::CorrectedScene> correction(const State& shown, const State& truth, uint64_t missing = 0) {
+std::shared_ptr<gx::CorrectedScene> correction(const State& shown, const State& truth, uint64_t missing = 0, bool ahead = false) {
   auto scene = std::make_shared<gx::CorrectedScene>();
   MuNativePoseSnapshot s{};
-  s.kind = MU_NATIVE_POSE_SHOWN_VIEW; s.has_view = 1;
+  s.kind = ahead ? MU_NATIVE_POSE_AHEAD_FROM : MU_NATIVE_POSE_SHOWN_VIEW; s.has_view = 1;
   auto v = view_of(shown); std::copy(v.begin(), v.end(), s.view);
   check(gx::add_corrected_snapshot(s, *scene), "the shown camera is taken in");
   std::vector<MuNativePoseJoint> list;
@@ -96,12 +96,15 @@ std::shared_ptr<gx::CorrectedScene> correction(const State& shown, const State& 
     list.push_back(n);   // `world` left at zero: the game has not set it up for every joint
   }
   v = view_of(truth); std::copy(v.begin(), v.end(), s.view);
-  s.kind = MU_NATIVE_POSE_CORRECTED;
+  s.kind = ahead ? MU_NATIVE_POSE_AHEAD : MU_NATIVE_POSE_CORRECTED;
   s.joints = list.data(); s.joint_count = 2;           // in two parts, as a crowded frame comes
   check(gx::add_corrected_snapshot(s, *scene), "the first joints are taken in");
   s.joints = list.data() + 2; s.joint_count = (uint32_t)list.size() - 2;
   check(gx::add_corrected_snapshot(s, *scene), "the other joints are taken in");
   return scene;
+}
+std::shared_ptr<const gx::CorrectedScene> correction_for(const State& now, const State& after, uint64_t missing, uint64_t sequence) {
+  auto scene = correction(now, after, missing, true); scene->shown_sequence = sequence; return scene;
 }
 float apart(const gx::DrawMatrices& a, const gx::DrawMatrices& b) { float most = 0; for (int k = 0; k < 24; ++k) most = std::max(most, std::abs(a.pos[k] - b.pos[k])); return most; }
 }  // namespace
@@ -169,6 +172,36 @@ int main() {
     check(!gx::rebase_previous(p, c) && c.discontinuous, "a hard cut stays one"); }
   { gx::Frame p = frame(10, shown), c = frame(11, next); c.discontinuous = c.rollback_known = true;
     check(!gx::rebase_previous(p, c) && c.discontinuous, "no corrected frame, no change"); }
+  // Look ahead: the fighter, the item and the camera all turn back. From the frame before alone the picture runs on; with
+  // the next frame known it is the one between the two, for everything but the HUD, which goes on as predicted.
+  { const State before{2.0f, 0.0f, 22.0f, 0.0f}, now{4.0f, 0.3f, 26.0f, 1.5f}, after{3.0f, 0.1f, 24.0f, 0.8f};
+    const gx::Frame a = frame(20, before), b = frame(21, now), c = frame(22, after);
+    gx::Frame next_one;
+    auto scene = correction(now, after, 0, true); scene->shown_sequence = 21;
+    gx::hand_over_ahead(scene);
+    check(!gx::take_ahead(20) && gx::take_ahead(21) == scene && !gx::take_ahead(21), "the next frame is given out once, for the frame it follows");
+    check(!gx::rebase_ahead(&a, a, scene, next_one), "not for another frame");
+    check(gx::rebase_ahead(&a, b, scene, next_one), "the next frame is made from the one on screen");
+    gx::SubFrameSolver exact, s, blind; exact.set_frames(&b, &c); s.set_frames(&a, &b); blind.set_frames(&a, &b);
+    s.set_ahead(&next_one);
+    check(s.has_ahead(), "it is taken by the solver");
+    float with = 0, without = 0;
+    for (const double t : {0.1, 0.5, 0.9}) {
+      std::vector<gx::DrawMatrices> x, y, z;
+      exact.build(t, true, x, true); s.build(t, false, y, true); blind.build(t, false, z, true);
+      for (size_t i = 0; i < x.size(); ++i) { if (i == 4) continue; with = std::max(with, apart(x[i], y[i])); without = std::max(without, apart(x[i], z[i])); }
+      check(apart(y[4], z[4]) == 0, "the HUD is drawn as without the look ahead");
+    }
+    std::printf("look ahead: the picture is %g from the one between the two real frames (without: %g)\n", with, without);
+    check(with < 0.01f && without > 1.0f, "body, head, skin, item and stage are drawn where the game goes");
+    s.set_frames(&b, &c);
+    check(!s.has_ahead(), "the next frame ends it");
+    // An object that is gone in the next frame keeps its predicted motion, through the camera of the others.
+    check(gx::rebase_ahead(&a, b, correction_for(now, after, 3, 21), next_one), "a next frame without one object is made");
+    s.set_frames(&a, &b); s.set_ahead(&next_one);
+    std::vector<gx::DrawMatrices> x, y, z; exact.build(0.5, true, x, true); s.build(0.5, false, y, true); blind.build(0.5, false, z, true);
+    check(apart(x[0], y[0]) < 0.01f && apart(x[3], y[3]) < 0.01f, "the others are placed as before");
+    check(std::abs((y[2].pos[3] - z[2].pos[3]) - (y[3].pos[3] - z[3].pos[3])) < 0.01f, "the object goes on, seen through the same camera"); }
   // Broken payloads.
   { gx::CorrectedScene s; MuNativePoseSnapshot bad{}; bad.kind = MU_NATIVE_POSE_CORRECTED; bad.has_view = 1; bad.joint_count = 1;
     check(!gx::add_corrected_snapshot(bad, s), "joints without an array are refused");

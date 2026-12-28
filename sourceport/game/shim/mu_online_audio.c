@@ -64,6 +64,7 @@ typedef struct MuOnlineAudio {
 
 static MuOnlineAudio audio;
 static int trace = -1;
+int mu_online_look_ahead_active(void);   /* mu_online.c */
 
 static int tracing(void)
 {
@@ -196,6 +197,10 @@ int mu_online_sfx_begin(int sound_id, int track, int* adopted_id)
 {
     SfxFrame* s;
     int frame, i;
+    if (mu_online_look_ahead_active()) {
+        *adopted_id = -1;   /* silent: the frame itself starts it when it comes */
+        return MU_SFX_ADOPTED;
+    }
     if (!sfx_hooks_on()) {
         return MU_SFX_NO_TICKET;
     }
@@ -255,6 +260,9 @@ void mu_online_sfx_started(int ticket, int instance)
 int mu_online_sfx_protected(int instance)
 {
     int frame, g, i;
+    if (mu_online_look_ahead_active()) {
+        return 1;
+    }
     if (!sfx_hooks_on()) {
         return 0;
     }
@@ -327,6 +335,9 @@ void mu_online_audio_frame_end(void)
  * request wins (a switch is a stop then a start) and is done when the rollback ends. */
 int mu_online_music_defer(int op, const char* path, int volume, int track)
 {
+    if (mu_online_look_ahead_active()) {
+        return 1;
+    }
     if (!(mu_online_active() || mu_console_rollback_active()) ||
         (!mu_online_resim_active() && !(mu_console_rollback_active() && audio.in_body)) ||
         (mu_gm_engine_state()->unk_C != 0 && !mu_console_rollback_active())) {
@@ -359,6 +370,9 @@ static void music_flush(void)
  * pad is read from. Commands of a re-simulation are dropped; the rollback end reconciles. */
 int mu_online_motor_port(int chan, unsigned int command)
 {
+    if (mu_online_look_ahead_active()) {
+        return -1;
+    }
     if (!(mu_online_active() || mu_console_rollback_active())) {
         return chan;
     }

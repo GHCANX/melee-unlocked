@@ -322,6 +322,10 @@ typedef struct MuOnlineState {
     u8 match_state[RESPONSE_CAPACITY];
     int console_setup, console_active, console_injecting;
     unsigned int console_epoch;
+
+    /* Look ahead (look_ahead_begin): asked for after the frame just drawn, running now, and this bookkeeping's own RNG
+     * bits for that frame, put back after. */
+    u8 ahead_wanted, ahead_now, ahead_seed_bits;
 } MuOnlineState;
 
 static MuOnlineState mu_online;
@@ -393,9 +397,21 @@ int mu_online_active(void)
     return mu_online.active;
 }
 
+/* Look ahead (12-27): the picture between two frames was a guess, from how things moved in the last one. After a frame is
+ * drawn the game now has most of a tick to spare: it simulates the next frame in advance, with the pads it will have (its
+ * own are known, the delay holds them back; the other player's are predicted as any frame's), hands the joints and the
+ * camera to the renderer, and goes back to where it was. Nothing of that frame stays: no sound, no rumble, no replay
+ * event, and the state is the one kept before it. The frame's own time then comes as always. */
+#define CMD_LOOK_AHEAD 0xCB   /* source_host.cpp look_ahead */
+
+int mu_online_look_ahead_active(void)
+{
+    return mu_online.ahead_now;
+}
+
 int mu_online_resim_active(void)
 {
-    return mu_online.resim;
+    return mu_online.resim || mu_online.ahead_now;
 }
 
 /* ODB_IS_DISCONNECTED, for InitPause's client pause (gmvs.c). */
@@ -646,6 +662,9 @@ static int capture_state(int frame)
 void mu_native_pose_drawn_reset(int on);      /* sysdolphin/baselib/pobj.c */
 void mu_native_pose_shown(Mtx view);
 void mu_native_pose_corrected(Mtx view);
+void mu_native_pose_ahead_from(Mtx view);
+void mu_native_pose_ahead(Mtx view);
+void mu_wg_flush(void);   /* gxnative/GXFifo_native.c */
 void mu_skin_corrected_pose(HSD_GObj* gobj, int on);   /* mu_skin_visual.c */
 
 /* How far a bone (or the camera) has to be from where it was shown to count as moved: under half a pixel at 1080p. */
@@ -702,13 +721,17 @@ static void correction_capture(void)
 /* The frame that was shown, as it should have been: every joint its picture used, for the renderer to put in place of
  * the mispredicted ones (gx/rollback_rebase.h). A skin's own model is posed only when it is drawn, so it is posed here
  * from the corrected fighter, as its draw does. */
-static void correction_send_poses(void)
+static void correction_send_poses(int ahead)
 {
     HSD_GObj* gobj;
     for (gobj = HSD_GObjPLinkHead[HSD_GOBJ_PLINK_FIGHTER]; gobj != NULL; gobj = gobj->next) {
         mu_skin_corrected_pose(gobj, 1);
     }
-    mu_native_pose_corrected(HSD_CObjGetViewingMtxPtr(Camera_80030A50()->hsd_obj));
+    if (ahead) {
+        mu_native_pose_ahead(HSD_CObjGetViewingMtxPtr(Camera_80030A50()->hsd_obj));
+    } else {
+        mu_native_pose_corrected(HSD_CObjGetViewingMtxPtr(Camera_80030A50()->hsd_obj));
+    }
     for (gobj = HSD_GObjPLinkHead[HSD_GOBJ_PLINK_FIGHTER]; gobj != NULL; gobj = gobj->next) {
         mu_skin_corrected_pose(gobj, 0);
     }
@@ -736,7 +759,7 @@ static void correction_measure(void)
     if (global_frame() - 1 != mu_online.corr_frame) {
         return;   /* the next picture is not the tick after the shown one: what moved is not known */
     }
-    correction_send_poses();
+    correction_send_poses(0);
     for (p = 0; p < online_ports(); p++) {
         for (partner = 0; partner < 2; partner++) {
             const CorrectionSeen* seen = &mu_online.corr_seen[p][partner];
@@ -1145,6 +1168,82 @@ static void clamp_stick_at_rest(PADStatus* pad)
     clean_stick(&pad->substickX, &pad->substickY);
 }
 
+/* The pads the next frame will be given, as far as they are known now. Reads the bookkeeping only. */
+static void look_ahead_pads(PADStatus* stat, int frame)
+{
+    int count, p, remote_port = 0;
+    const int last = used_slot(frame - 1);
+    memset(stat, 0, (unsigned int) online_ports() * sizeof *stat);
+    if (mu_online.used_frame[last] == frame - 1) {
+        for (p = 0; p < online_ports(); p++) {
+            wire_to_pad(&stat[p], mu_online.used_pads[last][p]);   /* a Pro AI's or a couch player's seat goes on */
+        }
+    }
+    wire_to_pad(&stat[mu_online.local_index], mu_online.delay_buffer[mu_online.delay_index]);
+    for (count = 0; count < online_remotes(); count++, remote_port++) {
+        const int latest = (int) be32(RX_FRAME_NUM(count));
+        const int late = frame - latest - 1;   /* below 0: this frame's pad is here already */
+        if (remote_port == mu_online.local_index) {
+            remote_port++;
+        }
+        if (remote_port >= online_ports() || count >= mu_online.rxb[RXB_OPNT_COUNT]) {
+            continue;
+        }
+        if (late < 0 && -late - 1 < RXB_INPUTS_COUNT) {
+            wire_to_pad(&stat[remote_port], RX_INPUTS(count) + (-late - 1) * PAD_SIZE);
+        } else if (late >= 0 && late < RXB_INPUTS_COUNT) {
+            wire_to_pad(&stat[remote_port], RX_PREDICTED(count) + late * PAD_SIZE);
+        }
+    }
+    for (p = 0; p < online_ports(); p++) {
+        stat[p].analogA = 0;   /* RNG bits, never the game's */
+    }
+}
+
+static int look_ahead_command(int op, int frame, int ok)
+{
+    unsigned char payload[6];
+    unsigned char response[4] = {0};
+    unsigned int got = 0;
+    payload[0] = (u8) op;
+    put32(payload + 1, (u32) frame);
+    payload[5] = (u8) ok;
+    return mu_online_abi_command(CMD_LOOK_AHEAD, payload, sizeof payload, response, sizeof response, &got) == 0 && got == 1
+               ? response[0] : 0;
+}
+
+/* Whether there is time for it now. A sound block that is due before it would be done goes first. */
+static int look_ahead_go(void)
+{
+    int mu_audio_idle_step(void);
+    int answer = look_ahead_command(1, global_frame(), 0);
+    if (answer == 2) {
+        answer = mu_audio_idle_step() ? look_ahead_command(1, global_frame(), 1) : 0;
+    }
+    return answer == 1;
+}
+
+/* After a frame is drawn (mu_hud_report). */
+void mu_online_look_ahead_after_render(void)
+{
+    mu_online.ahead_wanted = hooks_on() && !mu_online.console_active && !mu_online.game_over && !mu_online.disconnected &&
+                   !mu_online.selftest_every && mu_online.delay > 0 && global_frame() > UNFREEZE_FRAME;
+}
+
+/* Top of the body that runs in advance. */
+static void look_ahead_begin(void)
+{
+    const int frame = global_frame(), advance = mu_online.frame_advance;
+    mu_alarms_hold();   /* timers are hardware: whatever this frame does to them is undone (look_ahead_end) */
+    mu_wg_flush();   /* the frame just drawn is complete: the renderer has it before what comes after it */
+    look_ahead_command(2, frame, 0);   /* the state is kept, and time stands still from here */
+    mu_native_pose_ahead_from(((HSD_CObj*) Camera_80030A50()->hsd_obj)->view_mtx);
+    mu_online.ahead_seed_bits = mu_online.rng_seed_bits_history[(unsigned int) frame & (RNG_HISTORY_COUNT - 1)];
+    mu_online.rng_seed_bits_history[(unsigned int) frame & (RNG_HISTORY_COUNT - 1)] = 0;   /* the pads' bits are not known yet */
+    direct_renew();   /* look_ahead_pads */
+    mu_online.frame_advance = advance;
+}
+
 int mu_online_pad_renew(PADStatus* stat)
 {
     int frame, i;
@@ -1153,6 +1252,10 @@ int mu_online_pad_renew(PADStatus* stat)
     unsigned int got = 0;
     PADStatus* source;
 
+    if (mu_online.ahead_now) {
+        look_ahead_pads(stat, global_frame());
+        return 0;
+    }
     if (mu_online.console_active) return console_pad_renew(stat);
     if (!hooks_on()) {
         return 0;
@@ -1443,6 +1546,14 @@ int mu_online_engine_gate(int* count)
     }
 #endif
     mu_online.loop_entered = 1;
+    if (mu_online.ahead_wanted) {
+        mu_online.ahead_wanted = 0;
+        if (*count <= 0 && !mu_online.rollback_active && !mu_online.force_pad_renew && look_ahead_go()) {
+            mu_online.ahead_now = 1;
+            *count = 1;
+            return 1;
+        }
+    }
     if (*count <= 0 && !mu_online.rollback_active) {
         if (mu_online.force_pad_renew) {
             mu_online.force_pad_renew = 0;
@@ -1620,6 +1731,10 @@ void mu_online_frame_begin(void)
 
     if (mu_online.console_setup || mu_online.console_active) {
         console_frame_begin();
+        return;
+    }
+    if (mu_online.ahead_now) {
+        look_ahead_begin();
         return;
     }
     if (!hooks_on()) {
@@ -1830,6 +1945,25 @@ static void camera_tasks(void)
             mu_refresh_part_matrices(fp);
         }
     }
+}
+
+/* End of a body, before anything of the loop's own: nonzero when that body ran in advance, and is taken back now. */
+int mu_online_look_ahead_end(void)
+{
+    int ok;
+    if (!mu_online.ahead_now) {
+        return 0;
+    }
+    ok = mu_gm_engine_state()->unk_C == 0;
+    if (ok) {
+        camera_tasks();
+        correction_send_poses(1);
+    }
+    look_ahead_command(3, 0, ok);
+    mu_alarms_release();
+    mu_online.rng_seed_bits_history[(unsigned int) global_frame() & (RNG_HISTORY_COUNT - 1)] = mu_online.ahead_seed_bits;
+    mu_online.ahead_now = 0;
+    return 1;
 }
 
 #include "mu_console_rollback.inc"

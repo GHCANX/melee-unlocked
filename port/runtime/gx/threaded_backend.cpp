@@ -71,6 +71,9 @@ class ThreadedBackend final : public Backend {
     SubFrameSolver solver;
     std::vector<DrawMatrices> overrides;
     Frame frames[2];             // ring: previous and current simulation frames
+    Frame ahead;                 // the current one as it will be a tick later (look ahead, rollback_rebase.h)
+    // Not on the smallest processors: the game, this thread and the graphics driver need all of theirs. MELEE_LOOK_AHEAD=0 off, 1 on.
+    static const bool look_ahead_on = [] { const char* v = std::getenv("MELEE_LOOK_AHEAD"); return v && *v ? *v != '0' : std::thread::hardware_concurrency() >= 6; }();
     int cur = -1;                // index of the current frame in `frames`, -1 until the first arrives
     bool have_prev = false;
     uint64_t rendered_sequence = 0, submitted = 0, presented = 0, burst_logged = 0;
@@ -510,6 +513,7 @@ class ThreadedBackend final : public Backend {
         if (in_menus) interpolate = true;
         solver.set_menu_mode(in_menus);
       }
+      set_look_ahead_wanted(look_ahead_on && subframes && authored && !interpolate);
       // A present dropped for a newer frame comes straight back here: the upkeep above (window messages,
       // display checks) took 0.2 ms, which the new frame then waited for. Its results from this pass stand.
       upkeep_seconds += host::now_seconds() - upkeep_start; ++upkeep_passes;
@@ -573,6 +577,9 @@ class ThreadedBackend final : public Backend {
         if (!may_wait) pair_now(true);
       }
       if (!subframes) pair_pending = false;
+      if (look_ahead_on && subframes && authored && !interpolate && !pair_pending && !solver.has_ahead())
+        if (auto next = take_ahead(frames[cur].sequence))
+          if (rebase_ahead(have_prev ? &frames[cur ^ 1] : nullptr, frames[cur], std::move(next), ahead)) solver.set_ahead(&ahead);
       if (got_new && frames[cur].tick.target > 0.0) {
         const double span = frames[cur].time - frames[cur].tick.target;
         if (span > 0.0 && span < SIM_PERIOD) handover_span = handover_span > 0.0 ? handover_span + 0.05 * (span - handover_span) : span;
@@ -1232,4 +1239,7 @@ class ThreadedBackend final : public Backend {
 std::unique_ptr<Backend> create_threaded_backend(const RenderOptions& options, bool visible) {
   return std::make_unique<ThreadedBackend>(options, visible);
 }
+#ifdef MU_AHEAD_TRACE
+#include "ahead_trace.inc"
+#endif
 }

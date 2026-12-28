@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
+#include <unordered_map>
 namespace gx {
 namespace {
 using NativeMelee::Matrix;
@@ -237,12 +238,12 @@ RebaseStats& rebase_stats() { static RebaseStats s; return s; }
 
 bool add_corrected_snapshot(const MuNativePoseSnapshot& s, CorrectedScene& scene) {
   if (!s.has_view || !finite(s.view, 12) || (s.quake & ~MU_NATIVE_POSE_VIEW_SHIFT_MASK) || !finite(s.quake_shift, 2)) return false;
-  if (s.kind == MU_NATIVE_POSE_SHOWN_VIEW) {
+  if (s.kind == MU_NATIVE_POSE_SHOWN_VIEW || s.kind == MU_NATIVE_POSE_AHEAD_FROM) {
     std::copy_n(s.view, 12, scene.shown_view.begin()); scene.shown_quake = s.quake;
     scene.shown_shift = {s.quake_shift[0], s.quake_shift[1]}; scene.has_shown = true;
     return true;
   }
-  if (s.kind != MU_NATIVE_POSE_CORRECTED || s.joint_count > MU_NATIVE_POSE_MAX_TOTAL_JOINTS || s.track_count > MU_NATIVE_POSE_MAX_TRACKS ||
+  if ((s.kind != MU_NATIVE_POSE_CORRECTED && s.kind != MU_NATIVE_POSE_AHEAD) || s.joint_count > MU_NATIVE_POSE_MAX_TOTAL_JOINTS || s.track_count > MU_NATIVE_POSE_MAX_TRACKS ||
       s.track_byte_count > MU_NATIVE_POSE_MAX_TRACK_BYTES || (s.joint_count && !s.joints) || (s.track_count && !s.tracks) ||
       (s.track_byte_count && !s.track_bytes)) return false;
   std::copy_n(s.view, 12, scene.true_view.begin()); scene.true_quake = s.quake;
@@ -267,32 +268,57 @@ bool add_corrected_snapshot(const MuNativePoseSnapshot& s, CorrectedScene& scene
   return true;
 }
 
-bool rebase_previous(Frame& prev, Frame& cur) {
-  static const bool on = [] { const char* v = std::getenv("MELEE_ROLLBACK_REBASE"); return !(v && *v == '0'); }();
-  const std::shared_ptr<const CorrectedScene> scene = std::move(cur.correction);
-  cur.correction.reset();
-  if (!on || !scene || !scene->has_shown || !scene->has_true || !cur.rollback_known || cur.hard_cut || prev.sequence + 1 != cur.sequence) return false;
-  const auto started = std::chrono::steady_clock::now();
-  RebaseStats& stats = rebase_stats();
-  // Mostly done already (prepare_rebase), unless this thread had no moment for it since.
-  std::unique_ptr<Rebase> work = std::move(g_prepared);
-  if (!work || work->scene != scene || work->sequence != prev.sequence || work->keep.size() != prev.draws.size()) {
-    work = std::make_unique<Rebase>(scene);
-    work->take(prev);
-  } else ++stats.prepared;
-  const Rebase& to = *work;
-
-  const bool view_moved = scene->shown_view != scene->true_view || scene->shown_quake != scene->true_quake || scene->shown_shift != scene->true_shift;
+namespace {
+using Views = std::vector<std::array<float, 12>>;
+bool moves_view(const CorrectedScene& s) { return s.shown_view != s.true_view || s.shown_quake != s.true_quake || s.shown_shift != s.true_shift; }
+// The cameras `f` draws with besides the match camera.
+Views other_views(const Frame& f, const std::array<float, 12>& match_view) {
+  Views views;
+  for (const DrawCall& d : f.draws)
+    if (d.authored_pose && d.authored_pose->has_view && d.authored_pose->view != match_view &&
+        std::find(views.begin(), views.end(), d.authored_pose->view) == views.end() && views.size() < 16) views.push_back(d.authored_pose->view);
+  return views;
+}
+// The camera most of a frame is seen through.
+const AuthoredPose* match_view(const Frame& f) {
+  std::vector<std::pair<const AuthoredPose*, uint32_t>> votes;
+  for (const DrawCall& d : f.draws) {
+    const AuthoredPose* p = d.authored_pose.get();
+    if (!p || !p->has_view || p->model_shift || d.xf_regs[0x26] != 0) continue;
+    const auto it = std::find_if(votes.begin(), votes.end(), [&](const auto& v) { return v.first->view == p->view; });
+    if (it != votes.end()) ++it->second; else if (votes.size() < 16) votes.push_back({p, 1});
+  }
+  const AuthoredPose* best = nullptr; uint32_t most = 0;
+  for (const auto& v : votes) if (v.second > most) { best = v.first; most = v.second; }
+  return best;
+}
+// What the cameras of `shown` other than the match camera do when that one moves, judged by the frame `other` next to it.
+// `steady`: they stood still (the HUD's). `own`: they move by themselves (the lens on a fighter off the screen): nothing
+// says where they will be. Any other is the match camera mirrored, and goes with it (a reflection).
+void sort_views(const Frame& shown, const Frame* other, const std::array<float, 12>& shown_view, Views& steady, Views& own) {
+  const Views views = other_views(shown, shown_view);
+  if (views.empty()) return;
+  const AuthoredPose* there = other ? match_view(*other) : nullptr;
+  const Views others = there ? other_views(*other, there->view) : Views{};
+  Matrix here_inverse, there_inverse;
+  const bool can = there && inverse(shown_view, here_inverse) && inverse(there->view, there_inverse);
+  for (const auto& v : views) {
+    if (std::find(others.begin(), others.end(), v) != others.end()) { steady.push_back(v); continue; }
+    bool mirrored = false;
+    const Matrix m = can ? Multiply(here_inverse, matrix_of(v.data())) : Matrix{};
+    for (const auto& w : others) if (can && close(m, Multiply(there_inverse, matrix_of(w.data())))) { mirrored = true; break; }
+    if (!mirrored) own.push_back(v);
+  }
+}
+// Every draw of `prev` from the scene as it was shown to the one `scene` has. `steady`: cameras that are not the match
+// camera (the HUD's), whose draws stay as they are; `own`: that move by themselves, whose draws are lost. `vertices_of`: the frame that has their vertices. False: nothing was touched.
+bool move_frame(Frame& prev, const Frame& vertices_of, const CorrectedScene& scene_ref, const Rebase& to, const Views& steady, const Views& own, uint64_t& moved_draws, uint64_t& lost_draws) {
+  const CorrectedScene* const scene = &scene_ref;
+  const bool view_moved = moves_view(*scene);
   const Matrix shown_view = scene->shown_view, true_view = scene->true_view;
   Matrix shown_inverse;
   if (!inverse(shown_view, shown_inverse)) return false;
   const Matrix view_step = Multiply(true_view, shown_inverse);
-  // Cameras the corrected frame also draws with, unchanged (the HUD's): they are not the match camera and stay.
-  std::vector<std::array<float, 12>> steady;
-  if (view_moved)
-    for (const DrawCall& d : cur.draws)
-      if (d.authored_pose && d.authored_pose->has_view && d.authored_pose->view != true_view &&
-          std::find(steady.begin(), steady.end(), d.authored_pose->view) == steady.end() && steady.size() < 16) steady.push_back(d.authored_pose->view);
   const DrawCall* scene_draw = frame_scene_draw(prev);
   uint32_t scene_projection[7] = {};
   if (scene_draw) std::memcpy(scene_projection, &scene_draw->xf_regs[0x20], sizeof scene_projection);
@@ -307,9 +333,13 @@ bool rebase_previous(Frame& prev, Frame& cur) {
       if (!shown) {
         // Nothing says where it stood: in the world, seen through the match camera, as scenery is.
         if (view_moved && scene_draw && d.xf_regs[0x26] == 0 && !std::memcmp(&d.xf_regs[0x20], scene_projection, sizeof scene_projection) &&
-            move_rows(d, position_rows(prev, d), view_step)) ++moved;
+            move_rows(d, position_rows(vertices_of, d), view_step)) ++moved;
         continue;
       }
+      if (shown->has_view && std::find(own.begin(), own.end(), shown->view) != own.end()) { lose(d); ++lost; continue; }
+      // The HUD, and the lens on a fighter off the screen: some of it is put in its place only when it is drawn, so its
+      // joints say nothing until then (the lens flew off for a tick after a rollback).
+      if (shown->has_view && std::find(steady.begin(), steady.end(), shown->view) != steady.end()) continue;
       // Its camera.
       std::array<float, 12> view = shown->view;
       std::array<float, 2> shift = shown->quake_shift;
@@ -321,7 +351,7 @@ bool rebase_previous(Frame& prev, Frame& cur) {
           std::copy(v.begin(), v.end(), view.begin());
           for (int k = 0; k < 2; ++k) shift[k] += scene->true_shift[k] - scene->shown_shift[k];
           view_changed = true;
-        } else if (std::find(steady.begin(), steady.end(), shown->view) == steady.end()) {   // the match camera mirrored or moved in the world (a reflection)
+        } else {   // the match camera mirrored or moved in the world (a reflection)
           const Matrix v = Multiply(true_view, Multiply(shown_inverse, matrix_of(shown->view.data())));
           std::copy(v.begin(), v.end(), view.begin());
           view_changed = true;
@@ -371,7 +401,7 @@ bool rebase_previous(Frame& prev, Frame& cur) {
       } else {
         Matrix inv;
         fits = inverse(Multiply(before_view, matrix_of(shown->chain->joints.back().world.data())), inv) &&
-               move_rows(d, position_rows(prev, d), Multiply(Multiply(after_view, matrix_of(pose->chain->joints.back().world.data())), inv));
+               move_rows(d, position_rows(vertices_of, d), Multiply(Multiply(after_view, matrix_of(pose->chain->joints.back().world.data())), inv));
       }
       if (!fits) { lose(d); ++lost; continue; }
       d.authored_pose = std::move(pose);
@@ -381,8 +411,31 @@ bool rebase_previous(Frame& prev, Frame& cur) {
   };
   // Only a camera that moved touches most of the draws. A few are done sooner here than the workers wake up.
   if (view_moved) solver_parallel(prev.draws.size(), move_draws); else move_draws(0, prev.draws.size());
-  const uint64_t moved = all_moved;
-  uint64_t lost = all_lost;
+  moved_draws = all_moved; lost_draws = all_lost;
+  return true;
+}
+}  // namespace
+
+bool rebase_previous(Frame& prev, Frame& cur) {
+  static const bool on = [] { const char* v = std::getenv("MELEE_ROLLBACK_REBASE"); return !(v && *v == '0'); }();
+  const std::shared_ptr<const CorrectedScene> scene = std::move(cur.correction);
+  cur.correction.reset();
+  if (!on || !scene || !scene->has_shown || !scene->has_true || !cur.rollback_known || cur.hard_cut || prev.sequence + 1 != cur.sequence) return false;
+  const auto started = std::chrono::steady_clock::now();
+  RebaseStats& stats = rebase_stats();
+  // Mostly done already (prepare_rebase), unless this thread had no moment for it since.
+  std::unique_ptr<Rebase> work = std::move(g_prepared);
+  if (!work || work->scene != scene || work->sequence != prev.sequence || work->keep.size() != prev.draws.size()) {
+    work = std::make_unique<Rebase>(scene);
+    work->take(prev);
+  } else ++stats.prepared;
+  const Rebase& to = *work;
+
+  const bool view_moved = moves_view(*scene);
+  Views steady, own;
+  sort_views(prev, &cur, scene->shown_view, steady, own);
+  uint64_t moved = 0, lost = 0;
+  if (!move_frame(prev, prev, *scene, to, steady, own, moved, lost)) return false;
   const bool changed = to.moved || view_moved || cur.rollback_moved;
   if (cur.rollback_moved) {
     // Particles rewrite their points every tick, and the corrected ones are not known: this tick they go with the camera.
@@ -395,5 +448,53 @@ bool rebase_previous(Frame& prev, Frame& cur) {
   ++stats.frames; stats.unchanged += !changed; stats.draws += moved; stats.lost += lost;
   stats.seconds += took; stats.worst = std::max(stats.worst, took);
   return true;
+}
+
+namespace {
+std::mutex g_ahead_mutex;
+std::shared_ptr<const CorrectedScene> g_ahead_scene;
+std::atomic<uint64_t> g_ahead_from{0};   // the frame it follows, 0 none
+}  // namespace
+#ifdef MU_AHEAD_TRACE
+// Test builds: the measuring thread may be frames behind on a loaded computer; nothing is lost to it.
+static std::unordered_map<uint64_t, std::shared_ptr<const CorrectedScene>> g_ahead_all;
+void hand_over_ahead(std::shared_ptr<const CorrectedScene> scene) { std::lock_guard<std::mutex> lock(g_ahead_mutex); g_ahead_all[scene->shown_sequence] = std::move(scene); }
+std::shared_ptr<const CorrectedScene> take_ahead(uint64_t shown) {
+  std::lock_guard<std::mutex> lock(g_ahead_mutex);
+  auto it = g_ahead_all.find(shown); if (it == g_ahead_all.end()) return nullptr;
+  auto scene = std::move(it->second); g_ahead_all.erase(it); return scene;
+}
+#else
+void hand_over_ahead(std::shared_ptr<const CorrectedScene> scene) {
+  std::lock_guard<std::mutex> lock(g_ahead_mutex);
+  g_ahead_scene = std::move(scene);
+  g_ahead_from.store(g_ahead_scene ? g_ahead_scene->shown_sequence : 0, std::memory_order_release);
+}
+std::shared_ptr<const CorrectedScene> take_ahead(uint64_t shown) {
+  if (!shown || g_ahead_from.load(std::memory_order_acquire) != shown) return nullptr;
+  std::lock_guard<std::mutex> lock(g_ahead_mutex);
+  if (!g_ahead_scene || g_ahead_scene->shown_sequence != shown) return nullptr;
+  g_ahead_from.store(0, std::memory_order_relaxed);
+  return std::move(g_ahead_scene);
+}
+#endif
+
+bool rebase_ahead(const Frame* before, const Frame& shown, std::shared_ptr<const CorrectedScene> scene, Frame& ahead) {
+  if (!scene || !scene->has_shown || !scene->has_true || scene->shown_sequence != shown.sequence) return false;
+  // Its vertices are the shown frame's and stay there (SubFrameSolver::set_ahead reads them from it).
+  ahead.vertices.clear();
+  if (ahead.draws.size() != shown.draws.size()) ahead.draws.resize(shown.draws.size());
+  solver_parallel(shown.draws.size(), [&](size_t begin, size_t end) { std::copy(shown.draws.begin() + (ptrdiff_t)begin, shown.draws.begin() + (ptrdiff_t)end, ahead.draws.begin() + (ptrdiff_t)begin); });
+  ahead.scene_major = shown.scene_major; ahead.scene_minor = shown.scene_minor;
+  ahead.sequence = shown.sequence + 1;
+  ahead.discontinuous = ahead.hard_cut = ahead.rollback_known = false; ahead.rollback_moved = 0; ahead.rebased = false;
+  Rebase to(scene);
+  to.take(shown);
+  Views steady, own;
+  sort_views(shown, before, scene->shown_view, steady, own);
+  own.insert(own.end(), steady.begin(), steady.end());   // not known ahead: the prediction goes on for them
+  steady.clear();
+  uint64_t moved = 0, lost = 0;
+  return move_frame(ahead, shown, *scene, to, steady, own, moved, lost);
 }
 }  // namespace gx

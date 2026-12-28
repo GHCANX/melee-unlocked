@@ -46,4 +46,12 @@ void prepare_rebase(const Frame& shown);                                  // pre
 // Presentation thread, before the two frames are paired. Uses up cur.correction; true when `cur` is now an ordinary
 // neighbour of `prev` (cur.rebased set, cur.discontinuous cleared). False leaves both as they were.
 bool rebase_previous(Frame& prev, Frame& cur);
+
+// Look ahead (12-27). Between two frames the picture used to be a guess: the last tick's motion, carried on. It was off
+// whenever anything turned, landed, was hit or stopped, rollback or not. In an online match the game now simulates the
+// next frame in advance (shim/mu_online.c, and takes it back), and the picture moves from the frame on screen to that one.
+void hand_over_ahead(std::shared_ptr<const CorrectedScene> scene);        // simulation thread
+std::shared_ptr<const CorrectedScene> take_ahead(uint64_t shown);         // presentation thread: the scene after frame `shown`
+// `ahead` becomes `shown` as it will be one frame later, draw for draw. `before`: the frame before `shown`, or null.
+bool rebase_ahead(const Frame* before, const Frame& shown, std::shared_ptr<const CorrectedScene> scene, Frame& ahead);
 }  // namespace gx
