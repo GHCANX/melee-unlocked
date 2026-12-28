@@ -2443,8 +2443,8 @@ bool SubFrameSolver::build(double t, bool interpolate, std::vector<DrawMatrices>
     }
     else { shown_.clear(); shown_xyz_.clear(); shown_game_.clear(); pending_shown_.clear(); pending_xyz_.clear(); pending_game_.clear(); shown_sequence_ = pending_sequence_ = 0; glide_sequence_ = 0; before_.clear(); before_game_.clear(); before_sequence_ = 0; }
     // MELEE_SUBFRAME_TRACE (tests): the frame as it goes out, glide included.
-    if (const char* path = std::getenv("MELEE_SUBFRAME_TRACE"); path && *path && !menus) rollback_trace(path, t, out, continuing);
-    if (dump_sequence() && cur_->sequence == dump_sequence() && pair_reason_.size() == n) {
+    if (const char* path = std::getenv("MELEE_SUBFRAME_TRACE"); path && *path && !menus && !same_places_) rollback_trace(path, t, out, continuing);
+    if (!same_places_ && dump_sequence() && cur_->sequence == dump_sequence() && pair_reason_.size() == n) {
       if (FILE* f = std::fopen("subframe_dump.txt", "a")) {
         std::fprintf(f, "# sequence %llu phase %.3f interpolate %d camera_holds %d stage_carry %d: i identity gen verts posmtxidx reason route dist(out,prev) dist(out,cur) dist(prev,cur) tex0\n", (unsigned long long)cur_->sequence, t, (int)interpolate, (int)camera_holds, (int)have_stage_carry);
         for (size_t i = 0; i < n; ++i) {

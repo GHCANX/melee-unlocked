@@ -74,6 +74,10 @@ class ThreadedBackend final : public Backend {
     Frame ahead;                 // the current one as it will be a tick later (look ahead, rollback_rebase.h)
     // Not on the smallest processors: the game, this thread and the graphics driver need all of theirs. MELEE_LOOK_AHEAD=0 off, 1 on.
     static const bool look_ahead_on = [] { const char* v = std::getenv("MELEE_LOOK_AHEAD"); return v && *v ? *v != '0' : std::thread::hardware_concurrency() >= 6; }();
+    // It costs this thread a little for every picture, and the frame rate is never lowered for it: only while a picture takes
+    // well under its share of time (of the cap, or of the monitor's rate when uncapped). MELEE_LOOK_AHEAD=1 leaves this out.
+    static const bool look_ahead_forced = [] { const char* v = std::getenv("MELEE_LOOK_AHEAD"); return v && *v == '1'; }();
+    bool look_ahead_fits = true; double picture_cost = 0.0;
     int cur = -1;                // index of the current frame in `frames`, -1 until the first arrives
     bool have_prev = false;
     uint64_t rendered_sequence = 0, submitted = 0, presented = 0, burst_logged = 0;
@@ -513,7 +517,12 @@ class ThreadedBackend final : public Backend {
         if (in_menus) interpolate = true;
         solver.set_menu_mode(in_menus);
       }
-      set_look_ahead_wanted(look_ahead_on && subframes && authored && !interpolate);
+      {
+        const double share = picture_cost / (cap_period > 0.0 ? cap_period : 1.0 / std::max(last_refresh, 1.0));
+        if (look_ahead_fits ? share > 0.85 : share < 0.55) look_ahead_fits = !look_ahead_fits;
+      }
+      const bool look_ahead = look_ahead_on && (look_ahead_fits || look_ahead_forced);
+      set_look_ahead_wanted(look_ahead && subframes && authored && !interpolate);
       // A present dropped for a newer frame comes straight back here: the upkeep above (window messages,
       // display checks) took 0.2 ms, which the new frame then waited for. Its results from this pass stand.
       upkeep_seconds += host::now_seconds() - upkeep_start; ++upkeep_passes;
@@ -577,7 +586,7 @@ class ThreadedBackend final : public Backend {
         if (!may_wait) pair_now(true);
       }
       if (!subframes) pair_pending = false;
-      if (look_ahead_on && subframes && authored && !interpolate && !pair_pending && !solver.has_ahead())
+      if (look_ahead && subframes && authored && !interpolate && !pair_pending && !solver.has_ahead())
         if (auto next = take_ahead(frames[cur].sequence))
           if (rebase_ahead(have_prev ? &frames[cur ^ 1] : nullptr, frames[cur], std::move(next), ahead)) solver.set_ahead(&ahead);
       if (got_new && frames[cur].tick.target > 0.0) {
@@ -860,6 +869,7 @@ class ThreadedBackend final : public Backend {
       reflex_slept = false;
       const double present_wait = renderer->presentation_wait_seconds();
       render_budget = std::max(render_budget * 0.95, render_end-render_start-present_wait+0.0002);
+      picture_cost += 0.02 * (std::min(render_end - render_start - present_wait, 0.05) - picture_cost);
       if (subframes) {
         // The two parts of a frame's time to the screen that change with the scene: the re-pose
         // here, and the recording plus GPU work the backend measures (a frame or two later).
