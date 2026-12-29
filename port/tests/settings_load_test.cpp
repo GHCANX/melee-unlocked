@@ -9,6 +9,7 @@
 #include "host/audio_buffer_policy.h"
 #include "host/audio_sample_conversion.h"
 #include "host/lcancel.h"
+#include "host/mouse_menu.h"
 #include "abi/mu_lcancel_flash.h"
 #include "gx/gx_core.h"
 #include "gx/texture_pack.h"
@@ -337,6 +338,21 @@ int main() {
       CHECK(wide.true_aspect == gx::TrueAspect::FitWindow && wide.redesigned_ui_prev_view == -1);
       fs::remove(rui_path, ec);
       fs::remove(side_path, ec);
+    }
+    {   // 1.1.22: the mouse in the menus is off until the player turns it on. Every older file holds "mouse_menus 1", chosen or not.
+      const fs::path mouse_path = path.parent_path() / "mouse-menus.ini";
+      const auto loaded = [&](const char* text) {
+        std::ofstream(mouse_path) << text;
+        gx::RenderOptions o; int vol = 0;
+        o.settings_path = mouse_path.string();
+        gx::load_pc_settings(o, vol);
+        return host::mouse_menu::enabled();
+      };
+      host::mouse_menu::set_enabled(false);
+      CHECK(!loaded("mouse_menus 1\n"));
+      CHECK(loaded("menu_mouse 1\n"));
+      CHECK(!loaded("menu_mouse 0\n"));
+      fs::remove(mouse_path, ec);
     }
     // Loading sets process-wide state (texture packs, bindings): load the main file again.
     gx::RenderOptions again;

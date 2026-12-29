@@ -2042,7 +2042,9 @@ static int lobby_read_into(MuLobbyView* out) { return lobby_view_op(MU_LOBBY_OP_
 
 /* Beta (owner 12-04): on the character select the mouse is the player's own hand. The host says where the pointer is
  * (a 1440 x 1080 capture place) and which port its clicks press; online in a room that player's hand is their seat's.
- * Measured on hidden captures: the hand's units are 18.9 capture pixels each, (0, 0) at (776, 652): the coin spot under the hand's P1, where Melee picks. */
+ * The hand's units are 19.031 capture pixels each, (0, 0) at (720, 540), its picture's top left corner. The fingertip,
+ * 4.9 right and 0.55 down of that corner, is where the pointer is, as in the menus (host/mouse_menu.cpp), so the hand
+ * stays in place on the way in and out and points at what a click on a PC button takes (12-29; it sat 100 pixels above). */
 static int css_mouse_have, css_mouse_port, css_mouse_back, css_mouse_hide;
 static float css_mouse_x, css_mouse_y;
 static void css_mouse_poll(void)
@@ -2062,8 +2064,8 @@ static void css_mouse_poll(void)
             css_mouse_hide = got >= 8 && r[7] != 0;   /* a PC card covers the hand: the window draws it on top (owner 12-08) */
             css_mouse_port = r[1];
             if (mu_lobby_css() && lobby.view_ok && lobby.view.my_seat < lobby.view.seat_count) css_mouse_port = lobby.view.my_seat;
-            css_mouse_x = ((float) cx - 776.0f) / 18.9f;
-            css_mouse_y = (652.0f - (float) cy) / 18.9f;
+            css_mouse_x = ((float) cx - 720.0f) / 19.031f - 4.9f;
+            css_mouse_y = (540.0f - (float) cy) / 19.031f + 0.55f;
             if (css_mouse_x < -37.0f) css_mouse_x = -37.0f; if (css_mouse_x > 37.0f) css_mouse_x = 37.0f;
             if (css_mouse_y < -26.0f) css_mouse_y = -26.0f; if (css_mouse_y > 31.0f) css_mouse_y = 31.0f;   /* owner 12-05: up to BACK (y 28) */
         }

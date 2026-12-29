@@ -195,12 +195,12 @@ void mouse_menu_event(const SDL_Event& e) {
 bool mouse_menu_hand(bool focused) {
   {
     static SDL_Cursor* hands[2] = {};
-    static int made_h = 0;
+    static int made_h = 0, made_port = 0;
     static int pose_now = -1;
     const bool hand = focused && !g_ui_capture.load() && host::mouse_menu::hand_shown();
     if (hand) {
-      const int H = host::mouse_menu::hand_height();
-      if (H != made_h) { for (auto& c : hands) if (c) { SDL_FreeCursor(c); c = nullptr; } made_h = H; pose_now = -1; }
+      const int H = host::mouse_menu::hand_height(), port = host::mouse_menu::hand_label();
+      if (H != made_h || port != made_port) { for (auto& c : hands) if (c) { SDL_FreeCursor(c); c = nullptr; } made_h = H; made_port = port; pose_now = -1; }
       const int pose = (SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON(SDL_BUTTON_LEFT)) ? 1 : 0;
       if (!hands[pose]) {
         host::mouse_menu::HandImage im;

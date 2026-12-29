@@ -2890,9 +2890,9 @@ void load_pc_settings(RenderOptions& options, int& volume) {
       else if (key == "geckocode") gecko_on.push_back(value);
       else if (key == "geckochosen") gecko_chosen = value == "1";
       else if (key == "swpro_gc_picture") g_swpro_gc_picture = value == "1";
-      else if (key == "rumble" || key == "mouse_menus") {   // one branch: the chain is at the compiler's nesting limit
+      else if (key == "rumble" || key == "menu_mouse") {   // one branch: the chain is at the compiler's nesting limit
         if (key == "rumble") host::g_rumble_enabled.store(value != "0", std::memory_order_relaxed);
-        else host::mouse_menu::set_enabled(value != "0");
+        else host::mouse_menu::set_enabled(value == "1");   // 1.1.22: off by default. The old key, mouse_menus, was saved as 1 for everyone, so it is not read
       }
       else if (key == "backgroundinput") host::g_background_input = value != "0";
       else if (key == "match_to_front") host::g_match_to_front = value != "0";
@@ -5949,9 +5949,9 @@ static void draw_chat(RenderOptions& options) {
       const float gh = f.game_y1 - f.game_y0;
       mx = (f.game_x0 + f.game_x1) * 0.5f + (cx - 720.0f) / 1080.0f * gh;
       my = f.game_y0 + cy / 1080.0f * gh;
-      // The hand's picture: about 0.7 x its height wide, the fingertip near its top left (mouse_menu hand_image).
+      // The hand's picture: 0.75 x its height wide, the fingertip in the middle of its top (mouse_menu hand_image).
       const float H = (float)host::mouse_menu::hand_height();
-      const float hx0 = mx - 0.25f * H, hy0 = my - 0.1f * H, hx1 = mx + 0.55f * H, hy1 = my + 0.9f * H;
+      const float hx0 = mx - 0.5f * H, hy0 = my - 0.06f * H, hx1 = mx + 0.24f * H, hy1 = my + 0.94f * H;
       for (const ImDrawCmd& cmd : fg->CmdBuffer)   // indices count from each command's VtxOffset
       for (int i = std::max<int>((int)cmd.IdxOffset, fg_idx0); i + 2 < (int)(cmd.IdxOffset + cmd.ElemCount) && !covered; i += 3) {
         const ImDrawVert& a = fg->VtxBuffer[cmd.VtxOffset + fg->IdxBuffer[i]];
@@ -6224,7 +6224,7 @@ static bool write_settings_file_impl(const SettingsState& state, const RenderOpt
        << "\nswpro_gc_picture " << (g_swpro_gc_picture ? 1 : 0)
        << family_options_text()
        << "\nrumble " << (host::g_rumble_enabled.load(std::memory_order_relaxed) ? 1 : 0)
-       << "\nmouse_menus " << (host::mouse_menu::enabled() ? 1 : 0)
+       << "\nmenu_mouse " << (host::mouse_menu::enabled() ? 1 : 0)
        << "\nbackgroundinput " << (host::g_background_input ? 1 : 0)
        << "\nmatch_to_front " << (host::g_match_to_front ? 1 : 0)
        << "\ngamelanguage " << host::g_game_language.load()

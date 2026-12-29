@@ -89,8 +89,8 @@ bool in_match() {
 }  // namespace
 
 // Owner 12-15 (a player: "how can I disable controlling the hand with my mouse? I keep getting micro-inputs"): a switch
-// in Controls, on by default.
-std::atomic<bool> g_enabled{true};
+// in Controls. Off by default since 1.1.22 (owner 12-29).
+std::atomic<bool> g_enabled{false};
 void set_enabled(bool on) {
   g_enabled.store(on, std::memory_order_relaxed);
   if (!on) { std::lock_guard<std::mutex> lock(g_mx); g_shown = false; g_events = Events{}; }
@@ -224,6 +224,10 @@ void apply(PadState out[4]) {
     }
   }
   if (match) { g_events = {}; g_queue.clear(); g_hold = g_gap = 0; return; }   // the mouse never plays
+  if (g_hold == 0) {   // the port the clicks press, known before the first one: the hand's label shows it
+    g_press_port = 0;
+    for (int p = 0; p < 4; ++p) if (out[p].err == 0) { g_press_port = p; break; }
+  }
   if (!page) {   // every other menu: the clicks and notches as a controller's presses
     {   // A click on the CSS Back sign is a navigation action, not a coin drop or squad undo.
       const bool css = g_css_at != 0 && now - g_css_at <= 4;
@@ -297,11 +301,37 @@ void apply(PadState out[4]) {
 }
 
 namespace {
-// MnSlChr.usd's hand poses (1.02: data + 0x51a0 / 0x87a0 / 0xbda0, IA8 72 x 96), the launcher's own source.
+// The select's hand as MnSlChr.usd holds it (owner 12-29: the menus' pointer the same as the select's). Two flat parts:
+// the glove, 7.2 x 9.6 of the model's units (IA8, 72 x 96, one picture a pose), and the player's label on the cuff,
+// 3 x 2.4 units at (1.58, 4.62) (IA4, 32 x 24, P1 to P4). Each part's colour runs from one TEV colour to another by the
+// picture's intensity: the glove navy to white, the label black to the player's colour.
 struct Pose { int w = 0, h = 0; std::vector<uint32_t> px; };   // alpha << 24 | intensity
-Pose g_poses[3];
+Pose g_poses[3], g_labels[4];
 bool g_poses_tried = false;
 std::mutex g_pose_mx;
+constexpr float kGloveW = 7.2f, kGloveH = 9.6f, kLabelX = 1.58f, kLabelY = 4.6197f, kLabelW = 3.0f, kLabelH = 2.4f;
+constexpr uint32_t kGloveDark = 0x000033, kGloveLight = 0xFFFFFF;
+constexpr uint32_t kLabelColor[4] = {0xFF3333, 0x6666FF, 0xFFCC00, 0x00CC4D};
+Pose read_pose(const uint8_t* data, size_t len, size_t at, int w, int h, bool ia8) {
+  const int bw = ia8 ? 4 : 8, bh = 4;   // a GX block: 32 bytes either way
+  Pose p;
+  if (at > len || (size_t)(w / bw) * (h / bh) * 32 > len - at) return p;
+  p.px.assign((size_t)w * h, 0);
+  size_t o = at;
+  int inked = 0;
+  for (int by = 0; by < h; by += bh)
+    for (int bx = 0; bx < w; bx += bw)
+      for (int y = 0; y < bh; ++y)
+        for (int x = 0; x < bw; ++x) {
+          uint32_t a, v;
+          if (ia8) { a = data[o]; v = data[o + 1]; o += 2; }
+          else { a = (data[o] >> 4) * 17u; v = (data[o] & 15) * 17u; ++o; }
+          p.px[(size_t)(by + y) * w + bx + x] = a << 24 | v;
+          inked += a > 128;
+        }
+  if (inked > (ia8 ? 200 : 40)) { p.w = w; p.h = h; }   // a mod disc can keep other data there: then no picture
+  return p;
+}
 void load_poses() {
   if (g_poses_tried) return;
   g_poses_tried = true;
@@ -309,74 +339,103 @@ void load_poses() {
   if (!host::disc_find_file("MnSlChr.usd", &off, &size) || size < 0x10000 || size > (16u << 20)) return;
   std::vector<uint8_t> file(size);
   if (!host::disc_read(off, file.data(), size)) return;
+  const auto be = [&](size_t o) -> uint32_t {
+    return o + 4 <= file.size() ? (uint32_t)file[o] << 24 | file[o + 1] << 16 | file[o + 2] << 8 | file[o + 3] : 0u;
+  };
   const uint8_t* data = file.data() + 0x20;
   const size_t len = size - 0x20;
-  const size_t at[3] = {0x51a0, 0x87a0, 0xbda0};
-  for (int i = 0; i < 3; ++i) {
-    const int w = 72, h = 96;
-    if (at[i] + (size_t)(w / 4) * (h / 4) * 32 > len) continue;
-    Pose p; p.w = w; p.h = h; p.px.assign((size_t)w * h, 0);
-    size_t o = at[i];
-    int inked = 0;
-    for (int by = 0; by < h / 4; ++by)
-      for (int bx = 0; bx < w / 4; ++bx, o += 32)
-        for (int y = 0; y < 4; ++y)
-          for (int x = 0; x < 4; ++x) {
-            const uint32_t a = data[o + (y * 4 + x) * 2], v = data[o + (y * 4 + x) * 2 + 1];
-            p.px[(size_t)(by * 4 + y) * w + bx * 4 + x] = a << 24 | v;
-            inked += a > 128;
-          }
-    if (inked > 200) g_poses[i] = std::move(p);   // a mod disc can keep other data there: then the arrow
+  // The 1.02 disc's places; a disc with its own select keeps them elsewhere, so they are followed from the file's own
+  // table: the hand's material animation (table + 0x28), its two parts, each part's list of pictures.
+  size_t glove[3] = {0x51a0, 0x87a0, 0xbda0}, label[4] = {0xf6a0, 0xfca0, 0xf9a0, 0xf3a0};
+  const uint32_t data_size = be(4), relocs = be(8), roots = be(12);
+  const size_t root_at = 0x20 + (size_t)data_size + (size_t)relocs * 4;
+  if (data_size < len && roots && roots < 64 && root_at + (size_t)roots * 8 < file.size()) {
+    const auto at = [&](uint32_t o) { return o < data_size ? be(0x20 + (size_t)o) : 0u; };
+    const uint32_t parts = at(at(at(be(root_at) + 0x28)));   // the hand's animation, its child, that one's child: the glove
+    const auto pictures = [&](uint32_t part, uint32_t format, int w, int h, size_t* out, int count) {
+      const uint32_t list = part ? at(at(at(part + 8) + 8) + 12) : 0;
+      if (!list) return;
+      size_t found[4] = {};
+      for (int i = 0; i < count; ++i) {
+        const uint32_t image = at(list + 4u * i);
+        if (!image || at(image + 4) != ((uint32_t)w << 16 | (uint32_t)h) || at(image + 8) != format) return;
+        found[i] = at(image);
+      }
+      std::copy(found, found + count, out);
+    };
+    pictures(parts, 3, 72, 96, glove, 3);             // IA8
+    pictures(parts ? at(parts + 4) : 0, 2, 32, 24, label, 4);   // IA4, the next part
   }
+  for (int i = 0; i < 3; ++i) g_poses[i] = read_pose(data, len, glove[i], 72, 96, true);
+  for (int i = 0; i < 4; ++i) g_labels[i] = read_pose(data, len, label[i], 32, 24, false);
+}
+// One place of a picture as the game's texture filter reads it (alpha and intensity 0 to 1).
+void sample(const Pose& im, float u, float v, float* a, float* i) {
+  const float fx = std::clamp(u * im.w - 0.5f, 0.0f, (float)im.w - 1), fy = std::clamp(v * im.h - 0.5f, 0.0f, (float)im.h - 1);
+  const int x0 = (int)fx, y0 = (int)fy, x1 = std::min(x0 + 1, im.w - 1), y1 = std::min(y0 + 1, im.h - 1);
+  const float tx = fx - x0, ty = fy - y0;
+  const uint32_t q[4] = {im.px[(size_t)y0 * im.w + x0], im.px[(size_t)y0 * im.w + x1], im.px[(size_t)y1 * im.w + x0], im.px[(size_t)y1 * im.w + x1]};
+  const float wgt[4] = {(1 - tx) * (1 - ty), tx * (1 - ty), (1 - tx) * ty, tx * ty};
+  *a = *i = 0;
+  for (int k = 0; k < 4; ++k) { *a += (float)(q[k] >> 24) * wgt[k] / 255.0f; *i += (float)(q[k] & 255) * wgt[k] / 255.0f; }
 }
 }  // namespace
 
 int hand_height() {
   std::lock_guard<std::mutex> lock(g_mx);
-  // the character select hand's size on screen (owner 12-04: the menus' pointer the same as the select's): measured on
-  // captures, about a seventh of the picture's height
-  return std::clamp(g_client_h / 7, 48, 220);
+  // The select's camera shows a unit of the hand's model as 19.031 of 1080 lines (fitted to a capture, 12-29). Windows
+  // draws no pointer past 256 pixels reliably: a picture taller than 1513 lines keeps that size.
+  float picture = g_ry1 - g_ry0;
+  if (g_rx1 - g_rx0 < 16 || picture < 16) picture = (float)g_client_h;
+  return std::clamp((int)std::lround(picture * (kGloveH * 19.031f / 1080.0f)), 48, 256);
 }
+int hand_label() { std::lock_guard<std::mutex> lock(g_mx); return std::clamp(g_press_port, 0, 3); }
 
 bool hand_image(int pose, int H, HandImage* out) {
+  const int port = hand_label();
   std::lock_guard<std::mutex> lock(g_pose_mx);
   load_poses();
   pose = std::clamp(pose, 0, 2);
   const Pose& im = g_poses[pose].w ? g_poses[pose] : g_poses[0];
   if (!im.w || H <= 0) return false;
   const Pose& p0 = g_poses[0].w ? g_poses[0] : im;
-  const int W = H * im.w / im.h;
-  out->w = W; out->h = H; out->hot_x = W / 3; out->hot_y = 1;
-  bool found = false;   // the fingertip: the pointing pose's topmost inked pixel; every pose keeps that spot
-  for (int y = 0; y < p0.h && !found; ++y)
+  const Pose& tag = g_labels[port];
+  const float unit = H / kGloveH;   // pixels a unit
+  const int W = std::max(1, (int)std::lround(kGloveW * unit));
+  out->w = W; out->h = H; out->hot_x = W / 2; out->hot_y = 1;
+  bool found = false;   // the fingertip: the middle of the pointing pose's topmost inked row; every pose keeps that spot
+  for (int y = 0; y < p0.h && !found; ++y) {
+    int first = -1, last = -1;
     for (int x = 0; x < p0.w; ++x)
-      if ((p0.px[(size_t)y * p0.w + x] >> 24) > 128) { out->hot_x = x * W / p0.w; out->hot_y = y * H / p0.h + 1; found = true; break; }
-  out->argb.assign((size_t)W * H, 0);
-  if (H > im.h) {   // larger than the picture (owner 12-04: "way too pixelated"): smooth, as the select's own texture filter
-    const auto at = [&](int x, int y) { x = std::clamp(x, 0, im.w - 1); y = std::clamp(y, 0, im.h - 1); return im.px[(size_t)y * im.w + x]; };
-    for (int y = 0; y < H; ++y)
-      for (int x = 0; x < W; ++x) {
-        const float fx = (x + 0.5f) * im.w / W - 0.5f, fy = (y + 0.5f) * im.h / H - 0.5f;
-        const int x0 = (int)std::floor(fx), y0 = (int)std::floor(fy);
-        const float tx = fx - x0, ty = fy - y0;
-        float a = 0, va = 0;   // premultiplied, so the edge never darkens
-        const uint32_t q[4] = {at(x0, y0), at(x0 + 1, y0), at(x0, y0 + 1), at(x0 + 1, y0 + 1)};
-        const float wgt[4] = {(1 - tx) * (1 - ty), tx * (1 - ty), (1 - tx) * ty, tx * ty};
-        for (int k = 0; k < 4; ++k) { const float qa = (float)(q[k] >> 24), qv = (float)(q[k] & 255); a += qa * wgt[k]; va += qa * qv * wgt[k]; }
-        const uint32_t A = (uint32_t)std::lround(std::min(255.0f, a)), V = a > 0.5f ? (uint32_t)std::lround(std::min(255.0f, va / a)) : 0;
-        out->argb[(size_t)y * W + x] = A << 24 | V << 16 | V << 8 | V;
-      }
-    return true;
+      if ((p0.px[(size_t)y * p0.w + x] >> 24) > 128) { if (first < 0) first = x; last = x; }
+    if (first >= 0) { out->hot_x = (first + last + 1) * W / (2 * p0.w); out->hot_y = (2 * y + 1) * H / (2 * p0.h); found = true; }
   }
+  out->argb.assign((size_t)W * H, 0);
+  const int n = H < im.h ? 3 : 1;   // smaller than the picture: several places a pixel, so the edges stay soft
+  const auto mix = [](uint32_t dark, uint32_t light, int shift, float i) {
+    const float d = (float)(dark >> shift & 255), l = (float)(light >> shift & 255);
+    return d + (l - d) * i;
+  };
   for (int y = 0; y < H; ++y)
-    for (int x = 0; x < W; ++x) {   // a box filter down from 72 x 96: the glove keeps its soft edge and shading
-      uint32_t a = 0, v = 0, n = 0;
-      const int sx0 = x * im.w / W, sx1 = std::max(sx0 + 1, (x + 1) * im.w / W);
-      const int sy0 = y * im.h / H, sy1 = std::max(sy0 + 1, (y + 1) * im.h / H);
-      for (int sy = sy0; sy < sy1; ++sy)
-        for (int sx = sx0; sx < sx1; ++sx) { const uint32_t q = im.px[(size_t)sy * im.w + sx]; a += q >> 24; v += q & 255; ++n; }
-      a /= n; v /= n;
-      out->argb[(size_t)y * W + x] = a << 24 | v << 16 | v << 8 | v;   // straight alpha
+    for (int x = 0; x < W; ++x) {
+      float sum[4] = {};   // alpha, then red, green and blue with the alpha in them
+      for (int sy = 0; sy < n; ++sy)
+        for (int sx = 0; sx < n; ++sx) {
+          const float ux = (x + (sx + 0.5f) / n) / unit, uy = (y + (sy + 0.5f) / n) / unit;
+          float a = 0, i = 0;
+          sample(im, ux / kGloveW, uy / kGloveH, &a, &i);
+          float px[4] = {a, mix(kGloveDark, kGloveLight, 16, i) * a, mix(kGloveDark, kGloveLight, 8, i) * a, mix(kGloveDark, kGloveLight, 0, i) * a};
+          const float lu = (ux - kLabelX) / kLabelW, lv = (uy - kLabelY) / kLabelH;
+          if (tag.w && lu >= 0 && lu < 1 && lv >= 0 && lv < 1) {
+            sample(tag, lu, lv, &a, &i);
+            px[0] = a + px[0] * (1 - a);
+            for (int c = 0; c < 3; ++c) px[c + 1] = mix(0, kLabelColor[port], 16 - 8 * c, i) * a + px[c + 1] * (1 - a);
+          }
+          for (int c = 0; c < 4; ++c) sum[c] += px[c] / (float)(n * n);
+        }
+      const auto byte = [](float v) { return (uint32_t)std::lround(std::clamp(v, 0.0f, 255.0f)); };
+      if (sum[0] > 0.001f)
+        out->argb[(size_t)y * W + x] = byte(sum[0] * 255) << 24 | byte(sum[1] / sum[0]) << 16 | byte(sum[2] / sum[0]) << 8 | byte(sum[3] / sum[0]);
     }
   return true;
 }
@@ -384,10 +443,10 @@ bool hand_image(int pose, int H, HandImage* out) {
 #ifdef _WIN32
 void* cursor(int pose) {
   static HCURSOR made[3] = {};
-  static int made_h = 0;
+  static int made_h = 0, made_port = 0;
   pose = std::clamp(pose, 0, 2);
-  const int H = hand_height();
-  if (H != made_h) { for (auto& c : made) if (c) { DestroyCursor(c); c = nullptr; } made_h = H; }
+  const int H = hand_height(), port = hand_label();
+  if (H != made_h || port != made_port) { for (auto& c : made) if (c) { DestroyCursor(c); c = nullptr; } made_h = H; made_port = port; }
   if (made[pose]) return made[pose];
   HandImage im;
   if (!hand_image(pose, H, &im)) return nullptr;
@@ -401,8 +460,9 @@ void* cursor(int pose) {
   if (!color) return nullptr;
   uint32_t* px = (uint32_t*)bits;
   for (size_t i = 0; i < im.argb.size(); ++i) {   // premultiplied for the cursor
-    const uint32_t q = im.argb[i], a = q >> 24, v = (q & 255) * a / 255;
-    px[i] = a << 24 | v << 16 | v << 8 | v;
+    const uint32_t q = im.argb[i], a = q >> 24;
+    const auto part = [&](int shift) { return ((q >> shift & 255) * a + 127) / 255 << shift; };
+    px[i] = a << 24 | part(16) | part(8) | part(0);
   }
   HBITMAP mask = CreateBitmap(im.w, im.h, 1, 1, nullptr);
   ICONINFO ii{};

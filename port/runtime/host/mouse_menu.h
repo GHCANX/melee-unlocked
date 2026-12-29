@@ -16,7 +16,7 @@ void refresh_pointer();   // window.cpp: the window sets its pointer again now (
 namespace host::mouse_menu {
 
 bool on();                                   // the Beta switch is on (MELEE_LOBBY_BETA=1) and the mouse is not switched off
-void set_enabled(bool on);                   // Controls > Mouse in menus (settings key mouse_menus, on by default)
+void set_enabled(bool on);                   // Controls > Mouse in menus (settings key menu_mouse, off by default since 1.1.22)
 bool enabled();
 // The window's messages, client pixels. Window thread.
 void on_move(int x, int y);
@@ -66,5 +66,6 @@ void* cursor(int pose);
 struct HandImage { int w = 0, h = 0, hot_x = 0, hot_y = 0; std::vector<uint32_t> argb; };
 bool hand_image(int pose, int height, HandImage* out);
 int hand_height();                           // the pointer's height for the window now
+int hand_label();                            // whose label it wears (0: P1): the port the clicks press; made again when it changes
 
 }  // namespace host::mouse_menu
