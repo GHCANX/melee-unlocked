@@ -84,6 +84,7 @@ void solver_parallel(size_t n, const std::function<void(size_t, size_t)>& fn);
 // Rollback continuation (SubFrameSolver, below) is on: MELEE_ROLLBACK_CONTINUE=0 turns it off for A/B comparison.
 bool rollback_continue_enabled();
 bool rollback_settle_enabled();   // Rollback settling, MELEE_ROLLBACK_SETTLE=0 off
+void rollback_settle_unavailable();   // this engine has no corrected frame (rollback_rebase.h): off for good
 class SubFrameSolver {
  public:
   // Thresholds for treating a per-frame delta as a discontinuity (world units / radians).

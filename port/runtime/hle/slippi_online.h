@@ -127,6 +127,7 @@ void set_skip_wii_matches(bool on);
 void set_teams_ffa(bool on);
 bool teams_ffa_next();    // this player's next Slippi Teams match is one
 bool teams_ffa_match();   // the match being set up, or running, is one
+void note_teams_ffa_match(bool on);   // slippi_online.cpp only
 bool remote_is_wii(int slot);   // that slot's player is on Melee for the Wii
 // Simulation-thread snapshot for local display; names never enter the synchronized game state.
 std::array<std::string, 4> player_names_for_overlay();

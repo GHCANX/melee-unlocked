@@ -959,9 +959,11 @@ bool rollback_continue_enabled() {
   return on;
 }
 
+static std::atomic<bool> g_settle_unavailable{false};
+void rollback_settle_unavailable() { g_settle_unavailable.store(true, std::memory_order_relaxed); }
 bool rollback_settle_enabled() {
   static const bool on = [] { const char* v = std::getenv("MELEE_ROLLBACK_SETTLE"); return !(v && *v == '0'); }();
-  return on && rollback_continue_enabled();
+  return on && !g_settle_unavailable.load(std::memory_order_relaxed) && rollback_continue_enabled();
 }
 
 bool SubFrameSolver::draw_centre(size_t i, const float* pos, const Vertex* vertices, DrawCentre& c) const {

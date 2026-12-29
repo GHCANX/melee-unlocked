@@ -75,6 +75,7 @@
 #include "netplay_state.h"
 #include "early_input.h"
 #include "late_read.h"
+#include "../gx/subframe.h"   // rollback_settle_unavailable
 #include "user_gecko.h"   // AlexMD's free-for-all code: teams_ffa_next
 #include "render_options.h"
 #include <algorithm>
@@ -475,7 +476,6 @@ static void send_suggestion(int32_t target, uint32_t seq, const uint8_t pad[host
   std::lock_guard<std::mutex> lk(g_early_send_mutex);
   if (g_netplay) g_netplay->SendSlippiPadSuggestion(target, seq, pad);
 }
-static void note_teams_ffa_match(bool on);
 static void stop_early_inputs() {
   host::early_input::stop();
   suggestions::end_game();
@@ -1418,6 +1418,9 @@ void handle_load_savestate(const uint8_t* payload) {
   // online. The renderer holds exact frames across it instead. Training Mode's savestates use this
   // same load outside an online match; those are hard cuts.
   gx::mark_discontinuity(is_online_match());
+  // Only the Source Port hands over the frame as it should have been; without it the settling moves bones and the whole
+  // scene by a guess (christian 12-28: black backgrounds, deformed characters on the Static Recomp).
+  if (!host::game_image) gx::rollback_settle_unavailable();
   for (auto& kv : g_active_savestates) g_available_savestates.push_back(std::move(kv.second));
   g_active_savestates.clear();
 }
@@ -4089,7 +4092,7 @@ bool teams_ffa_next() {
 }
 bool teams_ffa_match() { return g_teams_ffa_match; }
 void set_skip_wii_matches(bool on) { g_skip_wii.store(on, std::memory_order_relaxed); }
-static void note_teams_ffa_match(bool on) { g_teams_ffa_match = on; }
+void note_teams_ffa_match(bool on) { g_teams_ffa_match = on; }
 int local_player_index() { return p2p_session_up() ? host::netplay::local_player_slot() : (int)g_local_player_index; }
 bool online_status_visible() {
   return !is_online_match() && (g_online_menu_visible.load() || in_online_menus());
