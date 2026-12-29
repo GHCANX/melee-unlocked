@@ -3239,7 +3239,7 @@ static void mu_friends4_css_frame(void)
         {   /* MELEE_TEST_LOBBY_PROS (slippi_online): and only once every pro it names sits on its door. */
             const char* pros = mu_test_getenv("MELEE_TEST_LOBBY_PROS");
             int want = 0;
-            if (pros != NULL && *pros) for (want = 1; *pros && *pros != ';'; ++pros) want += *pros == ',';
+            if (pros != NULL && *pros) for (want = *pros != '-'; *pros && *pros != ';'; ++pros) want += *pros == ',' && pros[1] != '-';
             for (s = 0; mu_f4.view_ok && s < mu_f4.view.seat_count && s < MU_LOBBY_SEATS; ++s)
                 want -= mu_lobby_seat_pro(mu_f4.view.seats[s].flags) >= 0;
             if (want > 0) test_stage = NULL;

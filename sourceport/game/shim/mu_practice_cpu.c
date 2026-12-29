@@ -406,7 +406,7 @@ static unsigned char proai_trigger(float v)
     if (r > 255.0f) r = 255.0f;
     return (unsigned char) (r + 0.5f);
 }
-static int proai_target[4] = {-1, -1, -1, -1};   /* each seat's opponent (a port), kept between frames */
+static int proai_target[6] = {-1, -1, -1, -1, -1, -1};   /* each seat's opponent (a port), kept between frames */
 int mu_proai_seat_pad(int port, int pro, PADStatus* out)
 {
     HSD_GObj* g;
@@ -418,7 +418,7 @@ int mu_proai_seat_pad(int port, int pro, PADStatus* out)
     int k;
     const int teams = gm_8016B168();
     __builtin_memset(out, 0, sizeof *out);
-    if (port < 0 || port > 3 || pro < 0 || pro > 0x7F) return 0;
+    if (port < 0 || port > 5 || pro < 0 || pro > 0x7F) return 0;
     g = Player_GetEntity(port);
     if (g == NULL || g->user_data == NULL) return 0;
     fp = g->user_data;
@@ -430,7 +430,7 @@ int mu_proai_seat_pad(int port, int pro, PADStatus* out)
          * stage and fell without recovering (player report 11-26). No opponent in play: it waits. */
         Fighter* current = NULL;
         float current_d = 1e30f;
-        for (k = 0; k < 4; k++) {
+        for (k = 0; k < 6; k++) {
             HSD_GObj* o;
             Fighter* f;
             float dx, dy, d;
@@ -571,7 +571,7 @@ static void ghost_read_previous(const Fighter* fp, MuGhostFighter* g, unsigned i
 }
 
 /* What each pro AI fighter really held last frame (pc_drive, after the safety net). */
-static MuGhostAct ghost_applied[4];
+static MuGhostAct ghost_applied[6];
 
 /* The pro for this fighter: the pro who plays its character, whichever pro was picked (owner 11-19: a
  * Fox carried the Marth pro's name and was driven by the Marth pro). Only a character no pro plays
@@ -610,13 +610,13 @@ static int ghost_stage(void)
 
 static int ghost_drive(Fighter* fp, Fighter* opp, const MuPcConfig* c, MuLabInput* out)
 {
-    static void* owner[4];
+    static void* owner[6];
     static unsigned char response[4096];   /* the host's minimum reply capacity */
     MuGhostObs obs;
     MuGhostAct act;
     unsigned int got = 0;
     const int pro = ghost_pro(fp, c);
-    const int slot = fp->player_idx & 3;
+    const int slot = fp->player_idx < 6 ? fp->player_idx : 0;
     if (pro < 0 || opp == NULL) return 0;
     __builtin_memset(&obs, 0, sizeof obs);
     obs.version = MU_GHOST_VERSION;
@@ -754,7 +754,7 @@ static int pc_drive(Fighter* fp, Fighter* opp, const MuPcConfig* c, MuLabInput* 
             }
         }
         {
-            MuGhostAct* ap = &ghost_applied[fp->player_idx & 3];
+            MuGhostAct* ap = &ghost_applied[fp->player_idx < 6 ? fp->player_idx : 0];
             ap->lx = out->lx;
             ap->ly = out->ly;
             ap->cx = out->cx;

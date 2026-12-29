@@ -5272,7 +5272,7 @@ static bool lobby_command(const uint8_t* p, uint32_t n, std::vector<uint8_t>& q)
         }
       });
     }
-    // Tests only (MELEE_TEST_LOBBY_PROS=<pro>@<char>:<team>,...[;teams]): once two people have picked, the host seats those
+    // Tests only (MELEE_TEST_LOBBY_PROS=<pro>@<char>:<team>,...[;teams], pro -1: a plain CPU): once two people have picked, the host seats those
     // pros on the open doors, a step per room revision (hidden Friends room runs; the list itself is the select's).
     static const char* test_pros = host::test_env::getenv("MELEE_TEST_LOBBY_PROS");
     if (op == MU_LOBBY_OP_READ && test_pros && *test_pros && lobby.control) {
@@ -5291,8 +5291,8 @@ static bool lobby_command(const uint8_t* p, uint32_t n, std::vector<uint8_t>& q)
         for (const char* p = test_pros; p && *p && *p != ';'; p = std::strchr(p, ',') ? std::strchr(p, ',') + 1 : nullptr, ++seat) {
           int pro = -1, ch = 0, team = 0;
           if (std::sscanf(p, "%d@%d:%d", &pro, &ch, &team) != 3) return;
-          while (seat < 4 && st.seats[(size_t)seat].kind == lb::Kind::Human) ++seat;
-          if (seat >= 4) return;
+          while (seat < st.size && st.seats[(size_t)seat].kind == lb::Kind::Human) ++seat;
+          if (seat >= st.size) return;
           const auto& x = st.seats[(size_t)seat];
           s.set_pro(seat, pro);
           if (x.kind != lb::Kind::Cpu) { acted = s.rev(); s.set_cpu(seat, 9); host::log("friends lobby test: pro %d on seat %d", pro, seat + 1); return; }

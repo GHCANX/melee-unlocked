@@ -307,6 +307,16 @@ struct Seats: View {
   }
 }
 
+/// The system translator came with macOS 14.4: older systems show no Translate row.
+struct SystemTranslation: ViewModifier {
+  @Binding var shown: Bool
+  let text: String
+  static var available: Bool { if #available(macOS 14.4, *) { return true }; return false }
+  @ViewBuilder func body(content: Content) -> some View {
+    if #available(macOS 14.4, *) { content.translationPresentation(isPresented: $shown, text: text) } else { content }
+  }
+}
+
 /// The system translator gets one public line after an explicit menu choice.
 /// The sender and text must still match the live row when the menu closes.
 struct PublicLineTranslation {
@@ -360,7 +370,7 @@ struct ChatLineView: View {
     .overlay(alignment: .topTrailing) { if hover { LineActions(line: line, reacting: $reacting).offset(y: -10).padding(.trailing, 10) } }
     .onHover { hover = $0 }
     .contextMenu {
-      if PublicLineTranslation.eligible(line) {
+      if SystemTranslation.available, PublicLineTranslation.eligible(line) {
         Button(L("Translate")) { translation.select(line, in: store.lobby) }
       }
       LineMenu(line: line, player: p, reacting: $reacting)
@@ -368,8 +378,8 @@ struct ChatLineView: View {
     .popover(isPresented: $reacting) {
       ChatPicker { value in reacting = false; Core.act("chat_react", ["id": line["id"].s, "s": value]) }
     }
-    .translationPresentation(isPresented: Binding(get: { !translation.text.isEmpty },
-      set: { if !$0 { translation.dismiss() } }), text: translation.text)
+    .modifier(SystemTranslation(shown: Binding(get: { !translation.text.isEmpty },
+      set: { if !$0 { translation.dismiss() } }), text: translation.text))
     .onChange(of: line["body"].s) { translation.dismiss() }
     .onDisappear { translation.dismiss() }
   }

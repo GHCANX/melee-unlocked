@@ -129,6 +129,7 @@ def build_launcher(flags, version):
                     '-Xlinker', '-rpath', '-Xlinker', '@executable_path/../Frameworks', '-Xlinker', '-rpath', '-Xlinker', str(SDL/'lib'),
                     '-L'+str(SDL/'lib'), '-lSDL2-2.0.0', '-lcurl', '-liconv', '-framework', 'OpenGL', '-framework', 'AppKit',
                     '-framework', 'Security', '-framework', 'CoreServices', '-framework', 'IOKit', '-framework', 'UniformTypeIdentifiers',
+                    '-Xlinker', '-weak_framework', '-Xlinker', 'Translation',   # macOS 14.4 and later
                     '-o', str(BUILD/'MeleeUnlockedLauncher')], check=True)
     print('Launcher:', BUILD/'MeleeUnlockedLauncher', flush=True)
 
