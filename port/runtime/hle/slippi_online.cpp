@@ -732,7 +732,10 @@ bool discord_join_pending() {
 
 // `why` matters only to a YouGame ranked set (yougame_link.h Leave): the game's own cleanup command
 // is the player leaving, the checks below drop a connection that broke or a match they refuse.
+uint64_t g_ffa_differs_since = 0;   // Slippi Teams: a player has the free-for-all the other way
+const char* const kFfaDiffersText = "Free-for-all in Slippi Teams must be on for all four players, or for none of them.";
 void cleanup_connection(yougame::Leave why = yougame::Leave::Lost) {
+  g_ffa_differs_since = 0;
   g_lobby_six = false;   // the next match's state sets it again
   g_slippi_link.cancel([](const char* line) { host::log("%s", line); });
   // The match-state poll sets it after this cleanup; a game that ended because the opponent went keeps it
@@ -2364,7 +2367,8 @@ void prepare_online_match_state(std::vector<uint8_t>& q) {
       // The opponent may have refused first and left: a build that was already received still
       // explains why, instead of a plain disconnect.
       std::string refusal;
-      if (build_verdict(bounded_remote_machine_count(), &refusal) < 0) {
+      if (g_ffa_differs_since) refusal = kFfaDiffersText;
+      if (!refusal.empty() || build_verdict(bounded_remote_machine_count(), &refusal) < 0) {
         host::log("slippi: build check: %s", refusal.c_str());
         cleanup_connection();
         g_forced_error = refusal;
@@ -3042,21 +3046,19 @@ void prepare_online_match_state(std::vector<uint8_t>& q) {
                                      setup_block_hash(block, lobby_plan ? lobby_plan->humans : bounded_remote_port_count() + 1u, rng_offset, alt_stage_mode,
                                                       setup_squad, setup_budget, setup_lobby), &why);
     // Slippi Teams with the free-for-all on for some players only: said after a moment, not waited out in silence.
-    static uint64_t ffa_differs_since = 0;
     bool ffa_differs = false;
     if (gate == 0 && ffa_other_inputs)
       for (int i = 0; i < (int)bounded_remote_machine_count() && i < REMOTE_PLAYER_MAX; ++i) {
         const auto peer = g_netplay->GetSetupHash(i);
         ffa_differs = ffa_differs || (peer.received && peer.value.inputs == ffa_other_inputs);
       }
-    if (!ffa_differs) ffa_differs_since = 0;
-    else if (!ffa_differs_since) ffa_differs_since = time_ms();
-    else if (time_ms() - ffa_differs_since > 3000) {
-      ffa_differs_since = 0;
+    if (!ffa_differs) g_ffa_differs_since = 0;
+    else if (!g_ffa_differs_since) g_ffa_differs_since = time_ms();
+    else if (time_ms() - g_ffa_differs_since > 3000) {
       host::log("slippi: free-for-all in Teams is %s here and not for every player; match not started", teams_ffa_match() ? "on" : "off");
       g_netplay->ForceDisconnect();
       cleanup_connection();
-      g_forced_error = "Free-for-all in Slippi Teams must be on for all four players, or for none of them.";
+      g_forced_error = kFfaDiffersText;
       prepare_online_match_state(q);
       return;
     }
