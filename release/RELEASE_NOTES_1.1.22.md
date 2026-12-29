@@ -6,7 +6,7 @@ Linux: download `MeleeUnlocked-1.1.22-linux-x86_64.tar.gz`, extract it, and run 
 
 Mac: macOS 14 or later.
 
-## Changed
+## New
 
 - **Mouse in menus is off by default:** the mouse no longer moves Melee's hand unless you want it to. Turn it on in Settings, under Controls, with "Mouse in menus". If you used it before, turn it on once more.
 - **One hand everywhere:** with the mouse on, the pointer in the menus is now the character select's own hand, with the same colors, shadow, size and player label. It also stays in place when you go in and out of the character select.
