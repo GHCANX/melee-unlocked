@@ -5419,6 +5419,13 @@ void h_mark_match_start() {
 #endif
 }
 
+#if !defined(MELEE_NO_SLIPPI)
+// --live-mods for the watch window (host.h): this game's mod content; "?" when the room is not one this game was in.
+std::string live_viewer_mods() {
+  if (g_mod_fingerprint.empty()) return {};
+  return (slippi::arena::outside_watching() && !slippi::arena::outside_own_room() ? "?" : "") + g_mod_fingerprint;
+}
+#endif
 #if !defined(MELEE_NO_SLIPPI) && defined(_WIN32)
 // An arena room's viewer window (hle/slippi_arena.h): this same program playing the live recording,
 // with the options that set how the game looks and runs taken from this run's own command line.
@@ -5456,6 +5463,7 @@ void* launch_arena_viewer(const std::string& path) {
   cmd += L" --spectate-owner " + std::wstring(owner);
   // A Friends room's match comes through YouGame in bursts about every quarter second: the window keeps that much in hand.
   if (slippi::arena::outside_watching()) cmd += L" --live-hold 18";
+  if (const std::string mods = live_viewer_mods(); !mods.empty()) cmd += L" --live-mods " + quote(std::wstring(mods.begin(), mods.end()));
   // Its own recording of what it showed goes beside the live one (tests compare the two).
   cmd += L" --replay-dir " + quote((live.parent_path() / L"viewer").wstring());
   if (hidden) cmd += L" --log-file " + quote((live.parent_path() / (live.stem().wstring() + L".log")).wstring());
@@ -5524,7 +5532,13 @@ void* launch_arena_viewer(const std::string& path) {
   cmd += " --replay " + quote(live.u8string());
   cmd += " --spectate-view " + std::to_string(std::clamp(gx::RenderOptions::live_spectate_view(), 0, 2));
   if (slippi::arena::outside_watching()) cmd += " --live-hold 18";   // YouGame's bursts (above)
+  if (const std::string mods = live_viewer_mods(); !mods.empty()) cmd += " --live-mods " + quote(mods);
   cmd += " --replay-dir " + quote((live.parent_path() / "viewer").u8string());
+#ifdef __APPLE__
+  // The Mac's main() keeps its main thread free for the window only with this flag (macOS makes windows on no other).
+  // Without it Watch died as it opened: "an internal error of an unknown kind" (three reports, 12-29).
+  cmd += " --threaded-renderer";
+#endif
 #ifndef __APPLE__   // the Mac's own default log would be this game's (full_launch.h): the viewer always writes beside the recording
   if (hidden)
 #endif
@@ -6880,6 +6894,7 @@ bool set_match(const char* spec) {
 #ifdef MELEE_NO_SLIPPI
 bool check_replay_content() { return true; }
 bool set_replay(const char*) { return false; }   // main refuses --replay before it gets here
+bool replay_needs_mod() { return false; }
 #else
 // --replay <file.slp>: play a Slippi replay and record it again (see h_replay_start above).
 // The "modProfile" metadata a native recording made with mod layers carries (see
@@ -6936,6 +6951,17 @@ bool check_replay_content() {
   return true;
 }
 
+bool g_replay_needs_mod = false;   // set_replay refused a match with a mod's added fighter
+bool replay_needs_mod() { return g_replay_needs_mod; }
+// The external character ids up to 0x20 are the standard game's (Sheik, the wireframes, Giga Bowser, Popo alone and the
+// hands among them); a mod's added fighters come after.
+bool replay_has_added_fighter(Slippi::SlippiGame& game) {
+  const Slippi::GameSettings* s = game.GetSettings();
+  if (!s) return false;
+  for (const auto& player : s->players) if (player.second.characterId > 0x20) return true;
+  return false;
+}
+
 bool set_replay(const char* path) {
   g_replay_mod_profile = read_replay_mod_profile(path);
   g_replay_no_mods = g_replay_mod_profile.empty();
@@ -6962,6 +6988,21 @@ bool set_replay(const char* path) {
     return false;
   }
   g_replay_path = path;
+  if (g_replay_mod_profile.empty()) {
+    const bool added = replay_has_added_fighter(*g_replay);
+    const std::string& live = host::options.live_mods;   // the watch window: the mods of the game that opened it
+    if (!live.empty() && (live[0] != '?' || added)) {
+      g_replay_mod_profile = g_replay_recorded_mods = live.substr(live[0] == '?' ? 1 : 0);
+      g_replay_no_mods = false;
+      host::log("replay: a live match with mod content %s, as the game that opened this window", g_replay_mod_profile.substr(0, 16).c_str());
+    } else if (added) {
+      // Played on the standard game it stopped as the match began, on a fighter that is not there (two reports, 12-28).
+      host::log("replay: %s has a mod's added fighter and names no mod; it can't play on the standard game", path);
+      g_replay_needs_mod = true;
+      g_replay.reset();
+      return false;
+    }
+  }
   // --replay-after-end: a replay the game itself ended (TIME!, GAME!) plays on past its last frame with no input,
   // so the last KO finishes and the game makes its own call, as Slippi Playback does for a recorder. One that
   // ended by LRA-Start (no contest, 7) or says nothing (0) still stops at its last frame. The game side reads

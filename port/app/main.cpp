@@ -2478,6 +2478,7 @@ static int melee_main(int argc, char** argv) {
     else if (a == "--spectate-view") { o.spectate = true; o.spectate_view = std::clamp(std::atoi(next()), 0, 2); }
     else if (a == "--spectate-owner") o.spectate_owner = std::strtoull(next(), nullptr, 16);
     else if (a == "--live-hold") o.live_hold = std::clamp(std::atoi(next()), 0, 120);
+    else if (a == "--live-mods") o.live_mods = next();
     else if (a == "--lab-view") gfx.lab_view = true;
     else if (a == "--card-dir") o.card_dir = next();
     // Explicit test opt-in; ordinary hidden replay and online runs never scan Mods.
@@ -3125,6 +3126,11 @@ static int melee_main(int argc, char** argv) {
 #else
   if (!replay_arg.empty() && !source_port::set_replay(replay_arg.c_str())) {
     std::fprintf(stderr, "cannot play replay %s\n", replay_arg.c_str());
+#ifdef _WIN32
+    if (source_port::replay_needs_mod() && o.spectate && !hidden && !automated)
+      MessageBoxA(nullptr, "This match uses fighters from a mod. Turn on the same mod in the launcher to watch it.", "Melee Unlocked",
+                  MB_ICONINFORMATION | MB_OK);
+#endif
     return replay_exit::kUnreadable;
   }
 #endif
@@ -3199,6 +3205,12 @@ static int melee_main(int argc, char** argv) {
   // thread of its own while this main thread keeps the window and its events, which is all AppKit needs.
   // The YouGame player box (embedded) keeps drawing on the main thread with its panel.
   if (yougame::embedded()) threaded = false;
+  // Settings can turn the threaded renderer on for a start whose main() did not keep the main thread free (no
+  // --threaded-renderer on the command line): its window would be made on another thread, which macOS refuses.
+  if (threaded && !host::main_thread::active()) {
+    host::log("mac: started without --threaded-renderer; drawing on the main thread");
+    threaded = false;
+  }
   if (automated || scripted) {
     gfx.slippi_spectator = false;
     gx::RenderOptions::live_slippi_spectator() = false;

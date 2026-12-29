@@ -52,6 +52,10 @@ struct Options {
   int spectate_view = 0;
   uint64_t spectate_owner = 0;
   int live_hold = 0;             // --live-hold N: a live recording's window keeps about N frames in hand (0: within a few)
+  // --live-mods <content>: the mod content of the game that opened this window. A recording names its own only at its
+  // end, so a live one looked like the standard game's. "?" ahead of it: a room this game was not in, whose mods are
+  // not known; it counts only when the match has a fighter the standard game lacks.
+  std::string live_mods;
   std::string card_dir = "User/GC/CardA";    // memory card slot A as a folder of .gci files
   std::string audio_dump;        // optional WAV file receiving everything the AI DMA plays
   std::string input_log;         // --input-log: CSV of every PADRead (retrace, port, buttons, sticks, triggers)

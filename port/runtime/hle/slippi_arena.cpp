@@ -1331,14 +1331,16 @@ namespace {
 std::mutex g_outside_mx;
 std::deque<std::vector<uint8_t>> g_outside_q;   // g_outside_mx
 bool g_outside_reset = false;   // g_outside_mx
-std::atomic<bool> g_outside_on{false};
+std::atomic<bool> g_outside_on{false}, g_outside_own{false};
 bool g_outside_was = false;   // arena thread
 }  // namespace
-void outside_watch(bool on) {
+void outside_watch(bool on, bool own_room) {
+  g_outside_own.store(on && own_room);
   g_outside_on.store(on);
   if (!on) { std::lock_guard<std::mutex> lock(g_outside_mx); g_outside_q.clear(); }
 }
 bool outside_watching() { return g_outside_on.load(); }
+bool outside_own_room() { return g_outside_own.load(); }
 void outside_reset() {
   std::lock_guard<std::mutex> lock(g_outside_mx);
   g_outside_q.clear();

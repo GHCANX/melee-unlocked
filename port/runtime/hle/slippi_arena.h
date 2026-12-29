@@ -46,7 +46,8 @@ void send_chat(const std::vector<uint8_t>& payload);
 void recording_event(const uint8_t* data, uint32_t size);     // the local recording, command byte first
 // Watching a Friends room's match from outside any arena room (yougame live_watch, any thread): its feed messages
 // go into the same live recording and viewer window (picture in picture, warm up) as an arena room's match.
-void outside_watch(bool on);
+void outside_watch(bool on, bool own_room = false);   // own_room: the room this player just sat out of, so the same mods
+bool outside_own_room();
 bool outside_watching();
 void outside_reset();
 void outside_feed(const uint8_t* data, size_t size);

@@ -40,6 +40,7 @@ bool has_mod_layers();
 // recorded game start data and inputs where Slippi's playback codes do) and writes the played-back
 // game as a new .slp to --replay-dir. Returns false when the file cannot be read.
 bool set_replay(const char* path);
+bool replay_needs_mod();   // set_replay refused a match with a mod's added fighter
 // --online-test mode[:character[:color]]: automated tests only. The game boots straight into an
 // online match (no menus) found through --local-peer, or through YouGame when the app (or its dev
 // bridge) launched it. Mode is direct, unranked, ranked or teams. Ranked (YouGame mode only) plays

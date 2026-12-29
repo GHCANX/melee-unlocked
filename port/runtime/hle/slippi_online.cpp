@@ -4327,7 +4327,7 @@ bool start_watching_room(const std::string& room, const char* why) {
   std::lock_guard<std::mutex> lock(g_watch_room_mutex);
   if (g_watch_room == room && yougame::live_watch_view().running) return true;
   const auto generation = ++g_watch_generation;
-  slippi::arena::outside_watch(true);
+  slippi::arena::outside_watch(true, std::strncmp(why, "sat out", 7) == 0);
   slippi::arena::outside_reset();
   if (!yougame::live_watch(room, [generation](const uint8_t* d, size_t n) {
         std::lock_guard<std::mutex> lock(g_watch_room_mutex);
