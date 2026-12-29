@@ -6035,6 +6035,7 @@ Match find_match(const Search& search_in, const std::function<bool()>& cancel_re
   std::string meleevs_waiting_match;   // MeleeVS rotation: the match this player sits out (never planned again)
   std::string room_match_id;          // the room's running match, from its own messages (matchId; null between matches)
   bool unplayed_logged = false;
+  std::string sat_out_match;          // the match last let go as not this player's (said once a match)
   json lobby_view = json::array();
   json arena_view = json::array();   // an arena game's fighters from the room's roster, slot = ring slot
   std::string lobby_me;
@@ -6635,7 +6636,8 @@ Match find_match(const Search& search_in, const std::function<bool()>& cancel_re
     if (lobby_match && lobby_session && !lobby_session->setup_unplayed()) {
       if (!lobby_plan && lobby_session->has_setup()) {
         // MeleeVS rotation: the match this player sits out is never planned again (it waits for the state without it).
-        if (!meleevs_waiting_match.empty() && lobby_session->setup().match_id == meleevs_waiting_match) {} else {
+        if (!meleevs_waiting_match.empty() &&
+            (lobby_session->setup().match_id.empty() ? std::string("(frozen)") : lobby_session->setup().match_id) == meleevs_waiting_match) {} else {
         lobby::Setup setup = lobby_session->setup();   // a pro's CPU seat becomes a person's PC's second port, the same on every machine
         const lobby::ProSeats pros = queued_room ? lobby::kNoPros : lobby_session->pros_for_setup();
         const bool pros_ok = lobby::seat_pros(&setup, pros);
@@ -6648,6 +6650,17 @@ Match find_match(const Search& search_in, const std::function<bool()>& cancel_re
           meleevs_waiting_match = built->match_id.empty() ? std::string("(frozen)") : built->match_id;
           host::log("friends lobby: MeleeVS: this player waits for the next game (match %s)", meleevs_waiting_match.c_str());
           friends::events.notice("You're up next: the others are playing this MeleeVS game.", now_ms());
+        } else if (!queued_room && (built->ok ? built->match_id.empty() : built->why == lobby::kNotInSetup)) {
+          // Not this player's match: they joined as it started, or are back before the room let the last one go. They
+          // stay on the select and play the next one.
+          const std::string held = room_match_id.empty() ? std::string("(no match id)") : room_match_id;
+          if (sat_out_match != held) {
+            sat_out_match = held;
+            host::log("friends lobby: the room holds a match this player is not in (%s, %s); waiting for the next one", held.c_str(),
+                      built->ok ? "found on arriving" : built->why.c_str());
+            friends::events.notice("A match is on in this room. You're in from the next one.", now_ms());
+          }
+          lobby_session->sit_out_setup();
         } else {
         if (!built->ok) {
           host::log("%s: the room's setup is unusable (%s)", queued_room ? "doubles" : "friends lobby", built->why.c_str());

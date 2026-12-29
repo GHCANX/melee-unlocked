@@ -158,6 +158,7 @@ inline Plan refuse(const char* why) { Plan p; p.why = why; return p; }
 // with each other; this compares them with what this game actually runs).
 // MeleeVS rotation (owner 12-14): the waiting player's own game plays no port of this match (plan returns this why).
 inline constexpr const char* kMeleeVsBenched = "meleevs_waiting";
+inline constexpr const char* kNotInSetup = "this player is not in the setup";
 inline Plan plan(const Setup& s_in, const std::string& me, const std::string& settings_digest = {},
                  const std::string& card_digest = {}, Profile profile = Profile::FriendsV2, const std::string& squad_budget = {}) {
   // MeleeVS: people on the green team wait for the next game. Every machine drops their seats from the frozen setup
@@ -303,7 +304,7 @@ inline Plan plan(const Setup& s_in, const std::string& me, const std::string& se
   }
   if (s.mode == "doubles" && p.machines < 2) return refuse("doubles needs 2 machines");
   if (p.humans < 1) return refuse("no human");
-  if (p.local_port < 0) return refuse("this player is not in the setup");
+  if (p.local_port < 0) return refuse(kNotInSetup);
   if (s.rules.teams) {
     bool two = false;
     for (const auto& x : s.seats) if (x.pick.team != s.seats[0].pick.team) two = true;

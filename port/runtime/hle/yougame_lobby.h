@@ -731,6 +731,21 @@ class Session {
     if (is_host()) send_call_off();
   }
   bool calling_off() const { return !pending_call_off_.empty(); }
+  // A match in this room that this player is not in: they joined as it started, or came back to a room of three or more
+  // that still holds the one they left (12-28: the host quit, everyone was back on the select, and each guest whose
+  // room had not let the match go yet was told "a match this game can't play" and thrown out). It is let go here, and
+  // the next match's setup, or a state without one, is taken as always.
+  void sit_out_setup() {
+    if (!has_setup_) return;
+    if (!setup_.match_id.empty()) done_match_ = setup_.match_id;
+    stale_frozen_ = !state_.setup.is_null();
+    has_setup_ = false;
+    began_ = false;
+    rules_x_frozen_ok_ = false; rules_x_frozen_revision_ = 0;
+    setup_ = Setup{};
+    last_shared_ = json();
+    resends_ = 0;
+  }
 
  private:
   // The one place the call-off's shape lives (a room frame, not a lobby op, so it skips frame_text).

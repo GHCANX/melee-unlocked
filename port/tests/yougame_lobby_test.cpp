@@ -921,6 +921,38 @@ int main() {
     s.call_off_unplayed("m-live");
     CHECK(s.has_setup() && !s.calling_off());
   }
+  // ---- 12-28: a match in the room that this player is not in is waited out, never an error: a player who joined as it
+  //      started, and one who came back to a room of three while it still held the match they left ----
+  for (const bool joined_late : {true, false}) {
+    Session s(opts("c", false));
+    const auto person = [](int i, const char* id) {
+      return json{{"seat", i}, {"port", i}, {"kind", "human"}, {"id", id}, {"name", id}, {"char", 2}, {"color", 0}, {"team", 0}};
+    };
+    json frozen = {{"mode", "ffa"}, {"seed", 5}, {"seats", json::array({person(0, "a"), person(1, "b")})},
+                   {"rules", {{"teams", false}, {"friendlyFire", false}, {"mode", "stock"}, {"stocks", 4}, {"minutes", 8}, {"pause", false}}}, {"stage", 28}};
+    if (!joined_late) frozen["seats"].push_back(person(2, "c"));
+    json held = state(4, 0, {seat_human(0, "a", true), seat_human(1, "b", true), seat_human(2, "c", true), seat_open(3)});
+    held["rev"] = 5; held["setup"] = frozen;
+    s.set_room_participants(json::array({{{"connectionId", "ca"}, {"id", "a"}, {"localIndex", 0}}, {{"connectionId", "cb"}, {"id", "b"}, {"localIndex", 0}},
+                                         {{"connectionId", "cc"}, {"id", "c"}, {"localIndex", 0}}}));
+    s.receive(held);
+    CHECK(s.has_setup() && !s.setup_unplayed());       // the others may play on: never called off
+    const Plan p = plan(s.setup(), "c", {}, {}, {});
+    CHECK(joined_late ? !p.ok && p.why == kNotInSetup : p.ok && p.match_id.empty());
+    s.sit_out_setup();
+    CHECK(!s.has_setup() && !s.calling_off() && s.my_seat() == 2);
+    s.receive(held);                                   // the same match, still on: not taken again
+    CHECK(!s.has_setup());
+    for (const auto& f : s.due(now)) CHECK(f.value("t", "") != "end-session");
+    json open = held; open.erase("setup"); open["rev"] = 6;
+    s.receive(open);
+    CHECK(!s.has_setup());
+    json next = {{"t", "yg.mu.lobby"}, {"v", 1}, {"op", "setup"}, {"mode", "ffa"}, {"rev", 6}, {"matchId", "m-next"}, {"seed", 9},
+                 {"seats", json::array({person(0, "a"), person(1, "b"), person(2, "c")})}, {"rules", frozen["rules"]}, {"stage", 28}};
+    s.receive(next);                                   // the next match has this player in it
+    CHECK(s.has_setup() && s.setup().match_id == "m-next");
+    CHECK(plan(s.setup(), "c", {}, {}, {}).ok);
+  }
   // ---- the call-off survives a host who moves before frame 1, and a re-joined socket ----
   {
     json st = state(4, 0, {seat_human(0, "a", true), seat_human(1, "b", true), seat_open(2), seat_open(3)});
