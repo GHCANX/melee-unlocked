@@ -75,6 +75,7 @@
 #include "netplay_state.h"
 #include "early_input.h"
 #include "late_read.h"
+#include "user_gecko.h"   // AlexMD's free-for-all code: teams_ffa_next
 #include "render_options.h"
 #include <algorithm>
 #include <cmath>
@@ -474,6 +475,7 @@ static void send_suggestion(int32_t target, uint32_t seq, const uint8_t pad[host
   std::lock_guard<std::mutex> lk(g_early_send_mutex);
   if (g_netplay) g_netplay->SendSlippiPadSuggestion(target, seq, pad);
 }
+static void note_teams_ffa_match(bool on);
 static void stop_early_inputs() {
   host::early_input::stop();
   suggestions::end_game();
@@ -2666,6 +2668,9 @@ void prepare_online_match_state(std::vector<uint8_t>& q) {
     const bool triples = ordered.size() > (size_t)SLIPPI_PLAYER_MAX;
     const uint8_t* team_assign = triples ? perms6[rng_offset % 6] : perms[rng_offset % 6];
     bool teams = g_last_search.mode == Matchmaking::TEAMS && !arena_ffa;
+    const bool teams_ffa = teams && !triples && !lobby_plan && teams_ffa_next();
+    if (teams_ffa != teams_ffa_match()) host::log("slippi: Teams %s", teams_ffa ? "as a free-for-all" : "as teams");
+    note_teams_ffa_match(teams_ffa);
     std::array<int, PLAYER_COUNT_MAX> room_teams;
     room_teams.fill(-1);
     std::array<int, 2> team_color{{0, 1}};   // Doubles: the colour each room team wears (team_colors)
@@ -2702,6 +2707,7 @@ void prepare_online_match_state(std::vector<uint8_t>& q) {
     setup_inputs = setup_inputs_hash(sent_selections, room_teams.data(), room_teams_known, setup_squad);
     // MeleeVS (Tag Battle): a peer that would play the same block as a plain 2v2 refuses the match here.
     if (lobby_plan && lobby_plan->rules.meleevs) setup_inputs = mu_fnv64_u8(setup_inputs, 0x7A);
+    if (teams_ffa) setup_inputs = mu_fnv64_u8(setup_inputs, 0xFB);   // a peer that would end it as a team match never starts it
     if (arena_ffa) setup_inputs = mu_fnv64_u8(setup_inputs, 0xFA);   // a peer not playing a free-for-all refuses the match
     // The block is kept between matches, and a Friends lobby setup writes bytes no other match does
     // (P1/P2 slot types, CPU kind and level, the rules bit): back to the shipped block's first. They
@@ -3028,6 +3034,9 @@ void prepare_online_match_state(std::vector<uint8_t>& q) {
                                      setup_block_hash(block, lobby_plan ? lobby_plan->humans : bounded_remote_port_count() + 1u, rng_offset, alt_stage_mode,
                                                       setup_squad, setup_budget, setup_lobby), &why);
     if (gate < 0) {
+      if (why.empty() && g_last_search.mode == Matchmaking::TEAMS && !yougame::session())
+        why = teams_ffa_match() ? "Free-for-all in Slippi Teams is on here. Every player needs it on."
+                                : "The players' Teams settings differ. Free-for-all must be on for everyone, or for no one.";
       g_netplay->ForceDisconnect();
       cleanup_connection();
 #if MU_SQUAD
@@ -4070,7 +4079,17 @@ WarmupLink warmup_link() {
 }
 uint32_t remote_shield_color(int slot) { return g_netplay ? g_netplay->RemoteShieldColor(slot) : 0u; }
 bool remote_is_wii(int slot) { return g_netplay && g_netplay->RemoteIsWii(slot); }
+static std::atomic<bool> g_teams_ffa_setting{false};
+static bool g_teams_ffa_match = false;
+void set_teams_ffa(bool on) { g_teams_ffa_setting.store(on, std::memory_order_relaxed); }
+bool teams_ffa_next() {
+  // The setting is the Source Port's; the Static Recomp plays it when the Gecko code itself is on.
+  const bool on = (host::game_image && g_teams_ffa_setting.load(std::memory_order_relaxed)) || user_gecko::hand_ports_of_codes().teams_ffa;
+  return on && !yougame::session() && !slippi::arena::in_room();
+}
+bool teams_ffa_match() { return g_teams_ffa_match; }
 void set_skip_wii_matches(bool on) { g_skip_wii.store(on, std::memory_order_relaxed); }
+static void note_teams_ffa_match(bool on) { g_teams_ffa_match = on; }
 int local_player_index() { return p2p_session_up() ? host::netplay::local_player_slot() : (int)g_local_player_index; }
 bool online_status_visible() {
   return !is_online_match() && (g_online_menu_visible.load() || in_online_menus());

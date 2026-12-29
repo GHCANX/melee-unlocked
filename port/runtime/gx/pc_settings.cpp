@@ -2846,6 +2846,7 @@ void load_pc_settings(RenderOptions& options, int& volume) {
       if (!matched) {
       // XInput pads' stick invert switches: "xinv<idx> <bits>" (owner 12-11). On its own, before the long else-if
       // chain below (one more link there passed MSVC's nesting limit, C1061).
+      if (key == "slippi_teams_ffa") options.slippi_teams_ffa = value == "1";
       if (key == "skip_wii_matches") options.skip_wii_matches = value == "1";   // on its own too (C1061)
       if (key.size() == 5 && key.rfind("xinv", 0) == 0 && key[4] >= '0' && key[4] <= '3')
         host::g_xinput_stick_invert[key[4] - '0'] = (uint8_t)(std::stoi(value) & 15);
@@ -3249,6 +3250,7 @@ void load_pc_settings(RenderOptions& options, int& volume) {
     RenderOptions::live_offline_delay() = false;
   } else if (options.offline_delay) host::log("input delay: %d frames added offline", options.offline_delay_frames);
   host::early_input::set_enabled(options.early_inputs);
+  slippi::online::set_teams_ffa(options.slippi_teams_ffa);
   slippi::online::set_skip_wii_matches(options.skip_wii_matches);
   host::late_read::set_enabled(options.online_late_read);
 #ifndef MELEE_NO_SLIPPI
@@ -6088,6 +6090,7 @@ static bool write_settings_file_impl(const SettingsState& state, const RenderOpt
        << "\nonlinedelayauto " << (slippi::online::config().auto_delay ? 1 : 0)
        << "\noffline_delay " << (options.offline_delay ? 1 : 0)
        << "\noffline_delay_frames " << options.offline_delay_frames
+       << "\nslippi_teams_ffa " << (options.slippi_teams_ffa ? 1 : 0)
        << "\nskip_wii_matches " << (options.skip_wii_matches ? 1 : 0)
        << "\nearly_inputs3 " << (options.early_inputs ? 1 : 0) << "\nlate_read " << (options.online_late_read ? 1 : 0)
        << "\nquickchat " << slippi::online::config().chat
@@ -12487,6 +12490,13 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
       if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Ranked and Unranked never match you with a player on Melee for the Wii: that match is left and\n"
                           "the search goes on. Direct codes and Friends rooms are not affected.");
+      if (settings_toggle("Free-for-all in Slippi Teams", &options.slippi_teams_ffa)) {
+        slippi::online::set_teams_ffa(options.slippi_teams_ffa);
+        changed = true;
+      }
+      if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", settings_lang::text("Slippi Teams becomes a four-player free-for-all: any colour, and the last player standing wins.\n"
+                          "All four players need it on. On Slippi Dolphin that is AlexMD's \"Free for all\" Gecko code."));
       if (settings_toggle("Early inputs", &options.early_inputs)) {
         host::early_input::set_enabled(options.early_inputs);
         changed = true;
@@ -14334,8 +14344,10 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
         if (hand) {
           if (settings_toggle(c.name.c_str(), &c.wanted)) { changed = true; g_gecko_chosen = true; }
           if (ImGui::IsItemHovered())
-            ImGui::SetTooltip(settings_lang::text("Coded natively: while it is on, \"%s\" is on.\n"
-                              "Picture only, drawn by your game alone, so it also works online."), settings_lang::text(hand));
+            ImGui::SetTooltip(settings_lang::text(hand == user_gecko::kTeamsFfaCodeLabel
+                                  ? "Coded natively: while it is on, \"%s\" is on.\nAll four players need it on."
+                                  : "Coded natively: while it is on, \"%s\" is on.\n"
+                                    "Picture only, drawn by your game alone, so it also works online."), settings_lang::text(hand));
           ImGui::PopID();
           continue;
         }
@@ -14381,8 +14393,10 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
         if (hand) {
           if (settings_toggle(c.name.c_str(), &c.wanted)) { changed = true; g_gecko_chosen = true; }
           if (ImGui::IsItemHovered())
-            ImGui::SetTooltip(settings_lang::text("Coded natively: while it is on, \"%s\" is on.\n"
-                              "Picture only, drawn by your game alone, so it also works online."), settings_lang::text(hand));
+            ImGui::SetTooltip(settings_lang::text(hand == user_gecko::kTeamsFfaCodeLabel
+                                  ? "Coded natively: while it is on, \"%s\" is on.\nAll four players need it on."
+                                  : "Coded natively: while it is on, \"%s\" is on.\n"
+                                    "Picture only, drawn by your game alone, so it also works online."), settings_lang::text(hand));
           ImGui::PopID();
           continue;
         }

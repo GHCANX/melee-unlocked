@@ -349,6 +349,7 @@ struct RenderOptions {
   // (owner 11-22); 1.0.2 to 1.0.5 saved it off for everyone under early_inputs2, which is not read.
   bool early_inputs = true;
   bool skip_wii_matches = false;   // owner 12-12: Ranked / Unranked never play opponents on Melee for the Wii
+  bool slippi_teams_ffa = false;   // Slippi Teams plays as a free-for-all (slippi_online.h set_teams_ffa)
   // Variable online delay (owner 11-24: an option, off by default): the online late read, one frame less
   // than the chosen delay when the ping leaves room (slippi_online.cpp late_read). Ini key late_read.
   bool online_late_read = false;

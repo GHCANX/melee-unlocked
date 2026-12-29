@@ -2327,7 +2327,7 @@ static void online_start_melee(StartMeleeData* data)
      * and when all four picked the same team the host deals the teams out itself, so the picked
      * colour is the wrong team's for two of them (all four played in red). The console's online code
      * sets the costume from the team here; the menus already do (mu_slippi_menu.c splash_prep). */
-    if (data->rules.is_teams) {
+    if (data->rules.is_teams && !mu_slippi_teams_ffa_match()) {
         for (i = 0; i < online_ports(); i++) {
             data->players[i].color = mu_slippi_team_costume(data->players[i].team + 1, data->players[i].ckind);
         }

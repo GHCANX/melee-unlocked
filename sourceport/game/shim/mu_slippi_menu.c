@@ -3223,7 +3223,7 @@ static void splash_prep(GameModeState* state)
 
     /* Any team match, the six-seat Friends rooms (Triples) too (chiakii 12-05: all six wore the colours they
      * picked on the splash, their team colours in the match): the costume follows the team, as in the match. */
-    if (slp.mode == MU_SLP_MODE_TEAMS || gi[8]) {
+    if ((slp.mode == MU_SLP_MODE_TEAMS || gi[8]) && !mu_slippi_teams_ffa_match()) {
         for (i = 0; i < 6; i++) {
             if (i >= 4 && start->players[i].slot_type >= 3) {
                 continue;

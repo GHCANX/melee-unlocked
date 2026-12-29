@@ -2976,3 +2976,6 @@ Download, about %.0f MB = ダウンロード、約%.0f MB
 Phillip's AI playing %s as %s, from %s's games and self-play. Training starts again with the CPU as %s. = PhillipのAIが%sを%s風に使います。%sの試合と自己対戦から学習。CPUを%sにしてトレーニングをやり直します。
 Plays %s the way %s does, learned from %s's own games. Training starts again with the CPU as %s. = %sを%sのように使います。%sの試合から学習。CPUを%sにしてトレーニングをやり直します。
 %s's habits on the CPU: attacks, movement, shields, techs and ledge options. Training starts again with the CPU as %s. = %sのクセをCPUに反映：攻撃、移動、シールド、受け身、崖の行動。CPUを%sにしてトレーニングをやり直します。
+Free-for-all in Slippi Teams = Slippi Teamsで全員が敵
+Slippi Teams becomes a four-player free-for-all: any colour, and the last player standing wins.\nAll four players need it on. On Slippi Dolphin that is AlexMD's "Free for all" Gecko code. = Slippi Teamsが4人の乱闘になります。色は自由で、最後まで残った人の勝ちです。\n4人全員がオンにする必要があります。Slippi DolphinではAlexMDのGeckoコード「Free for all」です。
+Coded natively: while it is on, "%s" is on.\nAll four players need it on. = ネイティブ対応: オンの間「%s」がオンになります。\n4人全員がオンにする必要があります。

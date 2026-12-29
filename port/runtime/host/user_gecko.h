@@ -159,6 +159,10 @@ uint32_t arcade_bits_of_codes();
 // Both are picture only, drawn by this game alone, so they are allowed online too.
 constexpr const char kLocalTagCodeLabel[] = "Ally indicators online (Community codes)";
 constexpr const char kPalStockCodeLabel[] = "PAL Stock Icons";
+//  - AlexMD's "Free for all over Slippi Teams mode" (its branch at 8016C430: a team game ends as a
+//    free-for-all does): slippi_teams_ffa.h. Not picture only: everyone in the match needs it.
+constexpr const char kTeamsFfaCodeLabel[] = "Free-for-all in Slippi Teams";
+bool is_teams_ffa(const Code& c);
 const char* hand_port(const Code& c);
 // What the switched-on hand-ported codes ask for, recomputed by the caller as often as it likes
 // (game thread only: the codes list changes there).
@@ -167,6 +171,7 @@ struct HandPorts {
   std::string local_tag_text;    // the code's own tag as printable ASCII ("" = the usual YOU)
   bool local_tag_arrow = false;  // the code's tag is an arrow: an arrow is drawn instead of text
   bool pal_stock_icons = false;
+  bool teams_ffa = false;        // Slippi Teams plays as a free-for-all
 };
 HandPorts hand_ports_of_codes();
 // The tag text a local player tag code carries, as printable ASCII, from the Shift JIS words after its

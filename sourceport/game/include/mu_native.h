@@ -30,6 +30,7 @@ void mu_online_rules_clear(void);
 int mu_online_rules_mode(void);            /* Slippi online mode id, -1 when not set */
 int mu_online_frozen_stadium(void);        /* match-state alt stage mode byte */
 int mu_online_rules_is_teams(void);
+int mu_teams_ffa_rule(void);              /* this Slippi Teams match (or its replay) ends as a free-for-all */
 int mu_online_rules_local_port(void);    /* -1 when not set */
 int mu_ps_frozen_toggle(void);             /* online byte online, the replay's toggle in playback */
 
@@ -770,6 +771,7 @@ int mu_ucf_enabled(void);   /* General Codes on, and the replay (if any) carries
 #define MU_RC_PS_PRELOAD 0x00040000u
 /* Slippi 3.7.0's Initialize Stage Data resets (Reset Castle Wind 801CD37C, Reset Kongo Log Bridge
  * 801D69B0). The host's MU_REPLAY_CODE_* for them must use the same bits. */
+#define MU_RC_TEAMS_FFA 0x00200000u   /* AlexMD's free-for-all over Slippi Teams */
 #define MU_RC_CASTLE_WIND_RESET 0x00080000u
 #define MU_RC_KONGO_LOG_RESET 0x00100000u
 struct StartMeleeData;
@@ -1137,6 +1139,8 @@ struct CSSData;
 struct HSD_JObj;
 int mu_slippi_css_online(void);              /* flag on and major 8 state 0 */
 int mu_slippi_css_teams(void);               /* ... and the Teams mode */
+int mu_slippi_css_teams_ffa(void);           /* Slippi Teams, played as a free-for-all */
+int mu_slippi_teams_ffa_match(void);         /* ... and the match about to start is one */
 /* The 4-player Friends lobby's 4-door select (shim/mu_slippi_menu.c; screen in mu_friends4_css.inc,
  * wire in port/runtime/abi/mu_lobby_wire.h). mu_slippi_css_online() is 0 there: it is Melee's VS select. */
 struct MuLobbyView;

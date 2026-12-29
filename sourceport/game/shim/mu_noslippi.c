@@ -115,6 +115,9 @@ void mu_online_rules_clear(void)
 int mu_online_rules_mode(void) { return rules_mode; }
 int mu_online_frozen_stadium(void) { return rules_frozen_stadium; }
 int mu_online_rules_is_teams(void) { return rules_is_teams; }
+int mu_teams_ffa_rule(void) { return 0; }
+int mu_slippi_css_teams_ffa(void) { return 0; }
+int mu_slippi_teams_ffa_match(void) { return 0; }
 int mu_online_rules_local_port(void) { return rules_local_port; }
 /* Read only under MU_RC_PS_FROZEN_CHECK, which this build never turns on. */
 int mu_stadium_frozen_option(void);   /* shim/mu_te.c */

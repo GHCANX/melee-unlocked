@@ -11,6 +11,7 @@ int mu_replay_abi_active(void);
 static int rules_mode = -1;
 static int rules_frozen_stadium;
 static int rules_is_teams;
+static int rules_teams_ffa;
 static int rules_local_port = -1;
 
 void mu_online_rules_set(int mode, int frozen_stadium, int is_teams, int local_port)
@@ -22,6 +23,7 @@ void mu_online_rules_set(int mode, int frozen_stadium, int is_teams, int local_p
         mu_slippi_state()->frozen_toggle = (unsigned char) rules_frozen_stadium;
     }
     rules_is_teams = is_teams != 0;
+    rules_teams_ffa = is_teams != 0 && mu_slippi_teams_ffa_match();
     rules_local_port = local_port;
 }
 
@@ -30,6 +32,7 @@ void mu_online_rules_clear(void)
     rules_mode = -1;
     rules_frozen_stadium = 0;
     rules_is_teams = 0;
+    rules_teams_ffa = 0;
     rules_local_port = -1;
 }
 
@@ -46,6 +49,16 @@ int mu_online_frozen_stadium(void)
 int mu_online_rules_is_teams(void)
 {
     return rules_is_teams;
+}
+
+/* AlexMD's "Free for all over Slippi Teams mode" (christian 12-04, 12-28): the match stays a Slippi Teams match
+ * on the wire, no stock is shared and it ends when one player is left. Everyone in the match runs it. */
+int mu_teams_ffa_rule(void)
+{
+    if (mu_online_active()) {
+        return rules_teams_ffa;
+    }
+    return mu_replay_code(MU_RC_TEAMS_FFA);
 }
 
 int mu_online_rules_local_port(void)

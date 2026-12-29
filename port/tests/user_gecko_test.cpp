@@ -729,6 +729,13 @@ void test_hand_ports() {
   CHECK(hand_port(pal) == kPalStockCodeLabel);
   Code other; other.name = "Optional: Show Friendly Player Indicators"; other.lines = {{0xC2100010u, 1u}, {0x60000000u, 0u}};
   CHECK(hand_port(other) == nullptr);   // the name alone is nothing
+  // AlexMD's "Free for all over Slippi Teams mode": every version has the branch at 8016C430.
+  Code ffa; ffa.name = "mine"; ffa.lines = {{0x0416C430u, 0x4BFFFB45u}, {0x0416BA7Cu, 0x4800004Cu}, {0x04663A14u, 0x60000000u}};
+  CHECK(hand_port(ffa) == kTeamsFfaCodeLabel);
+  codes() = {ffa};
+  CHECK(!hand_ports_of_codes().teams_ffa);   // off
+  codes()[0].wanted = true;
+  CHECK(hand_ports_of_codes().teams_ffa);
   codes() = {you, name, pal};
   HandPorts h = hand_ports_of_codes();
   CHECK(!h.local_tag && !h.pal_stock_icons);   // nothing wanted

@@ -1016,7 +1016,11 @@ std::string local_tag_text_of(const Code& c, bool* arrow) {
   return "";
 }
 
+bool is_teams_ffa(const Code& c) {
+  return std::find(c.lines.begin(), c.lines.end(), std::pair<uint32_t, uint32_t>(0x0416C430u, 0x4BFFFB45u)) != c.lines.end();
+}
 const char* hand_port(const Code& c) {
+  if (is_teams_ffa(c)) return kTeamsFfaCodeLabel;
   for (const auto& inj : injections(c)) {
     if (is_local_tag_hook(inj.first)) return kLocalTagCodeLabel;
     if (is_pal_stock(inj.first, inj.second)) return kPalStockCodeLabel;
@@ -1030,6 +1034,7 @@ HandPorts hand_ports_of_codes() {
     if (!c.wanted) continue;   // the player's own switch: these never "run" as PowerPC here
     const char* port = hand_port(c);
     if (port == kPalStockCodeLabel) h.pal_stock_icons = true;
+    if (port == kTeamsFfaCodeLabel) h.teams_ffa = true;
     if (port != kLocalTagCodeLabel) continue;
     h.local_tag = true;
     bool arrow = false;

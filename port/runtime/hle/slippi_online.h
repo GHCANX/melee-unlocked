@@ -122,6 +122,11 @@ int local_player_slot();
 uint32_t remote_shield_color(int slot);
 // Owner 12-12: Ranked and Unranked searches skip opponents on Melee for the Wii (never Direct or Friends rooms).
 void set_skip_wii_matches(bool on);
+// Slippi Teams as a free-for-all (Settings, or AlexMD's Gecko code switched on): four players, any colour, the last one
+// standing wins. Everyone in the match needs it, Slippi Dolphin players through the Gecko code. Game thread.
+void set_teams_ffa(bool on);
+bool teams_ffa_next();    // this player's next Slippi Teams match is one
+bool teams_ffa_match();   // the match being set up, or running, is one
 bool remote_is_wii(int slot);   // that slot's player is on Melee for the Wii
 // Simulation-thread snapshot for local display; names never enter the synchronized game state.
 std::array<std::string, 4> player_names_for_overlay();

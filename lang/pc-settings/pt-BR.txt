@@ -2884,3 +2884,6 @@ Download, about %.0f MB = Baixar, cerca de %.0f MB
 Phillip's AI playing %s as %s, from %s's games and self-play. Training starts again with the CPU as %s. = A IA do Phillip joga de %s como %s, com base em partidas de %s e jogando contra si mesma. O treino recomeça com a CPU de %s.
 Plays %s the way %s does, learned from %s's own games. Training starts again with the CPU as %s. = Joga de %s como %s, aprendido com partidas de %s. O treino recomeça com a CPU de %s.
 %s's habits on the CPU: attacks, movement, shields, techs and ledge options. Training starts again with the CPU as %s. = Os hábitos de %s na CPU: ataques, movimento, escudos, techs e opções na borda. O treino recomeça com a CPU de %s.
+Free-for-all in Slippi Teams = Todos contra todos no Slippi Teams
+Slippi Teams becomes a four-player free-for-all: any colour, and the last player standing wins.\nAll four players need it on. On Slippi Dolphin that is AlexMD's "Free for all" Gecko code. = O Slippi Teams vira um todos contra todos de quatro: qualquer cor, e vence quem ficar por último.\nOs quatro jogadores precisam ativar. No Slippi Dolphin é o código Gecko "Free for all" do AlexMD.
+Coded natively: while it is on, "%s" is on.\nAll four players need it on. = Feito nativamente: enquanto estiver ligado, "%s" fica ligado.\nOs quatro jogadores precisam ativar.

@@ -3516,8 +3516,10 @@ int32_t h_slippi_command(uint8_t command, const uint8_t* payload, uint32_t paylo
           append_be32(reply, slippi::online::arena_pairing());
           // bit 0: the room locks in a random stage itself (tests); bit 1: this player is in a room now;
           // bit 2: the room's next game is a free-for-all (no team toggle, Start locks in a random stage)
+          // bit 3: Slippi Teams is a free-for-all for this player (no team toggle); bit 4: the match being set up is one
           reply.push_back((slippi::arena::locks_in_itself() ? 1 : 0) | (slippi::arena::in_room() ? 2 : 0) |
-                          (slippi::arena::css_ffa() ? 4 : 0));
+                          (slippi::arena::css_ffa() ? 4 : 0) | (slippi::online::teams_ffa_next() ? 8 : 0) |
+                          (slippi::online::teams_ffa_match() ? 16 : 0));
           return true;
         }
         if (c == CMD_VS_PRO) {   // shim/mu_practice_cpu.c: one byte per port, 0xFF for the game's own CPU
@@ -5880,6 +5882,8 @@ uint32_t replay_codes(const Slippi::GameSettings& s, uint8_t* ps_frozen_toggle) 
       {0x800908F4, kUcfShared, "UCF tumble"},
       {0x8016E510, MU_REPLAY_CODE_NEUTRAL_SPAWN, "NeutralSpawn"},
       {0x801239A8, MU_REPLAY_CODE_FREEZE_GLITCH, "FreezeGlitchFix"},
+      {0x8016C430, MU_REPLAY_CODE_TEAMS_FFA, "Free for all over Slippi Teams"},
+      {0x8016BA7C, MU_REPLAY_CODE_TEAMS_FFA, "Free for all over Slippi Teams, no stock sharing"},
       {0x801C154C, MU_REPLAY_CODE_INIT_STAGE_DATA, "Init Stage Data"},
       {0x80068EEC, MU_REPLAY_CODE_INIT_PLAYER_DATA, "Init Player Data"},
       {0x8006A880, MU_REPLAY_CODE_OFFSCREEN_DAMAGE, "BrawlOffscreenDamage"},
@@ -6259,6 +6263,16 @@ void h_replay_event(uint8_t command, const uint8_t* payload, uint32_t size) {
     std::vector<uint8_t> codes;
     if (online) {
       codes.assign(std::begin(native_online_recording_codes), std::end(native_online_recording_codes));
+      if (slippi::online::teams_ffa_match()) {   // as a Dolphin with AlexMD's code on records it, so the replay ends where the match did
+        const uint8_t ffa[] = {0x04, 0x16, 0xC4, 0x30, 0x4B, 0xFF, 0xFB, 0x45, 0x04, 0x16, 0xBA, 0x7C, 0x48, 0x00, 0x00, 0x4C};
+        size_t end = 0;   // before the list's end marker (padding follows it)
+        while (end + 8 <= codes.size() && codes[end] != 0xFF) {
+          const uint32_t n = (uint32_t)codes[end + 4] << 24 | (uint32_t)codes[end + 5] << 16 | (uint32_t)codes[end + 6] << 8 | codes[end + 7];
+          const uint8_t type = codes[end] & 0xFE;
+          end += type == 0xC0 || type == 0xC2 ? 8 + (size_t)n * 8 : type == 0x08 ? 16 : type == 0x06 ? 8 + ((n + 7) & ~7u) : 8;
+        }
+        codes.insert(codes.begin() + std::min(end, codes.size()), std::begin(ffa), std::end(ffa));
+      }
       const uint32_t game = ++g_online_games;
       for (int b = 0; b < 4; ++b) start[0x2F0 + b] = (uint8_t)(game >> (24 - 8 * b));
     } else if (!host::options.vanilla_game) {

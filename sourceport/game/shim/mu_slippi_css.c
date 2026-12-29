@@ -140,11 +140,26 @@ static int doubles_teams(void)
  * random stage (the host picks the stage from the doubles list, the same on every fighter). Read
  * from the host's arena reply (arena_pairing below) on entry and every frame of the select. */
 static int arena_ffa_css;
+/* Slippi Teams as a free-for-all (the player's setting or AlexMD's Gecko code): no team toggle, any colour. */
+static int teams_ffa_css;
+static int teams_ffa_match;
 static u32 arena_pairing(int* test_room, int* in_room);
 
 int mu_slippi_css_teams(void)
 {
-    return mu_slippi_css_online() && mu_slippi_state()->mode == MU_SLP_MODE_TEAMS && !arena_ffa_css;
+    return mu_slippi_css_online() && mu_slippi_state()->mode == MU_SLP_MODE_TEAMS && !arena_ffa_css && !teams_ffa_css;
+}
+
+int mu_slippi_css_teams_ffa(void)
+{
+    return teams_ffa_css && mu_slippi_state()->mode == MU_SLP_MODE_TEAMS;
+}
+
+int mu_slippi_teams_ffa_match(void)
+{
+    int t, i;
+    arena_pairing(&t, &i);
+    return teams_ffa_match;
 }
 
 int mu_slippi_css_arena_ffa(void)
@@ -289,12 +304,16 @@ static u32 arena_pairing(int* test_room, int* in_room)
     *test_room = 0;
     *in_room = 0;
     arena_ffa_css = 0;
+    teams_ffa_css = 0;
+    teams_ffa_match = 0;
     if (mu_online_abi_command(CMD_ARENA_PAIRING, NULL, 0, reply, sizeof reply, &got) != 0 || got < 4) {
         return 0;
     }
     *test_room = got >= 5 && (reply[4] & 1) != 0;   /* the host locked in a random stage itself */
     *in_room = got >= 5 && (reply[4] & 2) != 0;     /* the player is in a room now (the count outlives it) */
     arena_ffa_css = got >= 5 && (reply[4] & 4) != 0; /* the room's next game is a free-for-all */
+    teams_ffa_css = got >= 5 && (reply[4] & 8) != 0;    /* Slippi Teams is one, for this player */
+    teams_ffa_match = got >= 5 && (reply[4] & 16) != 0; /* the match everyone agreed on is one */
     return (u32) reply[0] << 24 | (u32) reply[1] << 16 | (u32) reply[2] << 8 | reply[3];
 }
 
@@ -878,7 +897,7 @@ int mu_slippi_css_block_costume_change(void)
     if (!mu_slippi_css_online()) {
         return 0;
     }
-    return mu_slippi_state()->mode == MU_SLP_MODE_TEAMS || dt.msrb.local_ready != 0;
+    return (mu_slippi_state()->mode == MU_SLP_MODE_TEAMS && !teams_ffa_css) || dt.msrb.local_ready != 0;
 }
 
 /* SkipReturnToCssSound (mnCharSel_802640A0, before the voice of any CSS with match_type != 0,
@@ -1080,7 +1099,7 @@ static void pick_preview_frame(void)
         ck = ext >= 0 ? (u8) ext : 0xFF;
     }
 #endif
-    if (st->mode == MU_SLP_MODE_TEAMS && st->team_idx >= 1 && st->team_idx <= 3) {
+    if (st->mode == MU_SLP_MODE_TEAMS && !teams_ffa_css && st->team_idx >= 1 && st->team_idx <= 3) {
         team = (u8) (st->team_idx - 1);
     }
     mu_pick_preview_send(ck, color, team, count, kinds, colors, dt.msrb.local_ready != 0);

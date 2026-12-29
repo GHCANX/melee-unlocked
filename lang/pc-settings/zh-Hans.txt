@@ -2977,3 +2977,6 @@ Download, about %.0f MB = 下载，约 %.0f MB
 Phillip's AI playing %s as %s, from %s's games and self-play. Training starts again with the CPU as %s. = Phillip 的 AI 使用%s模仿 %s，学习自 %s 的比赛和自我对战。训练将重新开始，电脑使用%s。
 Plays %s the way %s does, learned from %s's own games. Training starts again with the CPU as %s. = 使用%s，打法模仿 %s，学习自 %s 的比赛。训练将重新开始，电脑使用%s。
 %s's habits on the CPU: attacks, movement, shields, techs and ledge options. Training starts again with the CPU as %s. = 电脑采用 %s 的习惯：攻击、移动、护盾、受身和边缘动作。训练将重新开始，电脑使用%s。
+Free-for-all in Slippi Teams = Slippi Teams混战
+Slippi Teams becomes a four-player free-for-all: any colour, and the last player standing wins.\nAll four players need it on. On Slippi Dolphin that is AlexMD's "Free for all" Gecko code. = Slippi Teams变成四人混战：颜色任选，最后留下的人获胜。\n四名玩家都要开启。在Slippi Dolphin上是AlexMD的Gecko代码“Free for all”。
+Coded natively: while it is on, "%s" is on.\nAll four players need it on. = 原生实现：开启时，“%s”也会开启。\n四名玩家都要开启。

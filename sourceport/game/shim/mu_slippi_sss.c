@@ -131,7 +131,8 @@ int mu_slippi_sss_lock_in(int stage_behavior)
         sel.char_color = css->vs.start.players[port].color;
     }
     sel.char_opt = 1;   /* merge character */
-    sel.team_id = s->mode == MU_SLP_MODE_TEAMS ? (u8) (s->team_idx - 1) : 0;
+    /* A free-for-all: everyone on the first team, as AlexMD's code sends it, and the teams are dealt. */
+    sel.team_id = s->mode == MU_SLP_MODE_TEAMS && !mu_slippi_css_teams_ffa() ? (u8) (s->team_idx - 1) : 0;
     if (stage_behavior == -1) {
         sel.stage_id = 0;
         sel.stage_opt = MU_SLP_STAGE_UNSET;
