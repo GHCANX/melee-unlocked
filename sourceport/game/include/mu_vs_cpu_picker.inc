@@ -212,7 +212,7 @@ static int mu_vs_cpu_lobby_door(int port)
 }
 static int mu_vs_cpu_lobby(void)
 {
-    return mu_lobby_css() && mu_f4_host() && !mu_f4_doubles() && mu_f4_doors_built() == 4 && (mu_f4.view.flags & MU_LOBBY_F_KNOWN) &&
+    return mu_lobby_css() && mu_f4_host() && !mu_f4_doubles() && (mu_f4_doors_built() == 4 || mu_f4_doors_built() == 6) && (mu_f4.view.flags & MU_LOBBY_F_KNOWN) &&
            !(mu_f4.view.mode & (MU_LOBBY_M_SQUAD | MU_LOBBY_M_MELEEVS));
 }
 static void mu_vs_cpu_close(void)
@@ -289,11 +289,31 @@ static int mu_vs_cpu_hand(struct CSSCursorData* cursor)
             mu_vs_cpu_choose();
         }
     }
+    if (mu_vs_cpu.lobby) {   /* tests: MELEE_TEST_LOBBY_CPU_PICK=<door>,<row>: the host's list opens there after 5 s, picks 2 s later */
+        static int test_frames;
+        const char* v = mu_test_getenv("MELEE_TEST_LOBBY_CPU_PICK");
+        if (v && v[0] >= '0' && v[0] <= '5' && v[1] == ',') {
+            ++test_frames;
+            if (test_frames == 300 && mu_vs_cpu_lobby_door(v[0] - '0')) {
+                CSSDoor* door = &mnCharSel_803F0DFC.doors[v[0] - '0'];
+                mu_vs_cpu.door = v[0] - '0';
+                mu_vs_cpu.owner = cursor->x4;
+                mu_vs_cpu.choice = v[2] - '0';
+                mu_vs_cpu.box[0] = (door->togglebtn_left + door->togglebtn_right) / 2.0f - 7.0f;
+                if (mu_vs_cpu.box[0] > 17.0f) mu_vs_cpu.box[0] = 17.0f;
+                mu_vs_cpu.box[1] = 12.0f;
+                mu_vs_cpu.box[2] = mu_vs_cpu.box[0] + 14.5f;
+                mu_vs_cpu.box[3] = mu_vs_cpu.box[1] - 2.55f - 1.65f * mu_vs_cpu_place(MU_VS_CPU_ROWS);
+                mu_vs_cpu_menu();
+            } else if (test_frames == 420 && mu_vs_cpu.door >= 0) mu_vs_cpu_lobby_choose();
+            if (test_frames >= 300 && test_frames <= 420) return 1;
+        }
+    }
     if (mu_vs_cpu.door < 0) {
         trigger = HSD_PadCopyStatus[cursor->x4].trigger;
         if (!(trigger & HSD_PAD_A) || cursor->x5 == 1 ||
             cursor->x10 >= 0.2f || cursor->x10 <= -4.6f) return 0;
-        for (port = 0; port < 4; ++port) {
+        for (port = 0; port < (mu_vs_cpu.lobby ? mu_f4_doors_open() : 4); ++port) {   /* Triples: doors 5 and 6 too (ImpX 12-28) */
             CSSDoor* door = &mnCharSel_803F0DFC.doors[port];
             if (cursor->xC <= door->togglebtn_left || cursor->xC >= door->togglebtn_right) continue;
             if (mu_vs_cpu.lobby && !mu_vs_cpu_lobby_door(port)) continue;
