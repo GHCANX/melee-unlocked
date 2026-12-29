@@ -4086,8 +4086,9 @@ static std::atomic<bool> g_teams_ffa_setting{false};
 static bool g_teams_ffa_match = false;
 void set_teams_ffa(bool on) { g_teams_ffa_setting.store(on, std::memory_order_relaxed); }
 bool teams_ffa_next() {
-  // The setting is the Source Port's; the Static Recomp plays it when the Gecko code itself is on.
-  const bool on = (host::game_image && g_teams_ffa_setting.load(std::memory_order_relaxed)) || user_gecko::hand_ports_of_codes().teams_ffa;
+  // The Source Port only: the Static Recomp runs no player codes online (static_gecko.cpp), so its matches stay team games.
+  if (!host::game_image) return false;
+  const bool on = g_teams_ffa_setting.load(std::memory_order_relaxed) || user_gecko::hand_ports_of_codes().teams_ffa;
   return on && !yougame::session() && !slippi::arena::in_room();
 }
 bool teams_ffa_match() { return g_teams_ffa_match; }

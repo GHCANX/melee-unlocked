@@ -104,7 +104,8 @@ void run(const std::vector<Code>& codes) {
     return;
   }
   std::vector<uint32_t> next;
-  for (const auto& code : codes) if (code.enabled && code.supported) {
+  // AlexMD's Slippi Teams code writes into Slippi Dolphin's own code list, whose addresses hold other things here.
+  for (const auto& code : codes) if (code.enabled && code.supported && !is_teams_ffa(code)) {
     for (const auto& line : code.lines) { next.push_back(line.first); next.push_back(line.second); }
     // Codes in one list retain the console's shared base, pointer and registers.
   }

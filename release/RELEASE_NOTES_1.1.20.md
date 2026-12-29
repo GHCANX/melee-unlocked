@@ -12,3 +12,4 @@ Linux: download `MeleeUnlocked-1.1.20-linux-x86_64.tar.gz`, extract it, and run 
 
 - **Friends rooms, team color:** changing your team color no longer makes you sit out and watch. The eye button is now under the color.
 - **Friends rooms, player cards:** win stars no longer cover the text at the bottom of the cards, and the Invite and Ready bars line up with them.
+- **Static Recomp (Legacy) online:** characters no longer jump out of place for a moment when the connection makes the game correct itself.
