@@ -300,7 +300,8 @@ int main(int argc, char** argv) {
   obs.frame++; obs.reset = 1;
   CHECK(act(obs, a)); CHECK(g_slots[0].prev[1][0] == 0);
   obs.reset = 0; obs.pro = 4; CHECK(!act(obs, a));
-  obs.pro = 0; obs.slot = 4; CHECK(!act(obs, a));
+  obs.pro = 0; obs.slot = 5; CHECK(act(obs, a));   // Triples: players five and six too
+  obs.slot = 6; CHECK(!act(obs, a));
   obs.slot = 0; obs.self.num[0] = std::numeric_limits<float>::infinity(); CHECK(!act(obs, a));
   obs.self.num[0] = 0;
   g_specialists[4] = model; g_specialists[4].n_pros = 1; g_specialists[4].pro.resize(1);
