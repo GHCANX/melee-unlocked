@@ -489,6 +489,13 @@ class TwoDoorsOnTheLeft(unittest.TestCase):
     def test_nothing_moves_the_doors(self):
         # Code only: a comment may say the beta's grey-strip buttons are centred (not a door).
         code = re.sub(r'/\*.*?\*/|//[^\n]*', '', self.inc, flags=re.S)
+        # The one thing that moves sideways is the wins' stars (1.1.20: off the row Controls and the pros' names
+        # use), never a door: their own function, which must not reach for one.
+        wins = re.search(r'static void mu_f4_stars\(void\)\n\{.*?\n\}\n', code, flags=re.S).group(0)
+        self.assertEqual(wins.count('HSD_JObjSetTranslateX(star,'), 1)
+        self.assertIn('data2.ko_stars[i].joint', wins)
+        self.assertNotIn('doors[', wins)
+        code = code.replace(wins, '')
         for gone in ('mu_f4_centre', 'mu_f4_uncentre', 'mu_f4_dx', 'mu_f4_labels', 'centre_dx', 'centred',
                      'MU_F4_CENTRE_', 'label_put', 'HSD_JObjSetTranslateX'):
             self.assertNotIn(gone, code, gone)
