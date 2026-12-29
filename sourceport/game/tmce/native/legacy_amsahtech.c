@@ -105,7 +105,7 @@ static void AmsahTechThink(GOBJ *gobj)
     lg_UpdatePosition(pl.p2_gobj);
     /* the ECB values for the ground line */
     EnvironmentCollision_WaitLanding(pl.p2_gobj);
-    Fighter_SetGrounded(p2);
+    lg_SetGrounded(pl.p2_gobj);
 
     /* the up B timer */
     v->upb_timer = LG_OPTION(md, OPT_UPB_TIMER) == 1 ? 50 : 30;

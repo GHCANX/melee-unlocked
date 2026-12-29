@@ -344,6 +344,9 @@ void lg_Custom_InterruptRebirthWait(GOBJ *gobj);
 void lg_UpdatePosition(GOBJ *gobj);
 /* GetGroundCenter: r3 ground line; the middle of the line (f1, f2). */
 void lg_GetGroundCenter(int line, float *x, float *y);
+/* Fighter_SetGrounded, only with a floor under the fighter: without one the game stops itself ("fighter ground no under
+ * Id"), which a Stage Builder stage without a floor in its middle did (report 12-29). The fighter then stays in the air. */
+void lg_SetGrounded(GOBJ *gobj);
 /* PlacePlayersCenterStage (+ _Loop, _IncLoop, _Exit): r3 ground line (from StageGetGroundID_*); every
  * fighter to that line's middle, P1 6 left facing right, P2 6 right facing left, grounded in Wait. */
 void lg_PlacePlayersCenterStage(int line);

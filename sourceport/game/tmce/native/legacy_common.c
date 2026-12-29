@@ -109,7 +109,25 @@ int lg_StageGetGroundID_Platform(void) { return *stage_table_entry(lg_StageGroun
  * count them themselves: a proc of priority 0 runs ahead of the event's think each frame, so the
  * think sees 1 on its first frame, as on the console. */
 static int lg_frame_counter;
-static void lg_FrameCounterThink(GOBJ *gobj) { lg_frame_counter++; }
+/* A Stage Builder stage makes its floors in a proc of its own (mexstages/stagebuilder, priority 4), after the event's
+ * think: on the event's first frame there was no floor anywhere, and placing the players on it stopped the game
+ * ("fighter ground no under Id", report 12-29). There the event starts two frames later, its own first frame still 1. */
+extern int sb_play_active(void);
+static int lg_floor_wait;
+static void (*lg_waiting_think)(GOBJ *);
+static void lg_WaitForFloorThink(GOBJ *gobj)
+{
+    if (lg_floor_wait == 0) {
+        lg_waiting_think(gobj);
+    }
+}
+static void lg_FrameCounterThink(GOBJ *gobj)
+{
+    if (lg_floor_wait > 0 && --lg_floor_wait > 0) {
+        return;
+    }
+    lg_frame_counter++;
+}
 
 GOBJ *lg_CreateEventThinkFunction(void (*think)(GOBJ *), int priority, const u8 *window_info, const char *window_text)
 {
@@ -123,7 +141,9 @@ GOBJ *lg_CreateEventThinkFunction(void (*think)(GOBJ *), int priority, const u8 
 
     /* Create Event Think */
     event_gobj = GObj_Create(6, 7, 80);
-    GObj_AddProc(event_gobj, think, priority);
+    lg_floor_wait = sb_play_active() ? 3 : 0;
+    lg_waiting_think = think;
+    GObj_AddProc(event_gobj, lg_floor_wait != 0 ? lg_WaitForFloorThink : think, priority);
     ed = HSD_MemAlloc(sizeof(LgEventData));
     GObj_AddUserData(event_gobj, 0, HSD_Free, ed);
     memset(ed, 0, sizeof(LgEventData));
@@ -681,7 +701,7 @@ void lg_MoveCPU(GOBJ *p1_gobj, GOBJ *p2_gobj, LgSaveState *ss)
     Fighter_EnterWait(p2_gobj);
     lg_UpdatePosition(p2_gobj);
     EnvironmentCollision_WaitLanding(p2_gobj);
-    Fighter_SetGrounded(p2);
+    lg_SetGrounded(p2_gobj);
 
     follower = lg_CheckIfPlayerHasAFollower(p2_gobj, &follower_data);
     if (follower != 0) {
@@ -694,7 +714,7 @@ void lg_MoveCPU(GOBJ *p1_gobj, GOBJ *p2_gobj, LgSaveState *ss)
         Fighter_EnterWait(follower);
         lg_UpdatePosition(follower);
         EnvironmentCollision_WaitLanding(follower);
-        Fighter_SetGrounded(follower_data);
+        lg_SetGrounded(follower);
     }
     lg_SaveState_Save(ss, 1);
     lg_PlaySFX(0xDD);
@@ -933,19 +953,54 @@ int lg_FindGroundUnderCoordinate(float x, float y, float *out_x, float *out_y, i
     return raycast_ground(x, y, x, y - 1000.0F, out_x, out_y, out_line);
 }
 
+extern _Bool ft_80084A18(GOBJ *gobj);   /* the fighter's floor line is there and on */
+void lg_SetGrounded(GOBJ *gobj)
+{
+    if (ft_80084A18(gobj)) {
+        Fighter_SetGrounded(gobj->userdata);
+    }
+}
+
+/* Where a fighter can stand nearest to x: x itself, or on a stage without a floor there (a Stage Builder stage can have a
+ * gap in its middle) the closest place to either side with a floor `half` to its left and to its right. */
+static float lg_NearestFloorX(float x, float y, float half)
+{
+    float px, py;
+    int line, step, side;
+    for (step = 0; step <= 60; step++) {
+        for (side = 0; side < (step != 0 ? 2 : 1); side++) {
+            const float at = x + (side != 0 ? 4.0F : -4.0F) * step;
+            if (lg_FindGroundUnderCoordinate(at - half, y + 10.0F, &px, &py, &line) &&
+                lg_FindGroundUnderCoordinate(at + half, y + 10.0F, &px, &py, &line)) {
+                /* a little in from the edge, when there is room */
+                const float in = at + (side != 0 ? 4.0F : -4.0F);
+                if (step != 0 && lg_FindGroundUnderCoordinate(in - half, y + 10.0F, &px, &py, &line) &&
+                    lg_FindGroundUnderCoordinate(in + half, y + 10.0F, &px, &py, &line)) {
+                    return in;
+                }
+                return at;
+            }
+        }
+    }
+    return x;
+}
+
 void lg_PlacePlayerOnGround(GOBJ *gobj)
 {
     FighterData *fp = gobj->userdata;
     float x, y;
     int line;
-    if (lg_FindGroundNearPlayer(gobj, 0.0F, 0.0F, &x, &y, &line)) {
+    int found;
+    fp->phys.pos.X = lg_NearestFloorX(fp->phys.pos.X, fp->phys.pos.Y, 0.0F);
+    found = lg_FindGroundNearPlayer(gobj, 0.0F, 0.0F, &x, &y, &line);
+    if (found) {
         fp->phys.pos.X = x;
         fp->phys.pos.Y = y;
         lg_FtSetU32(fp, 0x83C, line);
     }
     lg_UpdatePosition(gobj);
     EnvironmentCollision_WaitLanding(gobj);
-    Fighter_SetGrounded(fp);
+    lg_SetGrounded(gobj);
 }
 
 void lg_PlacePlayersCenterStage_DoStuff(GOBJ *gobj, int line)
@@ -958,6 +1013,7 @@ void lg_PlacePlayersCenterStage_DoStuff(GOBJ *gobj, int line)
     Fighter_InitData(gobj);
     lg_GetGroundCenter(line, &cx, &cy);
     fp->facing_direction = (float) constants[0];
+    cx = lg_NearestFloorX(cx, cy, 6.0F);   /* both players, 6 to each side of it */
     fp->phys.pos.X = (float) constants[1] + cx;
     fp->phys.pos.Y = cy;
     Fighter_EnterWait(gobj);
