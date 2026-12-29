@@ -5303,7 +5303,7 @@ static bool lobby_command(const uint8_t* p, uint32_t n, std::vector<uint8_t>& q)
     }
     // Tests only: a test host without CPU assists (MELEE_TEST_FRIENDS_LOBBY, no MELEE_TEST_LOBBY_MELEEVS) opens CPU
     // seats an earlier run left in its kept room, one a revision, so a people-only test starts from people only.
-    static const bool test_people_only = host::test_env::getenv("MELEE_TEST_FRIENDS_LOBBY") && !(test_meleevs && *test_meleevs);
+    static const bool test_people_only = host::test_env::getenv("MELEE_TEST_FRIENDS_LOBBY") && !(test_meleevs && *test_meleevs) && !(test_pros && *test_pros);
     if (op == MU_LOBBY_OP_READ && test_people_only && lobby.control) {
       lobby.control->post([](lb::Session& s) {
         static int64_t acted = -1;

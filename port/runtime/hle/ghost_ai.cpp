@@ -60,8 +60,8 @@ Model g_specialists[kSpecialists];
 int g_specialist_status[kSpecialists] = {}; // tried only when selected: 0 unknown, 1 loaded, -1 absent/bad
 int g_loaded = 0;   // 0 not tried, 1 loaded, -1 missing or bad
 bool g_enabled = false;
-Slot g_slots[4];
-struct Ko { bool dead = false; float percent = 0, x = 0, y = 0; unsigned motion = 0; unsigned logged = 0; bool any = false; } g_ko[4];
+Slot g_slots[6];
+struct Ko { bool dead = false; float percent = 0, x = 0, y = 0; unsigned motion = 0; unsigned logged = 0; bool any = false; } g_ko[6];
 
 std::string model_path() {
   if (const char* v = host::test_env::getenv("MELEE_GHOST_AI_FILE")) return v;
@@ -270,7 +270,7 @@ bool specialist_available(unsigned pro) {
 }
 
 bool act(const MuGhostObs& o, MuGhostAct& out) {
-  if (o.version != MU_GHOST_VERSION || o.slot >= 4) return false;
+  if (o.version != MU_GHOST_VERSION || o.slot >= 6) return false;   // Triples: ports 5 and 6 too
   for (const MuGhostFighter* f : {&o.self, &o.opp})
     for (float v : f->num) if (!std::isfinite(v)) return false;
   {
@@ -429,9 +429,9 @@ bool act(const MuGhostObs& o, MuGhostAct& out) {
       uint8_t self_dead, opp_dead, has_h, pad;
       uint32_t frame;
     };
-    static FILE* rec_f[4] = {};
-    static FILE* h_f[4] = {};
-    static uint32_t rec_n[4] = {};
+    static FILE* rec_f[6] = {};
+    static FILE* h_f[6] = {};
+    static uint32_t rec_n[6] = {};
     if (!rec_f[o.slot]) {
       char path[1024];
       std::snprintf(path, sizeof path, "%s/slot%d.rec", rollout, o.slot);
