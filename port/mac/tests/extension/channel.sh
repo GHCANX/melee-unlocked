@@ -11,7 +11,7 @@ export HOME="$work" TMPDIR="$work" SDL_AUDIODRIVER=dummy SDL_MAC_BACKGROUND_APP=
 for arch in arm64 x86_64; do
   profile="$work/$arch"
   mkdir -m 700 "$profile"
-  nice -n 15 /usr/bin/clang++ -arch "$arch" -std=c++17 -O2 -mmacosx-version-min=15 \
+  nice -n 15 /usr/bin/clang++ -arch "$arch" -std=c++17 -O2 -mmacosx-version-min=14.0 \
     -Iport/runtime/hle -isystem port/third_party port/tests/yougame_channel_test.cpp \
     port/runtime/hle/yougame_channel.cpp -o "$profile/channel"
   echo "$arch"

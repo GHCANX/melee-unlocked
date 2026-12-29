@@ -27,7 +27,7 @@ def memory_gate():
         print('Below 15%; waiting 60 seconds', flush=True)
         time.sleep(60)
 version = (root/'VERSION').read_text().splitlines()[0].strip()
-flags = ['-arch','x86_64','-mmacosx-version-min=15.0','-std=c++17','-O2','-g',
+flags = ['-arch','x86_64','-mmacosx-version-min=14.0','-std=c++17','-O2','-g',
          '-Wall','-Wextra','-fno-strict-aliasing','-ffp-contract=on',
          '-DMELEE_NO_SLIPPI','-DMELEE_LINUX_SDL','-DMELEE_LINUX_GRAPHICS',
          '-DMELEE_LINUX_UNLOCKED',f'-DMELEE_PORT_VERSION="{version}"']
@@ -65,7 +65,7 @@ for source in sources:
     object_paths.append(str(obj))
 exe = build/'MeleeUnlocked'
 memory_gate()
-subprocess.run(['/usr/bin/clang++','-arch','x86_64','-mmacosx-version-min=15.0',*object_paths,
+subprocess.run(['/usr/bin/clang++','-arch','x86_64','-mmacosx-version-min=14.0',*object_paths,
                 '-L'+str(sdl/'lib'),'-lSDL2-2.0.0','-framework','OpenGL','-framework','AppKit',
                 '-Wl,-rpath,@executable_path/../Frameworks','-Wl,-rpath,'+str(sdl/'lib'),
                 '-Wl,-pagezero_size,0x10000','-o',str(exe)],check=True)
@@ -89,7 +89,7 @@ info = dict(CFBundleIdentifier='co.yougame.meleeunlocked',CFBundleName='Melee Un
             CFBundleDisplayName='Melee Unlocked - Experimental, not tested yet',
             CFBundleShortVersionString='0.9.52',CFBundleVersion='0.9.52',
             CFBundleExecutable='MeleeUnlocked',CFBundlePackageType='APPL',
-            LSMinimumSystemVersion='15.0',LSArchitecturePriority=['x86_64'],
+            LSMinimumSystemVersion='14.0',LSArchitecturePriority=['x86_64'],
             NSHighResolutionCapable=True,NSPrincipalClass='NSApplication')
 with (contents/'Info.plist').open('wb') as f: plistlib.dump(info,f)
 assert not any(p.is_symlink() for p in app.rglob('*')), 'Bundle contains symlinks'

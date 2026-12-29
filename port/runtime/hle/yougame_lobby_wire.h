@@ -428,7 +428,8 @@ struct State {
 // The pros on a Friends room's CPU doors, by room seat: the pro's number (practice_ghosts.h kGhosts), -1 none.
 using ProSeats = std::array<int8_t, kSeatsMax>;
 inline constexpr ProSeats kNoPros{{-1, -1, -1, -1, -1, -1}};
-inline constexpr int kProFighters = 4;   // the model plays ports 1 to 4
+inline constexpr int kProFighters = kSeatsMax;   // ImpX 12-28: Triples too (1.1.16 to 1.1.20 played pros in matches of up to four)
+inline constexpr int kProFightersBefore = 4;
 inline bool any_pro(const ProSeats& pros) { for (int8_t p : pros) if (p >= 0) return true; return false; }
 struct SetupSeat {
   int seat = 0, port = 0;

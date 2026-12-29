@@ -30,7 +30,7 @@ for arch in x86_64 arm64; do
     src=port/linux/launcher/dev/lobby_probe.cpp
     if [[ $name == profiles ]]; then src=port/mac/tests/rooms/profiles.cpp; fi
     if [[ $name == party ]]; then src=port/mac/launch_party.cpp; fi
-    nice -n 15 clang++ -std=c++17 -arch "$arch" -mmacosx-version-min=15 "${includes[@]}" \
+    nice -n 15 clang++ -std=c++17 -arch "$arch" -mmacosx-version-min=14.0 "${includes[@]}" \
       "$src" "${objects[@]}" -Wl,-rpath,"$sdl" -L"$sdl" \
       -lSDL2-2.0.0 -lcurl -liconv -framework OpenGL -framework AppKit -framework Security \
       -framework CoreServices -framework CoreFoundation -framework IOKit -framework UniformTypeIdentifiers \

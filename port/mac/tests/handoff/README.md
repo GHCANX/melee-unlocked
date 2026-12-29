@@ -21,7 +21,7 @@ The Apple launcher state test exercises 10,000 return cycles per CPU, including 
 ```sh
 work=$(mktemp -d)
 for arch in arm64 x86_64; do
-  nice -n 15 /usr/bin/clang++ -std=c++17 -O1 -arch "$arch" -mmacosx-version-min=15 \
+  nice -n 15 /usr/bin/clang++ -std=c++17 -O1 -arch "$arch" -mmacosx-version-min=14.0 \
     -Iport/app -isystem port/third_party port/mac/tests/handoff/return_state.cpp -o "$work/return-$arch"
   nice -n 15 "$work/return-$arch"
 done

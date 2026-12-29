@@ -38,7 +38,7 @@ def project(source):
     phase = obj('PBXCopyFilesBuildPhase', buildActionMask='2147483647', dstPath='Contents',
                 dstSubfolderSpec='1', files=files, name='Copy audited app', runOnlyForDeploymentPostprocessing='0')
     settings = config(REGISTER_EXECUTION_POLICY_EXCEPTION='NO', ALWAYS_SEARCH_USER_PATHS='NO',
-                      PRODUCT_NAME=NAME, EXECUTABLE_NAME=NAME+'Launcher', MACOSX_DEPLOYMENT_TARGET='15.0',
+                      PRODUCT_NAME=NAME, EXECUTABLE_NAME=NAME+'Launcher', MACOSX_DEPLOYMENT_TARGET='14.0',
                       PRODUCT_BUNDLE_IDENTIFIER=BUNDLE, INSTALL_PATH='/Applications', SKIP_INSTALL='NO',
                       COPY_PHASE_STRIP='NO', STRIP_INSTALLED_PRODUCT='NO', DEPLOYMENT_POSTPROCESSING='NO',
                       GENERATE_INFOPLIST_FILE='NO', ONLY_ACTIVE_ARCH='NO', DSYM_FOLDER_PATH='',

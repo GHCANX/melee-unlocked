@@ -13,7 +13,7 @@ archive="$work/SDL2.tar.gz"
 echo "5f5993c530f084535c65a6879e9b26ad441169b3e25d789d83287040a9ca5165  $archive" | shasum -a 256 -c -
 tar -xf "$archive" -C "$work"
 cmake -S "$work/SDL2-2.32.10" -B "$work/sdl-build" -G Ninja \
-  -DCMAKE_OSX_ARCHITECTURES='arm64;x86_64' -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
+  -DCMAKE_OSX_ARCHITECTURES='arm64;x86_64' -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0 \
   -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$MELEE_MAC_SDL" \
   -DSDL_TEST=OFF -DSDL_TESTS=OFF -DSDL_STATIC=OFF -DSDL_SHARED=ON
 cmake --build "$work/sdl-build" --target install --parallel 3

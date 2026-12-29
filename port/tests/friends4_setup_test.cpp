@@ -439,6 +439,16 @@ int main() {
     for (int i = 0; i < 3; ++i) f1["seats"][i]["port"] = i;
     Setup s1 = setup_of(f1); ProSeats two = kNoPros; two[1] = 3; two[3] = 0;
     CHECK(!seat_pros(&s1, two));
+    // Triples (ImpX 12-28): two people, two pros and two CPUs, six fighters on six ports
+    json f6 = frame(true, true);
+    for (const int seat : {4, 5})
+      f6["seats"].push_back({{"seat", seat}, {"port", seat}, {"kind", "cpu"}, {"id", "cpu:" + std::to_string(seat)}, {"name", "CPU"},
+                             {"char", 2}, {"color", 1}, {"team", seat & 1}, {"level", 9}});
+    Setup s6 = setup_of(f6); ProSeats far = kNoPros; far[4] = 3; far[5] = 0;
+    CHECK(seat_pros(&s6, far));
+    Plan p6 = plan(s6, "b");
+    CHECK(p6.ok && p6.ports == 6 && p6.machines == 2 && p6.humans == 4 && p6.local_port == 2 && p6.second_local_port == 3);
+    CHECK(p6.port[1].pro == 3 && p6.port[3].pro == 0 && p6.port[4].kind == Kind::Cpu && p6.port[5].kind == Kind::Cpu);
   }
   std::printf("ok\n");
   return 0;

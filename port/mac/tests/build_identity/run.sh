@@ -23,7 +23,7 @@ for arch in arm64 x86_64; do
     case "$obj" in *launcher_qt_*|*gen_*|*launcher_bridge*) continue;; esac
     objects+=("$obj")
   done
-  nice -n 15 /usr/bin/clang++ -std=c++17 -arch "$arch" -mmacosx-version-min=15 \
+  nice -n 15 /usr/bin/clang++ -std=c++17 -arch "$arch" -mmacosx-version-min=14.0 \
     -Iport/app -Iport/runtime/host -Iport/runtime/hle -Iport/runtime/abi -Iport/linux/launcher/core -isystem port/third_party \
     "port/mac/tests/$suite/probe.cpp" "${objects[@]}" -Wl,-rpath,"$sdl" -L"$sdl" \
     -lSDL2-2.0.0 -lcurl -liconv -framework OpenGL -framework AppKit -framework Security \

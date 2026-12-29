@@ -7,7 +7,7 @@ mkdir -p build-mac
 queue=$HOME/Code/brawl-dolphin/notes/lead-records/yougame-v2-org/tools/heavy-slot.sh
 version="$(head -n 1 VERSION | tr -d '\r')"
 exec "$queue" run --label melee-ports:m1-build -- \
-  /usr/bin/clang++ -arch x86_64 -mmacosx-version-min=15.0 -std=c++17 -O2 -g -Wall -Wextra \
+  /usr/bin/clang++ -arch x86_64 -mmacosx-version-min=14.0 -std=c++17 -O2 -g -Wall -Wextra \
   -fno-strict-aliasing -ffp-contract=on -DMELEE_NO_SLIPPI \
   "-DMELEE_PORT_VERSION=\"$version\"" \
   -Iport/linux -Iport/runtime/abi -Iport/runtime/hle -Iport/runtime/host \

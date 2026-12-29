@@ -187,7 +187,7 @@ def translation_check():
     exe = work/'translation-check'
     memory_gate()
     with (work/'build.log').open('w') as log:
-        built = subprocess.run(['/usr/bin/clang++','-arch','x86_64','-mmacosx-version-min=15.0','-std=c++17',
+        built = subprocess.run(['/usr/bin/clang++','-arch','x86_64','-mmacosx-version-min=14.0','-std=c++17',
             '-O2','-pthread',str(ROOT/'port/mac/translation_check.cpp'),'-o',str(exe)],stdout=log,stderr=subprocess.STDOUT)
     if built.returncode: return built.returncode
     return checked_run([str(exe),str(work),str(EXE.parent.parent/'Resources/bin')],work,env,timeout=120)
@@ -198,7 +198,7 @@ def seed_build():
     exe = work/'seed-build'
     memory_gate()
     with (work/'build.log').open('w') as log:
-        built = subprocess.run(['/usr/bin/clang++','-arch','x86_64','-mmacosx-version-min=15.0','-std=c++17',
+        built = subprocess.run(['/usr/bin/clang++','-arch','x86_64','-mmacosx-version-min=14.0','-std=c++17',
             '-O2','-pthread','-I'+str(ROOT/'port/runtime/gx'),str(ROOT/'port/mac/seed_build.cpp'),
             str(BUILD/'objects/port_runtime_gx_gx_shader.cpp.o'),str(BUILD/'objects/port_runtime_gx_gx_texture.cpp.o'),
             '-o',str(exe)],stdout=log,stderr=subprocess.STDOUT)
@@ -228,7 +228,7 @@ def units():
     memory_gate()
     low_priority = ['/usr/bin/nice', '-n', '15']
     configured = subprocess.run([*low_priority,'cmake','-S',str(ROOT),'-B',str(unit),'-DCMAKE_OSX_ARCHITECTURES=x86_64',
-        '-DCMAKE_OSX_DEPLOYMENT_TARGET=15.0','-DCMAKE_CXX_COMPILER=/usr/bin/clang++',
+        '-DCMAKE_OSX_DEPLOYMENT_TARGET=14.0','-DCMAKE_CXX_COMPILER=/usr/bin/clang++',
         '-DCMAKE_CXX_COMPILER_LAUNCHER=/usr/bin/python3;'+str(ROOT/'port/mac/memory_gate.py')],
         stdout=(work/'configure.log').open('w'),stderr=subprocess.STDOUT)
     if configured.returncode:
@@ -289,7 +289,7 @@ def policies():
              [ROOT/'port/tests/yg_enet_posix_ring_test.c', *sorted((ROOT/'port/third_party/enet').glob('*.c'))])]:
             label = name+'-'+arch
             exe = work/label
-            code = checked_run([compiler, '-arch', arch, '-mmacosx-version-min=15.0', '-O2',
+            code = checked_run([compiler, '-arch', arch, '-mmacosx-version-min=14.0', '-O2',
                                 *flags, *map(str, sources), '-o', str(exe)],
                                work, env, output=label+'-build.log', timeout=120)
             if code: return code
@@ -348,7 +348,7 @@ def bridge_check():
     with (work/'build.log').open('w') as log:
         app_objects = [BUILD/'objects'/('port_app_'+name+'.cpp.o') for name in ['source_host','source_guest_boundary','source_p2p']]
         includes = [ROOT/p for p in ['port/linux/compat','port/runtime/hle','port/runtime/host','port/runtime/ppc']]
-        built = subprocess.run(['/usr/bin/clang++','-arch',ARCH,'-mmacosx-version-min=15.0','-std=c++17',
+        built = subprocess.run(['/usr/bin/clang++','-arch',ARCH,'-mmacosx-version-min=14.0','-std=c++17',
             '-include', 'windows.h', *['-I'+str(p) for p in includes],str(ROOT/'port/mac/bridge_test.cpp'),*map(str,app_objects),str(BUILD/'libfull_host.a'),
             '-L'+str(SDL/'lib'),'-lSDL2-2.0.0','-lcurl','-liconv','-framework','OpenGL','-framework','AppKit','-framework','Security',
             '-framework','IOKit','-framework','CoreServices','-framework','CoreFoundation',
@@ -403,7 +403,7 @@ def compatibility():
     exe = work/'compat-test'
     memory_gate()
     with (work/'build.log').open('w') as log:
-        built = subprocess.run(['/usr/bin/clang++','-arch',ARCH,'-mmacosx-version-min=15.0','-std=c++17',
+        built = subprocess.run(['/usr/bin/clang++','-arch',ARCH,'-mmacosx-version-min=14.0','-std=c++17',
             '-I'+str(ROOT/'port/linux/compat'),str(ROOT/'port/mac/compat_test.cpp'),str(BUILD/'libfull_host.a'),
             '-L'+str(SDL/'lib'),'-lSDL2-2.0.0','-lcurl','-liconv','-framework','OpenGL','-framework','AppKit','-framework','Security',
             '-Wl,-rpath,'+str(SDL/'lib'),'-o',str(exe)],stdout=log,stderr=subprocess.STDOUT)

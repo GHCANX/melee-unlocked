@@ -20,13 +20,13 @@ for arch in x86_64 arm64; do
   object="$dir/objects/port_runtime_hle_phillip_ai.cpp.o"
   if [[ ${TRAINING_FROM_SOURCE:-0} == 1 ]]; then
     object="$work/training-$arch.o"
-    nice -n 15 /usr/bin/clang++ -arch "$arch" -std=c++17 -O2 -mmacosx-version-min=15 -w \
+    nice -n 15 /usr/bin/clang++ -arch "$arch" -std=c++17 -O2 -mmacosx-version-min=14.0 -w \
       -DMELEE_LINUX -DMELEE_SOURCE_PORT -include port/linux/compat/windows.h \
       -Iport/linux/compat -Iport/runtime/hle -Iport/runtime/ppc -Iport/runtime/host -Iport/runtime/abi \
       -Iport/runtime/gx -Iport/third_party -Iport/third_party/onnxruntime/include \
       -c port/runtime/hle/phillip_ai.cpp -o "$object"
   fi
-  nice -n 15 /usr/bin/clang++ -arch "$arch" -std=c++17 -O2 -mmacosx-version-min=15 -Iport/runtime/hle \
+  nice -n 15 /usr/bin/clang++ -arch "$arch" -std=c++17 -O2 -mmacosx-version-min=14.0 -Iport/runtime/hle \
     port/mac/tests/training/run.cpp "$object" -o "$exe"
   echo "$arch"
   (cd "$work/user" && nice -n 15 /usr/bin/arch "-$arch" "$exe") 2>&1 | tee "$work/$arch.log"

@@ -12,7 +12,7 @@ GAME_ASSETS = GAME_LIBRARY.parent
 def mac_readme(version, cpu):
     return f"""Melee Unlocked {version} for macOS ({cpu})
 
-Requires macOS 15 or later. Intel Macs need AVX2 and FMA.
+Requires macOS 14 or later. Intel Macs need AVX2 and FMA.
 Move MeleeUnlocked.app to Applications, open the launcher and select your own
 Melee NTSC 1.02 disc image. Select Play to start offline without a YouGame account.
 
@@ -232,7 +232,7 @@ def main():
     info = dict(CFBundleIdentifier='co.yougame.meleeunlocked', CFBundleName='Melee Unlocked',
                 CFBundleDisplayName='Melee Unlocked', CFBundleIconFile='Launcher.icns', CFBundleExecutable='MeleeUnlockedLauncher' if launcher else 'MeleeUnlocked',
                 CFBundlePackageType='APPL',CFBundleShortVersionString=version, CFBundleVersion=version,
-                LSMinimumSystemVersion='15.0',LSArchitecturePriority=[ARCH],
+                LSMinimumSystemVersion='14.0',LSArchitecturePriority=[ARCH],
                 LSApplicationCategoryType='public.app-category.games',
                 NSHighResolutionCapable=True, NSPrincipalClass='NSApplication',
                 NSMicrophoneUsageDescription='Melee Unlocked uses your microphone for voice chat and microphone testing when you turn them on.',

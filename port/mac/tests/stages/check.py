@@ -47,7 +47,7 @@ def compile_probe(temp, arch, env):
     app = temp/'Stage Test 日本語.app/Contents'
     exe = app/'MacOS'/arch
     exe.parent.mkdir(parents=True, exist_ok=True)
-    flags = ['-arch', arch, '-mmacosx-version-min=15', '-I'+str(ROOT/'port/mac'),
+    flags = ['-arch', arch, '-mmacosx-version-min=14.0', '-I'+str(ROOT/'port/mac'),
              '-I'+str(ROOT/'port/runtime/host'), '-I'+str(ROOT/'port/runtime/abi'),
              '-I'+str(ROOT/'sourceport/game/mexstages/stagebuilder_fork')]
     obj = temp/(arch+'.o')

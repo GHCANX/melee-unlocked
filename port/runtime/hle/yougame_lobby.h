@@ -330,7 +330,7 @@ class Session {
   static constexpr uint64_t kRulesXMs = 3000;
   static constexpr int kRulesXProtocol = 2;
   using RulesX = std::array<uint8_t, kRulesX>;
-  struct RulesXAck { std::string id; int64_t rev = 0; bool pros = false; };
+  struct RulesXAck { std::string id; int64_t rev = 0; bool pros = false, pros6 = false; };
   struct RoomParticipant { std::string connection, id; };
   static bool rules_x_valid(const RulesX& x) { return mu_lobby_rules_x_ok(x.data()); }
   bool set_rules_x(const RulesX& x) {
@@ -389,11 +389,11 @@ class Session {
     return !pros_dirty_;
   }
   // Every other person's game said it plays pros (with the settings it acknowledged).
-  bool pros_acknowledged() const {
+  bool pros_acknowledged(bool six = false) const {
     for (const auto& seat : state_.seats) {
       if (seat.kind != Kind::Human || seat.id == opt_.me) continue;
       const auto ack = std::find_if(rules_x_acks_.begin(), rules_x_acks_.end(), [&](const auto& a) { return a.second.id == seat.id; });
-      if (ack == rules_x_acks_.end() || !ack->second.pros) return false;
+      if (ack == rules_x_acks_.end() || !ack->second.pros || (six && !ack->second.pros6)) return false;
     }
     return true;
   }
@@ -607,7 +607,7 @@ class Session {
     if (pros > humans) return StartBlock::ProPeople;
     if (pros && filled > kProFighters) return StartBlock::ProSeats;
     if (!rules_x_synced()) return StartBlock::RulesSync;
-    if (pros && (!opt_.plays_pros || !pros_acknowledged())) return StartBlock::ProUpdate;
+    if (pros && (!opt_.plays_pros || !pros_acknowledged(filled > kProFightersBefore))) return StartBlock::ProUpdate;
     return StartBlock::None;
   }
   // The last refusal Rooms sent this player (error, action), until the next one; refusal_count() goes up
@@ -987,7 +987,7 @@ class Session {
       return s.kind == Kind::Human && s.id == id->get_ref<const std::string&>();
     });
     if (seat == end) return true;
-    rules_x_acks_[source->connection] = RulesXAck{source->id, rev->get<int64_t>(), integer_at(d, "pros", 1, 1)};
+    rules_x_acks_[source->connection] = RulesXAck{source->id, rev->get<int64_t>(), integer_at(d, "pros", 1, 1), integer_at(d, "pros6", 1, 1)};
     return true;
   }
   // A room message with the host's items and damage; take_rules_x authenticates it against the server's `from`.
@@ -1025,7 +1025,7 @@ class Session {
     pros_ = pros;
     rules_x_ = r; rules_x_ok_ = true; rules_x_revision_ = incoming_rev; rules_x_from_ = id->get<std::string>();
     json ack = {{"kind", "mu-rules-x-ack"}, {"v", 1}, {"id", opt_.me}, {"rev", incoming_rev}};
-    if (opt_.plays_pros) ack["pros"] = 1;
+    if (opt_.plays_pros) { ack["pros"] = 1; ack["pros6"] = 1; }   // pros6: also in a match of five or six
     queue_.push_back({{"t", "msg"}, {"d", std::move(ack)}});
     return true;
   }

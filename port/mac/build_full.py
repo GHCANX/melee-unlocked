@@ -56,7 +56,7 @@ def generate(command, path):
         pending.unlink()
 
 def compiler_flags():
-    return ['-arch',ARCH,'-mmacosx-version-min=15.0','-O2','-g','-fno-strict-aliasing',
+    return ['-arch',ARCH,'-mmacosx-version-min=14.0','-O2','-g','-fno-strict-aliasing',
              '-ffp-contract=off','-pthread','-Wno-unknown-pragmas','-Wno-multichar','-Wno-deprecated-declarations']
 
 def build_launcher(flags, version):
@@ -121,7 +121,7 @@ def build_launcher(flags, version):
         for i in range(0, len(jobs), 2):
             paths += list(pool.map(compile_job, jobs[i:i+2]))
     swift = sorted(str(p) for p in Path('port/mac/launcher').glob('*.swift'))
-    target = ('arm64' if ARCH == 'arm64' else 'x86_64') + '-apple-macos15.0'
+    target = ('arm64' if ARCH == 'arm64' else 'x86_64') + '-apple-macos14.0'
     memory_gate()
     print('Swift', ' '.join(Path(s).name for s in swift), flush=True)
     subprocess.run(['/usr/bin/xcrun', 'swiftc', '-O', '-g', '-swift-version', '5', '-target', target, '-module-name', 'MeleeUnlockedLauncher',

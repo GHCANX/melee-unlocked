@@ -170,7 +170,7 @@ bash port/mac/build-full.sh
 
 The DOL, translation headers and generated sources stay under `build-mac-full/`;
 never commit them or copy them elsewhere. `build-full.sh` compiles incrementally
-with Apple clang, at most two jobs, `-arch x86_64 -mmacosx-version-min=15.0`,
+with Apple clang, at most two jobs, `-arch x86_64 -mmacosx-version-min=14.0`,
 AVX2/FMA on runtime sources and `-Wl,-pagezero_size,0x10000` at link. The entry
 point uses the same Rosetta/Intel CPU check as M2 (`cpu_check.h`). Each compile
 and link checks `memory_pressure` for at least 15% free memory, waiting 60 seconds
@@ -445,7 +445,7 @@ netplay`; it first checks whether loopback is allowed and stops on refusal.
 # Offline Mac build (M2 historical evidence)
 
 **Experimental, not tested yet.** `build-mac/MeleeUnlocked.app` is an unsigned
-x86-64 macOS 15+ bundle. It builds with SDL2 input/audio and the shared GX OpenGL
+x86-64 macOS 14+ bundle. It builds with SDL2 input/audio and the shared GX OpenGL
 renderer. **A playable graphics match is not yet demonstrated.** The local
 sandbox aborts during AppKit application registration, before SDL can create even
 a hidden window. No match screenshots were produced. Do not describe this as a
@@ -477,7 +477,7 @@ output locations. There are no default writes into the bundle.
 The M2 brief explicitly authorizes direct clang builds and hidden/headless tests
 of at most about 90 seconds. `build-app.sh` uses serial incremental compilation,
 checks at least 15% free memory before every compile/link, and waits 60 seconds
-between checks when below that threshold. Every compile/link targets macOS 15.0.
+between checks when below that threshold. Every compile/link targets macOS 14.0.
 No game library, SDL or shader compiler is built. Inputs must already exist:
 
 - `../deps/sdl2/include/SDL2` and `../deps/sdl2/lib/libSDL2-2.0.0.dylib`.

@@ -178,7 +178,7 @@ the game does not depend on it, and the manual way is complete on its own.
 
 ### Mac installation
 
-On macOS 15 or later, download `MeleeUnlocked-<version>-macos-universal.zip` from the
+On macOS 14 or later, download `MeleeUnlocked-<version>-macos-universal.zip` from the
 [release page](https://github.com/Hero88go/melee-unlocked/releases). The same app supports
 Apple silicon and Intel processors with AVX2 and FMA. Unzip it, move MeleeUnlocked.app into
 Applications and open it. In the Swift launcher, choose **Browse** on the Game

@@ -34,7 +34,7 @@ for arch in ${ARCHES:-x86_64 arm64}; do
   mkdir -p "$out"
   ln -s "$app/Contents/Resources" "$out/../Resources"
   (cd "$build"
-  nice -n 15 /usr/bin/clang++ -std=c++17 -arch "$arch" -mmacosx-version-min=15 \
+  nice -n 15 /usr/bin/clang++ -std=c++17 -arch "$arch" -mmacosx-version-min=14.0 \
     -Iport/mac -Iport/app -Iport/runtime/host -Iport/runtime/hle -Iport/runtime/abi -Iport/linux/launcher/core -isystem port/third_party \
     "$probe" "${objects[@]}" -Wl,-rpath,"$sdl" -L"$sdl" \
     -lSDL2-2.0.0 -lcurl -liconv -framework OpenGL -framework AppKit -framework Security \

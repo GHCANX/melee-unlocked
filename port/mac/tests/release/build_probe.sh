@@ -26,7 +26,7 @@ for obj in "$dir"/launcher-objects/*.o; do
   objects+=("$obj")
 done
 includes=(-Iport/linux/launcher/core -Iport/app -Iport/runtime/host -Iport/runtime/ppc -Iport/runtime/abi -isystem port/third_party)
-cxx=(-std=c++17 -arch "$arch" -mmacosx-version-min=15 -DNOMINMAX -DMELEE_LINUX "-DMELEE_PORT_VERSION=\"$(cat VERSION)\"")
+cxx=(-std=c++17 -arch "$arch" -mmacosx-version-min=14.0 -DNOMINMAX -DMELEE_LINUX "-DMELEE_PORT_VERSION=\"$(cat VERSION)\"")
 nice -n 15 clang++ "${cxx[@]}" "${includes[@]}" -Iport/linux/compat -include port/linux/compat/windows.h -Iport/runtime/hle \
   -c port/linux/launcher/core/launcher_core.cpp -o "$work/core.o"
 nice -n 15 clang++ "${cxx[@]}" "${includes[@]}" -Iport/linux/compat -include port/linux/compat/windows.h \
@@ -45,7 +45,7 @@ nice -n 15 clang++ "${cxx[@]}" "${includes[@]}" -Iport/linux/compat -include por
   -c port/linux/launcher/core/yglobby_core.cpp -o "$work/yglobby.o"
 nice -n 15 clang++ "${cxx[@]}" "${includes[@]}" -c port/mac/launcher/bridge.cpp -o "$work/bridge.o"
 nice -n 15 clang++ "${cxx[@]}" "${includes[@]}" -c port/mac/tests/release/init.cpp -o "$work/init.o"
-nice -n 15 xcrun swiftc -swift-version 5 -target "$arch-apple-macos15.0" -module-name MacUpdateTest \
+nice -n 15 xcrun swiftc -swift-version 5 -target "$arch-apple-macos14.0" -module-name MacUpdateTest \
   -import-objc-header port/mac/tests/release/fixture.h "${sources[@]}" port/mac/tests/release/{controls,layout,main}.swift \
   "$work/core.o" "$work/bridge.o" "$work/updater.o" "$work/yougame.o" "$work/room.o" "$work/listings.o" "$work/yglobby.o" "$work/init.o" "${objects[@]}" -lc++ -Xlinker -rpath -Xlinker "$sdl" -L"$sdl" -lSDL2-2.0.0 -lcurl -liconv \
   -framework OpenGL -framework AppKit -framework Security -framework CoreServices -framework CoreFoundation \

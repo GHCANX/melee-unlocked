@@ -27,7 +27,7 @@ for arch in "$@"; do
     case "$obj" in *launcher_qt_*|*gen_*|*launcher_bridge*|*launcher_core.cpp.o) continue;; esac
     objects+=("$obj")
   done
-  flags=(-std=c++17 -arch "$arch" -mmacosx-version-min=15 -DNOMINMAX -DMELEE_LINUX "-DMELEE_PORT_VERSION=\"$(cat VERSION)\"" -Iport/linux/launcher/core -Iport/app -Iport/runtime/host -Iport/runtime/ppc -Iport/runtime/abi -isystem port/third_party)
+  flags=(-std=c++17 -arch "$arch" -mmacosx-version-min=14.0 -DNOMINMAX -DMELEE_LINUX "-DMELEE_PORT_VERSION=\"$(cat VERSION)\"" -Iport/linux/launcher/core -Iport/app -Iport/runtime/host -Iport/runtime/ppc -Iport/runtime/abi -isystem port/third_party)
   nice -n 15 clang++ "${flags[@]}" -Iport/linux/compat -include port/linux/compat/windows.h -Iport/runtime/hle \
     -c port/linux/launcher/core/launcher_core.cpp -o "$work/core-$arch.o"
   nice -n 15 clang++ "${flags[@]}" -Iport/mac/launcher port/mac/launcher/bridge.cpp port/mac/tests/appfree/probe.cpp \

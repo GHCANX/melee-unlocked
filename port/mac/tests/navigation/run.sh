@@ -20,7 +20,7 @@ sources=()
 for path in port/mac/launcher/*.swift; do
   [[ "$path" == */main.swift ]] || sources+=("$path")
 done
-nice -n 15 xcrun swiftc -swift-version 5 -target "$arch-apple-macos15.0" -module-name SidebarChecks \
+nice -n 15 xcrun swiftc -swift-version 5 -target "$arch-apple-macos14.0" -module-name SidebarChecks \
   -import-objc-header port/mac/launcher/bridge.h "${sources[@]}" port/mac/tests/navigation/main.swift \
   "${objects[@]}" -lc++ -Xlinker -rpath -Xlinker "$sdl" -L"$sdl" -lSDL2-2.0.0 -lcurl -liconv \
   -framework OpenGL -framework AppKit -framework Security -framework CoreServices -framework CoreFoundation \

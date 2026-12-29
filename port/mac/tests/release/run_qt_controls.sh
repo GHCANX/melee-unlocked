@@ -24,7 +24,7 @@ printf '#!/bin/sh\nexit 77\n' > "$work/bin/curl"
 chmod 700 "$work/bin/curl"
 export PATH="$work/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 src=port/linux/launcher/qt
-flags=(-std=c++17 -arch "$arch" -mmacosx-version-min=15 -DQT_NO_DEBUG -F"$qt/lib" -Iport/linux/launcher/core -I"$src" -Iport/app -Iport/runtime/host)
+flags=(-std=c++17 -arch "$arch" -mmacosx-version-min=14.0 -DQT_NO_DEBUG -F"$qt/lib" -Iport/linux/launcher/core -I"$src" -Iport/app -Iport/runtime/host)
 if test "$arch" = arm64; then flags+=(-include arm_acle.h); fi
 for module in QtWidgets QtCore QtGui QtNetwork QtSvg; do flags+=(-I"$qt/lib/$module.framework/Headers"); done
 function compile_fixture() {

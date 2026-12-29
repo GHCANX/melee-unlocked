@@ -59,7 +59,7 @@ namespace {
 using json = nlohmann::json;
 bool has(const json& j, const char* key) { return j.is_object() && j.find(key) != j.end(); }
 constexpr unsigned kPros = 8;   // ghost_ai's order: mang0, zain, slot 2 (none), cody, amsa, wizzrobe, rapmonster, jmook
-constexpr unsigned kSlots = 4;
+constexpr unsigned kSlots = 6;   // Triples: ports 5 and 6 too
 
 // ---- onnxruntime, loaded from beside the game only when a pro is played -------------------------
 const OrtApi* g_ort = nullptr;
@@ -369,9 +369,9 @@ void fetch_later(const Entry& e, bool retry = false) {
 
 std::atomic<int> g_stronger{kStrongerAsk};
 std::atomic<int> g_extra_delay{0};   // set_extra_delay
-std::atomic<int> g_slot_delay[4] = {-1, -1, -1, -1};   // set_slot_extra_delay: a seat's level
+std::atomic<int> g_slot_delay[kSlots] = {-1, -1, -1, -1, -1, -1};   // set_slot_extra_delay: a seat's level
 int extra_for(unsigned slot) {
-  const int own = slot < 4 ? g_slot_delay[slot].load() : -1;
+  const int own = slot < kSlots ? g_slot_delay[slot].load() : -1;
   return std::clamp(own >= 0 ? own : g_extra_delay.load(), 0, kMaxExtraDelay);
 }
 
@@ -1210,7 +1210,7 @@ bool act(const MuGhostObs& o, MuGhostAct& out) {
 void set_stronger_choice(int choice) { g_stronger = std::clamp(choice, 0, 2); }
 void set_extra_delay(int frames) { g_extra_delay = std::clamp(frames, 0, kMaxExtraDelay); }
 void set_slot_extra_delay(int slot, int frames) {
-  if (slot >= 0 && slot < 4) g_slot_delay[slot] = frames < 0 ? -1 : std::clamp(frames, 0, kMaxExtraDelay);
+  if (slot >= 0 && slot < (int)kSlots) g_slot_delay[slot] = frames < 0 ? -1 : std::clamp(frames, 0, kMaxExtraDelay);
 }
 int extra_delay() { return g_extra_delay.load(); }
 int stronger_choice() { return g_stronger.load(); }

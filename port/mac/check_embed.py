@@ -18,7 +18,7 @@ def main():
         folder = BUILD / key.lower()
         folder.mkdir(exist_ok=True)
         environment[key] = str(folder)
-    flags = ['-arch','x86_64','-mmacosx-version-min=15.0','-std=c++17','-Wall','-Wextra',
+    flags = ['-arch','x86_64','-mmacosx-version-min=14.0','-std=c++17','-Wall','-Wextra',
              '-Wno-unknown-pragmas','-Wno-multichar','-Wno-deprecated-declarations','-O1']
     results = []
     def run(label, command, timeout=120):

@@ -13,7 +13,7 @@ class HostProvenanceTest(unittest.TestCase):
     def test_readme(self):
         for cpu in ('arm64', 'x86_64', 'Apple silicon and Intel'):
             text = package_full.mac_readme('1.1.0', cpu)
-            for label in ('1.1.0', cpu, 'macOS 15', 'NTSC 1.02', 'Update automatically',
+            for label in ('1.1.0', cpu, 'macOS 14', 'NTSC 1.02', 'Update automatically',
                           '~/Library/Application Support/Melee Unlocked', 'MELEE_FFMPEG'):
                 self.assertIn(label, text)
             self.assertNotIn('/Users/', text)

@@ -18,7 +18,7 @@ for obj in build-mac-full/launcher-objects/*.o; do
   case "$obj" in *launcher_qt_*|*gen_*) continue;; esac
   objects+=("$obj")
 done
-nice -n 15 xcrun swiftc -swift-version 5 -target x86_64-apple-macos15.0 -module-name MacSettingsTest \
+nice -n 15 xcrun swiftc -swift-version 5 -target x86_64-apple-macos14.0 -module-name MacSettingsTest \
   -import-objc-header port/mac/launcher/bridge.h "${sources[@]}" port/mac/tests/settings/main.swift \
   "${objects[@]}" -lc++ -Xlinker -rpath -Xlinker "$sdl" -L"$sdl" -lSDL2-2.0.0 -lcurl -liconv \
   -framework OpenGL -framework AppKit -framework Security -framework CoreServices -framework CoreFoundation \

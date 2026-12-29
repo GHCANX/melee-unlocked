@@ -25,7 +25,7 @@ def verify_layout(app, version):
     info = plistlib.loads((c/'Info.plist').read_bytes())
     require(info.get('CFBundleShortVersionString') == info.get('CFBundleVersion') == version,
             'Inconsistent installed version')
-    require(info.get('LSMinimumSystemVersion') == '15.0' and
+    require(info.get('LSMinimumSystemVersion') == '14.0' and
             info.get('LSArchitecturePriority') == ['arm64', 'x86_64'], 'Incorrect system or CPU targets')
     require(info.get('CFBundleIconFile') == 'Launcher.icns' and
             (resources/'Launcher.icns').read_bytes() == bundle_icon.icns((ROOT/'port/app/launcher.ico').read_bytes()),

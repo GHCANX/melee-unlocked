@@ -5927,7 +5927,7 @@ bool handle_command(uint8_t cmd, const uint8_t* payload, uint32_t payload_len, s
           }
         }
       }
-      for (int slot = 0; slot < 4; ++slot) phillip_ai::set_slot_extra_delay(slot, -1);
+      for (int slot = 0; slot < 6; ++slot) phillip_ai::set_slot_extra_delay(slot, -1);
       if (q[0]) phillip_ai::set_slot_extra_delay(q[1], (9 - level) * 5);
       host::log("slippi: Pro AI seat asked: setup %d, second local port %d, session %d, partner pro %d -> %s; 20XX CPUs %s, level %d",
                 p ? 1 : 0, second, session_mode(), friends_pro == 0xFF ? -1 : (int)friends_pro, how, q[3] ? "on" : "off", level);
