@@ -2518,7 +2518,7 @@ void prepare_online_match_state(std::vector<uint8_t>& q) {
     }
   }
   uint64_t setup_lobby = 0;
-  uint64_t setup_inputs = 0;
+  uint64_t setup_inputs = 0, ffa_other_inputs = 0;   // the second: the same picks with Teams' free-for-all the other way
   std::vector<uint8_t> setup_squad;   // the Squad Strike setup bytes, empty when it is not live
   std::string setup_budget;           // with them, this side's squad budget identity (setup hash only)
   std::array<int, SLIPPI_PLAYER_MAX> lobby_colors;   // a Doubles lobby match: each machine's colour, by port
@@ -2710,7 +2710,11 @@ void prepare_online_match_state(std::vector<uint8_t>& q) {
     setup_inputs = setup_inputs_hash(sent_selections, room_teams.data(), room_teams_known, setup_squad);
     // MeleeVS (Tag Battle): a peer that would play the same block as a plain 2v2 refuses the match here.
     if (lobby_plan && lobby_plan->rules.meleevs) setup_inputs = mu_fnv64_u8(setup_inputs, 0x7A);
-    if (teams_ffa) setup_inputs = mu_fnv64_u8(setup_inputs, 0xFB);   // a peer that would end it as a team match never starts it
+    if (teams && !triples && !lobby_plan) {   // a peer that would end it as a team match never starts it
+      const uint64_t ffa_inputs = mu_fnv64_u8(setup_inputs, 0xFB);
+      ffa_other_inputs = teams_ffa ? setup_inputs : ffa_inputs;
+      if (teams_ffa) setup_inputs = ffa_inputs;
+    }
     if (arena_ffa) setup_inputs = mu_fnv64_u8(setup_inputs, 0xFA);   // a peer not playing a free-for-all refuses the match
     // The block is kept between matches, and a Friends lobby setup writes bytes no other match does
     // (P1/P2 slot types, CPU kind and level, the rules bit): back to the shipped block's first. They
@@ -3033,13 +3037,30 @@ void prepare_online_match_state(std::vector<uint8_t>& q) {
     // Tap jump off and tilt stick (controls.h): the decision joins the inputs, so machines that decided
     // differently wait for each other's next message and never start one match on two decisions.
     setup_inputs = controls::fold_inputs(setup_inputs);
+    if (ffa_other_inputs) ffa_other_inputs = controls::fold_inputs(ffa_other_inputs);
     const int gate = setup_hash_gate(bounded_remote_machine_count(), setup_inputs,
                                      setup_block_hash(block, lobby_plan ? lobby_plan->humans : bounded_remote_port_count() + 1u, rng_offset, alt_stage_mode,
                                                       setup_squad, setup_budget, setup_lobby), &why);
+    // Slippi Teams with the free-for-all on for some players only: said after a moment, not waited out in silence.
+    static uint64_t ffa_differs_since = 0;
+    bool ffa_differs = false;
+    if (gate == 0 && ffa_other_inputs)
+      for (int i = 0; i < (int)bounded_remote_machine_count() && i < REMOTE_PLAYER_MAX; ++i) {
+        const auto peer = g_netplay->GetSetupHash(i);
+        ffa_differs = ffa_differs || (peer.received && peer.value.inputs == ffa_other_inputs);
+      }
+    if (!ffa_differs) ffa_differs_since = 0;
+    else if (!ffa_differs_since) ffa_differs_since = time_ms();
+    else if (time_ms() - ffa_differs_since > 3000) {
+      ffa_differs_since = 0;
+      host::log("slippi: free-for-all in Teams is %s here and not for every player; match not started", teams_ffa_match() ? "on" : "off");
+      g_netplay->ForceDisconnect();
+      cleanup_connection();
+      g_forced_error = "Free-for-all in Slippi Teams must be on for all four players, or for none of them.";
+      prepare_online_match_state(q);
+      return;
+    }
     if (gate < 0) {
-      if (why.empty() && g_last_search.mode == Matchmaking::TEAMS && !yougame::session())
-        why = teams_ffa_match() ? "Free-for-all in Slippi Teams is on here. Every player needs it on."
-                                : "The players' Teams settings differ. Free-for-all must be on for everyone, or for no one.";
       g_netplay->ForceDisconnect();
       cleanup_connection();
 #if MU_SQUAD
