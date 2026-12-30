@@ -65,6 +65,29 @@ Build stages inside the game and play them in local VS and online. The editor mo
 Stages live in `Mods/StageBuilder/`: `exports/` (yours), `imports/` (from others) and `downloads/` (from online
 matches). Building the release needs the .NET 10 SDK once, for the base stage kit (`tools/build_stagebuilder_kit.py`).
 
+### Stage Builder credits
+
+- **Bob ([GHCANX](https://github.com/GHCANX))**: creator of the Stage Builder and this fork.
+- **Hero88go** ([hero88go/melee-unlocked](https://github.com/hero88go/melee-unlocked)): developer of Melee
+  Unlocked, which this project is built on. See its README for the many people Melee Unlocked itself credits.
+- **Bill** and **Emily**: testing help.
+
+#### Software used
+
+- **[Claude](https://claude.ai) / [Claude Code](https://claude.com/claude-code)** (Anthropic): coding help
+  across the stage builder and this fork.
+- **[Melee Unlocked](https://github.com/hero88go/melee-unlocked)**, and through it the
+  **[Melee decompilation](https://github.com/doldecomp/melee)** (doldecomp) and
+  **[Slippi](https://github.com/project-slippi)**'s netplay, whose quick chat carries the online stage check.
+- **[HSDRaw / HSDLib](https://github.com/Ploaj/HSDLib)** by Ploaj (MIT): reads and writes Melee's stage files.
+- **[Python](https://www.python.org)** and **[Pillow](https://python-pillow.org)**: the browser editor's server,
+  the baker and the export tools.
+- **[.NET](https://dotnet.microsoft.com)** (C#): `hsdtool`, which builds the stage files.
+- **[GCC](https://gcc.gnu.org)**, **[MSYS2](https://www.msys2.org) / MinGW-w64**, **MSVC**,
+  **[CMake](https://cmake.org)** and **[Ninja](https://ninja-build.org)**: building the game library and the
+  host for Linux and Windows.
+- **[GitHub Actions](https://github.com/features/actions)**: builds, tests and releases.
+
 ## Discord / Help
 
 Discord can be found here https://discord.gg/K7HHs3r8ty
