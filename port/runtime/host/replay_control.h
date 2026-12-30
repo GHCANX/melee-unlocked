@@ -45,6 +45,11 @@ enum class Gate {
 void set_trace_file(const std::string& path);
 void set_as_experienced(bool on);
 void set_replay_path(const std::string& path);
+// Optional playback window (Slippi frame numbers, first frame is -123): start jumps straight to
+// `frame` unseen and muted; end stops playback cleanly once `frame` has been played.
+void set_start_frame(int32_t frame);
+void set_end_frame(int32_t frame);
+int32_t end_frame();
 // --replay-start / --replay-end: the clip. Playback jumps to a little before the start frame
 // (simulated, not drawn), frames from the start to the end count as inside the clip
 // (gx/render_out.h), and the game exits once the end frame was shown. Replay frame numbers as the

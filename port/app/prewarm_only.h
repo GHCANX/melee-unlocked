@@ -39,7 +39,7 @@ inline bool takes_value(std::string_view flag) {
     "--select-cosmetic", "--deselect-cosmetic", "--backend", "--dlss", "--dlss-mode", "--ssao", "--dlss-jitter-sign", "--frame-times", "--pin-phase", "--capture", "--capture-frame",
     "--capture-every", "--capture-burst", "--capture-sim-frame", "--script", "--online-mode", "--dump",
     "--shader-cache", "--trace-func", "--sys-dir", "--sysgen-data-dir", "--replay-dir", "--lab-dir",
-    "--card-dir", "--log-file", "--replay", "--trace", "--lobby-status-file", "--online-delay",
+    "--card-dir", "--log-file", "--replay", "--replay-start-frame", "--replay-end-frame", "--trace", "--lobby-status-file", "--online-delay",
     "--ranked-rules", "--user-dir", "--lobby-direct", "--lobby-character", "--chat", "--netplay-port",
     "--local-peer", "--test-stage", "--language", "--ssaa", "--msaa", "--dump-frame",
     "--time-base", "--rng-seed", "--volume", "--music", "--gecko-codes", "--sharpness", "--crt",

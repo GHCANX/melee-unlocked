@@ -14,6 +14,7 @@ struct Conversion {
   float start_percent=0, end_percent=0;    // the opponent's percent
   int moves=0;                             // hits in the punish
   bool killed=false;                       // it ended in the opponent losing a stock
+  bool edgeguard=false;                    // killed after hitting the opponent offstage
   int last_move=-1;                        // Slippi move id of its last hit (move_name)
   Opening opening=Opening::Neutral;
 };

@@ -4,7 +4,7 @@
 struct PostData {
   bool valid=false;
   int action=0, internal=0, stocks=0, attack=0, status=0;
-  float percent=0, counter=0;
+  float percent=0, counter=0, x=0, y=0;
 };
 struct PreData {
   bool valid=false;
@@ -14,6 +14,19 @@ struct PreData {
 struct FrameSlot { PostData post; PreData pre; };
 using FrameData=std::array<FrameSlot,4>;
 constexpr int first_frame=-123, first_playable=-39, punish_reset_frames=45, no_frame=INT_MIN;
+
+// Approximate main-stage ledge half-width per stage id, for edgeguard detection.
+float stage_ledge_x(int stage_id) {
+  switch(stage_id) {
+    case 0x02: return 63.35f;   // Fountain of Dreams
+    case 0x03: return 87.75f;   // Pokemon Stadium
+    case 0x08: return 56.0f;    // Yoshi's Story
+    case 0x1c: return 77.27f;   // Dream Land
+    case 0x1f: return 68.4f;    // Battlefield
+    case 0x20: return 85.56f;   // Final Destination
+    default:   return 70.0f;
+  }
+}
 
 bool is_dead(int a) { return a>=0x00 && a<=0x0a; }
 bool is_damaged(int a) { return (a>=0x4b && a<=0x5b) || a==0x26 || a==0xb9 || a==0xc1; }
@@ -84,12 +97,12 @@ struct PunishMove { int id=0; float damage=0; };
 struct Punish {
   int attacker=0, victim=0, start=0, end=no_frame;
   float start_percent=0, current_percent=0;
-  bool killed=false;
+  bool killed=false, offstage_hit=false;
   Opening opening=Opening::Neutral;
   std::vector<PunishMove> moves;
 };
 struct PunishState { int active=-1, move=-1, last_hit=-1, reset=0; };
-void punish_step(std::vector<Punish>& list,PunishState& state,int attacker,int victim,int frame,
+void punish_step(std::vector<Punish>& list,PunishState& state,int attacker,int victim,int frame,float ledge_x,
                  const PostData& me,const PostData* me_prev,const PostData& opp,const PostData* opp_prev) {
   const int oa=opp.action;
   const bool stunned=is_damaged(oa) || is_grabbed(oa) || is_command_grabbed(oa);
@@ -107,6 +120,8 @@ void punish_step(std::vector<Punish>& list,PunishState& state,int attacker,int v
       if(state.last_hit<0) {moves.push_back({me.attack,0.f});state.move=int(moves.size())-1;}
       if(state.move>=0) moves[state.move].damage+=taken;
       state.last_hit=me_prev?me_prev->action:-1;
+      const float ox=opp_prev?opp_prev->x:opp.x, oy=opp_prev?opp_prev->y:opp.y;
+      if(std::fabs(ox)>ledge_x || oy<-5.f) list[state.active].offstage_hit=true;
     }
   }
   if(state.active<0) return;
@@ -176,6 +191,7 @@ void compute_stats(Info& info,const std::vector<FrameData>& frames) {
   std::array<std::vector<Stock>,2> stocks;
   std::vector<Punish> punishes;
   size_t last=begin;
+  const float ledge_x=stage_ledge_x(info.stage_id);
   for(size_t i=begin;i<frames.size() && ready(i);++i) {
     last=i;
     const int frame=int(i)+first_frame;
@@ -188,7 +204,7 @@ void compute_stats(Info& info,const std::vector<FrameData>& frames) {
       const PostData* opp_prev=has_prev?&frames[i-1][port[1-p]].post:nullptr;
       action_step(player,actions[p],me.post);
       player.stocks=me.post.stocks;
-      punish_step(punishes,punish_states[p],p,1-p,frame,me.post,me_prev,opp,opp_prev);
+      punish_step(punishes,punish_states[p],p,1-p,frame,ledge_x,me.post,me_prev,opp,opp_prev);
       // Own stocks: a stock starts once the player is no longer in a dead state.
       if(stock_open[p]<0) {
         if(!is_dead(me.post.action)) {Stock stock;stock.start_frame=frame;stocks[p].push_back(stock);stock_open[p]=int(stocks[p].size())-1;}
@@ -236,6 +252,7 @@ void compute_stats(Info& info,const std::vector<FrameData>& frames) {
       conversion.end_frame=punish.end==no_frame?-1:punish.end-first_frame;
       conversion.start_percent=punish.start_percent;conversion.end_percent=punish.current_percent;
       conversion.moves=int(punish.moves.size());conversion.killed=punish.killed;
+      conversion.edgeguard=punish.killed && punish.offstage_hit;
       conversion.last_move=punish.moves.empty()?-1:punish.moves.back().id;
       conversion.opening=punish.opening;
       player.conversions.push_back(conversion);
