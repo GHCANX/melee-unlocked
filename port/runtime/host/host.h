@@ -507,6 +507,8 @@ extern std::atomic<unsigned long> g_viewer_pid;
 // screen loads. game_language_override() gives it in the game's own numbering: -1 none, 0 Japanese,
 // 1 English.
 extern std::atomic<int> g_game_language;
+// The choice above; when it is 0 and the launcher is set to Japanese, 1.
+int game_language_choice();
 int game_language_override();
 // "20XX CPUs" (Game tab, both engines): CPUs play with the 20XX Hack Pack's AI, offline only. On the
 // Static Recomp hackpack_ai.cpp reads this at each match start (MELEE_TEST_20XX_AI=1 forces it on).
