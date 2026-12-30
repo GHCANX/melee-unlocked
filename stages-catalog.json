@@ -1,0 +1,195 @@
+{
+  "version": 1,
+  "stages": [
+    {
+      "id": "pendulum_pit",
+      "name": "Pendulum Pit",
+      "author": "GHCANX",
+      "host": "battlefield",
+      "description": "A ball on a rope hangs over Battlefield. Hit it to swing it; a fast ball hits everyone but the last fighter to hit it, and shields bounce it back.",
+      "file": "stages/pendulum_pit.sbstage",
+      "sha256": "c47890a592f72b0814a27f3aca90cb0a438c793eaddfab508c54ca7bd209a6da",
+      "size": 2379
+    },
+    {
+      "id": "twin_pendulum",
+      "name": "Twin Pendulum",
+      "author": "GHCANX",
+      "host": "battlefield",
+      "description": "Two pendulum balls hang at the stage edges. Hit them to swing them; a fast ball hits everyone but the last fighter to hit it.",
+      "file": "stages/twin_pendulum.sbstage",
+      "sha256": "6f41c4d34eabcc565e400bf9a2908980a38cd0c2e2d48cd4af325ef705399d6d",
+      "size": 2785
+    },
+    {
+      "id": "crumble_tiles",
+      "name": "Crumble Tiles",
+      "author": "GHCANX",
+      "host": "battlefield",
+      "description": "Tiles wear while fighters stand on them or slam down on them. They crack, shake and darken, fall away, then grow back once clear.",
+      "file": "stages/crumble_tiles.sbstage",
+      "sha256": "47f9cecbe67279abbde7b13e8567f3ea42248b5400136f700aed6a052b766964",
+      "size": 3910
+    },
+    {
+      "id": "barrel_roll",
+      "name": "Barrel Roll",
+      "author": "GHCANX",
+      "host": "battlefield",
+      "description": "A hollow square with gaps at the corners turns once every 25 seconds: the floor becomes a wall, then the ceiling. Platforms inside turn with it.",
+      "file": "stages/barrel_roll.sbstage",
+      "sha256": "6dd29753f830278e475c75987a3d2961b18b3073befc259eecb8603797eb6dda",
+      "size": 4646
+    },
+    {
+      "id": "seesaw",
+      "name": "Seesaw",
+      "author": "GHCANX",
+      "host": "battlefield",
+      "description": "One long plank balanced over a pit. Your weight, landings and attacks tip it; stand still on a slope and you slide, and a fast-rising end launches you.",
+      "file": "stages/seesaw.sbstage",
+      "sha256": "d8c996c06b10112e1b693caf9bb65bb1e6c1f5fb41946028884fc978add98b0f",
+      "size": 2649
+    },
+    {
+      "id": "rope_bridge",
+      "name": "Rope Bridge",
+      "author": "GHCANX",
+      "host": "battlefield",
+      "description": "Ten wooden planks strung between two cliffs. The bridge sags under weight, bounces fighters off, snaps under a heavy crowd and reels itself back.",
+      "file": "stages/rope_bridge.sbstage",
+      "sha256": "9430cf6b4323a722e4926dd0cc02083449f0d24650ecea80fe5795ffa43ef083",
+      "size": 4447
+    },
+    {
+      "id": "topple_towers",
+      "name": "Topple Towers",
+      "author": "GHCANX",
+      "host": "battlefield",
+      "description": "Stone pillars crack under hits and topple over into bridges, sweeping anyone in the way, and rise again after a while.",
+      "file": "stages/topple_towers.sbstage",
+      "sha256": "0b92b759e29cd3ea7a05e707cc71e7709a53edb8e1ebae3564845b10a97bd240",
+      "size": 2583
+    },
+    {
+      "id": "portal_gap",
+      "name": "Portal Gap",
+      "author": "GHCANX",
+      "host": "battlefield",
+      "description": "A deck over a pit with two pairs of portals. Touch any part of one and come out of its partner with your speed, turned to match.",
+      "file": "stages/portal_gap.sbstage",
+      "sha256": "6ff086e9bd54377b0623107cc94da5177c2a300dd3698fe4d5818f19e795898e",
+      "size": 5316
+    },
+    {
+      "id": "vine_swing",
+      "name": "Vine Swing",
+      "author": "GHCANX",
+      "host": "battlefield",
+      "description": "Vines hang over a bottomless gap. Jump into one to grab it, ride the swing, then let go at the top of the arc. Attacks push the vines.",
+      "file": "stages/vine_swing.sbstage",
+      "sha256": "0571387a40325c6f1b7ab8ac2f21ecccb8fee1f0931e84b9f5974bb0e6673951",
+      "size": 3441
+    },
+    {
+      "id": "log_roll",
+      "name": "Log Roll",
+      "author": "GHCANX",
+      "host": "battlefield",
+      "description": "A giant log floats in the water and rolls under your feet. Run to stay on top, but it keeps its spin, bobs on the swell and dips when you land.",
+      "file": "stages/log_roll.sbstage",
+      "sha256": "e03de7e527c6e2d9a2b86c6017adb4f14fa32249d57af6a497778af6e50d4c6c",
+      "size": 1717
+    },
+    {
+      "id": "quicksand_pit",
+      "name": "Quicksand Pit",
+      "author": "GHCANX",
+      "host": "battlefield",
+      "description": "Sand in the middle sinks under your weight and slows you down. Stand still too long and you get stuck; get knocked down in it and you get buried.",
+      "file": "stages/quicksand_pit.sbstage",
+      "sha256": "0740e70744756eed3f83b5a9daf7ec3cfac9e1efbb9f2337aca9b041ecc3cd74",
+      "size": 3841
+    },
+    {
+      "id": "crater_field",
+      "name": "Crater Field",
+      "author": "GHCANX",
+      "host": "battlefield",
+      "description": "Jumps and landings dent the ground; spikes, meteors and hard landings dig craters. Items are buried along the way. Hit the switch to fill it all back in.",
+      "file": "stages/crater_field.sbstage",
+      "sha256": "bd3fd542989c275775f4e26138d9c337918a12a84d4b6b2eceae6027edec107e",
+      "size": 1712
+    },
+    {
+      "id": "gravity_flip",
+      "name": "Gravity Flip",
+      "author": "GHCANX",
+      "host": "battlefield",
+      "description": "Two stages face each other. Hit the orb in the middle to charge it; when it is full, gravity reverses and everyone falls onto the other stage.",
+      "file": "stages/gravity_flip.sbstage",
+      "sha256": "1d16ae9cd664322d541742aa704cb8f3f66775d414811d89147a82de5b5aabc9",
+      "size": 2033
+    },
+    {
+      "id": "moonlit_pier",
+      "name": "Moonlit Pier",
+      "author": "GHCANX",
+      "host": "battlefield",
+      "description": "A quiet pier at night: one deck, two low platforms, no hazards.",
+      "file": "stages/moonlit_pier.sbstage",
+      "sha256": "8fe6899102b4ad797390d26f1cf6cbcf1bc97ecaca62dff4209336581c8e475f",
+      "size": 6314
+    },
+    {
+      "id": "night_express",
+      "name": "Night Express",
+      "author": "GHCANX",
+      "host": "battlefield",
+      "description": "Fight along the roofs of a moving train while platforms fly past overhead.",
+      "file": "stages/night_express.sbstage",
+      "sha256": "a1d6ffed0bc426630f6211ee3da19e7eee277978f8164a99f3dbf7f9e17cfd3f",
+      "size": 9210
+    },
+    {
+      "id": "clockwork_tower",
+      "name": "Clockwork Tower",
+      "author": "GHCANX",
+      "host": "battlefield",
+      "description": "The hands of a great clock are platforms, turning all match long.",
+      "file": "stages/clockwork_tower.sbstage",
+      "sha256": "fec3071814d664337df732f1c5ff624989f4782125bf7f09feb6963363354448",
+      "size": 9253
+    },
+    {
+      "id": "mushroom_hollow",
+      "name": "Mushroom Hollow",
+      "author": "GHCANX",
+      "host": "battlefield",
+      "description": "A forest island with bouncy blue mushrooms off each side to launch you back up.",
+      "file": "stages/mushroom_hollow.sbstage",
+      "sha256": "66907918cebb3cbc5d95cc98713af2a86d1cc7b0851e5fbf8780f045f1c2a0a8",
+      "size": 8476
+    },
+    {
+      "id": "foundry_line",
+      "name": "Foundry Line",
+      "author": "GHCANX",
+      "host": "battlefield",
+      "description": "Conveyor floors carry you toward the edges while a platform swings overhead.",
+      "file": "stages/foundry_line.sbstage",
+      "sha256": "c6925b2878319517a3c327697d93695027719f88e1dc3469d975a92f2b33b847",
+      "size": 6524
+    },
+    {
+      "id": "castle_gate",
+      "name": "Castle Gate",
+      "author": "GHCANX",
+      "host": "battlefield",
+      "description": "A wooden gate splits the courtyard until someone breaks it. Barrels below fire you back up.",
+      "file": "stages/castle_gate.sbstage",
+      "sha256": "1341d8aab7d75118d903f4c66cf13dae65cfafcea180b3d4216a9635d818a8f3",
+      "size": 6686
+    }
+  ]
+}
