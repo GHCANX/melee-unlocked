@@ -1,0 +1,57 @@
+name: Announce release on ssbm.win
+
+# GHCANX/melee-unlocked only: as soon as a fork release goes public, starts the announcer in ssbm-win/FLOWSTATE-HUB
+# (workflow "Announce Melee Unlocked release"), which posts it to the ssbm.win Discord. The announcer still decides
+# whether to post: it posts each release once, only if published in the last 3 days, and only while its
+# ANNOUNCE_LIVE variable is true. Its scheduled check stays as a fallback.
+#
+# Why a separate workflow: fork releases are made public by "Fork release make public" with the workflow token, and
+# GitHub sends no release event for that. A workflow_run event still fires, and it only works from the default branch.
+#
+# One-time setup (Bob):
+#   1. github.com > Settings > Developer settings > Personal access tokens > Fine-grained tokens > Generate new token.
+#      Resource owner: ssbm-win. Repository access: Only select repositories > FLOWSTATE-HUB.
+#      Permissions > Repository > Actions: Read and write. Nothing else.
+#      (A classic token with the "repo" and "workflow" scopes also works.)
+#   2. This repository > Settings > Secrets and variables > Actions > New repository secret,
+#      name SSBM_WIN_DISPATCH_TOKEN, value = that token.
+# Until the secret exists this workflow fails with a message saying so, and the hub's schedule is the only trigger.
+
+on:
+  workflow_run:
+    workflows: ["Fork release make public"]
+    types: [completed]
+  release:
+    # A release published by hand on github.com. (Fires only if this file is in the release's tagged commit.)
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release to announce, e.g. 1.0.83 (empty: latest)"
+        required: false
+        default: ""
+
+permissions: {}
+
+jobs:
+  dispatch:
+    if: >-
+      github.repository == 'GHCANX/melee-unlocked' &&
+      (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') &&
+      (github.event_name != 'release' || !github.event.release.prerelease)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Start the ssbm.win announcer
+        env:
+          GH_TOKEN: ${{ secrets.SSBM_WIN_DISPATCH_TOKEN }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag || '' }}
+        run: |
+          set -euo pipefail
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::Secret SSBM_WIN_DISPATCH_TOKEN is not set; see the setup steps at the top of this workflow file"
+            exit 1
+          fi
+          gh api -X POST repos/ssbm-win/FLOWSTATE-HUB/actions/workflows/announce-melee-unlocked-release.yml/dispatches \
+            -f ref=main -f "inputs[tag]=$TAG" -f "inputs[max_age_days]=3" -f "inputs[mode]=auto"
+          echo "Started the announcer for ${TAG:-the latest release}: https://github.com/ssbm-win/FLOWSTATE-HUB/actions/workflows/announce-melee-unlocked-release.yml" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
